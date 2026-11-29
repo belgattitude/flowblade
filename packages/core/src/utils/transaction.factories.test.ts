@@ -628,6 +628,49 @@ describe(runTransaction, () => {
       });
     });
 
+    it("should prefer a conflict reported while rolling back over an earlier failure", async () => {
+      // ie: a query aborted before the driver reported the deadlock
+      const conflictError = createConflict();
+      let lateConflict: (() => void) | undefined;
+      const { run } = createDriver({
+        rollback: async () => {
+          await Promise.resolve();
+          lateConflict?.();
+        },
+      });
+      const result = await run(
+        async (tx) => {
+          tx.failedQuery("UPDATE 1", new Error("aborted"));
+          lateConflict = () => {
+            tx.failedQuery("UPDATE 2", conflictError);
+          };
+        },
+        {},
+        { isConflictError }
+      );
+      expect(result.error).toMatchObject({
+        code: "TRANSACTION_CONFLICT",
+        cause: conflictError,
+      });
+    });
+
+    it("should keep the first failure when a later one is not a conflict", async () => {
+      const first = new Error("first");
+      const { run } = createDriver();
+      const result = await run(
+        async (tx) => {
+          tx.failedQuery("UPDATE 1", first);
+          tx.failedQuery("UPDATE 2", new Error("second"));
+        },
+        {},
+        { isConflictError }
+      );
+      expect(result.error).toMatchObject({
+        code: "TRANSACTION_FAILED",
+        cause: first,
+      });
+    });
+
     it("should return TRANSACTION_CONFLICT when the commit conflicts", async () => {
       const conflictError = createConflict();
       const { driver, run } = createDriver({

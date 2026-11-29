@@ -1,5 +1,11 @@
 # @flowblade/core
 
+## 0.10.1
+
+### Patch Changes
+
+- `runTransaction()` / `runSavepoint()`: a conflict (ie: deadlock) reported with `onQueryFailed` now wins over an earlier failure, including one reported while the `rollback` hook waits for the queries still running, so it is retried even when the query was aborted before the driver reported it.
+
 ## 0.10.0
 
 ### Minor Changes
