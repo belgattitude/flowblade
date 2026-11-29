@@ -1,7 +1,5 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { QErrors } from "@flowblade/core";
-import { describe, expect, inject, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, inject, it } from "vitest";
 
 import type {
   KnexDatasource,
@@ -129,23 +127,36 @@ describe("Postgres e2e", () => {
 
     it("should retry the deadlock victim", async () => {
       // two transactions locking the rows in opposite orders
+      const bothLocked = Promise.withResolvers<undefined>();
+      let arrived = 0;
       const lockBoth = async (
         tx: KnexTransactionDatasource,
         first: number,
-        second: number
+        second: number,
+        attempt: number
       ) => {
         // detect the deadlock quickly (default: 1s)
         await tx.queryOrThrow(
           tx.queryBuilder.raw("set local deadlock_timeout = '100ms'")
         );
         await decrement(tx, first);
-        await sleep(100);
+        // first attempt: wait for the other transaction to hold its first lock
+        // (only the deadlock victim retries, alone)
+        if (attempt === 1) {
+          arrived++;
+          if (arrived === 2) {
+            bothLocked.resolve(undefined);
+          }
+          await bothLocked.promise;
+        }
         await decrement(tx, second);
       };
+      let attemptsA = 0;
+      let attemptsB = 0;
       const options = { retry: { maxRetries: 2, delayMs: 10 } };
       const [a, b] = await Promise.all([
-        ds.transaction((tx) => lockBoth(tx, 1, 2), options),
-        ds.transaction((tx) => lockBoth(tx, 2, 1), options),
+        ds.transaction((tx) => lockBoth(tx, 1, 2, ++attemptsA), options),
+        ds.transaction((tx) => lockBoth(tx, 2, 1, ++attemptsB), options),
       ]);
       expect(a.error).toBeUndefined();
       expect(b.error).toBeUndefined();
@@ -153,6 +164,47 @@ describe("Postgres e2e", () => {
         (result) => result.meta.getSpansByType("transaction")[0]?.retries ?? 0
       );
       expect(retries.toSorted((x, y) => x - y)).toStrictEqual([0, 1]);
+    });
+  });
+  describe("deferred constraints and write envelopes", () => {
+    beforeAll(async () => {
+      await ds.getConnection().raw(
+        `CREATE TABLE deferred_unique (
+          id INTEGER,
+          CONSTRAINT deferred_unique_id UNIQUE (id) DEFERRABLE INITIALLY DEFERRED
+        )`
+      );
+    });
+
+    afterAll(async () => {
+      await ds.getConnection().raw("DROP TABLE IF EXISTS deferred_unique");
+    });
+
+    it("should report a COMMIT rejected by a deferred constraint", async () => {
+      // the violation is only detected by COMMIT
+      const result = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(
+          tx.queryBuilder("deferred_unique").insert([{ id: 1 }, { id: 1 }])
+        );
+      });
+      expect(result.error).toBeDefined();
+      expect(result.error?.code).not.toBe("ROLLED_BACK");
+      const { data } = await ds.queryOrThrow(
+        ds.queryBuilder("deferred_unique").select("id")
+      );
+      expect(data).toStrictEqual([]);
+    });
+
+    it("should not return the insert result envelope as a row", async () => {
+      const { data, meta, error } = await ds.queryOne(
+        ds.queryBuilder("deferred_unique").insert({ id: 10 })
+      );
+      expect(error).toBeUndefined();
+      expect(data).toBeNull();
+      expect(meta.getSpansByType("sql")[0]?.affectedRows).toBe(1);
+      await ds.queryOrThrow(
+        ds.queryBuilder("deferred_unique").where({ id: 10 }).del()
+      );
     });
   });
 });

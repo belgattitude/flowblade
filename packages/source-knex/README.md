@@ -32,9 +32,9 @@ const { data, error, meta } = await ds.query(query, { name: "getBrands" });
 if (error) {
   // error: QError (message, code "QUERY_FAILED" | "ABORTED", cause)
   console.error(error.message, error.cause);
-  return;
+} else {
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 }
-console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 ```
 
 | Method | Description |
@@ -55,6 +55,7 @@ Knex resolves differently by method and dialect. `KnexDatasource` normalizes it:
 | --- | --- | --- |
 | `select`, `returning` | the rows |  |
 | `first()` | `[row]`, or `[]` without match |  |
+| `insert` (pg, without `returning`) | `[]` | `affectedRows` of the sql span |
 | `insert` (mysql, sqlite) | the inserted ids, as returned by Knex |  |
 | `update`, `del` | `[]` | `affectedRows` of the sql span |
 | `raw()` | the rows (pg `rows`, mysql `[rows]`, mssql / sqlite arrays) or `[]` | `affectedRows` for the writes (not on SQL Server: knex doesn't return it, use a builder) |
@@ -85,7 +86,7 @@ const { data, error } = await ds.transaction(
 ## Limitations
 
 - **No query cancellation**: Knex can't cancel a running query. When a `signal` aborts, the result is an `ABORTED` error, but the query keeps running on the database and its connection is released when it settles. In a transaction, the commit or rollback waits for such a query to end first (SQL Server can't run a request on a busy connection), so rolling back an aborted transaction takes as long as its running query.
-- **`stream()`**: `chunkSize` is passed as the stream `highWaterMark`. The connection is released when the loop ends, is left early or aborted.
+- **`stream()`**: `chunkSize` is passed as the stream `highWaterMark` for the clients honoring it (ie: `pg`). Knex's `better-sqlite3` stream runs `statement.all()` first: the whole result is buffered in memory, whatever `chunkSize`. The connection is released when the loop ends, is left early or aborted.
 - Typing: rows follow the Knex typing of the query (`knex<Brand>("brand")`). A `raw()` query is typed `unknown[]`, pass the row type as the second generic of `query()`.
 - Logs use [LogTape](https://logtape.org/) (category `["flowblade", "knex"]`), set `logParams: false` to keep the params out of the logs.
 

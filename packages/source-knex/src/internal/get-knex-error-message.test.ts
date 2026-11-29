@@ -15,4 +15,10 @@ describe(getKnexErrorMessage, () => {
     expect(getKnexErrorMessage("boom")).toBe("Unknown error");
     expect(getKnexErrorMessage(undefined)).toBe("Unknown error");
   });
+
+  it("should not throw on entries that can't be converted to a string", () => {
+    expect(getKnexErrorMessage([Object.create(null), "b"])).toBe(
+      "Unknown error; b"
+    );
+  });
 });

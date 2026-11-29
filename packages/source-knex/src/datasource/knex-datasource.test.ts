@@ -1,3 +1,4 @@
+import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -200,10 +201,13 @@ describe("KnexDatasource", () => {
         ds.queryOneOrThrow(
           ds.queryBuilder<Brand>("brand").select("*").where("id", 99)
         )
-      ).rejects.toThrow(/.+/);
+      ).rejects.toBeInstanceOf(QErrors.NoResult);
       await expect(
         ds.queryOneOrThrow(ds.queryBuilder<Brand>("brand").select("*"))
-      ).rejects.toThrow(/.+/);
+      ).rejects.toMatchObject({
+        code: "TOO_MANY_RESULTS",
+        rowCount: 3,
+      });
     });
 
     it("should return the row of queryOneOrThrow", async () => {

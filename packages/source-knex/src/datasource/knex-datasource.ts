@@ -117,7 +117,7 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 /**
  * Rows returned by a Knex query: the resolved array, the single row of
  * `first()` (wrapped in an array), or nothing for a write returning an
- * affected rows count. A raw query (untyped) gives `unknown[]`, pass `TData`
+ * affected rows count. The `first()` row is typed `[] | [Row]` (no match). A raw query (untyped) gives `unknown[]`, pass `TData`
  * to type it.
  */
 export type KnexInferRows<T extends KnexQuery> =
@@ -150,6 +150,23 @@ export type KnexTransactionDatasource = Omit<
 > &
   TransactionScopeInterface &
   TransactionSavepointInterface<KnexTransactionDatasource>;
+
+/**
+ * Knex's `commit()` / `rollback()` promises can fulfill when the database
+ * rejects the statement (ie: a deferred constraint failing on COMMIT): the
+ * failure is only reported by `executionPromise`. Observe it as soon as the
+ * transaction exists (no unhandled rejection) and await it once the
+ * statement ran.
+ */
+const observeCompletion = (trx: Knex.Transaction): (() => Promise<void>) => {
+  const completion: Promise<unknown> = Promise.resolve(
+    trx.executionPromise as Promise<unknown>
+  );
+  completion.catch(() => undefined);
+  return async () => {
+    await completion;
+  };
+};
 
 const isTransaction = (connection: Knex): connection is Knex.Transaction =>
   (connection as unknown as { isTransaction?: boolean }).isTransaction === true;
@@ -330,7 +347,7 @@ export class KnexDatasource
       const { rows, affectedRows }: NormalizedKnexResponse =
         method === "raw"
           ? normalizeKnexRawResponse(response, this.getDialect())
-          : normalizeKnexBuilderResponse(response);
+          : normalizeKnexBuilderResponse(response, method);
       span.timeMs = Date.now() - start;
       span.affectedRows = affectedRows;
 
@@ -474,7 +491,9 @@ export class KnexDatasource
    *
    * Streaming needs driver support (ie: `pg-query-stream` for Postgres).
    * `chunkSize` is passed to the stream as its `highWaterMark` (rows
-   * buffered). Errors are thrown.
+   * buffered) for the clients honoring it. Knex's `better-sqlite3` stream runs
+   * `statement.all()` first: the whole result is buffered in memory, whatever
+   * `chunkSize`. Errors are thrown.
    *
    * @yields The rows of the query, one at a time.
    *
@@ -605,6 +624,7 @@ export class KnexDatasource
       {
         trx: Knex.Transaction;
         tx: KnexTransactionDatasourceImpl;
+        completed: () => Promise<void>;
       },
       TData
     >({
@@ -636,17 +656,22 @@ export class KnexDatasource
           },
           { ...context, signal: options?.signal, pending: new Set() }
         );
-        return { trx, tx };
+        return { trx, tx, completed: observeCompletion(trx) };
       },
       fn: ({ tx }) => fn(tx),
-      commit: async ({ trx, tx }) => {
+      commit: async ({ trx, tx, completed }) => {
         await tx.settlePending();
+        // an aborted transaction is never committed (the abort reason makes
+        // runTransaction() roll back)
+        options?.signal?.throwIfAborted();
         await trx.commit();
+        await completed();
       },
-      rollback: async ({ trx, tx }) => {
+      rollback: async ({ trx, tx, completed }) => {
         await tx.settlePending();
         if (!trx.isCompleted()) {
           await trx.rollback();
+          await completed();
         }
       },
     });
@@ -772,7 +797,11 @@ class KnexTransactionDatasourceImpl
     const name = `flowblade_sp_${savepointCounter}`;
     const parent = this.getConnection() as Knex.Transaction;
     return await runSavepoint<
-      { sp: Knex.Transaction; tx: KnexTransactionDatasourceImpl },
+      {
+        sp: Knex.Transaction;
+        tx: KnexTransactionDatasourceImpl;
+        completed: () => Promise<void>;
+      },
       TData
     >({
       context,
@@ -786,18 +815,20 @@ class KnexTransactionDatasourceImpl
           { ...this.#params, connection: sp },
           { ...spContext, signal: context.signal, pending: context.pending }
         );
-        return { sp, tx };
+        return { sp, tx, completed: observeCompletion(sp) };
       },
-      rollback: async ({ sp, tx }) => {
+      rollback: async ({ sp, tx, completed }) => {
         await tx.settlePending();
         if (!sp.isCompleted()) {
           await sp.rollback();
+          await completed();
         }
       },
-      release: async ({ sp, tx }) => {
+      release: async ({ sp, tx, completed }) => {
         await tx.settlePending();
         if (!sp.isCompleted()) {
           await sp.commit();
+          await completed();
         }
       },
       fn: ({ tx }) => fn(tx),

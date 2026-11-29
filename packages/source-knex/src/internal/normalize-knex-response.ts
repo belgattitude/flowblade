@@ -10,14 +10,30 @@ const toCount = (value: unknown): number =>
   typeof value === "number" && Number.isFinite(value) ? value : 0;
 
 /**
+ * A PostgreSQL driver result (`{ command, rowCount, rows }`), returned as is
+ * by Knex for a builder write without `returning` (ie: `insert()`).
+ */
+const isPgResultEnvelope = (
+  value: Record<string, unknown>
+): value is Record<string, unknown> & { rows: unknown[] } =>
+  Array.isArray(value.rows) &&
+  typeof value.command === "string" &&
+  typeof value.rowCount === "number";
+
+/**
  * Normalize what awaiting a Knex query builder resolves to: an array
  * (selected or returned rows, or the inserted ids for mysql/sqlite), a number
  * (affected rows of an update/delete), an object (`first()`) or nothing.
  *
+ * `method` is the compiled Knex method ("select", "first", "insert"...): a
+ * PostgreSQL result envelope returned by a write is not a row, while a
+ * `first()` row may legitimately have similar column names.
+ *
  * @internal
  */
 export const normalizeKnexBuilderResponse = (
-  response: unknown
+  response: unknown,
+  method?: string
 ): NormalizedKnexResponse => {
   if (Array.isArray(response)) {
     return { rows: response, affectedRows: 0 };
@@ -26,6 +42,13 @@ export const normalizeKnexBuilderResponse = (
     return { rows: [], affectedRows: toCount(response) };
   }
   if (isRecord(response)) {
+    if (method !== "first" && isPgResultEnvelope(response)) {
+      return {
+        rows: response.rows,
+        affectedRows:
+          response.command === "SELECT" ? 0 : toCount(response.rowCount),
+      };
+    }
     return { rows: [response], affectedRows: 0 };
   }
   return { rows: [], affectedRows: 0 };

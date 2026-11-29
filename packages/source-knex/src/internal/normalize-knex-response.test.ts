@@ -31,6 +31,23 @@ describe(normalizeKnexBuilderResponse, () => {
     });
   });
 
+  it("should not return a postgres write envelope as a row", () => {
+    expect(
+      normalizeKnexBuilderResponse(
+        { command: "INSERT", rows: [], rowCount: 1 },
+        "insert"
+      )
+    ).toStrictEqual({ rows: [], affectedRows: 1 });
+  });
+
+  it("should keep a first() row looking like an envelope", () => {
+    const row = { command: "x", rows: [], rowCount: 3 };
+    expect(normalizeKnexBuilderResponse(row, "first")).toStrictEqual({
+      rows: [row],
+      affectedRows: 0,
+    });
+  });
+
   it("should return no rows for nothing (first without match)", () => {
     expect(normalizeKnexBuilderResponse(undefined)).toStrictEqual({
       rows: [],
