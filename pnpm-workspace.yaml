@@ -31,7 +31,7 @@ optimisticRepeatInstall: true
 trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
 trustPolicyExclude:
-  - "@pierre/theme@2.0.0"
+  - "@pierre/theme@2.1.0"
   - "@vercel/*"
   - "undici-types@6.21.0"
   - "prisma"
@@ -101,7 +101,7 @@ audit:
 
 overrides:
   "typescript@>=5.6.1-rc <6.0.3": 6.0.3
-  "@opentelemetry/core@<2.8.0": 3.1.0
+  "@opentelemetry/api@~1.9.0": 1.10.0
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   esbuild: ^0.28.2
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.2
@@ -149,4 +149,3 @@ minimumReleaseAgeExclude:
   - zod
   - turbo
   - oxlint-tsgolint
-  - http-cache-semantics@4.3.0
