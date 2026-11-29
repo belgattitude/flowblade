@@ -35,7 +35,6 @@ trustPolicyExclude:
   - "@vercel/*"
   - "undici-types@6.21.0"
   - "prisma"
-  - "lefthook@2.2.2"
   - "reselect"
   - "solid-js@1.9.20"
 
