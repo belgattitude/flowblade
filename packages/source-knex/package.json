@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-knex",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "description": "Knex datasource",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",
