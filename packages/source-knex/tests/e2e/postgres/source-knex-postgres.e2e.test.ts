@@ -195,6 +195,29 @@ describe("Postgres e2e", () => {
       expect(data).toStrictEqual([]);
     });
 
+    it("should close a stream left open when the transaction ends", async () => {
+      const result = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(
+          tx.queryBuilder("deferred_unique").insert({ id: 20 })
+        );
+        const rows = tx.stream(
+          tx.queryBuilder.raw("select * from generate_series(1, 100000) as n"),
+          { chunkSize: 1 }
+        );
+        const iterator = rows[Symbol.asyncIterator]();
+        await iterator.next();
+        // returns without closing the iterator: COMMIT must not hang
+      });
+      expect(result.error).toBeUndefined();
+      const { data } = await ds.queryOrThrow(
+        ds.queryBuilder("deferred_unique").select("id").where({ id: 20 })
+      );
+      expect(data).toStrictEqual([{ id: 20 }]);
+      await ds.queryOrThrow(
+        ds.queryBuilder("deferred_unique").where({ id: 20 }).del()
+      );
+    }, 15_000);
+
     it("should not return the insert result envelope as a row", async () => {
       const { data, meta, error } = await ds.queryOne(
         ds.queryBuilder("deferred_unique").insert({ id: 10 })

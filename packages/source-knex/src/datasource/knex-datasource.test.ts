@@ -1,4 +1,5 @@
 import { QErrors } from "@flowblade/core";
+import type { Logger } from "@logtape/logtape";
 import knex, { type Knex } from "knex";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -284,6 +285,55 @@ describe("KnexDatasource", () => {
         ds.queryBuilder("brand").select("*").where("id", 2)
       );
       expect(meta.getSpansByType("sql")[0]?.params).toStrictEqual([2]);
+    });
+
+    describe("when false", () => {
+      const secret = "secret-value-123";
+      let logs: string[];
+      let safeDs: KnexDatasource;
+
+      beforeEach(async () => {
+        logs = [];
+        const log = (...args: unknown[]) => {
+          logs.push(JSON.stringify(args));
+        };
+        safeDs = new KnexDatasource({
+          connection: db,
+          logParams: false,
+          logger: {
+            debug: log,
+            info: log,
+            warn: log,
+            error: log,
+          } as unknown as Logger,
+        });
+        await db("brand").insert({ id: 50, name: secret });
+      });
+
+      it("should keep bound values out of the logs and the error message", async () => {
+        const { error, meta } = await safeDs.query(
+          safeDs.queryBuilder("brand").insert({ id: 50, name: secret })
+        );
+        expect(error?.code).toBe("QUERY_FAILED");
+        expect(error?.message).not.toContain(secret);
+        expect(logs.join("\n")).not.toContain(secret);
+        // the driver error and the meta keep the details
+        expect(String((error?.cause as Error | undefined)?.message)).toContain(
+          secret
+        );
+        expect(meta.getSpansByType("sql")[0]?.params).toContain(secret);
+      });
+
+      it("should keep bound values out of the transaction logs", async () => {
+        const result = await safeDs.transaction(async (tx) => {
+          await tx.queryOrThrow(
+            tx.queryBuilder("brand").insert({ id: 50, name: secret })
+          );
+        });
+        expect(result.error).toBeDefined();
+        expect(result.error?.message).not.toContain(secret);
+        expect(logs.join("\n")).not.toContain(secret);
+      });
     });
   });
 });

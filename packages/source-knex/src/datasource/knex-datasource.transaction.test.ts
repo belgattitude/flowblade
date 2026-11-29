@@ -57,6 +57,41 @@ describe("KnexDatasource transactions", () => {
       await expect(countBrands()).resolves.toBe(0);
     });
 
+    it("should not rebind the query of the caller to the transaction", async () => {
+      const builder = ds.queryBuilder("brand").select("name");
+      const raw = ds.queryBuilder.raw("select name from brand");
+      await ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "a" }));
+        const { data } = await tx.queryOrThrow(builder);
+        const { data: rawData } = await tx.queryOrThrow(raw);
+        expect(data).toStrictEqual([{ name: "a" }]);
+        expect(rawData).toStrictEqual([{ name: "a" }]);
+      });
+      // the transaction is completed: the queries still run on the parent
+      const { data } = await ds.queryOrThrow(builder);
+      const { data: rawData } = await ds.queryOrThrow(raw);
+      expect(data).toStrictEqual([{ name: "a" }]);
+      expect(rawData).toStrictEqual([{ name: "a" }]);
+    });
+
+    it("should close a stream left open when the transaction ends", async () => {
+      await db("brand").insert([{ name: "x" }, { name: "y" }, { name: "z" }]);
+      const result = await ds.transaction(async (tx) => {
+        const rows = tx.stream(tx.queryBuilder("brand").select("name"));
+        const iterator = rows[Symbol.asyncIterator]();
+        const first = await iterator.next();
+        await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "w" }));
+        // returns without closing the iterator
+        return first.value as { name: string };
+      });
+      expect(result.error).toBeUndefined();
+      // the transaction is committed and the (single) connection released
+      const { data } = await ds.queryOrThrow(
+        ds.queryBuilder("brand").select("name").where({ name: "w" })
+      );
+      expect(data).toStrictEqual([{ name: "w" }]);
+    });
+
     it("should read its own writes", async () => {
       const { data } = await ds.transactionOrThrow(async (tx) => {
         await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "a" }));
@@ -143,6 +178,28 @@ describe("KnexDatasource transactions", () => {
       );
       expect(result.error?.code).toBe("ABORTED");
       await expect(countBrands()).resolves.toBe(0);
+    });
+
+    it("should report a driver conflict received after a query-level abort", async () => {
+      await db("brand").insert({ id: 90, name: "dup" });
+      const conflictDs = new KnexDatasource({
+        connection: db,
+        // a duplicate key stands for a deadlock here
+        isTransactionConflict: (error) =>
+          (error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY",
+      });
+      const controller = new AbortController();
+      const result = await conflictDs.transaction(async (tx) => {
+        const running = tx.query(
+          tx.queryBuilder("brand").insert({ id: 90, name: "x" }),
+          { signal: controller.signal }
+        );
+        // aborted before the driver reports its error
+        controller.abort(new Error("stop"));
+        const { error } = await running;
+        expect(error?.code).toBe("ABORTED");
+      });
+      expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
     });
 
     it("should not leak the connection after a failed transaction", async () => {

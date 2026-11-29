@@ -35,6 +35,7 @@ import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
 import { getKnexErrorMessage } from "../internal/get-knex-error-message.ts";
+import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
 import { isKnexTransactionConflict } from "../internal/is-knex-transaction-conflict.ts";
 import {
   type NormalizedKnexResponse,
@@ -135,6 +136,8 @@ type KnexTransactionContext = TransactionBeginContext & {
   signal: AbortSignal | undefined;
   /** Running queries of the transaction (or of its savepoint) */
   pending: Set<PromiseLike<unknown>>;
+  /** Streams not closed yet, closed when the transaction (or savepoint) ends */
+  streams: Set<() => Promise<void>>;
 };
 
 /**
@@ -182,7 +185,8 @@ const isTransaction = (connection: Knex): connection is Knex.Transaction =>
 const raceAbort = async <T>(
   query: PromiseLike<T>,
   signal: AbortSignal | undefined,
-  pending: Set<PromiseLike<unknown>> | undefined
+  pending: Set<PromiseLike<unknown>> | undefined,
+  reportLateFailure?: (error: unknown) => void
 ): Promise<T> => {
   if (signal === undefined && pending === undefined) {
     return await query;
@@ -206,12 +210,22 @@ const raceAbort = async <T>(
     reject(signal.reason);
   };
   signal.addEventListener("abort", onAbort, { once: true });
+  let abortedFirst = false;
   try {
     return await Promise.race([running, aborted]);
+  } catch (error) {
+    abortedFirst = signal.aborted && error === signal.reason;
+    throw error;
   } finally {
     signal.removeEventListener("abort", onAbort);
-    // a query ignored after an abort must not end up as an unhandled rejection
-    void running.catch(() => undefined);
+    // a query ignored after an abort must not end up as an unhandled rejection,
+    // and its driver error (ie: a deadlock) is still reported to the
+    // transaction (the caller only got the abort)
+    void running.catch((driverError: unknown) => {
+      if (abortedFirst) {
+        reportLateFailure?.(driverError);
+      }
+    });
   }
 };
 
@@ -342,7 +356,10 @@ export class KnexDatasource
       const response: unknown = await raceAbort(
         this.bind(query),
         signal,
-        this.transactionContext?.pending
+        this.transactionContext?.pending,
+        (driverError) => {
+          this.transactionContext?.onQueryFailed(driverError);
+        }
       );
       const { rows, affectedRows }: NormalizedKnexResponse =
         method === "raw"
@@ -366,7 +383,7 @@ export class KnexDatasource
         span.timeMs = Date.now() - start;
       }
 
-      const message = getKnexErrorMessage(error);
+      const message = this.getErrorMessage(error);
 
       this.logger.error('Query "{queryName}" failed: {errorMessage}', {
         ...(span === undefined
@@ -530,6 +547,7 @@ export class KnexDatasource
     // Knex releases the connection of a streamed query on the 'close' event
     // (emitted after the `closed` flag is set): wait for it
     let closed: Promise<void> | undefined;
+    let closeStream: (() => Promise<void>) | undefined;
 
     try {
       this.transactionContext?.assertActive();
@@ -544,6 +562,15 @@ export class KnexDatasource
           resolve();
         });
       });
+      // a transaction ending with the stream still open (ie: the callback
+      // returned without consuming it) closes it before COMMIT / ROLLBACK
+      closeStream = async () => {
+        if (!stream.destroyed) {
+          stream.destroy();
+        }
+        await closed;
+      };
+      this.transactionContext?.streams.add(closeStream);
       const onAbort = () => {
         readable?.destroy(signal?.reason as Error);
       };
@@ -561,7 +588,7 @@ export class KnexDatasource
       span.timeMs = Date.now() - start;
       span.affectedRows = rowCount;
 
-      const message = getKnexErrorMessage(error);
+      const message = this.getErrorMessage(error);
 
       this.logger.error(
         'Streaming query "{queryName}" failed: {errorMessage}',
@@ -577,11 +604,9 @@ export class KnexDatasource
       });
     } finally {
       // leaving the loop early or failing: release the connection
-      if (readable !== undefined) {
-        if (!readable.destroyed) {
-          readable.destroy();
-        }
-        await closed;
+      if (closeStream !== undefined) {
+        this.transactionContext?.streams.delete(closeStream);
+        await closeStream();
       }
       if (!failed) {
         span.timeMs = Date.now() - start;
@@ -630,7 +655,7 @@ export class KnexDatasource
     >({
       options,
       defaultRetry: this.defaultOptions.transaction?.retry,
-      getErrorMessage: getKnexErrorMessage,
+      getErrorMessage: this.getErrorMessage,
       isConflictError: this.isTransactionConflict,
       log: { logger: this.logger, source: "knex" },
       begin: async (context) => {
@@ -654,7 +679,12 @@ export class KnexDatasource
             logParams: this.logParams,
             defaultOptions: this.defaultOptions,
           },
-          { ...context, signal: options?.signal, pending: new Set() }
+          {
+            ...context,
+            signal: options?.signal,
+            pending: new Set(),
+            streams: new Set(),
+          }
         );
         return { trx, tx, completed: observeCompletion(trx) };
       },
@@ -695,9 +725,35 @@ export class KnexDatasource
   /**
    * In a transaction, run the query on the transaction connection, even when
    * it was built with the parent Knex instance.
+   *
+   * Knex's `transacting()` changes the client of the query in place: an
+   * execution-local copy is bound, the caller's query stays usable on its
+   * parent connection (ie: once the transaction is completed).
    */
-  private readonly bind = <TQuery extends KnexQuery>(query: TQuery): TQuery =>
-    isTransaction(this.db) ? (query.transacting(this.db) as TQuery) : query;
+  private readonly bind = <TQuery extends KnexQuery>(query: TQuery): TQuery => {
+    if (!isTransaction(this.db)) {
+      return query;
+    }
+    // a query builder has `clone()`, a raw query doesn't: shallow copy
+    const local =
+      "clone" in query
+        ? query.clone()
+        : (Object.assign(
+            Object.create(Object.getPrototypeOf(query) as object | null),
+            query
+          ) as Knex.Raw);
+    return local.transacting(this.db) as TQuery;
+  };
+
+  /**
+   * The error message to log and report: without anything that could contain
+   * a bound value when `logParams` is false (the driver error stays the
+   * `cause` of the result).
+   */
+  protected readonly getErrorMessage = (error: unknown): string =>
+    this.logParams
+      ? getKnexErrorMessage(error)
+      : getSafeKnexErrorMessage(error);
 
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;
@@ -770,11 +826,18 @@ class KnexTransactionDatasourceImpl
   };
 
   /**
-   * Wait for the queries still running (ie: ignored after an abort).
+   * Close the streams still open and wait for the queries still running
+   * (ie: ignored after an abort).
    *
    * @internal
    */
   settlePending = async (): Promise<void> => {
+    const streams = this.transactionContext?.streams;
+    if (streams !== undefined) {
+      await Promise.allSettled(
+        [...streams].map(async (close) => await close())
+      );
+    }
     const pending = this.transactionContext?.pending;
     if (pending !== undefined) {
       await Promise.allSettled(pending);
@@ -807,13 +870,18 @@ class KnexTransactionDatasourceImpl
       context,
       name,
       options,
-      getErrorMessage: getKnexErrorMessage,
+      getErrorMessage: this.getErrorMessage,
       begin: async (spContext) => {
         // a nested Knex transaction is a savepoint
         const sp = await parent.transaction();
         const tx = new KnexTransactionDatasourceImpl(
           { ...this.#params, connection: sp },
-          { ...spContext, signal: context.signal, pending: context.pending }
+          {
+            ...spContext,
+            signal: context.signal,
+            pending: context.pending,
+            streams: new Set(),
+          }
         );
         return { sp, tx, completed: observeCompletion(sp) };
       },
