@@ -1,5 +1,13 @@
 # @flowblade/sqlduck
 
+## 0.50.1
+
+### Patch Changes
+
+- [#1545](https://github.com/belgattitude/flowblade/pull/1545) [`b1f9ac4`](https://github.com/belgattitude/flowblade/commit/b1f9ac4325b3e8cdc6e7b9b6c3ed3421b3dc395a) Thanks [@belgattitude](https://github.com/belgattitude)! - Update to logtape to "@logtape/logtape": "^2.4.3"
+- Updated dependencies [[`b1f9ac4`](https://github.com/belgattitude/flowblade/commit/b1f9ac4325b3e8cdc6e7b9b6c3ed3421b3dc395a)]:
+  - @flowblade/source-duckdb@0.36.1
+
 ## 0.50.0
 
 ### Minor Changes
