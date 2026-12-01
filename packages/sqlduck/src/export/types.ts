@@ -3,6 +3,7 @@ import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import type { LoadStrategy } from "../loader/types.ts";
 
 /**
  * CSV export options.
@@ -154,6 +155,18 @@ export type ExportKyselySource = {
     database?: string;
     /** Must already exist */
     schema?: string;
+    /**
+     * How the rows of the Kysely query are written into the temporary table.
+     * Any `LoadStrategy` can be given. The query is streamed with the
+     * strategy's `chunkSize`.
+     * @default ChunkAppenderStrategy
+     *
+     * @example
+     * ```typescript
+     * materialization: { strategy: new NativeChunkAppenderStrategy() }
+     * ```
+     */
+    strategy?: LoadStrategy;
   };
 };
 

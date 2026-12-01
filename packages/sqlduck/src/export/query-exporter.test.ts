@@ -13,6 +13,7 @@ import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
 import { QueryExporter } from "./query-exporter.ts";
 
 const it = createDuckTest({ threads: 1 }).extend<{ directory: string }>({
@@ -282,6 +283,27 @@ describe("QueryExporter", () => {
       );
       return Number(reader.getRowObjectsJS()[0]?.count);
     };
+
+    it("exports a kysely query with the given load strategy", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const strategy = new NativeChunkAppenderStrategy({ chunkSize: 512 });
+      const open = vi.spyOn(strategy, "open");
+      const exported = await exporter.toFile({
+        source: createSource(users),
+        materialization: { strategy },
+        format: { type: "csv", header: true },
+        file: path.join(directory, "users.csv"),
+      });
+
+      expect(exported.rowCount).toBe(2);
+      expect(open).toHaveBeenCalledOnce();
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
 
     it("exports a kysely query to a file and drops its temporary table", async ({
       conn,

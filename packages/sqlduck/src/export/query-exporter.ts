@@ -488,6 +488,7 @@ export class QueryExporter {
         table: source,
         materializedTable,
         signal,
+        strategy: materialization?.strategy,
       });
       this.#logger.debug(
         "Materialized kysely source into table '{table}' ({rowCount} rows) in {timeMs}ms",

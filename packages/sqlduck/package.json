@@ -61,6 +61,11 @@
       "types": "./dist/integrations/kysely/index.d.mts",
       "default": "./dist/integrations/kysely/index.mjs"
     },
+    "./cross-database": {
+      "flowblade-monorepo-source": "./src/cross-database/index.ts",
+      "types": "./dist/cross-database/index.d.mts",
+      "default": "./dist/cross-database/index.mjs"
+    },
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -138,6 +143,7 @@
     "tarn": "3.1.2",
     "tedious": "20.4.3",
     "testcontainers": "12.2.2",
+    "tslib": "2.9.1",
     "tsx": "4.23.15",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
