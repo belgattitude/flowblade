@@ -85,4 +85,4 @@ jobs:
 
       - name: 🧪 Integration tests
         if: matrix.runtime == env.PRIMARY_RUNTIME
-        run: pnpm turbo run test-e2e --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"
+        run: pnpm turbo run test-e2e --concurrency 1 --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"

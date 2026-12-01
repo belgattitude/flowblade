@@ -334,6 +334,7 @@ const runAttempt = async <TTx, TData>(
   const spans: QMetaSpan[] = [];
   let timeMs = 0;
   let queryError: { error: unknown } | undefined;
+  const getQueryError = (): unknown => queryError?.error;
   let ended = false;
   const pendingQueries = new Set<Promise<unknown>>();
 
@@ -381,6 +382,10 @@ const runAttempt = async <TTx, TData>(
    * A "TRANSACTION_CONFLICT" failure when the error (or a cause) is a
    * conflict, with the message of the conflict error.
    */
+  const isConflict = (error: unknown): boolean =>
+    isConflictError !== undefined &&
+    findInCauses(error, isConflictError) !== undefined;
+
   const conflict = (
     status: QMetaTransactionSpan["status"],
     error: unknown
@@ -429,7 +434,14 @@ const runAttempt = async <TTx, TData>(
         spans.push(span);
       },
       onQueryFailed: (error) => {
-        queryError ??= { error };
+        // a conflict (to retry) wins over an earlier failure: ie: a query
+        // aborted before the driver reported the deadlock
+        if (
+          queryError === undefined ||
+          (!isConflict(queryError.error) && isConflict(error))
+        ) {
+          queryError = { error };
+        }
       },
       assertActive: () => {
         if (ended) {
@@ -545,8 +557,10 @@ const runAttempt = async <TTx, TData>(
       (isConflictError !== undefined &&
         findInCauses(queryError.error, isConflictError) !== undefined))
   ) {
-    const { error } = queryError;
-    const rollbackFailure = await rollbackOrFail(error);
+    const rollbackFailure = await rollbackOrFail(queryError.error);
+    // the rollback waits for the queries still running: one of them may have
+    // reported a conflict meanwhile
+    const error = getQueryError() ?? queryError.error;
     const message = `A query failed in the transaction, it can't be committed: ${getErrorMessage(error)}`;
     return (
       // the database rolls back on conflict, the rollback might then fail
@@ -763,6 +777,7 @@ export const runSavepoint = async <TSp, TData>(
   const spans: QMetaSpan[] = [];
   let timeMs = 0;
   let queryError: { error: unknown } | undefined;
+  const getQueryError = (): unknown => queryError?.error;
   let ended = false;
   const pendingQueries = new Set<Promise<unknown>>();
 
@@ -830,7 +845,13 @@ export const runSavepoint = async <TSp, TData>(
           parent.addSpan(span);
         },
         onQueryFailed: (error) => {
-          queryError ??= { error };
+          // a conflict (to retry) wins over an earlier failure
+          if (
+            queryError === undefined ||
+            (!parent.isConflict(queryError.error) && parent.isConflict(error))
+          ) {
+            queryError = { error };
+          }
           // a conflict fails the whole transaction (to be retried)
           if (parent.isConflict(error)) {
             parent.onQueryFailed(error);
@@ -922,11 +943,13 @@ export const runSavepoint = async <TSp, TData>(
     queryError !== undefined &&
     (parent.onFailedQuery !== "commit" || parent.isConflict(queryError.error))
   ) {
-    const { error } = queryError;
-    const rollbackFailure = await rollbackOrFail(error);
+    const rollbackFailure = await rollbackOrFail(queryError.error);
     if (rollbackFailure !== undefined) {
       return rollbackFailure;
     }
+    // the rollback waits for the queries still running: one of them may have
+    // reported a conflict meanwhile
+    const error = getQueryError() ?? queryError.error;
     const conflictFailure = conflict(error);
     if (conflictFailure !== undefined) {
       return conflictFailure;

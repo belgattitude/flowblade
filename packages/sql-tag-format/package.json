@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/sql-tag-format",
-  "version": "1.4.1",
+  "version": "1.4.2",
   "description": "Formatter utilities for @flowblade/sql-tag",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",
@@ -57,20 +57,20 @@
   },
   "dependencies": {
     "@flowblade/sql-tag": "workspace:^",
-    "sql-formatter": "^15.9.0"
+    "sql-formatter": "^15.10.0"
   },
   "devDependencies": {
     "@flowblade/dx": "workspace:*",
-    "@types/node": "26.6.6",
+    "@types/node": "26.6.11",
     "execa": "10.2.1",
-    "npm-run-all2": "9.0.4",
+    "npm-run-all2": "9.1.0",
     "rimraf": "6.1.4",
-    "tinybench": "6.2.3",
+    "tinybench": "6.2.5",
     "tsx": "4.23.15",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
     "typescript": "7.1.0-beta",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=22.18.0"

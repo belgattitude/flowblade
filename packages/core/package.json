@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/core",
-  "version": "0.10.0",
+  "version": "0.10.2",
   "description": "Core contracts, interfaces and utilities",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",
@@ -78,18 +78,18 @@
     "@faker-js/faker": "10.6.0",
     "@flowblade/dx": "workspace:*",
     "@flowblade/sql-tag": "workspace:^",
-    "@types/node": "26.6.6",
-    "eslint-plugin-sonarjs": "^4.2.2",
+    "@types/node": "26.6.11",
+    "eslint-plugin-sonarjs": "^4.2.3",
     "execa": "10.2.1",
-    "npm-run-all2": "9.0.4",
+    "npm-run-all2": "9.1.0",
     "rimraf": "6.1.4",
-    "tinybench": "6.2.3",
+    "tinybench": "6.2.5",
     "tsx": "4.23.15",
-    "type-fest": "5.10.0",
+    "type-fest": "6.0.3",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
     "typescript": "7.1.0-beta",
-    "vitest": "5.1.0"
+    "vitest": "5.1.2"
   },
   "engines": {
     "node": ">=22.18.0"

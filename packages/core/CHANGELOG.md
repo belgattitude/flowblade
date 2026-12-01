@@ -1,5 +1,17 @@
 # @flowblade/core
 
+## 0.10.2
+
+### Patch Changes
+
+- [#1543](https://github.com/belgattitude/flowblade/pull/1543) [`1d35b9b`](https://github.com/belgattitude/flowblade/commit/1d35b9b288bb6f34ba6662f9578f21886a51e5bb) Thanks [@belgattitude](https://github.com/belgattitude)! - No code change: re-release through the CI workflow with npm trusted publishing.
+
+## 0.10.1
+
+### Patch Changes
+
+- `runTransaction()` / `runSavepoint()`: a conflict (ie: deadlock) reported with `onQueryFailed` now wins over an earlier failure, including one reported while the `rollback` hook waits for the queries still running, so it is retried even when the query was aborted before the driver reported it.
+
 ## 0.10.0
 
 ### Minor Changes

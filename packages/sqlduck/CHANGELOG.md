@@ -1,5 +1,43 @@
 # @flowblade/sqlduck
 
+## 0.50.1
+
+### Patch Changes
+
+- [#1545](https://github.com/belgattitude/flowblade/pull/1545) [`b1f9ac4`](https://github.com/belgattitude/flowblade/commit/b1f9ac4325b3e8cdc6e7b9b6c3ed3421b3dc395a) Thanks [@belgattitude](https://github.com/belgattitude)! - Update to logtape to "@logtape/logtape": "^2.4.3"
+- Updated dependencies [[`b1f9ac4`](https://github.com/belgattitude/flowblade/commit/b1f9ac4325b3e8cdc6e7b9b6c3ed3421b3dc395a)]:
+  - @flowblade/source-duckdb@0.36.1
+
+## 0.50.0
+
+### Minor Changes
+
+- [#1540](https://github.com/belgattitude/flowblade/pull/1540) [`bbf2831`](https://github.com/belgattitude/flowblade/commit/bbf2831d88093b8690d44f4ac3afe313e6a34993) Thanks [@belgattitude](https://github.com/belgattitude)! - Add an experimental `NativeChunkAppenderStrategy` (from `@flowblade/sqlduck/loader`): same as `ChunkAppenderStrategy`, but data chunks are written directly in the native DuckDB vectors (typed arrays and bulk copies) instead of node-api per item vectors, up to ~18% faster on a 1M rows load of simple columns (~4% on a wide schema with lists, enums and decimals). Columns of a type not handled (ie: HUGEINT, BIGNUM, DECIMAL widths other than 10-18), or every column when the bindings used by `@duckdb/node-api` can't be loaded, are written by node-api. An invalid value is reported with the name of its column (ie: `Column 'age' - number out of int32 range`). It relies on `@duckdb/node-bindings` internals, so it stays opt-in.
+
+- [#1540](https://github.com/belgattitude/flowblade/pull/1540) [`bbf2831`](https://github.com/belgattitude/flowblade/commit/bbf2831d88093b8690d44f4ac3afe313e6a34993) Thanks [@belgattitude](https://github.com/belgattitude)! - **Breaking**: remove `SqlDuck` and its deprecated `toTable` method (its only method), along with the `SqlDuckParams`, `ToTableParams`, `OnChunkAppendedCb` and `OnChunkAppendedStats` types. Use `DuckTableLoader` from `@flowblade/sqlduck/loader`, see the migration table in `UPGRADE.md`.
+
+### Patch Changes
+
+- [#1540](https://github.com/belgattitude/flowblade/pull/1540) [`bbf2831`](https://github.com/belgattitude/flowblade/commit/bbf2831d88093b8690d44f4ac3afe313e6a34993) Thanks [@belgattitude](https://github.com/belgattitude)! - `PreparedInsertStrategy` is ~6x faster on simple columns (~2.6x on a 42 columns schema): chunks are now inserted with a single prepared `INSERT ... SELECT unnest(?)` statement binding one list per column, instead of a multi-row `INSERT ... VALUES` statement. The default `chunkSize` goes from 256 to 2048 (pass `chunkSize: 256` to keep the previous granularity of the rows kept when a statement fails). The behavior on primary key conflicts is unchanged.
+
+## 0.49.0
+
+### Minor Changes
+
+- [#1538](https://github.com/belgattitude/flowblade/pull/1538) [`b423e18`](https://github.com/belgattitude/flowblade/commit/b423e18c10103fe38322813f184214adf7bc3c52) Thanks [@belgattitude](https://github.com/belgattitude)! - Support DuckDB 2.0.1 (`@duckdb/node-api` `2.0.1-r.1`).
+  
+  `@flowblade/sqlduck`:
+  
+  - The generated `DuckSessionSettings` and `DuckGlobalSettings` types now match DuckDB 2.0.1.
+    - Added: `http_retry_quota_throttled`, `http_retry_throttled_wait_ms`, `logging_sink`, `parquet_can_have_nan` and `parquet_use_page_index`.
+    - Removed: `delim_join_as_cte`, `error_on_division_by_zero`, `experimental_metadata_reuse`, `force_column_metadata_reuse`, `legacy_disable_null_type`, `logging_storage`, `regex_match_operator_semantics` and `table_function_identifier_conversion`.
+  - Every setting with a machine-independent default now documents it with a JSDoc `@default` tag.
+
+### Patch Changes
+
+- Updated dependencies [[`b423e18`](https://github.com/belgattitude/flowblade/commit/b423e18c10103fe38322813f184214adf7bc3c52)]:
+  - @flowblade/source-duckdb@0.36.0
+
 ## 0.48.0
 
 ### Minor Changes
