@@ -1,13 +1,14 @@
 import { existsSync } from "node:fs";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { QErrors } from "@flowblade/core";
 import type { KyselyDatasource } from "@flowblade/source-kysely";
 import { sql } from "@flowblade/sql-tag";
 import isInCi from "is-in-ci";
-import { beforeAll, describe, expect, inject, it } from "vitest";
+import { beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as z from "zod";
 
 import { openDuckdbTestMemoryDb } from "#tests/utils/create-duckdb-test-memory-db.ts";
@@ -141,6 +142,88 @@ describe("MSSQL CrossDatabase e2e tests", () => {
     expect(result.error?.code).toBe("ABORTED");
     await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
     await cross.close();
+  });
+
+  describe("exports", () => {
+    const joined = ({
+      ref,
+    }: {
+      ref: {
+        names: ReturnType<typeof sql.raw>;
+        decimals: ReturnType<typeof sql.raw>;
+      };
+    }) => sql`
+      SELECT a.id, a.name, b.decimal_18_3
+      FROM ${ref.names} a JOIN ${ref.decimals} b ON a.id = b.id
+      ORDER BY a.id`;
+
+    it("exports the join to a file and drops the tables", async () => {
+      const cross = new CrossDatabase({ duckdb: duckConn });
+      const out = path.join(directory, "joined.parquet");
+
+      const exported = await cross.toFile({
+        sources: createSources(),
+        sql: joined,
+        format: { type: "parquet" },
+        file: out,
+      });
+
+      expect(exported.rowCount).toBe(testDataCount);
+      expect(existsSync(out)).toBe(true);
+      // the file is readable and has every row
+      const reader = await duckConn.runAndReadAll(
+        `SELECT count(*) AS count FROM read_parquet('${out}')`
+      );
+      expect(Number(reader.getRowObjectsJS()[0]?.count)).toBe(testDataCount);
+      await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+    });
+
+    it("exports the join to a response and drops the tables", async () => {
+      const cross = new CrossDatabase({ duckdb: duckConn });
+      const responseDir = await mkdtemp(path.join(directory, "response-"));
+
+      const response = await cross.toResponse({
+        sources: createSources(),
+        sql: joined,
+        format: { type: "csv", header: true },
+        filename: "joined.csv",
+        directory: responseDir,
+      });
+
+      // dropped as soon as the export is done, before the body is read
+      await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+      const body = await response.text();
+      const lines = body.trim().split("\n");
+      expect(lines[0]).toBe("id,name,decimal_18_3");
+      expect(lines).toHaveLength(testDataCount + 1);
+      // the temporary file is removed once the body is read
+      await vi.waitFor(async () => {
+        await expect(readdir(responseDir)).resolves.toStrictEqual([]);
+      });
+    });
+
+    it("writes no file and drops the tables when aborted", async () => {
+      const cross = new CrossDatabase({
+        duckdb: duckConn,
+        storage: { file: path.join(directory, "export-aborted.duckdb") },
+      });
+      const out = path.join(directory, "aborted.csv");
+
+      const error = await cross
+        .toFile({
+          sources: createSources(),
+          sql: joined,
+          format: { type: "csv" },
+          file: out,
+          signal: AbortSignal.abort(new Error("client left")),
+        })
+        .catch((error_: unknown) => error_);
+
+      expect(error).toBeInstanceOf(QErrors.Aborted);
+      expect(existsSync(out)).toBe(false);
+      await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+      await cross.close();
+    });
   });
 
   describe("file storage", () => {
