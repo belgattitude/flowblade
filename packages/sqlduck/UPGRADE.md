@@ -2,6 +2,22 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 0.51.0
+
+### Kysely materialization uses the default `ChunkAppenderStrategy`
+
+`withMaterializedKyselyQuery` and the Kysely sources of `QueryExporter` used a `ChunkAppenderStrategy` of 1024 rows per chunk (flushed every 102,400 rows). They now use `new ChunkAppenderStrategy()`: 2048 rows per chunk, flushed every 204,800 rows, and accept a `strategy` option (`withMaterializedKyselyQuery({ strategy })`, `materialization: { strategy }` for the exporter).
+
+**Migrate**: nothing to do, unless you rely on the chunk size of the Kysely stream. To keep the previous behavior:
+
+```typescript
+new ChunkAppenderStrategy({ chunkSize: 1024, flushEveryRows: 102_400 });
+```
+
+### `withMaterializedKyselyQuery` is deprecated
+
+Use `CrossDatabase` from `@flowblade/sqlduck/cross-database`, see the [cross-database guide](./docs/cross-database.md#migrating-from-withmaterializedkyselyquery). The function keeps working.
+
 ## 0.50.0
 
 ### `SqlDuck` and `toTable` are removed

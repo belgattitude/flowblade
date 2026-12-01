@@ -11,6 +11,7 @@ export default defineConfig({
     "./src/validation/zod/index.ts",
     "./src/validation/valibot/index.ts",
     "./src/integrations/kysely/index.ts",
+    "./src/cross-database/index.ts",
   ],
   platform: "node",
 });

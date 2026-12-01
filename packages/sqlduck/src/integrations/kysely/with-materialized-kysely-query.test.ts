@@ -8,6 +8,7 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
+import { NativeChunkAppenderStrategy } from "../../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
 import { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import { withMaterializedKyselyQuery } from "./with-materialized-kysely-query.ts";
 
@@ -79,6 +80,28 @@ describe("withMaterializedKyselyQuery", () => {
     expect(meta.getLatestSpan()?.type).toBe("sql");
 
     expect(data).toStrictEqual([]);
+  });
+
+  it("should materialize with the native chunk appender", async ({
+    conn: duckConn,
+  }) => {
+    const table = new KyselyQueryWithZodSchema({
+      query: db.selectFrom("user").select(["id", "name"]),
+      schema: z.strictObject({ id: z.int32(), name: z.string() }),
+    });
+
+    const result = await withMaterializedKyselyQuery({
+      duckConn,
+      table,
+      strategy: new NativeChunkAppenderStrategy(),
+      query: async ({ dsDuck, table }) =>
+        await dsDuck.query(
+          sql<{ id: number }>`SELECT id FROM ${sql.raw(table.getFullName())}`
+        ),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.meta.getSpansByType("materialization")).toHaveLength(1);
   });
 
   describe("materialized table cleanup", () => {
@@ -244,7 +267,7 @@ describe("withMaterializedKyselyQuery", () => {
         },
       });
       expect(result.isError()).toBe(false);
-      expect(streamOptions).toStrictEqual({ chunkSize: 1024, signal });
+      expect(streamOptions).toStrictEqual({ chunkSize: 2048, signal });
       expect(querySignal).toBe(signal);
     });
   });
