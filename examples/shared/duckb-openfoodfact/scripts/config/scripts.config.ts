@@ -20,7 +20,8 @@ export const scriptsConfig = {
         new URL("../sql/openfoodfact-macros.sql", import.meta.url)
       ),
       sql: fileURLToPath(new URL("../sql/food-ean13.sql", import.meta.url)),
-      local: `${dataPath}/food_ean13.parquet`,
+      local: `${dataPath}/food-europe-with-image.parquet`,
+      markdown: fileURLToPath(new URL("../../FOOD_EAN13.md", import.meta.url)),
     },
   },
 } as const;

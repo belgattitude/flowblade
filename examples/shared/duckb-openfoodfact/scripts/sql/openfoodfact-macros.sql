@@ -1,5 +1,5 @@
 -- Open Food Facts helper macros (DuckDB 2.x)
--- Loaded before food-ean13.sql by scripts/generate-openfoodfact-ean13.ts.
+-- Loaded before food-ean13.sql by scripts/generate-food-europe-with-image.ts.
 -- In the DuckDB UI or CLI, run this file once per session before the query.
 
 
@@ -19,6 +19,24 @@ CREATE OR REPLACE MACRO code_type(c) AS
         WHEN regexp_matches(c, '^97[7-9]')     THEN 'publication'  -- ISSN / ISBN
         WHEN c[1] = '0'                        THEN 'UPC-A'        -- US/Canada, padded to 13
         ELSE 'EAN-13'
+    END;
+
+-- Open Food Facts image id of a kind ('front', 'packaging', ...) from the `images` column.
+-- Prefers the image in the product language l, falls back to any language. NULL if none.
+-- The id is the raw upload id (no revision needed), see off_image_url().
+CREATE OR REPLACE MACRO image_id(imgs, kind, l) AS
+    coalesce(
+        list_filter(imgs, lambda x: x.key = kind || '_' || l)[1].imgid,
+        list_filter(imgs, lambda x: starts_with(x.key, kind || '_'))[1].imgid);
+
+-- Image url from the barcode and image id: off_image_url('0000101019680', 1, '400')
+--   code '0000101019680' -> path 000/010/101/9680
+--   size: '100' | '400' | 'full' (raw uploads have no 200)
+CREATE OR REPLACE MACRO off_image_url(c, id, size) AS
+    CASE WHEN id IS NULL THEN NULL
+         ELSE 'https://images.openfoodfacts.org/images/products/'
+              || regexp_replace(lpad(c, 13, '0'), '^(.{3})(.{3})(.{3})(.*)$', '\1/\2/\3/\4')
+              || '/' || id || CASE WHEN size = 'full' THEN '' ELSE '.' || size END || '.jpg'
     END;
 
 -- Unit spelling (lowercase, no spaces/dots) -> canonical unit, base unit and factor to the base unit
@@ -94,10 +112,6 @@ CREATE OR REPLACE MACRO name_in(names, l) AS
 CREATE OR REPLACE MACRO is_placeholder(s) AS
     regexp_full_match(lower(trim(s)),
         '(unknown|inconnue?|sans marque|no brand|none|n/?a|null|nan|undefined|test.*|generic|aucune?|-+|\.+|x+|\?+)');
-
--- Category tags that mark non-food products
-CREATE OR REPLACE MACRO non_food_re() AS
-    '^[a-z]{2}:(non-food-products|open-beauty-facts|open-pet-food-facts|open-products-facts|beauty|make-up|lipmake-up|hygiene|health-beauty|household-supplies|cosmetics|.*cleaning-products|.*paints-and-varnishes|tissue-paper.*|.*floor-coverings)$';
 
 -- Country tag -> lookup key: 'en:Türkiye' -> 'turkiye', 'en:Royaume - Uni' -> 'royaume-uni'
 CREATE OR REPLACE MACRO country_key(t) AS
