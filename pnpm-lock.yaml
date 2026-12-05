@@ -203,8 +203,8 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.1.7
   seroval@<=1.6.2: 1.7.7
   zod@<4.6.6: 4.6.7
-  '@astrojs/node@<=11.1.11': 11.1.12
-  astro@>=5.14.3 <=7.4.6: 7.4.7
+  '@astrojs/node@<=11.1.11': 11.1.15
+  astro@>=5.14.3 <=7.4.6: 7.4.14
   effect@<=3.22.0: 3.22.1
 
 importers:
@@ -258,7 +258,7 @@ importers:
     dependencies:
       '@astrojs/vercel':
         specifier: 11.0.22
-        version: 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
+        version: 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.14)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
       blume:
         specifier: 2.2.7
         version: 2.2.7(@azure/identity@4.14.1)(@shikijs/themes@4.6.0)(@types/d3-selection@3.0.13)(@types/react-dom@19.3.0)(@types/react@19.3.3)(@types/ws@8.18.2)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(csstype@3.2.4)(esbuild@0.28.2)(next@16.4.6)(prettier@3.10.1)(supports-color@7.2.0)(tsx@4.23.15)(vite@8.4.0)(ws@8.23.1)(yaml@2.9.1)
@@ -1926,11 +1926,8 @@ packages:
   '@astrojs/compiler@4.0.0':
     resolution: {integrity: sha512-9uVhC3qVx1GPiSX1twDcFOEQr/s2JhlRPqCA/j8yif1zQhv4ayeVrx+hNHu8r4Dh/HBnJxn7p7765wZgk7KU+A==}
 
-  '@astrojs/internal-helpers@0.13.1':
-    resolution: {integrity: sha512-OGqEY2/9EGj0i01csgycVmWOUx+ngAZ96mMA5Xsc8rC7ku+cvOkyNudp3QuGSj2JYEyK1nkxbcMUd60aWqol0A==}
-
-  '@astrojs/internal-helpers@0.13.2':
-    resolution: {integrity: sha512-ELDb0CFLbVTBrz9ThTusGDR3QejFrnRdhpiUooLKSANLHccd6xzUM8cszQqtwHVNVtMAf3/MbnEIyIcbjc9D8g==}
+  '@astrojs/internal-helpers@0.13.3':
+    resolution: {integrity: sha512-LsTYy1dTFWAY50hYGKQdoyN/etpP7HaGqINHLYwQfcHdE5gLZ6eO6O8Zncu/bEuwJ3OwmieaTp9eaTBtH79rIQ==}
 
   '@astrojs/language-server@2.17.3':
     resolution: {integrity: sha512-6TgMjm5HaP5sbNaFfzRDYSmypfIENF/h3FSkH37FDCGbZgROvRfhLcsCfd08sXOky3UK4EvGFrTPRNYiTGpYig==}
@@ -1953,9 +1950,6 @@ packages:
   '@astrojs/markdown-satteri@0.4.10':
     resolution: {integrity: sha512-PJjcoxs+SSVUcqdrqYs4kx0G0iyFSNJzhTCBis6r9wxQi8AKBRYcHUD721EHMq9p9sv5Sa5W8Ktdp/AWkh8wPg==}
 
-  '@astrojs/markdown-satteri@0.4.7':
-    resolution: {integrity: sha512-lYPHx2b5Bol3k/qZJ6MWbvmDXbfixJxLRouBq6aQ5Mfv6PAl2RhC1XxWkt91Ldhk+6tt1euhyqQi/PytJmoPGQ==}
-
   '@astrojs/mdx@8.1.6':
     resolution: {integrity: sha512-8KV9yOqc8scHwbd6Dpfjnjg7X+KN7ziC95Yq+I18SdQJDK6e3H0EeanCz1mBkNHfwrmiFt7/ZqmB5tLyO4toLA==}
     engines: {node: '>=22.23.4'}
@@ -1965,7 +1959,7 @@ packages:
       '@types/astro': '*'
       '@types/astrojs__markdown-remark': '*'
       '@types/astrojs__markdown-satteri': '*'
-      astro: 7.4.7
+      astro: 7.4.14
     peerDependenciesMeta:
       '@astrojs/markdown-remark':
         optional: true
@@ -1976,11 +1970,11 @@ packages:
       '@types/astrojs__markdown-satteri':
         optional: true
 
-  '@astrojs/node@11.1.12':
-    resolution: {integrity: sha512-d51mh242PwgwL4XZpET1wSshl5zKzGGkw7qF2WzRgtAJuNI9NYheSIkH1w1+4vMI3GNmowmrODV/Kh9IxLqFWA==}
+  '@astrojs/node@11.1.15':
+    resolution: {integrity: sha512-Ri00BqTROfOpCX9/iRBV+5FFgEXSAhqLVBJtXzB4heqYWtMStiBSycSRufpe2jWhujzTdlhauTftxOqz9qUB5Q==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: 7.4.14
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -2013,8 +2007,8 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@astrojs/runtime@0.1.2':
-    resolution: {integrity: sha512-oj5HPPDEWbKSpAEZyi7Y8S7hpiGzgX4DtuzPe/OTzEmdfXgccuoifQXLWYDpRCxT0hbQAePtJ4QOdKXd6r0rWw==}
+  '@astrojs/runtime@0.1.3':
+    resolution: {integrity: sha512-Kkql60/8ZE2JskBMr6kO7Gaeu7fmWP5U08kuhZYVDWGo9h/i8llyAKOCTUTPBiuaukvjIqUIVp1s/iXbd+/wBQ==}
 
   '@astrojs/telemetry@3.4.2':
     resolution: {integrity: sha512-vRD4UJEV9UrCOVqP1gA3m7mSdzZLkzhyFA4TTb0ux7dad5kpG58X09TbB7RW8BoSerQAwxRniKW71zLgZm3uhg==}
@@ -2024,9 +2018,18 @@ packages:
     resolution: {integrity: sha512-r3o/4Rt3036scLa9+9WBJtbbf7VzIE6BC99417lwG0TxrQMYErLQEm/UwqoJNKHQpDyxrqHR2Xd2pKR9iMWOLw==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: 7.4.14
     peerDependenciesMeta:
       '@types/astro':
+        optional: true
+
+  '@astrojs/vite-plugin-astro@0.1.4':
+    resolution: {integrity: sha512-8o5QFfIS70JBOg8tqztcOgfJC1t2M2t0I8y5XpbjRJd68Dy3FmJGhEni8NbrOJYH6lFsovpCvTKceSEcgWbvdg==}
+    peerDependencies:
+      '@types/vite': '*'
+      vite: ^8.3.3
+    peerDependenciesMeta:
+      '@types/vite':
         optional: true
 
   '@astrojs/yaml2ts@0.2.4':
@@ -6090,7 +6093,7 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: 7.4.14
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -8334,8 +8337,8 @@ packages:
   ast-v8-to-istanbul@1.0.8:
     resolution: {integrity: sha512-6xoTin/vXhIPdUvNcxFlBlKtG4HQn4qjQ8NWKVGKH0d68YEJNky1E9zeYFq54J9iykvVAlhwWpFyLjXIByBNcg==}
 
-  astro@7.4.7:
-    resolution: {integrity: sha512-C31/vmS14R8SVC5xOTooq9NqzaSaRiUN0nludPX/M+vabVMdzm/8m9S0o1Wp7Le6mQtNxKJHIT0vZSuiLgkjkA==}
+  astro@7.4.14:
+    resolution: {integrity: sha512-unUdqPGEpQT5N/fVa8AdbRqU0iwva0T7ssq7RAVuG3CpP63ZvP4h0j8rGCU3ttFhHBtzEsyP955BKR4MLnCIHg==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -13103,9 +13106,6 @@ packages:
     resolution: {integrity: sha512-GTDu7mtG9AcVERGkIfP6YcDhLbzoF80tjoT232keEwXWyOQAgMkDWFDk/ap59DUDJ/PygQYtTKiImMOC1wMAvw==}
     engines: {node: '>= 18'}
 
-  server-destroy@1.0.1:
-    resolution: {integrity: sha512-hKId+761kXsIL9fzjrXcF+/WmfK5mVY+8URGJW8U6XuQimN+yol45RZ+SOOKUu6ZrOSDzHpJ4REKnS8I4I2GLQ==}
-
   server-only@0.0.1:
     resolution: {integrity: sha512-D/XCHkwamgjuXHhpMMPjnCW90ajJJ66WCm4ruSnA3s1UfW6XzB3zzAEUrf8CKPHSr5A27rTzkDgWNVzh2/QYtQ==}
 
@@ -14915,18 +14915,7 @@ snapshots:
 
   '@astrojs/compiler@4.0.0': {}
 
-  '@astrojs/internal-helpers@0.13.1':
-    dependencies:
-      '@types/hast': 3.0.5
-      '@types/mdast': 4.0.4
-      picomatch: 4.0.7
-      retext-smartypants: 6.2.0
-      shiki: 4.6.0
-      smol-toml: 1.9.1
-      unified: 11.0.5
-      yaml: 2.9.1
-
-  '@astrojs/internal-helpers@0.13.2':
+  '@astrojs/internal-helpers@0.13.3':
     dependencies:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
@@ -14969,7 +14958,7 @@ snapshots:
 
   '@astrojs/markdown-satteri@0.4.10':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
+      '@astrojs/internal-helpers': 0.13.3
       '@astrojs/prism': 4.1.2
       github-slugger: 2.0.0
       satteri: 0.11.7
@@ -14977,32 +14966,21 @@ snapshots:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/markdown-satteri@0.4.7':
+  '@astrojs/mdx@8.1.6(astro@7.4.14)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.1
-      '@astrojs/prism': 4.1.2
-      github-slugger: 2.0.0
-      satteri: 0.11.7
-    transitivePeerDependencies:
-      - '@types/emnapi__core'
-      - '@types/emnapi__runtime'
-
-  '@astrojs/mdx@8.1.6(astro@7.4.7)':
-    dependencies:
-      '@astrojs/internal-helpers': 0.13.2
+      '@astrojs/internal-helpers': 0.13.3
       '@astrojs/markdown-satteri': 0.4.10
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.4.14(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       es-module-lexer: 3.0.5
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/node@11.1.12(astro@7.4.7)(supports-color@7.2.0)':
+  '@astrojs/node@11.1.15(astro@7.4.14)(supports-color@7.2.0)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      '@astrojs/internal-helpers': 0.13.3
+      astro: 7.4.14(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       send: 1.2.1(supports-color@7.2.0)
-      server-destroy: 1.0.1
     transitivePeerDependencies:
       - supports-color
 
@@ -15012,8 +14990,8 @@ snapshots:
 
   '@astrojs/react-renderer@0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
-      '@astrojs/runtime': 0.1.2
+      '@astrojs/internal-helpers': 0.13.3
+      '@astrojs/runtime': 0.1.3
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
       '@vitejs/plugin-react': 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.0)
@@ -15032,7 +15010,7 @@ snapshots:
 
   '@astrojs/react@7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
+      '@astrojs/internal-helpers': 0.13.3
       '@astrojs/react-renderer': 0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
@@ -15049,7 +15027,7 @@ snapshots:
       - babel-plugin-react-compiler
       - vite
 
-  '@astrojs/runtime@0.1.2':
+  '@astrojs/runtime@0.1.3':
     dependencies:
       '@oslojs/encoding': 1.1.0
       clsx: 2.1.1
@@ -15061,14 +15039,14 @@ snapshots:
       is-docker: 4.0.0
       package-manager-detector: 1.9.0
 
-  '@astrojs/vercel@11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)':
+  '@astrojs/vercel@11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.14)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
+      '@astrojs/internal-helpers': 0.13.3
       '@vercel/analytics': 2.0.1(@types/react@19.3.3)(next@16.4.6)(react@19.3.1)
       '@vercel/functions': 3.12.0(@types/ws@8.18.2)(ws@8.23.1)
       '@vercel/nft': 1.11.16(supports-color@7.2.0)
       '@vercel/routing-utils': 6.6.1
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.4.14(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -15101,6 +15079,22 @@ snapshots:
       - vue
       - vue-router
       - ws
+
+  '@astrojs/vite-plugin-astro@0.1.4(vite@8.4.0)':
+    dependencies:
+      '@astrojs/compiler-rs': 0.5.3
+      '@astrojs/internal-helpers': 0.13.3
+      '@astrojs/runtime': 0.1.3
+      common-ancestor-path: 2.0.0
+      devalue: 6.0.4
+      magic-string: 1.4.5
+      rolldown: 1.3.4
+      smol-toml: 1.9.1
+      vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@types/emnapi__core'
+      - '@types/emnapi__runtime'
 
   '@astrojs/yaml2ts@0.2.4':
     dependencies:
@@ -18299,10 +18293,10 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@scalar/astro@0.4.43(astro@7.4.7)':
+  '@scalar/astro@0.4.43(astro@7.4.14)':
     dependencies:
       '@scalar/client-side-rendering': 0.4.25
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.4.14(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
   '@scalar/client-side-rendering@0.4.25':
     dependencies:
@@ -20166,12 +20160,14 @@ snapshots:
       estree-walker: 3.0.3
       js-tokens: 10.0.2
 
-  astro@7.4.7(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+  astro@7.4.14(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.5.3
-      '@astrojs/internal-helpers': 0.13.1
-      '@astrojs/markdown-satteri': 0.4.7
+      '@astrojs/internal-helpers': 0.13.3
+      '@astrojs/markdown-satteri': 0.4.10
+      '@astrojs/runtime': 0.1.3
       '@astrojs/telemetry': 3.4.2
+      '@astrojs/vite-plugin-astro': 0.1.4(vite@8.4.0)
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -20179,8 +20175,6 @@ snapshots:
       aria-query: 5.3.2
       axobject-query: 4.1.0
       ci-info: 4.5.0
-      clsx: 2.1.1
-      common-ancestor-path: 2.0.0
       cookie: 2.0.2
       devalue: 6.0.4
       diff: 9.0.0
@@ -20195,6 +20189,7 @@ snapshots:
       jsonc-parser: 3.3.1
       magic-string: 1.4.5
       magicast: 0.5.5
+      mri: 1.2.0
       mrmime: 2.0.1
       neotraverse: 1.0.2
       obug: 3.0.0
@@ -20218,7 +20213,6 @@ snapshots:
       vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitefu: 1.1.4(vite@8.4.0)
       xxhash-wasm: 1.1.0
-      yargs-parser: 22.0.0
       zod: 4.6.7
     optionalDependencies:
       sharp: 0.35.5(@types/node@22.20.7)
@@ -20289,12 +20283,14 @@ snapshots:
       - uploadthing
       - yaml
 
-  astro@7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+  astro@7.4.14(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.5.3
-      '@astrojs/internal-helpers': 0.13.1
-      '@astrojs/markdown-satteri': 0.4.7
+      '@astrojs/internal-helpers': 0.13.3
+      '@astrojs/markdown-satteri': 0.4.10
+      '@astrojs/runtime': 0.1.3
       '@astrojs/telemetry': 3.4.2
+      '@astrojs/vite-plugin-astro': 0.1.4(vite@8.4.0)
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -20302,8 +20298,6 @@ snapshots:
       aria-query: 5.3.2
       axobject-query: 4.1.0
       ci-info: 4.5.0
-      clsx: 2.1.1
-      common-ancestor-path: 2.0.0
       cookie: 2.0.2
       devalue: 6.0.4
       diff: 9.0.0
@@ -20318,6 +20312,7 @@ snapshots:
       jsonc-parser: 3.3.1
       magic-string: 1.4.5
       magicast: 0.5.5
+      mri: 1.2.0
       mrmime: 2.0.1
       neotraverse: 1.0.2
       obug: 3.0.0
@@ -20341,7 +20336,6 @@ snapshots:
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       vitefu: 1.1.4(vite@8.4.0)
       xxhash-wasm: 1.1.0
-      yargs-parser: 22.0.0
       zod: 4.6.7
     optionalDependencies:
       sharp: 0.35.5(@types/node@26.6.11)
@@ -20600,10 +20594,10 @@ snapshots:
     dependencies:
       '@astrojs/check': 0.9.12(prettier@3.10.1)(typescript@6.0.3)
       '@astrojs/markdown-satteri': 0.4.10
-      '@astrojs/mdx': 8.1.6(astro@7.4.7)
-      '@astrojs/node': 11.1.12(astro@7.4.7)(supports-color@7.2.0)
+      '@astrojs/mdx': 8.1.6(astro@7.4.14)
+      '@astrojs/node': 11.1.15(astro@7.4.14)(supports-color@7.2.0)
       '@astrojs/react': 7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)
-      '@astrojs/vercel': 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
+      '@astrojs/vercel': 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.14)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
       '@clack/prompts': 1.9.0
       '@iconify-json/lucide': 1.2.160
       '@iconify/types': 2.0.0
@@ -20611,7 +20605,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.2(supports-color@7.2.0)
       '@orama/orama': 3.1.18
       '@pierre/diffs': 1.7.2(@shikijs/themes@4.6.0)(@types/react-dom@19.3.0)(@types/react@19.3.3)(react-dom@19.3.1)(react@19.3.1)
-      '@scalar/astro': 0.4.43(astro@7.4.7)
+      '@scalar/astro': 0.4.43(astro@7.4.14)
       '@scalar/openapi-parser': 0.29.29
       '@scalar/openapi-types': 0.9.10
       '@shikijs/transformers': 4.6.0
@@ -20623,7 +20617,7 @@ snapshots:
       '@vercel/analytics': 2.0.1(@types/react@19.3.3)(next@16.4.6)(react@19.3.1)
       '@vitejs/plugin-react': 6.1.1(oxc-transform-react@0.145.0)(vite@8.4.0)
       ai: 7.0.183(zod@4.6.7)
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.4.14(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       chokidar: 5.0.0
       citty: 0.2.2
       consola: 3.4.2
@@ -25689,8 +25683,6 @@ snapshots:
       send: 1.2.1(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
-
-  server-destroy@1.0.1: {}
 
   server-only@0.0.1: {}
 
