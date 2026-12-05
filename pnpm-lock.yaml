@@ -1752,8 +1752,8 @@ importers:
         specifier: 4.3.0
         version: 4.3.0
       tsdown:
-        specifier: 0.23.7
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta)
+        specifier: 0.23.8
+        version: 0.23.8(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta)
       typescript:
         specifier: 7.1.0-beta
         version: 7.1.0-beta
@@ -8037,33 +8037,33 @@ packages:
     resolution: {integrity: sha512-85ohlPSquOkEpJLlKPC/A0L5r59Wg1IzeFn9VSrNHi264PXdv8Ta8KKeMN/s5HKVcXrI6vsdEf0HUVhW1o4ttQ==}
     engines: {node: '>=14.6'}
 
-  '@yuku-toolchain/darwin-arm64@0.28.1':
-    resolution: {integrity: sha512-/V4iIlsxnYcD0yq8moXMYS9BRxoyRWEcHRuaY1h/2E0L3vcg7p1gZWpd19T+vxrs1iH1vh9wbNV/BL4hSaWEtw==}
+  '@yuku-toolchain/darwin-arm64@0.30.0':
+    resolution: {integrity: sha512-JYos0n5FJKEgJfGDJnD7ya5gi0U8i8IPajkir9YGw/j17ByPmRTZ8J+MGY88vjz4BGh8JxOOtfAIOFKG0qV+qQ==}
     cpu: [arm64]
     os: [darwin]
 
-  '@yuku-toolchain/darwin-x64@0.28.1':
-    resolution: {integrity: sha512-lsJGXfkAbgkZTh82rcpLrwuHgWibKb2S3RgU9LNXMBsj7eXPaQ1WTHyBHjqV7hoY7E3agsf+5Q+O/rHbTaS0Hg==}
+  '@yuku-toolchain/darwin-x64@0.30.0':
+    resolution: {integrity: sha512-VexAifh22JyRmpScg1c8wPjd8aimGz40Skhp49s9r/ELf72WzdcMgAEh3HcxOENtFGXeAHVDaA/pNQmjU4WRpQ==}
     cpu: [x64]
     os: [darwin]
 
-  '@yuku-toolchain/linux-arm64@0.28.1':
-    resolution: {integrity: sha512-waVloHo0kX67/ts3vCEz0f/H78sSzUWCylPOBWetSRroS7g+6l1MNPzB3Y1I2Up6T6FTTm/o3eY2tDg7+NjDNw==}
+  '@yuku-toolchain/linux-arm64@0.30.0':
+    resolution: {integrity: sha512-fHSIwF/4IXAHdMCCFYAgc9qSgstFclOCvbzG5PxnfvpIm8gkYRgDgWuHeDJL4Tcp9ghcly8S2zfS/UjBoiHduw==}
     cpu: [arm64]
     os: [linux]
 
-  '@yuku-toolchain/linux-x64@0.28.1':
-    resolution: {integrity: sha512-2b1D3I199oDVOcAWecnBUSnBqIA8KK+YM08SrMXwQrGEIJhEOGX1yxJXaVh0EEMBG++MCkRilCL7iZODBVKKYg==}
+  '@yuku-toolchain/linux-x64@0.30.0':
+    resolution: {integrity: sha512-qB+8nxfvCg12Vijq/B4HzJtbIJHkPLcEMIkMMcmijXFJdfbINTHc1WO2r3XTz7oz50u+nGyj2+cTHivTWE6d+A==}
     cpu: [x64]
     os: [linux]
 
-  '@yuku-toolchain/win32-arm64@0.28.1':
-    resolution: {integrity: sha512-KxxF+P71CFh3/ZcrgukPgoqebC9E5FA+dF9KGZKIWg2NSwDsOKKoEZBoFFy0djWP6tZcu5RB15gCI0Z500JBHA==}
+  '@yuku-toolchain/win32-arm64@0.30.0':
+    resolution: {integrity: sha512-SISEcnzrnyf2JHAREzmAXADAml2xuAAIXqx0dC2qveZ93Y89VgNBdlSKtp68fhtEBvyQ9ykG6SeVvPc/nm7YnQ==}
     cpu: [arm64]
     os: [win32]
 
-  '@yuku-toolchain/win32-x64@0.28.1':
-    resolution: {integrity: sha512-1nK0L/GT4QEFWDZ8EXGYK84a1MwMQBVsGoFx9tUyY+eTAQvXlz/rFr5gkLvDx+W8phQIihxXGNigMxhn61zdYw==}
+  '@yuku-toolchain/win32-x64@0.30.0':
+    resolution: {integrity: sha512-FNSj7azdUK9GCOeyyuxZhI/ml9L0JD90OaJHrL8vQFbeUPL8C17QOZCKQAEmxnzVSeG4VVPF8EbEHZF/D3r2qQ==}
     cpu: [x64]
     os: [win32]
 
@@ -12939,8 +12939,8 @@ packages:
   robust-predicates@3.0.3:
     resolution: {integrity: sha512-f7SxT6Km/5rAi2OvQ5Cjh0N6uc0Xyj5p40VkaFq8hUy885kkxdS9TfbehPNRq2ocfjNPire1qQ0dD8dIjcBCVg==}
 
-  rolldown-plugin-dts@0.30.2:
-    resolution: {integrity: sha512-aAdD8PFYaT5dWYVfmk6oQeslMYcsc2Zw5tAumGnXts9tqdK3VUmmLJWyXa5RH5SvfDQnfrjW6i0doNybA/0+sw==}
+  rolldown-plugin-dts@0.30.4:
+    resolution: {integrity: sha512-wtSMv9AurAK3C/QZAEv7M+NRCYM4BkFY707d+CScoEe4nyeO2GbiXy/ydm0S/GK/qH7pnT74ASlxW6BpRu48Tg==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     peerDependencies:
       '@types/rolldown': '*'
@@ -13684,14 +13684,14 @@ packages:
     resolution: {integrity: sha512-6Jm7Tv0Q4R3F9jBdIYVsFx8l95yioaLA2oss1n9x6NLK2EavxVZx7ZyWNUceQMKvFVQSxmSXRSD/S7zrc9kyxg==}
     engines: {node: '>=6'}
 
-  tsdown@0.23.7:
-    resolution: {integrity: sha512-EMwHFEq08/HgvHbjiOjYIjn4gfce4le0R+N4CzKNuuGdtQRZwa+qbto0MZ1YQkKdK715Q4Z1LFkS55z6eT2bWg==}
+  tsdown@0.23.8:
+    resolution: {integrity: sha512-RHm3KUYwG1euo9gqkNjucf6fBU72NGXxjgKL3+tMsJBE6K1z7JgTO5X7FgD2JXyx5ueegb8XdOWXtMTS44xn4w==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@arethetypeswrong/core': ^0.18.1
-      '@tsdown/css': 0.23.7
-      '@tsdown/exe': 0.23.7
+      '@tsdown/css': 0.23.8
+      '@tsdown/exe': 0.23.8
       '@types/arethetypeswrong__core': '*'
       '@types/publint': '*'
       '@types/tsdown__css': '*'
@@ -14723,12 +14723,12 @@ packages:
   yoga-layout@3.2.1:
     resolution: {integrity: sha512-Jlukkd6cGHWjCq7UOvDDfceie7jEwR2tFNu/v9EE0t2qTk0JzFlNxWkSC4lW44ayFK1AOi31DZjB2vvrEwJFWw==}
 
-  yuku@0.28.1:
-    resolution: {integrity: sha512-i2/fhYR6iNxkJdD9CBGo/6gPZ2ekndrpwnmDrJEX4N/ez3LaVZaBLPT6RjPEN/qfxpZzgB+J67PinqjuH++w0Q==}
+  yuku@0.30.0:
+    resolution: {integrity: sha512-I6ZEW0OY9jMzLDrm0GXUjomz9Oa+1A1ZjvrpIhFBWw+k+jYQsnQYHOJVXiWoYLJT5tzP//TiF9S5ekI4sS5naA==}
     engines: {node: '>=16.4.0'}
     peerDependencies:
       '@types/yuku-toolchain__wasm': '*'
-      '@yuku-toolchain/wasm': 0.28.1
+      '@yuku-toolchain/wasm': 0.30.0
     peerDependenciesMeta:
       '@types/yuku-toolchain__wasm':
         optional: true
@@ -19901,22 +19901,22 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@yuku-toolchain/darwin-arm64@0.28.1':
+  '@yuku-toolchain/darwin-arm64@0.30.0':
     optional: true
 
-  '@yuku-toolchain/darwin-x64@0.28.1':
+  '@yuku-toolchain/darwin-x64@0.30.0':
     optional: true
 
-  '@yuku-toolchain/linux-arm64@0.28.1':
+  '@yuku-toolchain/linux-arm64@0.30.0':
     optional: true
 
-  '@yuku-toolchain/linux-x64@0.28.1':
+  '@yuku-toolchain/linux-x64@0.30.0':
     optional: true
 
-  '@yuku-toolchain/win32-arm64@0.28.1':
+  '@yuku-toolchain/win32-arm64@0.30.0':
     optional: true
 
-  '@yuku-toolchain/win32-x64@0.28.1':
+  '@yuku-toolchain/win32-x64@0.30.0':
     optional: true
 
   abbrev@3.0.1: {}
@@ -25459,13 +25459,13 @@ snapshots:
 
   robust-predicates@3.0.3: {}
 
-  rolldown-plugin-dts@0.30.2(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta):
+  rolldown-plugin-dts@0.30.4(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta):
     dependencies:
       dts-resolver: 3.0.0(oxc-resolver@11.24.2)
       get-tsconfig: 5.0.0-beta.6
       obug: 3.0.0
       rolldown: 1.3.4
-      yuku: 0.28.1
+      yuku: 0.30.0
     optionalDependencies:
       typescript: 7.1.0-beta
     transitivePeerDependencies:
@@ -26437,7 +26437,7 @@ snapshots:
       minimist: 1.2.8
       strip-bom: 3.0.0
 
-  tsdown@0.23.7(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta):
+  tsdown@0.23.8(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -26447,7 +26447,7 @@ snapshots:
       obug: 3.0.0
       picomatch: 4.0.7
       rolldown: 1.3.4
-      rolldown-plugin-dts: 0.30.2(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta)
+      rolldown-plugin-dts: 0.30.4(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta)
       tinyexec: 1.4.0
       tinyglobby: 0.2.17
       tinyps: 0.5.2
@@ -27216,14 +27216,14 @@ snapshots:
 
   yoga-layout@3.2.1: {}
 
-  yuku@0.28.1:
+  yuku@0.30.0:
     optionalDependencies:
-      '@yuku-toolchain/darwin-arm64': 0.28.1
-      '@yuku-toolchain/darwin-x64': 0.28.1
-      '@yuku-toolchain/linux-arm64': 0.28.1
-      '@yuku-toolchain/linux-x64': 0.28.1
-      '@yuku-toolchain/win32-arm64': 0.28.1
-      '@yuku-toolchain/win32-x64': 0.28.1
+      '@yuku-toolchain/darwin-arm64': 0.30.0
+      '@yuku-toolchain/darwin-x64': 0.30.0
+      '@yuku-toolchain/linux-arm64': 0.30.0
+      '@yuku-toolchain/linux-x64': 0.30.0
+      '@yuku-toolchain/win32-arm64': 0.30.0
+      '@yuku-toolchain/win32-x64': 0.30.0
 
   zeptomatch@2.1.0:
     dependencies:
