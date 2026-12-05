@@ -116,7 +116,7 @@ overrides:
   zod@<4.6.6: 4.6.7
   "@astrojs/node@<=11.1.11": 11.1.12
   astro@>=5.14.3 <=7.4.6: 7.4.7
-  effect@<=3.22.0: 3.22.1
+  effect@<=3.22.0: 3.22.6
 
 minimumReleaseAge: 2880
 minimumReleaseAgeExcludePrune: true
