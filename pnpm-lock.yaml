@@ -1710,8 +1710,8 @@ importers:
         specifier: 2.1.2
         version: 2.1.2
       es-check:
-        specifier: 9.9.0
-        version: 9.9.0
+        specifier: 9.9.1
+        version: 9.9.1
       eslint:
         specifier: 10.15.0
         version: 10.15.0(jiti@2.7.0)(supports-color@7.2.0)
@@ -8780,11 +8780,6 @@ packages:
       '@types/browserslist':
         optional: true
 
-  browserslist@4.29.5:
-    resolution: {integrity: sha512-Q7lpznKTgjIYMbFheiYk7+dv8PSPDDv2mljbVFCWaTh4QdDKyp+37sAAL+kTTlfF6LhMinCWFCvnWxhiCoH/XQ==}
-    engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
-    hasBin: true
-
   browserslist@4.29.6:
     resolution: {integrity: sha512-5DJ9IMu04QtNGD1Hhq2oDFMJdSpQFUYKWHYcUYPueSwC4ijdJ8dYy7A//DuO2hv75SIZsZjGSIBtXXdx/tJTsA==}
     engines: {node: ^6 || ^7 || ^8 || ^9 || ^10 || ^11 || ^12 || >=13.7}
@@ -9816,8 +9811,8 @@ packages:
     resolution: {integrity: sha512-yBXr8JWn/ASpxgr1NHgu98lgoPtEVazYTrnxL6dtCodm0Czpu3llQFEuoBZm14ih3BBHcOQxY5nxgrVIttj+IA==}
     engines: {node: '>= 0.4'}
 
-  es-check@9.9.0:
-    resolution: {integrity: sha512-FReQMU10x6CohBJP5SoG1OVQDuI4mCpAJvKRZ9PFOEScD6PGzPqCV8tZIzcn15WWLpdE179vnXxNKQXts6mE3A==}
+  es-check@9.9.1:
+    resolution: {integrity: sha512-joLs011YbFuK0Y4OShEk6fps0Q2URIb9tDEVpp/j88I4c9ZKn8IQOph8yMY2SyMQfhKicJZi0O+FgYqf6FDDpQ==}
     engines: {node: '>=18.0.0'}
     hasBin: true
 
@@ -20843,16 +20838,6 @@ snapshots:
       browserslist: 4.29.6
       meow: 13.2.0
 
-  browserslist@4.29.5:
-    dependencies:
-      baseline-browser-mapping: 2.11.40
-      caniuse-lite: 1.0.30001828
-      electron-to-chromium: 1.5.495
-      node-releases: 2.0.66
-      update-browserslist-db: 1.4.0(browserslist@4.29.5)
-    transitivePeerDependencies:
-      - '@types/browserslist'
-
   browserslist@4.29.6:
     dependencies:
       baseline-browser-mapping: 2.11.40
@@ -21917,10 +21902,10 @@ snapshots:
       unbox-primitive: 1.1.0
       which-typed-array: 1.1.24
 
-  es-check@9.9.0:
+  es-check@9.9.1:
     dependencies:
       acorn: 8.19.0
-      browserslist: 4.29.5
+      browserslist: 4.29.6
       fast-glob: 3.3.3
     transitivePeerDependencies:
       - '@types/browserslist'
@@ -26738,12 +26723,6 @@ snapshots:
       '@azure/identity': 4.14.1(supports-color@7.2.0)
       '@vercel/blob': 2.9.0
       '@vercel/functions': 3.12.0(@types/ws@8.18.2)(ws@8.23.1)
-
-  update-browserslist-db@1.4.0(browserslist@4.29.5):
-    dependencies:
-      browserslist: 4.29.5
-      escalade: 3.2.0
-      picocolors: 1.1.1
 
   update-browserslist-db@1.4.0(browserslist@4.29.6):
     dependencies:
