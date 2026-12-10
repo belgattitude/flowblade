@@ -1752,8 +1752,8 @@ importers:
         specifier: 4.3.0
         version: 4.3.0
       tsdown:
-        specifier: 0.23.7
-        version: 0.23.7(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta)
+        specifier: 0.23.9
+        version: 0.23.9(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta)
       typescript:
         specifier: 7.1.0-beta
         version: 7.1.0-beta
@@ -4641,6 +4641,9 @@ packages:
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-12rsmbK3reNlXPGDpCxUUkX6w/ImhmpVCB1a01kmiwnb+coBeAtaZbnbNake0YGk3vMboKoQjmREUEQU5xERqw==}
 
+  '@oxc-project/types@0.161.0':
+    resolution: {integrity: sha512-qtd4A3yy6NLay/wnv8yFrelsbpuRLr7MjfWATAUw22aDnBy3eEbd2moAB0G2ky4/5eyV7uclFRe5QbUZ4Q0C3A==}
+
   '@oxc-resolver/binding-android-arm-eabi@11.21.2':
     resolution: {integrity: sha512-GOhX4SfbYsF7H1MKpq2oGiGbcn9Cjz+fM6uOBxN0odgDHyTVPC+9FD05lk+YqQH8zdhD7Nx5sR34wBQUBqqmSw==}
     cpu: [arm]
@@ -5880,6 +5883,12 @@ packages:
     cpu: [arm]
     os: [android]
 
+  '@rolldown/binding-android-arm-eabi@1.4.0':
+    resolution: {integrity: sha512-54HB8a0pCAgZjPUxmti4ti/DWbFEcapjlr2Lvsu0TTDdaM7pCmZXxHzyYUSYap+sWYCY2YJPTJc8S1pH+gmU6w==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [android]
+
   '@rolldown/binding-android-arm64@1.2.19':
     resolution: {integrity: sha512-iwtuY+GM/VwD0zWzPX+0dQTHnfFdJXCFcBGs5YHDWVrIJeK+cLgmkRyNGx25opO0n4wok8xb6D02rWzE7dAy9g==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5888,6 +5897,12 @@ packages:
 
   '@rolldown/binding-android-arm64@1.3.4':
     resolution: {integrity: sha512-lwpNV5BBfyPgdRSuAjVPXj/QYPwL+e/UV8fhy6sE3czFqPjF+rNM8NBkVeqy8/t+nNpYgVKZ153U7pUe0sxG2A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [android]
+
+  '@rolldown/binding-android-arm64@1.4.0':
+    resolution: {integrity: sha512-qMmRUUo6cnqNIk7xKgQSPl6kkuUvrWl3R628odb4pZ25NiJY2M1z404aN7p5LqHBgpLzt4UvV8CbeC0EL56Z4g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [android]
@@ -5904,6 +5919,12 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@rolldown/binding-darwin-arm64@1.4.0':
+    resolution: {integrity: sha512-J4OQw94B7prSDB9Sh9Z2pV8Mc2pmAwf0oJ7qaKk4PnQ3QjUimu9N290Tnu7hTsqdFVxSgmq61aIEZCbDMClgZw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [darwin]
+
   '@rolldown/binding-darwin-x64@1.2.19':
     resolution: {integrity: sha512-7gOlo3bbN4OlV/ERYjwb9TkUzwP+U+odjtk2TkNzraEpmAS1+mBeHI4kglRQk0eZFNsd6WfBQJNaL/oQkPfyiw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5912,6 +5933,12 @@ packages:
 
   '@rolldown/binding-darwin-x64@1.3.4':
     resolution: {integrity: sha512-WcQYIl6IMu5bw25pErBckDCs0eC10RubfF7PxYsF/Hi1MozBLE9KJuUdqfYJSVhno0hPC1m6fztCSx4RZGZdLw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [darwin]
+
+  '@rolldown/binding-darwin-x64@1.4.0':
+    resolution: {integrity: sha512-gbneaOoBURxasH4ef/k2QFiR4wLn8QZ414Fi51YvjHl6dyA877WstKiS7wp8qHQWmVswqsrA7f0+XI9lhdpbEg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
@@ -5928,6 +5955,12 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
+  '@rolldown/binding-freebsd-x64@1.4.0':
+    resolution: {integrity: sha512-pNX+NBoe92WTqDR784vTFo8PhxRJOLF3kCvDxMMoaHn3iubjF8txoX834fOHaNb0YgwR9qaA1Q3kUVwlbK8ryQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [freebsd]
+
   '@rolldown/binding-linux-arm-gnueabihf@1.2.19':
     resolution: {integrity: sha512-gvdBXlK9nwsvJDvE07mUkfrGYiz17bqAg+2nQLTqAC09VhWyLOUP0xMx1x5KmxZmNeh8d517iISW2WMM7rnWrg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5936,6 +5969,12 @@ packages:
 
   '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
     resolution: {integrity: sha512-NKrFLaKZpFzWaqXwzbShxIi2GaENzADReU+ap9KjjuObMQoSl8W0HNTgqA4dlU+loLwEDxOfbB0/5Vw8Q4vzRg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [linux]
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.4.0':
+    resolution: {integrity: sha512-Tcd1WKPFofxIwwBXfRLpKw6yw3jzmcIWkomHXu3xWKE2dWfC3B2Qq3/67jyOQBO5UAJ3cQpDlZKneEQFARfgWA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
@@ -5949,6 +5988,13 @@ packages:
 
   '@rolldown/binding-linux-arm64-gnu@1.3.4':
     resolution: {integrity: sha512-20EsypZks+IDQpwxXGVcNPynzdLui7dt4tD4iDeQyhU2pXZmwBDXvQX7B4B/vVYdYwyAqAj4glT1EvWc8Qr8gw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-arm64-gnu@1.4.0':
+    resolution: {integrity: sha512-zyYsLihsFa1tN3rHSI7vWr7AIJoRVY9RGsfFmelrI30eiUe0cetnK34npixXVdUBSjnO4dTc3yYH6GQ9AmKwew==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
@@ -5968,6 +6014,13 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@rolldown/binding-linux-arm64-musl@1.4.0':
+    resolution: {integrity: sha512-gKBbIq+BbtNpkk73G6Kx6UfCNXYbV740KekFGNSpLnG7IlBILwhCkZC1PUty6RJXM+AqCYIJfYF2holEsst1Ag==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
   '@rolldown/binding-linux-ppc64-gnu@1.2.19':
     resolution: {integrity: sha512-/2DWu0JgHk7+w0TfD11Sw744vHnPP0xNLF0Bs0xv8KPYaIzT/hPB8DDI7Eh0ILHTQeLZpIFBatzB0DjDFxYHTw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5977,6 +6030,13 @@ packages:
 
   '@rolldown/binding-linux-ppc64-gnu@1.3.4':
     resolution: {integrity: sha512-azMAilu3XSCz8PHL1T80pkU1Vi2RbvV0LnFimzfVPTDa5WMs4bbPvMyPwqxS7zoD3oLwKSvhR3v6O7JYmcM5nw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-ppc64-gnu@1.4.0':
+    resolution: {integrity: sha512-8YPh40lhFMa1LXKVTVaC0bImUQTWfJwM3sq7qe35r9tlIgS1qA/LMCp301W+qcn3hpCO2LKq4b9n1bmqCEn7gg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
     os: [linux]
@@ -5996,6 +6056,13 @@ packages:
     os: [linux]
     libc: [glibc]
 
+  '@rolldown/binding-linux-s390x-gnu@1.4.0':
+    resolution: {integrity: sha512-omgIkCyR02wcpDAyTFhruquaohLzjnbl9buSILRSDIaxDeyyPYdD2GL4iUraY2mLZei8XMCOKQIMFMuzoicIiw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
   '@rolldown/binding-linux-x64-gnu@1.2.19':
     resolution: {integrity: sha512-41CxkwkcWIdSTUnYq+qE8tr0iBkxIjQE3+QycTQwTDij0dBPM72rnGRj6Wazpf8IkbjXJeLhrQTawujNeoGkmw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6005,6 +6072,13 @@ packages:
 
   '@rolldown/binding-linux-x64-gnu@1.3.4':
     resolution: {integrity: sha512-C+lZj1vRsOj3lMJPYF037a0Eio+Xfp6QZckh58a1frqKf791Lwvq08wy8GGEysXiv8FmRlbHvMylA6QF8VW30Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-x64-gnu@1.4.0':
+    resolution: {integrity: sha512-JcvJxf5OxFtBYG/lJRC62T4A2644IJ2u/xDAbtPMZH0xEecVX9KF/ki04Q5XHGw1hCak1WYafa/JRDll5F0f1g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
@@ -6024,6 +6098,13 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@rolldown/binding-linux-x64-musl@1.4.0':
+    resolution: {integrity: sha512-rwrYKZB+l/tD5QFRfEvAR8EmYUZkYuKK8IPA6+PxG9k2uv44xUvDHI6se1xzMR9nNmHfUfuyDcgQKOU6aVnk3A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
   '@rolldown/binding-openharmony-arm64@1.2.19':
     resolution: {integrity: sha512-igzmhhj7kKni0AWYPaB+URUmX0uYzddIC+xvQOc9atUXy4sEsu7fDQtg73f3y5fX/8z6LOUsG3iDTf/q8ihsCw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6036,6 +6117,12 @@ packages:
     cpu: [arm64]
     os: [openharmony]
 
+  '@rolldown/binding-openharmony-arm64@1.4.0':
+    resolution: {integrity: sha512-db9J5TfkE2LsgrC3yeLejTnOoPGQdS4fQnENyL2KAutUEIaINv8vHHgNFf97jz5O7IDpsbbnOe4dW6ehtkj1Kg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [openharmony]
+
   '@rolldown/binding-wasm32-wasi@1.2.19':
     resolution: {integrity: sha512-SAWmdixgR12maHracNf3rLOWK1L02gYgbJePPh/pgw90iW+R1G1Uxc/ibi8CnGkI0XAj83EAL/M0ZpzHaCEi2Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
@@ -6043,6 +6130,11 @@ packages:
 
   '@rolldown/binding-wasm32-wasi@1.3.4':
     resolution: {integrity: sha512-MpMEZeM7MNJGLcpmV76l0ya7HRpA7ZJZCwpK6UXzUB8Ss3maGj5tdwXShvCCn1erpm0ASGV2R6mL5AJ3QmlIPw==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
+
+  '@rolldown/binding-wasm32-wasi@1.4.0':
+    resolution: {integrity: sha512-Q5w5F1EB/9cVDDAg6ipSPxI44iOvb38zgKcmIB/TKk5BZxGjU+VK3hTYrQghiwyNaAVKc5udFo/jfvgPUQ3ahA==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     cpu: [wasm32]
 
@@ -6058,6 +6150,12 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@rolldown/binding-win32-arm64-msvc@1.4.0':
+    resolution: {integrity: sha512-2mS9WPToonJSOkDyM98iXSEwN5JVBiuodiES3am9C3Eg2JROsh1kLZk0dM9TW4iIl2R8eZvhkcm/iZiAfdR9xg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [win32]
+
   '@rolldown/binding-win32-x64-msvc@1.2.19':
     resolution: {integrity: sha512-LLNa1KUAvkt0MgDXduJ2qIxC4rrWjnMnPUdzViplWVWXaCngL3YGcnZQ9CVwvC0YEVnZYP1o/CY0gIsf0PquBA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6066,6 +6164,12 @@ packages:
 
   '@rolldown/binding-win32-x64-msvc@1.3.4':
     resolution: {integrity: sha512-+HQrGtUPFYZFCGRGWy8RBikYOIfNpUhD1Bv9YnxyDwu/rr5PhfhwsIJun9hCOVDSBNgjJCG3oRNVjWW0X6jIHw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [win32]
+
+  '@rolldown/binding-win32-x64-msvc@1.4.0':
+    resolution: {integrity: sha512-tEQvwackFOo/ynF7VRU8JRERgHWLlgcP20ylSy4O+Woj5n4DNHmGgHZb//fC4rbe1acJvjYapYgRt3w+AyxpsQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
@@ -8037,33 +8141,33 @@ packages:
     resolution: {integrity: sha512-85ohlPSquOkEpJLlKPC/A0L5r59Wg1IzeFn9VSrNHi264PXdv8Ta8KKeMN/s5HKVcXrI6vsdEf0HUVhW1o4ttQ==}
     engines: {node: '>=14.6'}
 
-  '@yuku-toolchain/darwin-arm64@0.28.1':
-    resolution: {integrity: sha512-/V4iIlsxnYcD0yq8moXMYS9BRxoyRWEcHRuaY1h/2E0L3vcg7p1gZWpd19T+vxrs1iH1vh9wbNV/BL4hSaWEtw==}
+  '@yuku-toolchain/darwin-arm64@0.30.1':
+    resolution: {integrity: sha512-lfTU7UARsFbIrIycE5N4qhjlvvTznd+6dF5LIvdis8dVhDcUKuSMw96uAnNVgb/SM45TsAcHSVsA9UFFDw818w==}
     cpu: [arm64]
     os: [darwin]
 
-  '@yuku-toolchain/darwin-x64@0.28.1':
-    resolution: {integrity: sha512-lsJGXfkAbgkZTh82rcpLrwuHgWibKb2S3RgU9LNXMBsj7eXPaQ1WTHyBHjqV7hoY7E3agsf+5Q+O/rHbTaS0Hg==}
+  '@yuku-toolchain/darwin-x64@0.30.1':
+    resolution: {integrity: sha512-weFSBF0jg9213FaIR+QF2VM5SNoRUj51czurDbkm8wYAsTn6m/EGY0GKFpS8G2AojU/h+UAH1qo2PzuWnU2YWg==}
     cpu: [x64]
     os: [darwin]
 
-  '@yuku-toolchain/linux-arm64@0.28.1':
-    resolution: {integrity: sha512-waVloHo0kX67/ts3vCEz0f/H78sSzUWCylPOBWetSRroS7g+6l1MNPzB3Y1I2Up6T6FTTm/o3eY2tDg7+NjDNw==}
+  '@yuku-toolchain/linux-arm64@0.30.1':
+    resolution: {integrity: sha512-+FN9jSjD51HBLRi6UWepoo5sNXAbgcBtd1iYxznaV7WrEZtcDlx8Dbd7tIMlGcSbE+r96ebSTsJI58TerzLYIA==}
     cpu: [arm64]
     os: [linux]
 
-  '@yuku-toolchain/linux-x64@0.28.1':
-    resolution: {integrity: sha512-2b1D3I199oDVOcAWecnBUSnBqIA8KK+YM08SrMXwQrGEIJhEOGX1yxJXaVh0EEMBG++MCkRilCL7iZODBVKKYg==}
+  '@yuku-toolchain/linux-x64@0.30.1':
+    resolution: {integrity: sha512-ONll7gfWY3QR31aRyH/JATyq/QytE+BHUGFscYgqVrqhSWAWJ0npO5ioIbw3CECp8TXWNa3c75dDyiuhfEGIvQ==}
     cpu: [x64]
     os: [linux]
 
-  '@yuku-toolchain/win32-arm64@0.28.1':
-    resolution: {integrity: sha512-KxxF+P71CFh3/ZcrgukPgoqebC9E5FA+dF9KGZKIWg2NSwDsOKKoEZBoFFy0djWP6tZcu5RB15gCI0Z500JBHA==}
+  '@yuku-toolchain/win32-arm64@0.30.1':
+    resolution: {integrity: sha512-KTNDHsiLhu8rbLgR4OeUp9Ka258M2pvNNs351eSGfo4L+ME2Rf6VDPOv8FpW3ohm5GzZXxuz7f1hgZ2GJW5nfA==}
     cpu: [arm64]
     os: [win32]
 
-  '@yuku-toolchain/win32-x64@0.28.1':
-    resolution: {integrity: sha512-1nK0L/GT4QEFWDZ8EXGYK84a1MwMQBVsGoFx9tUyY+eTAQvXlz/rFr5gkLvDx+W8phQIihxXGNigMxhn61zdYw==}
+  '@yuku-toolchain/win32-x64@0.30.1':
+    resolution: {integrity: sha512-Ufdhkd4al671qmdkA4MPsPUGaovRHD/BPPMy9kAwKsZ5ZMgcu4Bl6oh6xhrsfjl8kYBslUmsf71xAU6qDL8kmg==}
     cpu: [x64]
     os: [win32]
 
@@ -9681,6 +9785,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-0UC7DcwgJAaOoiKhkU4QYq1t7D5InHTVDoCAd6HGnmYzJjMIWPvHZrnF938u8wKk1B0SP7xX5bY/RXBf6hBX3Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       '@types/oxc-resolver': '*'
       oxc-resolver: '>=11.0.0'
@@ -10318,6 +10423,10 @@ packages:
 
   get-tsconfig@5.0.0-beta.6:
     resolution: {integrity: sha512-m6Dhw94spbdYEOJJZgiJECV2KV+1j/gwD6UxSZJ7iBPikR+czt//tPN7Lrif+zvtifc1oLZehWtndrfvQWB/Aw==}
+    engines: {node: '>=20.20.0'}
+
+  get-tsconfig@5.0.0-beta.7:
+    resolution: {integrity: sha512-nltbGkpKPSQwRsuxENBBuQF/0P8F6zbrGvNCiyiKjksNL0wMunJHZW/VLYytr0Y7UZrP5Ct7tmsHzGFIyRlHoA==}
     engines: {node: '>=20.20.0'}
 
   getopts@2.3.0:
@@ -12939,8 +13048,8 @@ packages:
   robust-predicates@3.0.3:
     resolution: {integrity: sha512-f7SxT6Km/5rAi2OvQ5Cjh0N6uc0Xyj5p40VkaFq8hUy885kkxdS9TfbehPNRq2ocfjNPire1qQ0dD8dIjcBCVg==}
 
-  rolldown-plugin-dts@0.30.2:
-    resolution: {integrity: sha512-aAdD8PFYaT5dWYVfmk6oQeslMYcsc2Zw5tAumGnXts9tqdK3VUmmLJWyXa5RH5SvfDQnfrjW6i0doNybA/0+sw==}
+  rolldown-plugin-dts@0.30.5:
+    resolution: {integrity: sha512-WpKdAq8OeJDypz9FuNx7FxqCjM50vtxDIR05nHPPUqHGTL6T2liTMPsNbPNCm1RzhMrxCu1buBTs/JIxIWtwWA==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     peerDependencies:
       '@types/rolldown': '*'
@@ -12950,11 +13059,11 @@ packages:
       '@types/vue-tsc': '*'
       '@types/vue__language-core': '*'
       '@volar/typescript': ~2.4.0
-      '@vue/language-core': ~3.2.0 || ~3.3.0
+      '@vue/language-core': ^3.2.0
       rolldown: ^1.2.0
       tsrs: '*'
       typescript: 6.0.3
-      vue-tsc: ~3.2.0 || ~3.3.0
+      vue-tsc: ^3.2.0
     peerDependenciesMeta:
       '@types/rolldown':
         optional: true
@@ -12986,6 +13095,11 @@ packages:
 
   rolldown@1.3.4:
     resolution: {integrity: sha512-EOgM334w2D6eHZuK8s+ark6az5/ub0sJNCbqD5vd8BVYH9pL/kBYC5hlwOK9xdLB0G4gXwcipyeGNOkKobdfDw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+
+  rolldown@1.4.0:
+    resolution: {integrity: sha512-EU8FE+TAstcR6gmFIIOa/RVcPvH8w+80a5axQgDs9PktrZsoGX3hkL+ZheQJHd5xdXib1/8xC/7jbCvVcKRPEg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
@@ -13594,8 +13708,8 @@ packages:
     resolution: {integrity: sha512-WRo+ok7oc3U3IcfmaVvyKyUS0Dt6LuP186AQoYvNAklrNewOSRtJ3f4HtSQVsSjkTcrhTYlAYDrn8nVCtxOcjw==}
     engines: {node: ^16.14.0 || >= 17.3.0}
 
-  tinyexec@1.4.0:
-    resolution: {integrity: sha512-/BQShivTNcngordR/KXSEh7WsG5m+4zVu4VHjt6m9tXex3bsAHKlQNFMFhGuz8A0f+XCVPdVMG1GFAk88iiohg==}
+  tinyexec@1.5.1:
+    resolution: {integrity: sha512-DnjIqVIpfcsRT/aVpa7Nn6ZhEEwLmfwIi9gkl2O0DLVJpnreA1X0BzSZvADGW80GSyS7gJrORzKhrsrXujYrcQ==}
     engines: {node: '>=18'}
 
   tinyglobby@0.2.17:
@@ -13684,14 +13798,14 @@ packages:
     resolution: {integrity: sha512-6Jm7Tv0Q4R3F9jBdIYVsFx8l95yioaLA2oss1n9x6NLK2EavxVZx7ZyWNUceQMKvFVQSxmSXRSD/S7zrc9kyxg==}
     engines: {node: '>=6'}
 
-  tsdown@0.23.7:
-    resolution: {integrity: sha512-EMwHFEq08/HgvHbjiOjYIjn4gfce4le0R+N4CzKNuuGdtQRZwa+qbto0MZ1YQkKdK715Q4Z1LFkS55z6eT2bWg==}
+  tsdown@0.23.9:
+    resolution: {integrity: sha512-64DExnmahTozPhWXZcaWCSTV4EVJJS0Zcp95cFa47sytUSgA8ZoY+CNY8oGEcZOdQwzeV3Qw8z3SvDUUJ6AZXg==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@arethetypeswrong/core': ^0.18.1
-      '@tsdown/css': 0.23.7
-      '@tsdown/exe': 0.23.7
+      '@tsdown/css': 0.23.9
+      '@tsdown/exe': 0.23.9
       '@types/arethetypeswrong__core': '*'
       '@types/publint': '*'
       '@types/tsdown__css': '*'
@@ -14723,12 +14837,12 @@ packages:
   yoga-layout@3.2.1:
     resolution: {integrity: sha512-Jlukkd6cGHWjCq7UOvDDfceie7jEwR2tFNu/v9EE0t2qTk0JzFlNxWkSC4lW44ayFK1AOi31DZjB2vvrEwJFWw==}
 
-  yuku@0.28.1:
-    resolution: {integrity: sha512-i2/fhYR6iNxkJdD9CBGo/6gPZ2ekndrpwnmDrJEX4N/ez3LaVZaBLPT6RjPEN/qfxpZzgB+J67PinqjuH++w0Q==}
+  yuku@0.30.1:
+    resolution: {integrity: sha512-xHR9+xbT+5BexnENBpnzNrtEXMKn3puAiVriQ/0w2Cl0ghozHWTxRTB71wEqt0OtCGfd/CbpyHAa5pOL5OOxrQ==}
     engines: {node: '>=16.4.0'}
     peerDependencies:
       '@types/yuku-toolchain__wasm': '*'
-      '@yuku-toolchain/wasm': 0.28.1
+      '@yuku-toolchain/wasm': 0.30.1
     peerDependenciesMeta:
       '@types/yuku-toolchain__wasm':
         optional: true
@@ -14807,7 +14921,7 @@ snapshots:
   '@antfu/install-pkg@2.1.0':
     dependencies:
       package-manager-detector: 1.9.0
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
 
   '@apidevtools/json-schema-ref-parser@15.5.2(@types/json-schema@7.0.15)':
     dependencies:
@@ -15707,7 +15821,7 @@ snapshots:
       launch-editor: 2.14.2
       package-manager-detector: 1.9.0
       semver: 7.8.6
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
     transitivePeerDependencies:
       - '@types/picomatch'
 
@@ -15726,7 +15840,7 @@ snapshots:
   '@changesets/format@0.1.3':
     dependencies:
       package-manager-detector: 1.9.0
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
 
   '@changesets/get-dependents-graph@3.0.1':
     dependencies:
@@ -15743,7 +15857,7 @@ snapshots:
       '@changesets/types': 7.1.0
       '@manypkg/get-packages': 3.1.0
       picomatch: 4.0.7
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
     transitivePeerDependencies:
       - '@types/picomatch'
 
@@ -17350,6 +17464,8 @@ snapshots:
 
   '@oxc-project/types@0.160.0': {}
 
+  '@oxc-project/types@0.161.0': {}
+
   '@oxc-resolver/binding-android-arm-eabi@11.21.2':
     optional: true
 
@@ -17971,7 +18087,7 @@ snapshots:
 
   '@publint/pack@0.1.7':
     dependencies:
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
 
   '@quansync/fs@1.1.0':
     dependencies:
@@ -18192,10 +18308,16 @@ snapshots:
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
 
+  '@rolldown/binding-android-arm-eabi@1.4.0':
+    optional: true
+
   '@rolldown/binding-android-arm64@1.2.19':
     optional: true
 
   '@rolldown/binding-android-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-android-arm64@1.4.0':
     optional: true
 
   '@rolldown/binding-darwin-arm64@1.2.19':
@@ -18204,10 +18326,16 @@ snapshots:
   '@rolldown/binding-darwin-arm64@1.3.4':
     optional: true
 
+  '@rolldown/binding-darwin-arm64@1.4.0':
+    optional: true
+
   '@rolldown/binding-darwin-x64@1.2.19':
     optional: true
 
   '@rolldown/binding-darwin-x64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-darwin-x64@1.4.0':
     optional: true
 
   '@rolldown/binding-freebsd-x64@1.2.19':
@@ -18216,10 +18344,16 @@ snapshots:
   '@rolldown/binding-freebsd-x64@1.3.4':
     optional: true
 
+  '@rolldown/binding-freebsd-x64@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-arm-gnueabihf@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-arm64-gnu@1.2.19':
@@ -18228,10 +18362,16 @@ snapshots:
   '@rolldown/binding-linux-arm64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-arm64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-arm64-musl@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-arm64-musl@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm64-musl@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-ppc64-gnu@1.2.19':
@@ -18240,10 +18380,16 @@ snapshots:
   '@rolldown/binding-linux-ppc64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-ppc64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-s390x-gnu@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-s390x-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-s390x-gnu@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-x64-gnu@1.2.19':
@@ -18252,16 +18398,25 @@ snapshots:
   '@rolldown/binding-linux-x64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-x64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-x64-musl@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-x64-musl@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-x64-musl@1.4.0':
+    optional: true
+
   '@rolldown/binding-openharmony-arm64@1.2.19':
     optional: true
 
   '@rolldown/binding-openharmony-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-openharmony-arm64@1.4.0':
     optional: true
 
   '@rolldown/binding-wasm32-wasi@1.2.19':
@@ -18279,16 +18434,27 @@ snapshots:
       '@oxc-project/types': 0.160.0
     optional: true
 
+  '@rolldown/binding-wasm32-wasi@1.4.0':
+    dependencies:
+      '@oxc-project/types': 0.161.0
+    optional: true
+
   '@rolldown/binding-win32-arm64-msvc@1.2.19':
     optional: true
 
   '@rolldown/binding-win32-arm64-msvc@1.3.4':
     optional: true
 
+  '@rolldown/binding-win32-arm64-msvc@1.4.0':
+    optional: true
+
   '@rolldown/binding-win32-x64-msvc@1.2.19':
     optional: true
 
   '@rolldown/binding-win32-x64-msvc@1.3.4':
+    optional: true
+
+  '@rolldown/binding-win32-x64-msvc@1.4.0':
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
@@ -18565,7 +18731,7 @@ snapshots:
 
   '@size-limit/rolldown@14.3.0(size-limit@14.3.0)':
     dependencies:
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       size-limit: 14.3.0
 
   '@solid-primitives/event-listener@2.4.6(solid-js@1.9.20)':
@@ -19901,22 +20067,22 @@ snapshots:
 
   '@xmldom/xmldom@0.9.12': {}
 
-  '@yuku-toolchain/darwin-arm64@0.28.1':
+  '@yuku-toolchain/darwin-arm64@0.30.1':
     optional: true
 
-  '@yuku-toolchain/darwin-x64@0.28.1':
+  '@yuku-toolchain/darwin-x64@0.30.1':
     optional: true
 
-  '@yuku-toolchain/linux-arm64@0.28.1':
+  '@yuku-toolchain/linux-arm64@0.30.1':
     optional: true
 
-  '@yuku-toolchain/linux-x64@0.28.1':
+  '@yuku-toolchain/linux-x64@0.30.1':
     optional: true
 
-  '@yuku-toolchain/win32-arm64@0.28.1':
+  '@yuku-toolchain/win32-arm64@0.30.1':
     optional: true
 
-  '@yuku-toolchain/win32-x64@0.28.1':
+  '@yuku-toolchain/win32-x64@0.30.1':
     optional: true
 
   abbrev@3.0.1: {}
@@ -20203,12 +20369,12 @@ snapshots:
       package-manager-detector: 1.9.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       shiki: 4.6.0
       smol-toml: 1.9.1
       svgo: 4.1.0
       tinyclip: 1.0.3
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
       ultrahtml: 1.7.0
@@ -20326,12 +20492,12 @@ snapshots:
       package-manager-detector: 1.9.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       shiki: 4.6.0
       smol-toml: 1.9.1
       svgo: 4.1.0
       tinyclip: 1.0.3
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
       ultrahtml: 1.7.0
@@ -22574,6 +22740,10 @@ snapshots:
     dependencies:
       resolve-pkg-maps: 1.0.0
 
+  get-tsconfig@5.0.0-beta.7:
+    dependencies:
+      resolve-pkg-maps: 1.0.0
+
   getopts@2.3.0: {}
 
   giget@3.3.1: {}
@@ -24185,7 +24355,7 @@ snapshots:
     dependencies:
       citty: 0.2.2
       pathe: 2.0.3
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
 
   object-assign@4.1.1: {}
 
@@ -25459,13 +25629,13 @@ snapshots:
 
   robust-predicates@3.0.3: {}
 
-  rolldown-plugin-dts@0.30.2(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta):
+  rolldown-plugin-dts@0.30.5(oxc-resolver@11.24.2)(rolldown@1.4.0)(typescript@7.1.0-beta):
     dependencies:
       dts-resolver: 3.0.0(oxc-resolver@11.24.2)
-      get-tsconfig: 5.0.0-beta.6
+      get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
-      rolldown: 1.3.4
-      yuku: 0.28.1
+      rolldown: 1.4.0
+      yuku: 0.30.1
     optionalDependencies:
       typescript: 7.1.0-beta
     transitivePeerDependencies:
@@ -25520,6 +25690,28 @@ snapshots:
       '@rolldown/binding-wasm32-wasi': 1.3.4
       '@rolldown/binding-win32-arm64-msvc': 1.3.4
       '@rolldown/binding-win32-x64-msvc': 1.3.4
+
+  rolldown@1.4.0:
+    dependencies:
+      '@oxc-project/types': 0.161.0
+      '@rolldown/pluginutils': 1.1.1
+    optionalDependencies:
+      '@rolldown/binding-android-arm-eabi': 1.4.0
+      '@rolldown/binding-android-arm64': 1.4.0
+      '@rolldown/binding-darwin-arm64': 1.4.0
+      '@rolldown/binding-darwin-x64': 1.4.0
+      '@rolldown/binding-freebsd-x64': 1.4.0
+      '@rolldown/binding-linux-arm-gnueabihf': 1.4.0
+      '@rolldown/binding-linux-arm64-gnu': 1.4.0
+      '@rolldown/binding-linux-arm64-musl': 1.4.0
+      '@rolldown/binding-linux-ppc64-gnu': 1.4.0
+      '@rolldown/binding-linux-s390x-gnu': 1.4.0
+      '@rolldown/binding-linux-x64-gnu': 1.4.0
+      '@rolldown/binding-linux-x64-musl': 1.4.0
+      '@rolldown/binding-openharmony-arm64': 1.4.0
+      '@rolldown/binding-wasm32-wasi': 1.4.0
+      '@rolldown/binding-win32-arm64-msvc': 1.4.0
+      '@rolldown/binding-win32-x64-msvc': 1.4.0
 
   rou3@0.9.2: {}
 
@@ -26367,7 +26559,7 @@ snapshots:
 
   tinyclip@1.0.3: {}
 
-  tinyexec@1.4.0: {}
+  tinyexec@1.5.1: {}
 
   tinyglobby@0.2.17:
     dependencies:
@@ -26437,7 +26629,7 @@ snapshots:
       minimist: 1.2.8
       strip-bom: 3.0.0
 
-  tsdown@0.23.7(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta):
+  tsdown@0.23.9(@arethetypeswrong/core@0.18.5)(oxc-resolver@11.24.2)(publint@0.3.25)(tsx@4.23.15)(typescript@7.1.0-beta):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -26446,9 +26638,9 @@ snapshots:
       import-without-cache: 0.4.1
       obug: 3.0.0
       picomatch: 4.0.7
-      rolldown: 1.3.4
-      rolldown-plugin-dts: 0.30.2(oxc-resolver@11.24.2)(rolldown@1.3.4)(typescript@7.1.0-beta)
-      tinyexec: 1.4.0
+      rolldown: 1.4.0
+      rolldown-plugin-dts: 0.30.5(oxc-resolver@11.24.2)(rolldown@1.4.0)(typescript@7.1.0-beta)
+      tinyexec: 1.5.1
       tinyglobby: 0.2.17
       tinyps: 0.5.2
       unconfig-core: 7.5.0
@@ -26875,7 +27067,7 @@ snapshots:
       picomatch: 4.0.7
       std-env: 4.3.0
       tinybench: 6.2.5
-      tinyexec: 1.4.0
+      tinyexec: 1.5.1
       tinyglobby: 0.2.17
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 3.2.1
@@ -27216,14 +27408,14 @@ snapshots:
 
   yoga-layout@3.2.1: {}
 
-  yuku@0.28.1:
+  yuku@0.30.1:
     optionalDependencies:
-      '@yuku-toolchain/darwin-arm64': 0.28.1
-      '@yuku-toolchain/darwin-x64': 0.28.1
-      '@yuku-toolchain/linux-arm64': 0.28.1
-      '@yuku-toolchain/linux-x64': 0.28.1
-      '@yuku-toolchain/win32-arm64': 0.28.1
-      '@yuku-toolchain/win32-x64': 0.28.1
+      '@yuku-toolchain/darwin-arm64': 0.30.1
+      '@yuku-toolchain/darwin-x64': 0.30.1
+      '@yuku-toolchain/linux-arm64': 0.30.1
+      '@yuku-toolchain/linux-x64': 0.30.1
+      '@yuku-toolchain/win32-arm64': 0.30.1
+      '@yuku-toolchain/win32-x64': 0.30.1
 
   zeptomatch@2.1.0:
     dependencies:
