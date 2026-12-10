@@ -1680,8 +1680,8 @@ importers:
         specifier: 14.3.0
         version: 14.3.0(size-limit@14.3.0)
       '@tanstack/eslint-plugin-query':
-        specifier: 5.108.4
-        version: 5.108.4(eslint@10.15.0)(supports-color@7.2.0)(typescript@7.1.0-beta)
+        specifier: 5.108.7
+        version: 5.108.7(eslint@10.15.0)(supports-color@7.2.0)(typescript@7.1.0-beta)
       '@testing-library/dom':
         specifier: 10.4.2
         version: 10.4.2
@@ -6986,8 +6986,8 @@ packages:
     resolution: {integrity: sha512-I/6wtSbJJfumtlz1TwX6PyYLXxKChGPJn1SKdJ2vAtZLbDUtW1blBocjSLIeIeLBUkWtXwDQtl9FApw8gmmwlA==}
     engines: {node: '>=18'}
 
-  '@tanstack/eslint-plugin-query@5.108.4':
-    resolution: {integrity: sha512-5g5CS+YX2o4S+QfIJp6sbRw4S+0cOEFuJuq42njJfpTejRKmf8iL/GhvVOtlud8EKhNMdERxE9/6eEdzq3PH7w==}
+  '@tanstack/eslint-plugin-query@5.108.7':
+    resolution: {integrity: sha512-ArHkVc7Ty3haTNjcOXb2ICbSMa9Z9d1SydBvv1oZwiqhkwAI2QdKMpxEaSubY3omcpReSXfVmYsILXY26A6Mhw==}
     peerDependencies:
       '@types/eslint': '*'
       '@types/typescript': '*'
@@ -9681,6 +9681,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-0UC7DcwgJAaOoiKhkU4QYq1t7D5InHTVDoCAd6HGnmYzJjMIWPvHZrnF938u8wKk1B0SP7xX5bY/RXBf6hBX3Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       '@types/oxc-resolver': '*'
       oxc-resolver: '>=11.0.0'
@@ -18923,7 +18924,7 @@ snapshots:
 
   '@tanstack/devtools-event-client@0.5.1': {}
 
-  '@tanstack/eslint-plugin-query@5.108.4(eslint@10.15.0)(supports-color@7.2.0)(typescript@7.1.0-beta)':
+  '@tanstack/eslint-plugin-query@5.108.7(eslint@10.15.0)(supports-color@7.2.0)(typescript@7.1.0-beta)':
     dependencies:
       '@typescript-eslint/utils': 8.74.0(eslint@10.15.0)(supports-color@7.2.0)(typescript@7.1.0-beta)
       eslint: 10.15.0(jiti@2.7.0)(supports-color@7.2.0)
