@@ -203,8 +203,8 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.1.7
   seroval@<=1.6.2: 1.7.7
   zod@<4.6.6: 4.6.7
-  '@astrojs/node@<=11.1.11': 11.1.12
-  astro@>=5.14.3 <=7.4.6: 7.4.7
+  '@astrojs/node@<=11.1.11': 11.2.0
+  astro@>=5.14.3 <=7.4.6: 7.5.0
   effect@<=3.22.0: 3.22.1
 
 importers:
@@ -258,10 +258,10 @@ importers:
     dependencies:
       '@astrojs/vercel':
         specifier: 11.0.22
-        version: 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
+        version: 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.5.0)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
       blume:
         specifier: 2.2.7
-        version: 2.2.7(@azure/identity@4.14.1)(@shikijs/themes@4.6.0)(@types/d3-selection@3.0.13)(@types/react-dom@19.3.0)(@types/react@19.3.3)(@types/ws@8.18.2)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(csstype@3.2.4)(esbuild@0.28.2)(next@16.4.6)(prettier@3.10.1)(supports-color@7.2.0)(tsx@4.23.15)(vite@8.4.0)(ws@8.23.1)(yaml@2.9.1)
+        version: 2.2.7(@azure/identity@4.14.1)(@shikijs/themes@4.6.0)(@types/d3-selection@3.0.13)(@types/react-dom@19.3.0)(@types/react@19.3.3)(@types/ws@8.18.2)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(csstype@3.2.4)(esbuild@0.28.2)(next@16.4.6)(prettier@3.10.1)(supports-color@7.2.0)(tsx@4.23.15)(vite@8.4.2)(ws@8.23.1)(yaml@2.9.1)
     devDependencies:
       '@dotenvx/dotenvx':
         specifier: 2.38.2
@@ -286,7 +286,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   examples/apps/fastify-app:
     dependencies:
@@ -413,7 +413,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   examples/apps/nextjs-app:
     dependencies:
@@ -762,7 +762,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   examples/shared/base-auth:
     dependencies:
@@ -823,7 +823,7 @@ importers:
         version: 19.3.0(@types/react@19.3.3)
       '@vitest/browser':
         specifier: 5.1.2
-        version: 5.1.2(vite@8.4.0)(vitest@5.1.2)
+        version: 5.1.2(vite@8.4.2)(vitest@5.1.2)
       better-call:
         specifier: 1.4.6
         version: 1.4.6(zod@4.6.7)
@@ -856,7 +856,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   examples/shared/base-ui:
     dependencies:
@@ -1068,7 +1068,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   examples/shared/duckb-openfoodfact:
     devDependencies:
@@ -1167,7 +1167,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
       yocto-spinner:
         specifier: 1.2.2
         version: 1.2.2
@@ -1225,7 +1225,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/source-duckdb:
     dependencies:
@@ -1283,7 +1283,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/source-knex:
     dependencies:
@@ -1347,7 +1347,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/source-kysely:
     dependencies:
@@ -1441,7 +1441,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/sql-tag:
     dependencies:
@@ -1487,7 +1487,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/sql-tag-format:
     dependencies:
@@ -1530,7 +1530,7 @@ importers:
         version: 7.1.0-beta
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   packages/sqlduck:
     dependencies:
@@ -1663,7 +1663,7 @@ importers:
         version: 1.5.0(typescript@7.1.0-beta)
       vitest:
         specifier: 5.1.2
-        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   tools/dx:
     dependencies:
@@ -1693,7 +1693,7 @@ importers:
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0)(@types/react@19.3.3)(react-dom@19.3.1)(react@19.3.1)
       '@vitejs/plugin-react':
         specifier: 6.3.0
-        version: 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.0)
+        version: 6.3.0(vite@8.4.0)
       '@vitest/coverage-v8':
         specifier: 5.1.2
         version: 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
@@ -1723,7 +1723,7 @@ importers:
         version: 21.0.4
       oxfmt:
         specifier: 0.80.0
-        version: 0.80.0(@astrojs/compiler-rs@0.5.3)
+        version: 0.80.0
       oxlint:
         specifier: 1.95.0
         version: 1.95.0(oxlint-tsgolint@7.0.2009)
@@ -1852,85 +1852,85 @@ packages:
       '@types/typescript':
         optional: true
 
-  '@astrojs/compiler-binding-android-arm64@0.5.3':
-    resolution: {integrity: sha512-AeR6o7f/rcgM+fimeHlHgTp7KkD8p7GyHbrjdBST2++04nGCCjYRSCkoZUIbHXkeYMzaXTtW2+g4QfbLXpY8Og==}
+  '@astrojs/compiler-binding-android-arm64@0.6.0':
+    resolution: {integrity: sha512-abBEHloQJBfo3zRKCIZCB8kh/d62mQNvJue7LSSyI92n3LKiV5NghXsgtI14P0fnzVIJgy6JeR9t5TlH2M/N3A==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [android]
 
-  '@astrojs/compiler-binding-darwin-arm64@0.5.3':
-    resolution: {integrity: sha512-0CoYAc2TtMpi0aczGq0rOEqECOi2o7kqhIXMjn5BJRw4ymyqNp0Zdojwj37lS7iXKWlUss9f6/NV2qvDwqw+8w==}
+  '@astrojs/compiler-binding-darwin-arm64@0.6.0':
+    resolution: {integrity: sha512-kmDpt8s2S4T5N/Re4XFH0fTNTPhJ2tyRe1tdJ8Ovp/hWVDSNssGwl8IuDfr5+5v4OLjCz1LQgLZBo2+ure1lQg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [darwin]
 
-  '@astrojs/compiler-binding-darwin-x64@0.5.3':
-    resolution: {integrity: sha512-NPgGz7aIB0EpYW928V0b1g01yq9heAq5lp5r9kE+A26PjWQqwkB6BIXP3B9hUdfNvuhPXiWfZMQYn2zEK2tSNA==}
+  '@astrojs/compiler-binding-darwin-x64@0.6.0':
+    resolution: {integrity: sha512-pnoKYsvdH7eycH/y5TTdQPcWV2DSCTHDqQnmPOGDbr31hC5OmzQZiFFpHgsBx3gUmWJCwHCZxDHoRpiCXhqheA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
 
-  '@astrojs/compiler-binding-linux-arm64-gnu@0.5.3':
-    resolution: {integrity: sha512-5IB0C+O+CzhJa1W77sDjU8PmdlDOz8XVLCPQJ3I+JtHqcwlxZUKR0/qrNrj+I9/fjz+CUw8QsicgPboYwievIw==}
+  '@astrojs/compiler-binding-linux-arm64-gnu@0.6.0':
+    resolution: {integrity: sha512-yRKBITKwTLuPYZhUIDri/PDXHJ3hAWUBKC62T7KcNlEFm5eb7SDSDBA/UwXnce9FeTdy+d/J2U5CI1EXGRNC9w==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@astrojs/compiler-binding-linux-arm64-musl@0.5.3':
-    resolution: {integrity: sha512-hl1M2zUYwqGa5I3b1qeB0vLmT0csyGbc0e72bbJKuQsb3q65Q6o/lBYNHPTvfvdluq1NtQCGriC6uFzzT2y6lA==}
+  '@astrojs/compiler-binding-linux-arm64-musl@0.6.0':
+    resolution: {integrity: sha512-KKnXko//Mbp53rakauW0Z1wxkblQcvXm3n3vnA2Y4I3jXIqxAJZtwH/EfQInFlysXVQHdxPxtdf+VUahfl+egQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@astrojs/compiler-binding-linux-x64-gnu@0.5.3':
-    resolution: {integrity: sha512-380lErDOcVAgDoLguCRP5wIsuS0EDDyjc2ir81mfWCh3ntlC8l0VWrFhnWgqNO5InsJJ0rfyHXvYaLjwAhXBRQ==}
+  '@astrojs/compiler-binding-linux-x64-gnu@0.6.0':
+    resolution: {integrity: sha512-XIa5OyDfeeWcbgAAJglEn+Hw4b7fH0z/RytUNWpRX4In3nqn7Ht5DVIA5jASDkXz/Zv1IkoktbRmTBAUgEg1Tg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@astrojs/compiler-binding-linux-x64-musl@0.5.3':
-    resolution: {integrity: sha512-nmTBLe5pos+wMvNGMUv6/Kr/WuNynVjkaEOaDUfb45VLWY4slvOBrnJWt0cajaN77g7HOjzQzaUH+TnvrFOGSA==}
+  '@astrojs/compiler-binding-linux-x64-musl@0.6.0':
+    resolution: {integrity: sha512-Vhf230V69JY/x9UNx2KPEkt4FJCGYDBo7Y/1VDw627WwDM1LpHu9Ie53aK+E5QI8MBS7TXVA+jMCK+fPZKlMhw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@astrojs/compiler-binding-wasm32-wasi@0.5.3':
-    resolution: {integrity: sha512-CMkzW0et6aCVxjfJjcitbIFnKVC6FuzXWDPZ2627mzcIaSrpkCVsRJs3eJPpW+2GU+7t8uRYQdHROpN3i1WAqQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
+  '@astrojs/compiler-binding-wasm32-wasi@0.6.0':
+    resolution: {integrity: sha512-dLeptzZMFoZue4R/kMCZ2TxKEPUyfnkYuLglDkJ3zIx+y25O418RQYtZFXbb7IXLLeLMdjv6M29Lf2259uE/pA==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     cpu: [wasm32]
 
-  '@astrojs/compiler-binding-win32-arm64-msvc@0.5.3':
-    resolution: {integrity: sha512-QNQIeCQHi2U/xDpUBxeKkRvlL7RhWurWMkOjCGNwUEr8AY6+5b+4sm8NAPTbXRCsVh6kwey5fJacuKH33IGxCg==}
+  '@astrojs/compiler-binding-win32-arm64-msvc@0.6.0':
+    resolution: {integrity: sha512-nunT00LdJ8QyYOEPqCMqiqjEA73yYyBTGJg+J8y6ZCbC+oujjQl/08rq1s/VdnBIc6S9NBO4TEeA5u6Q3eYwZQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [win32]
 
-  '@astrojs/compiler-binding-win32-x64-msvc@0.5.3':
-    resolution: {integrity: sha512-aJ3mZ4Fgq6GPLSvi39qljOmYxS2kGQ8Xs0np+yLhA9sBm/FxZhoDUT6pmSmYPF84EbxHoG4Kf6HytqnHzrL3Fw==}
+  '@astrojs/compiler-binding-win32-x64-msvc@0.6.0':
+    resolution: {integrity: sha512-onpoP/ncBS9p2cUaLiJFqh7H0ETO1uf7wOu5LWo2/Vek8rO591fiAA0lYQz3ARrQumtBdfAlcg+VSXo27QK6kg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
 
-  '@astrojs/compiler-binding@0.5.3':
-    resolution: {integrity: sha512-vsstnUxVStobcr+zLKNY4pfd1Ct2RZLHf0A96JoHe8qRhrHs8rEDGiWUFrdezWVOOFUYxMhdxmAz5p74zyd0Sg==}
+  '@astrojs/compiler-binding@0.6.0':
+    resolution: {integrity: sha512-JQZfWmISXJir3+R+ikrWiC8SVWFIaxw3CIbm0pCv+5jIM3wXvD3FauANkLlIm/tLTpUfwJPeRRvCJ1yDKy8riw==}
     engines: {node: ^20.19.0 || >=22.12.0}
 
-  '@astrojs/compiler-rs@0.5.3':
-    resolution: {integrity: sha512-tSe6sAzOkcIutUdrF3kK3ov70C8j+oxg3V9ESRBtHqkXontRCRiZ/ujynUivXqujXlpdDrU2FqYO1hEYzaDbig==}
+  '@astrojs/compiler-rs@0.6.0':
+    resolution: {integrity: sha512-JFCgg4YBMKWBUfHZsayOf6WL/asZMRXzBWqPViVFXSMbxCwW6rjVHiWTrMCSLhf7HwusUDEfkh1qgChxjpvaUA==}
     engines: {node: '>=22.12.0'}
 
   '@astrojs/compiler@4.0.0':
     resolution: {integrity: sha512-9uVhC3qVx1GPiSX1twDcFOEQr/s2JhlRPqCA/j8yif1zQhv4ayeVrx+hNHu8r4Dh/HBnJxn7p7765wZgk7KU+A==}
 
-  '@astrojs/internal-helpers@0.13.1':
-    resolution: {integrity: sha512-OGqEY2/9EGj0i01csgycVmWOUx+ngAZ96mMA5Xsc8rC7ku+cvOkyNudp3QuGSj2JYEyK1nkxbcMUd60aWqol0A==}
-
   '@astrojs/internal-helpers@0.13.2':
     resolution: {integrity: sha512-ELDb0CFLbVTBrz9ThTusGDR3QejFrnRdhpiUooLKSANLHccd6xzUM8cszQqtwHVNVtMAf3/MbnEIyIcbjc9D8g==}
+
+  '@astrojs/internal-helpers@0.14.0':
+    resolution: {integrity: sha512-IWO9DLzeHKGar6bdKNOKlt5V8XQZcq9yHM6hqrmvqH101CvkIAnaRcIm6nn2HI8rMhiczerghIBYihww0CUpGw==}
 
   '@astrojs/language-server@2.17.3':
     resolution: {integrity: sha512-6TgMjm5HaP5sbNaFfzRDYSmypfIENF/h3FSkH37FDCGbZgROvRfhLcsCfd08sXOky3UK4EvGFrTPRNYiTGpYig==}
@@ -1953,8 +1953,8 @@ packages:
   '@astrojs/markdown-satteri@0.4.10':
     resolution: {integrity: sha512-PJjcoxs+SSVUcqdrqYs4kx0G0iyFSNJzhTCBis6r9wxQi8AKBRYcHUD721EHMq9p9sv5Sa5W8Ktdp/AWkh8wPg==}
 
-  '@astrojs/markdown-satteri@0.4.7':
-    resolution: {integrity: sha512-lYPHx2b5Bol3k/qZJ6MWbvmDXbfixJxLRouBq6aQ5Mfv6PAl2RhC1XxWkt91Ldhk+6tt1euhyqQi/PytJmoPGQ==}
+  '@astrojs/markdown-satteri@0.5.0':
+    resolution: {integrity: sha512-2ZHQ8qdso7GAM4QyoICYgUWdQU45QrUdbcoNG2jPDcOjn/JZd7m3ZMyuj5AfBboUeIHi+Et6+U/5Q67gxIuGQw==}
 
   '@astrojs/mdx@8.1.6':
     resolution: {integrity: sha512-8KV9yOqc8scHwbd6Dpfjnjg7X+KN7ziC95Yq+I18SdQJDK6e3H0EeanCz1mBkNHfwrmiFt7/ZqmB5tLyO4toLA==}
@@ -1965,7 +1965,7 @@ packages:
       '@types/astro': '*'
       '@types/astrojs__markdown-remark': '*'
       '@types/astrojs__markdown-satteri': '*'
-      astro: 7.4.7
+      astro: 7.5.0
     peerDependenciesMeta:
       '@astrojs/markdown-remark':
         optional: true
@@ -1976,11 +1976,11 @@ packages:
       '@types/astrojs__markdown-satteri':
         optional: true
 
-  '@astrojs/node@11.1.12':
-    resolution: {integrity: sha512-d51mh242PwgwL4XZpET1wSshl5zKzGGkw7qF2WzRgtAJuNI9NYheSIkH1w1+4vMI3GNmowmrODV/Kh9IxLqFWA==}
+  '@astrojs/node@11.2.0':
+    resolution: {integrity: sha512-NO9UG4oLTKB1aGhsS7gHq+FpZAYLss2vOP0lSEV97Rv7fNLiCyiro4gPLXK2+nDTekaA7bbGtZlWjzHbMthhTw==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: ^7.5.0
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -2013,8 +2013,8 @@ packages:
       oxc-transform-react:
         optional: true
 
-  '@astrojs/runtime@0.1.2':
-    resolution: {integrity: sha512-oj5HPPDEWbKSpAEZyi7Y8S7hpiGzgX4DtuzPe/OTzEmdfXgccuoifQXLWYDpRCxT0hbQAePtJ4QOdKXd6r0rWw==}
+  '@astrojs/runtime@0.1.4':
+    resolution: {integrity: sha512-8s2/4Tvwh2ohjlQYFkp9S0u+QR6G4veEI6taKZ9uK5iTqGYu1xzImw4MJqkZig5yTyooWzRypXghaKWQPT7q/A==}
 
   '@astrojs/telemetry@3.4.2':
     resolution: {integrity: sha512-vRD4UJEV9UrCOVqP1gA3m7mSdzZLkzhyFA4TTb0ux7dad5kpG58X09TbB7RW8BoSerQAwxRniKW71zLgZm3uhg==}
@@ -2024,9 +2024,18 @@ packages:
     resolution: {integrity: sha512-r3o/4Rt3036scLa9+9WBJtbbf7VzIE6BC99417lwG0TxrQMYErLQEm/UwqoJNKHQpDyxrqHR2Xd2pKR9iMWOLw==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: 7.5.0
     peerDependenciesMeta:
       '@types/astro':
+        optional: true
+
+  '@astrojs/vite-plugin-astro@0.1.5':
+    resolution: {integrity: sha512-f4bbe9yR9tjMQ90zfLXn9P/RWz43Zzl07t2NEVVACXHX1/SC4qClChtuWCsfjTpFnO8uSY1SdqjorXFpfiqxPA==}
+    peerDependencies:
+      '@types/vite': '*'
+      vite: ^8.3.3
+    peerDependenciesMeta:
+      '@types/vite':
         optional: true
 
   '@astrojs/yaml2ts@0.2.4':
@@ -2910,6 +2919,9 @@ packages:
   '@emnapi/core@2.0.0-beta.2':
     resolution: {integrity: sha512-hdE9roGLKRImWvTjWsRV2iHzrynk4m5RqNdjYkzG2hRAROJCCw9xQg+kJPloNO1z+Yvr82/rrNsNa2Z1iKLUWQ==}
 
+  '@emnapi/core@2.0.0-beta.3':
+    resolution: {integrity: sha512-fZcwXb8LtGuMwBL38W2hAINpCxh9ZbxY+Tvp4yFwO/CdDLdksgnjuLYE4GLJMdanRs/NwCFmNJzFHVojrT096g==}
+
   '@emnapi/runtime@1.11.0':
     resolution: {integrity: sha512-12xOpnkHTe5MCI5zz6h6iMTrcLFlV/k1+mvubNMzKwKaJzYSaM4jsmh9f3PtSm4RSXXBfqBWfxsl90/9sX2Tgg==}
 
@@ -2927,6 +2939,9 @@ packages:
 
   '@emnapi/runtime@2.0.0-beta.2':
     resolution: {integrity: sha512-A5/PNMWbPUYuv1kd8Vvt1XWEmyNVdDoPGY01DSHXpVxm3IL1ateBzCMn8u4nJ2fOY0t9NgqNjtisQ5sCS7FGIA==}
+
+  '@emnapi/runtime@2.0.0-beta.3':
+    resolution: {integrity: sha512-XzdT4gyevOLPJyvJjMSch2MBfE1EuhBK4QvsfJlMONPBDSwo/AT+RGXLJp1/wp2BVZ6oGQPYo+tL3grh7kZumg==}
 
   '@emnapi/wasi-threads@1.2.1':
     resolution: {integrity: sha512-/1lj9152d5YErkdxKSsSJqyk0Yofev7QeCOgbXQAhybKeibIT+GWzpJGPCPW/d7r1X0fvlVshK4ZEiPhw3C4YQ==}
@@ -3766,12 +3781,12 @@ packages:
       '@types/emnapi__runtime':
         optional: true
 
-  '@napi-rs/wasm-runtime@1.2.7':
-    resolution: {integrity: sha512-Cf7lwZPx4V+rGFw66Kwj5UBnsUEHOp2MkCKN6+8N5O3KEz69WW003Yh+BVLLM87oh4uGKVKJllJHTNtjVVdvHA==}
+  '@napi-rs/wasm-runtime@1.3.0':
+    resolution: {integrity: sha512-ScTzfczn/0X9queS68aMtK9XxFCpQTbB/Qq3xBlvZVTvewELTfI6VFmzpfLGmBSibmg5MGNDEofWuR7+ieONRw==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     peerDependencies:
-      '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
-      '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3
+      '@emnapi/core': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
+      '@emnapi/runtime': ^1.7.1 || 2.0.0-beta.2 || 2.0.0-beta.3 || 2.0.0-beta.4 || 2.0.0-beta.5 || 2.0.0-beta.6
       '@types/emnapi__core': '*'
       '@types/emnapi__runtime': '*'
     peerDependenciesMeta:
@@ -4640,6 +4655,9 @@ packages:
 
   '@oxc-project/types@0.160.0':
     resolution: {integrity: sha512-12rsmbK3reNlXPGDpCxUUkX6w/ImhmpVCB1a01kmiwnb+coBeAtaZbnbNake0YGk3vMboKoQjmREUEQU5xERqw==}
+
+  '@oxc-project/types@0.161.0':
+    resolution: {integrity: sha512-qtd4A3yy6NLay/wnv8yFrelsbpuRLr7MjfWATAUw22aDnBy3eEbd2moAB0G2ky4/5eyV7uclFRe5QbUZ4Q0C3A==}
 
   '@oxc-resolver/binding-android-arm-eabi@11.21.2':
     resolution: {integrity: sha512-GOhX4SfbYsF7H1MKpq2oGiGbcn9Cjz+fM6uOBxN0odgDHyTVPC+9FD05lk+YqQH8zdhD7Nx5sR34wBQUBqqmSw==}
@@ -5880,6 +5898,12 @@ packages:
     cpu: [arm]
     os: [android]
 
+  '@rolldown/binding-android-arm-eabi@1.4.0':
+    resolution: {integrity: sha512-54HB8a0pCAgZjPUxmti4ti/DWbFEcapjlr2Lvsu0TTDdaM7pCmZXxHzyYUSYap+sWYCY2YJPTJc8S1pH+gmU6w==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [android]
+
   '@rolldown/binding-android-arm64@1.2.19':
     resolution: {integrity: sha512-iwtuY+GM/VwD0zWzPX+0dQTHnfFdJXCFcBGs5YHDWVrIJeK+cLgmkRyNGx25opO0n4wok8xb6D02rWzE7dAy9g==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5888,6 +5912,12 @@ packages:
 
   '@rolldown/binding-android-arm64@1.3.4':
     resolution: {integrity: sha512-lwpNV5BBfyPgdRSuAjVPXj/QYPwL+e/UV8fhy6sE3czFqPjF+rNM8NBkVeqy8/t+nNpYgVKZ153U7pUe0sxG2A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [android]
+
+  '@rolldown/binding-android-arm64@1.4.0':
+    resolution: {integrity: sha512-qMmRUUo6cnqNIk7xKgQSPl6kkuUvrWl3R628odb4pZ25NiJY2M1z404aN7p5LqHBgpLzt4UvV8CbeC0EL56Z4g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [android]
@@ -5904,6 +5934,12 @@ packages:
     cpu: [arm64]
     os: [darwin]
 
+  '@rolldown/binding-darwin-arm64@1.4.0':
+    resolution: {integrity: sha512-J4OQw94B7prSDB9Sh9Z2pV8Mc2pmAwf0oJ7qaKk4PnQ3QjUimu9N290Tnu7hTsqdFVxSgmq61aIEZCbDMClgZw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [darwin]
+
   '@rolldown/binding-darwin-x64@1.2.19':
     resolution: {integrity: sha512-7gOlo3bbN4OlV/ERYjwb9TkUzwP+U+odjtk2TkNzraEpmAS1+mBeHI4kglRQk0eZFNsd6WfBQJNaL/oQkPfyiw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5912,6 +5948,12 @@ packages:
 
   '@rolldown/binding-darwin-x64@1.3.4':
     resolution: {integrity: sha512-WcQYIl6IMu5bw25pErBckDCs0eC10RubfF7PxYsF/Hi1MozBLE9KJuUdqfYJSVhno0hPC1m6fztCSx4RZGZdLw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [darwin]
+
+  '@rolldown/binding-darwin-x64@1.4.0':
+    resolution: {integrity: sha512-gbneaOoBURxasH4ef/k2QFiR4wLn8QZ414Fi51YvjHl6dyA877WstKiS7wp8qHQWmVswqsrA7f0+XI9lhdpbEg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [darwin]
@@ -5928,6 +5970,12 @@ packages:
     cpu: [x64]
     os: [freebsd]
 
+  '@rolldown/binding-freebsd-x64@1.4.0':
+    resolution: {integrity: sha512-pNX+NBoe92WTqDR784vTFo8PhxRJOLF3kCvDxMMoaHn3iubjF8txoX834fOHaNb0YgwR9qaA1Q3kUVwlbK8ryQ==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [freebsd]
+
   '@rolldown/binding-linux-arm-gnueabihf@1.2.19':
     resolution: {integrity: sha512-gvdBXlK9nwsvJDvE07mUkfrGYiz17bqAg+2nQLTqAC09VhWyLOUP0xMx1x5KmxZmNeh8d517iISW2WMM7rnWrg==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5936,6 +5984,12 @@ packages:
 
   '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
     resolution: {integrity: sha512-NKrFLaKZpFzWaqXwzbShxIi2GaENzADReU+ap9KjjuObMQoSl8W0HNTgqA4dlU+loLwEDxOfbB0/5Vw8Q4vzRg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm]
+    os: [linux]
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.4.0':
+    resolution: {integrity: sha512-Tcd1WKPFofxIwwBXfRLpKw6yw3jzmcIWkomHXu3xWKE2dWfC3B2Qq3/67jyOQBO5UAJ3cQpDlZKneEQFARfgWA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
@@ -5949,6 +6003,13 @@ packages:
 
   '@rolldown/binding-linux-arm64-gnu@1.3.4':
     resolution: {integrity: sha512-20EsypZks+IDQpwxXGVcNPynzdLui7dt4tD4iDeQyhU2pXZmwBDXvQX7B4B/vVYdYwyAqAj4glT1EvWc8Qr8gw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-arm64-gnu@1.4.0':
+    resolution: {integrity: sha512-zyYsLihsFa1tN3rHSI7vWr7AIJoRVY9RGsfFmelrI30eiUe0cetnK34npixXVdUBSjnO4dTc3yYH6GQ9AmKwew==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [linux]
@@ -5968,6 +6029,13 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@rolldown/binding-linux-arm64-musl@1.4.0':
+    resolution: {integrity: sha512-gKBbIq+BbtNpkk73G6Kx6UfCNXYbV740KekFGNSpLnG7IlBILwhCkZC1PUty6RJXM+AqCYIJfYF2holEsst1Ag==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [linux]
+    libc: [musl]
+
   '@rolldown/binding-linux-ppc64-gnu@1.2.19':
     resolution: {integrity: sha512-/2DWu0JgHk7+w0TfD11Sw744vHnPP0xNLF0Bs0xv8KPYaIzT/hPB8DDI7Eh0ILHTQeLZpIFBatzB0DjDFxYHTw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5977,6 +6045,13 @@ packages:
 
   '@rolldown/binding-linux-ppc64-gnu@1.3.4':
     resolution: {integrity: sha512-azMAilu3XSCz8PHL1T80pkU1Vi2RbvV0LnFimzfVPTDa5WMs4bbPvMyPwqxS7zoD3oLwKSvhR3v6O7JYmcM5nw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [ppc64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-ppc64-gnu@1.4.0':
+    resolution: {integrity: sha512-8YPh40lhFMa1LXKVTVaC0bImUQTWfJwM3sq7qe35r9tlIgS1qA/LMCp301W+qcn3hpCO2LKq4b9n1bmqCEn7gg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
     os: [linux]
@@ -5996,6 +6071,13 @@ packages:
     os: [linux]
     libc: [glibc]
 
+  '@rolldown/binding-linux-s390x-gnu@1.4.0':
+    resolution: {integrity: sha512-omgIkCyR02wcpDAyTFhruquaohLzjnbl9buSILRSDIaxDeyyPYdD2GL4iUraY2mLZei8XMCOKQIMFMuzoicIiw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [s390x]
+    os: [linux]
+    libc: [glibc]
+
   '@rolldown/binding-linux-x64-gnu@1.2.19':
     resolution: {integrity: sha512-41CxkwkcWIdSTUnYq+qE8tr0iBkxIjQE3+QycTQwTDij0dBPM72rnGRj6Wazpf8IkbjXJeLhrQTawujNeoGkmw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6005,6 +6087,13 @@ packages:
 
   '@rolldown/binding-linux-x64-gnu@1.3.4':
     resolution: {integrity: sha512-C+lZj1vRsOj3lMJPYF037a0Eio+Xfp6QZckh58a1frqKf791Lwvq08wy8GGEysXiv8FmRlbHvMylA6QF8VW30Q==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [glibc]
+
+  '@rolldown/binding-linux-x64-gnu@1.4.0':
+    resolution: {integrity: sha512-JcvJxf5OxFtBYG/lJRC62T4A2644IJ2u/xDAbtPMZH0xEecVX9KF/ki04Q5XHGw1hCak1WYafa/JRDll5F0f1g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
@@ -6024,6 +6113,13 @@ packages:
     os: [linux]
     libc: [musl]
 
+  '@rolldown/binding-linux-x64-musl@1.4.0':
+    resolution: {integrity: sha512-rwrYKZB+l/tD5QFRfEvAR8EmYUZkYuKK8IPA6+PxG9k2uv44xUvDHI6se1xzMR9nNmHfUfuyDcgQKOU6aVnk3A==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [linux]
+    libc: [musl]
+
   '@rolldown/binding-openharmony-arm64@1.2.19':
     resolution: {integrity: sha512-igzmhhj7kKni0AWYPaB+URUmX0uYzddIC+xvQOc9atUXy4sEsu7fDQtg73f3y5fX/8z6LOUsG3iDTf/q8ihsCw==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6036,6 +6132,12 @@ packages:
     cpu: [arm64]
     os: [openharmony]
 
+  '@rolldown/binding-openharmony-arm64@1.4.0':
+    resolution: {integrity: sha512-db9J5TfkE2LsgrC3yeLejTnOoPGQdS4fQnENyL2KAutUEIaINv8vHHgNFf97jz5O7IDpsbbnOe4dW6ehtkj1Kg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [openharmony]
+
   '@rolldown/binding-wasm32-wasi@1.2.19':
     resolution: {integrity: sha512-SAWmdixgR12maHracNf3rLOWK1L02gYgbJePPh/pgw90iW+R1G1Uxc/ibi8CnGkI0XAj83EAL/M0ZpzHaCEi2Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
@@ -6043,6 +6145,11 @@ packages:
 
   '@rolldown/binding-wasm32-wasi@1.3.4':
     resolution: {integrity: sha512-MpMEZeM7MNJGLcpmV76l0ya7HRpA7ZJZCwpK6UXzUB8Ss3maGj5tdwXShvCCn1erpm0ASGV2R6mL5AJ3QmlIPw==}
+    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
+    cpu: [wasm32]
+
+  '@rolldown/binding-wasm32-wasi@1.4.0':
+    resolution: {integrity: sha512-Q5w5F1EB/9cVDDAg6ipSPxI44iOvb38zgKcmIB/TKk5BZxGjU+VK3hTYrQghiwyNaAVKc5udFo/jfvgPUQ3ahA==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     cpu: [wasm32]
 
@@ -6058,6 +6165,12 @@ packages:
     cpu: [arm64]
     os: [win32]
 
+  '@rolldown/binding-win32-arm64-msvc@1.4.0':
+    resolution: {integrity: sha512-2mS9WPToonJSOkDyM98iXSEwN5JVBiuodiES3am9C3Eg2JROsh1kLZk0dM9TW4iIl2R8eZvhkcm/iZiAfdR9xg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [arm64]
+    os: [win32]
+
   '@rolldown/binding-win32-x64-msvc@1.2.19':
     resolution: {integrity: sha512-LLNa1KUAvkt0MgDXduJ2qIxC4rrWjnMnPUdzViplWVWXaCngL3YGcnZQ9CVwvC0YEVnZYP1o/CY0gIsf0PquBA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -6066,6 +6179,12 @@ packages:
 
   '@rolldown/binding-win32-x64-msvc@1.3.4':
     resolution: {integrity: sha512-+HQrGtUPFYZFCGRGWy8RBikYOIfNpUhD1Bv9YnxyDwu/rr5PhfhwsIJun9hCOVDSBNgjJCG3oRNVjWW0X6jIHw==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    cpu: [x64]
+    os: [win32]
+
+  '@rolldown/binding-win32-x64-msvc@1.4.0':
+    resolution: {integrity: sha512-tEQvwackFOo/ynF7VRU8JRERgHWLlgcP20ylSy4O+Woj5n4DNHmGgHZb//fC4rbe1acJvjYapYgRt3w+AyxpsQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [win32]
@@ -6090,7 +6209,7 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.4.7
+      astro: 7.5.0
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -8334,8 +8453,8 @@ packages:
   ast-v8-to-istanbul@1.0.8:
     resolution: {integrity: sha512-6xoTin/vXhIPdUvNcxFlBlKtG4HQn4qjQ8NWKVGKH0d68YEJNky1E9zeYFq54J9iykvVAlhwWpFyLjXIByBNcg==}
 
-  astro@7.4.7:
-    resolution: {integrity: sha512-C31/vmS14R8SVC5xOTooq9NqzaSaRiUN0nludPX/M+vabVMdzm/8m9S0o1Wp7Le6mQtNxKJHIT0vZSuiLgkjkA==}
+  astro@7.5.0:
+    resolution: {integrity: sha512-jGrxT9Z5+37XxdRMdJo0/y+nFLG+np8Py4YmYaXr+GEIepDNNghnwPzKBDn6pN0gER0zqhC1rbr5rYSJDTxC2g==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -9681,6 +9800,7 @@ packages:
   dts-resolver@3.0.0:
     resolution: {integrity: sha512-0UC7DcwgJAaOoiKhkU4QYq1t7D5InHTVDoCAd6HGnmYzJjMIWPvHZrnF938u8wKk1B0SP7xX5bY/RXBf6hBX3Q==}
     engines: {node: ^22.18.0 || >=24.0.0}
+    deprecated: 'Deprecated: oxc-resolver now has a built-in .d.ts resolver. Use ResolverFactory#resolveDtsSync from oxc-resolver >= 11.25.0 instead. See https://github.com/sxzz/dts-resolver#migration'
     peerDependencies:
       '@types/oxc-resolver': '*'
       oxc-resolver: '>=11.0.0'
@@ -9934,6 +10054,17 @@ packages:
   esquery@1.7.0:
     resolution: {integrity: sha512-0IkbFfdH97+Y1ZnRrRVTPo20WKLpawCsUVHAhNzoquWWHMaAWDYWoQTfhmMP9rUXPXQe1DKxDz72ERm/rJ8KgA==}
     engines: {node: '>=0.10'}
+
+  esrap@2.4.2:
+    resolution: {integrity: sha512-u3aryTCkkDJb/rRF0s28BttQeTzP4SRXAlL/fUFkIDzwRPpC8ESXKZcl1xwUig8o+fB2dgv/UI4Q7EW1QFP+UA==}
+    peerDependencies:
+      '@types/typescript-eslint__types': '*'
+      '@typescript-eslint/types': ^8.2.0
+    peerDependenciesMeta:
+      '@types/typescript-eslint__types':
+        optional: true
+      '@typescript-eslint/types':
+        optional: true
 
   esrecurse@4.3.0:
     resolution: {integrity: sha512-YL1bpYSRiKpOi2skrftCvPomWcmYsoO+JS82hqGNayHqn88DX2A7IgDvmrf/hAwvHwh12tZnDBlOxWqY9s2ATA==}
@@ -12151,8 +12282,8 @@ packages:
   package-json-from-dist@1.0.1:
     resolution: {integrity: sha512-Pvmb2Ne/QzCxuwYyIpYCLl0wK+Cn5mqPDinIPfZiy70Zto9wASQSbyF2XlNK+2vzBlE//sLUBHAcugIeKwbGgg==}
 
-  package-manager-detector@1.9.0:
-    resolution: {integrity: sha512-bTmiZJC1LYwdkYhVnwDCH6XaGuJw7wMTtJc2nA4Bj4GpLx+SIiyvHK9vQPfSOJ2KEMpzc+kEXwSf7y3DnKNvjQ==}
+  package-manager-detector@1.10.0:
+    resolution: {integrity: sha512-H7G0ZreAzayxLb5XTJPmBKK9akK315C6j83pr+4mHs/nr/tR49ZlSxQAKajU/40HB6kOjdJI+aJKkaWZDvW8jQ==}
 
   pagefind@1.6.0:
     resolution: {integrity: sha512-mKJ7Vbdm3tYKkU76WugsFeYgo1RiaYJvqJ49jkR/WWzpbFvzPkdRqrpRLYWlqKhIwMdkYVtFbmAfTMtG3dBVcg==}
@@ -12989,6 +13120,11 @@ packages:
     engines: {node: ^20.19.0 || >=22.12.0}
     hasBin: true
 
+  rolldown@1.4.0:
+    resolution: {integrity: sha512-EU8FE+TAstcR6gmFIIOa/RVcPvH8w+80a5axQgDs9PktrZsoGX3hkL+ZheQJHd5xdXib1/8xC/7jbCvVcKRPEg==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+
   rou3@0.9.2:
     resolution: {integrity: sha512-7hp8JSOdEJOLVdcu4r5qPi763ejo2VRwwPZB/aUyCbQXoghVBVkS6/k/7j/4qD8DbyjKwK/Of2ZRRNbCr30nWg==}
 
@@ -13102,9 +13238,6 @@ packages:
   serve-static@2.2.1:
     resolution: {integrity: sha512-GTDu7mtG9AcVERGkIfP6YcDhLbzoF80tjoT232keEwXWyOQAgMkDWFDk/ap59DUDJ/PygQYtTKiImMOC1wMAvw==}
     engines: {node: '>= 18'}
-
-  server-destroy@1.0.1:
-    resolution: {integrity: sha512-hKId+761kXsIL9fzjrXcF+/WmfK5mVY+8URGJW8U6XuQimN+yol45RZ+SOOKUu6ZrOSDzHpJ4REKnS8I4I2GLQ==}
 
   server-only@0.0.1:
     resolution: {integrity: sha512-D/XCHkwamgjuXHhpMMPjnCW90ajJJ66WCm4ruSnA3s1UfW6XzB3zzAEUrf8CKPHSr5A27rTzkDgWNVzh2/QYtQ==}
@@ -14278,6 +14411,82 @@ packages:
       yaml:
         optional: true
 
+  vite@8.4.2:
+    resolution: {integrity: sha512-8bUzmigUdgzJoofPAeF0jUjS9g8HF3SIB5eDJOejwZmASkBUJZLa92q5eyw4S1/YXU3kL0ZxjsZuRsafJNEnlA==}
+    engines: {node: ^20.19.0 || >=22.12.0}
+    hasBin: true
+    peerDependencies:
+      '@types/esbuild': '*'
+      '@types/jiti': '*'
+      '@types/less': '*'
+      '@types/node': ^20.19.0 || >=22.12.0
+      '@types/sass': '*'
+      '@types/sass-embedded': '*'
+      '@types/stylus': '*'
+      '@types/sugarss': '*'
+      '@types/terser': '*'
+      '@types/tsx': '*'
+      '@types/vitejs__devtools': '*'
+      '@types/yaml': '*'
+      '@vitejs/devtools': ^0.7.1 || ^0.8.0 || ^0.9.0
+      esbuild: ^0.28.2
+      jiti: '>=1.21.0'
+      less: ^4.0.0
+      sass: ^1.70.0
+      sass-embedded: ^1.70.0
+      stylus: '>=0.54.8'
+      sugarss: ^5.0.0
+      terser: ^5.16.0
+      tsx: ^4.8.1
+      yaml: ^2.4.2
+    peerDependenciesMeta:
+      '@types/esbuild':
+        optional: true
+      '@types/jiti':
+        optional: true
+      '@types/less':
+        optional: true
+      '@types/node':
+        optional: true
+      '@types/sass':
+        optional: true
+      '@types/sass-embedded':
+        optional: true
+      '@types/stylus':
+        optional: true
+      '@types/sugarss':
+        optional: true
+      '@types/terser':
+        optional: true
+      '@types/tsx':
+        optional: true
+      '@types/vitejs__devtools':
+        optional: true
+      '@types/yaml':
+        optional: true
+      '@vitejs/devtools':
+        optional: true
+      esbuild:
+        optional: true
+      jiti:
+        optional: true
+      less:
+        optional: true
+      sass:
+        optional: true
+      sass-embedded:
+        optional: true
+      stylus:
+        optional: true
+      sugarss:
+        optional: true
+      terser:
+        optional: true
+      tsx:
+        optional: true
+      yaml:
+        optional: true
+
   vitefu@1.1.4:
     resolution: {integrity: sha512-WCsiLveyKIYiEuIgyFj6/7GKIWQ7HhJsLEz4rxrrXioeJRZW6C3aDxwh87++ALlrAsTVSSJUyitk7+5FMtu+gg==}
     peerDependencies:
@@ -14806,7 +15015,7 @@ snapshots:
 
   '@antfu/install-pkg@2.1.0':
     dependencies:
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       tinyexec: 1.4.0
 
   '@apidevtools/json-schema-ref-parser@15.5.2(@types/json-schema@7.0.15)':
@@ -14853,69 +15062,72 @@ snapshots:
       - prettier
       - prettier-plugin-astro
 
-  '@astrojs/compiler-binding-android-arm64@0.5.3':
+  '@astrojs/compiler-binding-android-arm64@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-darwin-arm64@0.5.3':
+  '@astrojs/compiler-binding-darwin-arm64@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-darwin-x64@0.5.3':
+  '@astrojs/compiler-binding-darwin-x64@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-linux-arm64-gnu@0.5.3':
+  '@astrojs/compiler-binding-linux-arm64-gnu@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-linux-arm64-musl@0.5.3':
+  '@astrojs/compiler-binding-linux-arm64-musl@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-linux-x64-gnu@0.5.3':
+  '@astrojs/compiler-binding-linux-x64-gnu@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-linux-x64-musl@0.5.3':
+  '@astrojs/compiler-binding-linux-x64-musl@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-wasm32-wasi@0.5.3':
+  '@astrojs/compiler-binding-wasm32-wasi@0.6.0':
     dependencies:
-      '@emnapi/core': 1.11.3
-      '@emnapi/runtime': 1.11.3
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)
+      '@emnapi/core': 2.0.0-beta.3
+      '@emnapi/runtime': 2.0.0-beta.3
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
     optional: true
 
-  '@astrojs/compiler-binding-win32-arm64-msvc@0.5.3':
+  '@astrojs/compiler-binding-win32-arm64-msvc@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding-win32-x64-msvc@0.5.3':
+  '@astrojs/compiler-binding-win32-x64-msvc@0.6.0':
     optional: true
 
-  '@astrojs/compiler-binding@0.5.3':
+  '@astrojs/compiler-binding@0.6.0':
     optionalDependencies:
-      '@astrojs/compiler-binding-android-arm64': 0.5.3
-      '@astrojs/compiler-binding-darwin-arm64': 0.5.3
-      '@astrojs/compiler-binding-darwin-x64': 0.5.3
-      '@astrojs/compiler-binding-linux-arm64-gnu': 0.5.3
-      '@astrojs/compiler-binding-linux-arm64-musl': 0.5.3
-      '@astrojs/compiler-binding-linux-x64-gnu': 0.5.3
-      '@astrojs/compiler-binding-linux-x64-musl': 0.5.3
-      '@astrojs/compiler-binding-wasm32-wasi': 0.5.3
-      '@astrojs/compiler-binding-win32-arm64-msvc': 0.5.3
-      '@astrojs/compiler-binding-win32-x64-msvc': 0.5.3
+      '@astrojs/compiler-binding-android-arm64': 0.6.0
+      '@astrojs/compiler-binding-darwin-arm64': 0.6.0
+      '@astrojs/compiler-binding-darwin-x64': 0.6.0
+      '@astrojs/compiler-binding-linux-arm64-gnu': 0.6.0
+      '@astrojs/compiler-binding-linux-arm64-musl': 0.6.0
+      '@astrojs/compiler-binding-linux-x64-gnu': 0.6.0
+      '@astrojs/compiler-binding-linux-x64-musl': 0.6.0
+      '@astrojs/compiler-binding-wasm32-wasi': 0.6.0
+      '@astrojs/compiler-binding-win32-arm64-msvc': 0.6.0
+      '@astrojs/compiler-binding-win32-x64-msvc': 0.6.0
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/compiler-rs@0.5.3':
+  '@astrojs/compiler-rs@0.6.0(@typescript-eslint/types@8.74.0)':
     dependencies:
-      '@astrojs/compiler-binding': 0.5.3
+      '@astrojs/compiler-binding': 0.6.0
+      esrap: 2.4.2(@typescript-eslint/types@8.74.0)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
+      - '@types/typescript-eslint__types'
+      - '@typescript-eslint/types'
 
   '@astrojs/compiler@4.0.0': {}
 
-  '@astrojs/internal-helpers@0.13.1':
+  '@astrojs/internal-helpers@0.13.2':
     dependencies:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
@@ -14926,7 +15138,7 @@ snapshots:
       unified: 11.0.5
       yaml: 2.9.1
 
-  '@astrojs/internal-helpers@0.13.2':
+  '@astrojs/internal-helpers@0.14.0':
     dependencies:
       '@types/hast': 3.0.5
       '@types/mdast': 4.0.4
@@ -14977,9 +15189,9 @@ snapshots:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/markdown-satteri@0.4.7':
+  '@astrojs/markdown-satteri@0.5.0':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.1
+      '@astrojs/internal-helpers': 0.14.0
       '@astrojs/prism': 4.1.2
       github-slugger: 2.0.0
       satteri: 0.11.7
@@ -14987,22 +15199,21 @@ snapshots:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/mdx@8.1.6(astro@7.4.7)':
+  '@astrojs/mdx@8.1.6(astro@7.5.0)':
     dependencies:
       '@astrojs/internal-helpers': 0.13.2
       '@astrojs/markdown-satteri': 0.4.10
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.5.0(@azure/identity@4.14.1)(@types/node@26.6.11)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       es-module-lexer: 3.0.5
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/node@11.1.12(astro@7.4.7)(supports-color@7.2.0)':
+  '@astrojs/node@11.2.0(astro@7.5.0)(supports-color@7.2.0)':
     dependencies:
-      '@astrojs/internal-helpers': 0.13.2
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      '@astrojs/internal-helpers': 0.14.0
+      astro: 7.5.0(@azure/identity@4.14.1)(@types/node@26.6.11)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       send: 1.2.1(supports-color@7.2.0)
-      server-destroy: 1.0.1
     transitivePeerDependencies:
       - supports-color
 
@@ -15010,13 +15221,13 @@ snapshots:
     dependencies:
       prismjs: 1.30.0
 
-  '@astrojs/react-renderer@0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)':
+  '@astrojs/react-renderer@0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.2)':
     dependencies:
       '@astrojs/internal-helpers': 0.13.2
-      '@astrojs/runtime': 0.1.2
+      '@astrojs/runtime': 0.1.4
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
-      '@vitejs/plugin-react': 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.0)
+      '@vitejs/plugin-react': 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.2)
       react: 19.3.1
       react-dom: 19.3.1(@types/react@19.3.3)(react@19.3.1)
       ultrahtml: 1.7.0
@@ -15030,13 +15241,13 @@ snapshots:
       - oxc-transform-react
       - vite
 
-  '@astrojs/react@7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)':
+  '@astrojs/react@7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.2)':
     dependencies:
       '@astrojs/internal-helpers': 0.13.2
-      '@astrojs/react-renderer': 0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)
+      '@astrojs/react-renderer': 0.1.3(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.2)
       '@types/react': 19.3.3
       '@types/react-dom': 19.3.0(@types/react@19.3.3)
-      '@vitejs/plugin-react': 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.0)
+      '@vitejs/plugin-react': 6.3.0(oxc-transform-react@0.145.0)(vite@8.4.2)
       react: 19.3.1
       react-dom: 19.3.1(@types/react@19.3.3)(react@19.3.1)
     optionalDependencies:
@@ -15049,7 +15260,7 @@ snapshots:
       - babel-plugin-react-compiler
       - vite
 
-  '@astrojs/runtime@0.1.2':
+  '@astrojs/runtime@0.1.4':
     dependencies:
       '@oslojs/encoding': 1.1.0
       clsx: 2.1.1
@@ -15059,16 +15270,16 @@ snapshots:
       ci-info: 4.5.0
       dset: 3.1.4
       is-docker: 4.0.0
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
 
-  '@astrojs/vercel@11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)':
+  '@astrojs/vercel@11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.5.0)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)':
     dependencies:
       '@astrojs/internal-helpers': 0.13.2
       '@vercel/analytics': 2.0.1(@types/react@19.3.3)(next@16.4.6)(react@19.3.1)
       '@vercel/functions': 3.12.0(@types/ws@8.18.2)(ws@8.23.1)
       '@vercel/nft': 1.11.16(supports-color@7.2.0)
       '@vercel/routing-utils': 6.6.1
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.5.0(@azure/identity@4.14.1)(@types/node@26.6.11)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -15101,6 +15312,24 @@ snapshots:
       - vue
       - vue-router
       - ws
+
+  '@astrojs/vite-plugin-astro@0.1.5(@typescript-eslint/types@8.74.0)(vite@8.4.2)':
+    dependencies:
+      '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.74.0)
+      '@astrojs/internal-helpers': 0.14.0
+      '@astrojs/runtime': 0.1.4
+      common-ancestor-path: 2.0.0
+      devalue: 6.0.4
+      magic-string: 1.4.5
+      rolldown: 1.4.0
+      smol-toml: 1.9.1
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@types/emnapi__core'
+      - '@types/emnapi__runtime'
+      - '@types/typescript-eslint__types'
+      - '@typescript-eslint/types'
 
   '@astrojs/yaml2ts@0.2.4':
     dependencies:
@@ -15609,7 +15838,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
@@ -15619,7 +15848,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
@@ -15705,7 +15934,7 @@ snapshots:
       cac: 7.1.1
       import-meta-resolve: 4.2.0
       launch-editor: 2.14.2
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       semver: 7.8.6
       tinyexec: 1.4.0
     transitivePeerDependencies:
@@ -15725,7 +15954,7 @@ snapshots:
 
   '@changesets/format@0.1.3':
     dependencies:
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       tinyexec: 1.4.0
 
   '@changesets/get-dependents-graph@3.0.1':
@@ -16015,6 +16244,12 @@ snapshots:
       tslib: 2.9.1
     optional: true
 
+  '@emnapi/core@2.0.0-beta.3':
+    dependencies:
+      '@emnapi/wasi-threads': 2.2.0
+      tslib: 2.9.1
+    optional: true
+
   '@emnapi/runtime@1.11.0':
     dependencies:
       tslib: 2.9.1
@@ -16040,6 +16275,11 @@ snapshots:
     optional: true
 
   '@emnapi/runtime@2.0.0-beta.2':
+    dependencies:
+      tslib: 2.9.1
+    optional: true
+
+  '@emnapi/runtime@2.0.0-beta.3':
     dependencies:
       tslib: 2.9.1
     optional: true
@@ -16735,38 +16975,38 @@ snapshots:
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)':
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)':
     dependencies:
       '@emnapi/core': 1.11.0
       '@emnapi/runtime': 1.11.0
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.1)':
     dependencies:
       '@emnapi/core': 1.11.1
       '@emnapi/runtime': 1.11.1
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)':
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)':
     dependencies:
       '@emnapi/core': 1.11.2
       '@emnapi/runtime': 1.11.2
       '@tybys/wasm-util': 0.10.5
     optional: true
 
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)':
-    dependencies:
-      '@emnapi/core': 1.11.3
-      '@emnapi/runtime': 1.11.3
-      '@tybys/wasm-util': 0.10.5
-    optional: true
-
-  '@napi-rs/wasm-runtime@1.2.7(@emnapi/core@1.9.2)(@emnapi/runtime@1.9.2)':
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@1.9.2)(@emnapi/runtime@1.9.2)':
     dependencies:
       '@emnapi/core': 1.9.2
       '@emnapi/runtime': 1.9.2
+      '@tybys/wasm-util': 0.10.5
+    optional: true
+
+  '@napi-rs/wasm-runtime@1.3.0(@emnapi/core@2.0.0-beta.3)(@emnapi/runtime@2.0.0-beta.3)':
+    dependencies:
+      '@emnapi/core': 2.0.0-beta.3
+      '@emnapi/runtime': 2.0.0-beta.3
       '@tybys/wasm-util': 0.10.5
     optional: true
 
@@ -17307,7 +17547,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.9.2
       '@emnapi/runtime': 1.9.2
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.9.2)(@emnapi/runtime@1.9.2)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.9.2)(@emnapi/runtime@1.9.2)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
@@ -17349,6 +17589,8 @@ snapshots:
   '@oxc-project/types@0.159.0': {}
 
   '@oxc-project/types@0.160.0': {}
+
+  '@oxc-project/types@0.161.0': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.21.2':
     optional: true
@@ -17450,7 +17692,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.0
       '@emnapi/runtime': 1.11.0
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.0)(@emnapi/runtime@1.11.0)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
@@ -17460,7 +17702,7 @@ snapshots:
     dependencies:
       '@emnapi/core': 1.11.2
       '@emnapi/runtime': 1.11.2
-      '@napi-rs/wasm-runtime': 1.2.7(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)
+      '@napi-rs/wasm-runtime': 1.3.0(@emnapi/core@1.11.2)(@emnapi/runtime@1.11.2)
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
@@ -18192,10 +18434,16 @@ snapshots:
   '@rolldown/binding-android-arm-eabi@1.3.4':
     optional: true
 
+  '@rolldown/binding-android-arm-eabi@1.4.0':
+    optional: true
+
   '@rolldown/binding-android-arm64@1.2.19':
     optional: true
 
   '@rolldown/binding-android-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-android-arm64@1.4.0':
     optional: true
 
   '@rolldown/binding-darwin-arm64@1.2.19':
@@ -18204,10 +18452,16 @@ snapshots:
   '@rolldown/binding-darwin-arm64@1.3.4':
     optional: true
 
+  '@rolldown/binding-darwin-arm64@1.4.0':
+    optional: true
+
   '@rolldown/binding-darwin-x64@1.2.19':
     optional: true
 
   '@rolldown/binding-darwin-x64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-darwin-x64@1.4.0':
     optional: true
 
   '@rolldown/binding-freebsd-x64@1.2.19':
@@ -18216,10 +18470,16 @@ snapshots:
   '@rolldown/binding-freebsd-x64@1.3.4':
     optional: true
 
+  '@rolldown/binding-freebsd-x64@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-arm-gnueabihf@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-arm-gnueabihf@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm-gnueabihf@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-arm64-gnu@1.2.19':
@@ -18228,10 +18488,16 @@ snapshots:
   '@rolldown/binding-linux-arm64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-arm64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-arm64-musl@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-arm64-musl@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-arm64-musl@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-ppc64-gnu@1.2.19':
@@ -18240,10 +18506,16 @@ snapshots:
   '@rolldown/binding-linux-ppc64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-ppc64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-s390x-gnu@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-s390x-gnu@1.3.4':
+    optional: true
+
+  '@rolldown/binding-linux-s390x-gnu@1.4.0':
     optional: true
 
   '@rolldown/binding-linux-x64-gnu@1.2.19':
@@ -18252,16 +18524,25 @@ snapshots:
   '@rolldown/binding-linux-x64-gnu@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-x64-gnu@1.4.0':
+    optional: true
+
   '@rolldown/binding-linux-x64-musl@1.2.19':
     optional: true
 
   '@rolldown/binding-linux-x64-musl@1.3.4':
     optional: true
 
+  '@rolldown/binding-linux-x64-musl@1.4.0':
+    optional: true
+
   '@rolldown/binding-openharmony-arm64@1.2.19':
     optional: true
 
   '@rolldown/binding-openharmony-arm64@1.3.4':
+    optional: true
+
+  '@rolldown/binding-openharmony-arm64@1.4.0':
     optional: true
 
   '@rolldown/binding-wasm32-wasi@1.2.19':
@@ -18279,16 +18560,27 @@ snapshots:
       '@oxc-project/types': 0.160.0
     optional: true
 
+  '@rolldown/binding-wasm32-wasi@1.4.0':
+    dependencies:
+      '@oxc-project/types': 0.161.0
+    optional: true
+
   '@rolldown/binding-win32-arm64-msvc@1.2.19':
     optional: true
 
   '@rolldown/binding-win32-arm64-msvc@1.3.4':
     optional: true
 
+  '@rolldown/binding-win32-arm64-msvc@1.4.0':
+    optional: true
+
   '@rolldown/binding-win32-x64-msvc@1.2.19':
     optional: true
 
   '@rolldown/binding-win32-x64-msvc@1.3.4':
+    optional: true
+
+  '@rolldown/binding-win32-x64-msvc@1.4.0':
     optional: true
 
   '@rolldown/pluginutils@1.1.1': {}
@@ -18299,10 +18591,10 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@scalar/astro@0.4.43(astro@7.4.7)':
+  '@scalar/astro@0.4.43(astro@7.5.0)':
     dependencies:
       '@scalar/client-side-rendering': 0.4.25
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.5.0(@azure/identity@4.14.1)(@types/node@26.6.11)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
   '@scalar/client-side-rendering@0.4.25':
     dependencies:
@@ -18565,7 +18857,7 @@ snapshots:
 
   '@size-limit/rolldown@14.3.0(size-limit@14.3.0)':
     dependencies:
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       size-limit: 14.3.0
 
   '@solid-primitives/event-listener@2.4.6(solid-js@1.9.20)':
@@ -18855,12 +19147,12 @@ snapshots:
       postcss-selector-parser: 7.1.7
       tailwindcss: 4.3.5
 
-  '@tailwindcss/vite@4.3.5(vite@8.4.0)':
+  '@tailwindcss/vite@4.3.5(vite@8.4.2)':
     dependencies:
       '@tailwindcss/node': 4.3.5
       '@tailwindcss/oxide': 4.3.5
       tailwindcss: 4.3.5
-      vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
   '@takumi-rs/core-darwin-arm64@2.17.1':
     optional: true
@@ -19071,7 +19363,7 @@ snapshots:
       picocolors: 1.1.1
       redent: 3.0.0
     optionalDependencies:
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   '@testing-library/react@16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@19.3.0)(@types/react@19.3.3)(react-dom@19.3.1)(react@19.3.1)':
     dependencies:
@@ -19725,19 +20017,24 @@ snapshots:
       d3-time-format: 4.1.0
       internmap: 2.0.3
 
-  '@vitejs/plugin-react@6.1.1(oxc-transform-react@0.145.0)(vite@8.4.0)':
+  '@vitejs/plugin-react@6.1.1(oxc-transform-react@0.145.0)(vite@8.4.2)':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
-      vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
     optionalDependencies:
       oxc-transform-react: 0.145.0
 
-  '@vitejs/plugin-react@6.3.0(oxc-transform-react@0.145.0)(vite@8.4.0)':
+  '@vitejs/plugin-react@6.3.0(oxc-transform-react@0.145.0)(vite@8.4.2)':
+    dependencies:
+      '@rolldown/pluginutils': 1.1.1
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+    optionalDependencies:
+      oxc-transform-react: 0.145.0
+
+  '@vitejs/plugin-react@6.3.0(vite@8.4.0)':
     dependencies:
       '@rolldown/pluginutils': 1.1.1
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
-    optionalDependencies:
-      oxc-transform-react: 0.145.0
 
   '@vitest/browser@5.1.2(vite@8.4.0)(vitest@5.1.2)':
     dependencies:
@@ -19761,6 +20058,28 @@ snapshots:
       - utf-8-validate
       - vite
 
+  '@vitest/browser@5.1.2(vite@8.4.2)(vitest@5.1.2)':
+    dependencies:
+      '@blazediff/core': 1.10.0
+      '@vitest/mocker': 5.1.2(vite@8.4.2)
+      '@vitest/ui': 5.1.2(vitest@5.1.2)
+      '@vitest/utils': 5.1.2
+      magic-string: 1.4.5
+      pngjs: 7.0.0
+      sirv: 3.0.2
+      tinyrainbow: 3.2.0
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
+      ws: 8.23.1
+    transitivePeerDependencies:
+      - '@types/bufferutil'
+      - '@types/msw'
+      - '@types/utf-8-validate'
+      - '@types/vite'
+      - bufferutil
+      - msw
+      - utf-8-validate
+      - vite
+
   '@vitest/coverage-v8@5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)':
     dependencies:
       '@bcoe/v8-coverage': 1.0.2
@@ -19771,9 +20090,9 @@ snapshots:
       obug: 3.0.0
       std-env: 4.3.0
       tinyrainbow: 3.2.0
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
     optionalDependencies:
-      '@vitest/browser': 5.1.2(vite@8.4.0)(vitest@5.1.2)
+      '@vitest/browser': 5.1.2(vite@8.4.2)(vitest@5.1.2)
 
   '@vitest/expect@3.2.4':
     dependencies:
@@ -19798,6 +20117,15 @@ snapshots:
     optionalDependencies:
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  '@vitest/mocker@5.1.2(vite@8.4.2)':
+    dependencies:
+      '@jridgewell/trace-mapping': 0.3.31
+      '@vitest/spy': 5.1.2
+      estree-walker: 3.0.3
+      magic-string: 1.4.5
+    optionalDependencies:
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+
   '@vitest/pretty-format@3.2.4':
     dependencies:
       tinyrainbow: 2.0.0
@@ -19820,7 +20148,7 @@ snapshots:
       pathe: 2.0.3
       sirv: 3.0.2
       tinyrainbow: 3.2.0
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
 
   '@vitest/utils@3.2.4':
     dependencies:
@@ -20166,12 +20494,14 @@ snapshots:
       estree-walker: 3.0.3
       js-tokens: 10.0.2
 
-  astro@7.4.7(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+  astro@7.5.0(@azure/identity@4.14.1)(@types/node@22.20.7)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
-      '@astrojs/compiler-rs': 0.5.3
-      '@astrojs/internal-helpers': 0.13.1
-      '@astrojs/markdown-satteri': 0.4.7
+      '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.74.0)
+      '@astrojs/internal-helpers': 0.14.0
+      '@astrojs/markdown-satteri': 0.5.0
+      '@astrojs/runtime': 0.1.4
       '@astrojs/telemetry': 3.4.2
+      '@astrojs/vite-plugin-astro': 0.1.5(@typescript-eslint/types@8.74.0)(vite@8.4.2)
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -20179,8 +20509,6 @@ snapshots:
       aria-query: 5.3.2
       axobject-query: 4.1.0
       ci-info: 4.5.0
-      clsx: 2.1.1
-      common-ancestor-path: 2.0.0
       cookie: 2.0.2
       devalue: 6.0.4
       diff: 9.0.0
@@ -20195,15 +20523,16 @@ snapshots:
       jsonc-parser: 3.3.1
       magic-string: 1.4.5
       magicast: 0.5.5
+      mri: 1.2.0
       mrmime: 2.0.1
       neotraverse: 1.0.2
       obug: 3.0.0
       p-limit: 7.3.3
       p-queue: 10.0.0
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       shiki: 4.6.0
       smol-toml: 1.9.1
       svgo: 4.1.0
@@ -20215,10 +20544,9 @@ snapshots:
       unifont: 1.0.3
       unstorage: 1.17.6(@azure/identity@4.14.1)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)
       verkit: 0.5.0
-      vite: 8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
-      vitefu: 1.1.4(vite@8.4.0)
+      vite: 8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitefu: 1.1.4(vite@8.4.2)
       xxhash-wasm: 1.1.0
-      yargs-parser: 22.0.0
       zod: 4.6.7
     optionalDependencies:
       sharp: 0.35.5(@types/node@22.20.7)
@@ -20260,6 +20588,7 @@ snapshots:
       - '@types/sugarss'
       - '@types/terser'
       - '@types/tsx'
+      - '@types/typescript-eslint__types'
       - '@types/uploadthing'
       - '@types/upstash__redis'
       - '@types/vercel__blob'
@@ -20268,6 +20597,7 @@ snapshots:
       - '@types/vite'
       - '@types/vitejs__devtools'
       - '@types/yaml'
+      - '@typescript-eslint/types'
       - '@upstash/redis'
       - '@vercel/blob'
       - '@vercel/functions'
@@ -20289,12 +20619,14 @@ snapshots:
       - uploadthing
       - yaml
 
-  astro@7.4.7(@azure/identity@4.14.1)(@types/node@26.6.11)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+  astro@7.5.0(@azure/identity@4.14.1)(@types/node@26.6.11)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
-      '@astrojs/compiler-rs': 0.5.3
-      '@astrojs/internal-helpers': 0.13.1
-      '@astrojs/markdown-satteri': 0.4.7
+      '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.74.0)
+      '@astrojs/internal-helpers': 0.14.0
+      '@astrojs/markdown-satteri': 0.5.0
+      '@astrojs/runtime': 0.1.4
       '@astrojs/telemetry': 3.4.2
+      '@astrojs/vite-plugin-astro': 0.1.5(@typescript-eslint/types@8.74.0)(vite@8.4.2)
       '@capsizecss/unpack': 4.0.1
       '@clack/prompts': 1.9.0
       '@oslojs/encoding': 1.1.0
@@ -20302,8 +20634,6 @@ snapshots:
       aria-query: 5.3.2
       axobject-query: 4.1.0
       ci-info: 4.5.0
-      clsx: 2.1.1
-      common-ancestor-path: 2.0.0
       cookie: 2.0.2
       devalue: 6.0.4
       diff: 9.0.0
@@ -20318,15 +20648,16 @@ snapshots:
       jsonc-parser: 3.3.1
       magic-string: 1.4.5
       magicast: 0.5.5
+      mri: 1.2.0
       mrmime: 2.0.1
       neotraverse: 1.0.2
       obug: 3.0.0
       p-limit: 7.3.3
       p-queue: 10.0.0
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.3.4
+      rolldown: 1.4.0
       shiki: 4.6.0
       smol-toml: 1.9.1
       svgo: 4.1.0
@@ -20338,10 +20669,9 @@ snapshots:
       unifont: 1.0.3
       unstorage: 1.17.6(@azure/identity@4.14.1)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)
       verkit: 0.5.0
-      vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
-      vitefu: 1.1.4(vite@8.4.0)
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      vitefu: 1.1.4(vite@8.4.2)
       xxhash-wasm: 1.1.0
-      yargs-parser: 22.0.0
       zod: 4.6.7
     optionalDependencies:
       sharp: 0.35.5(@types/node@26.6.11)
@@ -20383,6 +20713,7 @@ snapshots:
       - '@types/sugarss'
       - '@types/terser'
       - '@types/tsx'
+      - '@types/typescript-eslint__types'
       - '@types/uploadthing'
       - '@types/upstash__redis'
       - '@types/vercel__blob'
@@ -20391,6 +20722,7 @@ snapshots:
       - '@types/vite'
       - '@types/vitejs__devtools'
       - '@types/yaml'
+      - '@typescript-eslint/types'
       - '@upstash/redis'
       - '@vercel/blob'
       - '@vercel/functions'
@@ -20543,7 +20875,7 @@ snapshots:
       react: 19.3.1
       react-dom: 19.3.1(@types/react@19.3.3)(react@19.3.1)
       solid-js: 1.9.20
-      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0)
+      vitest: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2)
     transitivePeerDependencies:
       - '@opentelemetry/api'
       - '@types/better-auth__core'
@@ -20596,14 +20928,14 @@ snapshots:
       inherits: 2.0.4
       readable-stream: 4.8.0
 
-  blume@2.2.7(@azure/identity@4.14.1)(@shikijs/themes@4.6.0)(@types/d3-selection@3.0.13)(@types/react-dom@19.3.0)(@types/react@19.3.3)(@types/ws@8.18.2)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(csstype@3.2.4)(esbuild@0.28.2)(next@16.4.6)(prettier@3.10.1)(supports-color@7.2.0)(tsx@4.23.15)(vite@8.4.0)(ws@8.23.1)(yaml@2.9.1):
+  blume@2.2.7(@azure/identity@4.14.1)(@shikijs/themes@4.6.0)(@types/d3-selection@3.0.13)(@types/react-dom@19.3.0)(@types/react@19.3.3)(@types/ws@8.18.2)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(csstype@3.2.4)(esbuild@0.28.2)(next@16.4.6)(prettier@3.10.1)(supports-color@7.2.0)(tsx@4.23.15)(vite@8.4.2)(ws@8.23.1)(yaml@2.9.1):
     dependencies:
       '@astrojs/check': 0.9.12(prettier@3.10.1)(typescript@6.0.3)
       '@astrojs/markdown-satteri': 0.4.10
-      '@astrojs/mdx': 8.1.6(astro@7.4.7)
-      '@astrojs/node': 11.1.12(astro@7.4.7)(supports-color@7.2.0)
-      '@astrojs/react': 7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.0)
-      '@astrojs/vercel': 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.4.7)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
+      '@astrojs/mdx': 8.1.6(astro@7.5.0)
+      '@astrojs/node': 11.2.0(astro@7.5.0)(supports-color@7.2.0)
+      '@astrojs/react': 7.1.9(@types/react-dom@19.3.0)(@types/react@19.3.3)(oxc-transform-react@0.145.0)(react-dom@19.3.1)(react@19.3.1)(vite@8.4.2)
+      '@astrojs/vercel': 11.0.22(@types/react@19.3.3)(@types/ws@8.18.2)(astro@7.5.0)(next@16.4.6)(react@19.3.1)(supports-color@7.2.0)(ws@8.23.1)
       '@clack/prompts': 1.9.0
       '@iconify-json/lucide': 1.2.160
       '@iconify/types': 2.0.0
@@ -20611,19 +20943,19 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.2(supports-color@7.2.0)
       '@orama/orama': 3.1.18
       '@pierre/diffs': 1.7.2(@shikijs/themes@4.6.0)(@types/react-dom@19.3.0)(@types/react@19.3.3)(react-dom@19.3.1)(react@19.3.1)
-      '@scalar/astro': 0.4.43(astro@7.4.7)
+      '@scalar/astro': 0.4.43(astro@7.5.0)
       '@scalar/openapi-parser': 0.29.29
       '@scalar/openapi-types': 0.9.10
       '@shikijs/transformers': 4.6.0
       '@shikijs/twoslash': 4.6.0(supports-color@7.2.0)(typescript@6.0.3)
       '@tailwindcss/typography': 0.5.20(tailwindcss@4.3.5)
-      '@tailwindcss/vite': 4.3.5(vite@8.4.0)
+      '@tailwindcss/vite': 4.3.5(vite@8.4.2)
       '@types/mdast': 4.0.4
       '@types/node': 22.20.7
       '@vercel/analytics': 2.0.1(@types/react@19.3.3)(next@16.4.6)(react@19.3.1)
-      '@vitejs/plugin-react': 6.1.1(oxc-transform-react@0.145.0)(vite@8.4.0)
+      '@vitejs/plugin-react': 6.1.1(oxc-transform-react@0.145.0)(vite@8.4.2)
       ai: 7.0.183(zod@4.6.7)
-      astro: 7.4.7(@azure/identity@4.14.1)(@types/node@22.20.7)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      astro: 7.5.0(@azure/identity@4.14.1)(@types/node@22.20.7)(@typescript-eslint/types@8.74.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       chokidar: 5.0.0
       citty: 0.2.2
       consola: 3.4.2
@@ -20656,7 +20988,7 @@ snapshots:
       p-limit: 7.3.3
       p-map: 7.1.1
       p-retry: 8.0.1
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       pagefind: 1.6.0
       pathe: 2.0.3
       perfect-debounce: 2.1.0
@@ -20756,6 +21088,7 @@ snapshots:
       - '@types/terser'
       - '@types/tsx'
       - '@types/typescript'
+      - '@types/typescript-eslint__types'
       - '@types/uploadthing'
       - '@types/upstash__redis'
       - '@types/vercel__blob'
@@ -20769,6 +21102,7 @@ snapshots:
       - '@types/ws'
       - '@types/yaml'
       - '@types/zod'
+      - '@typescript-eslint/types'
       - '@upstash/redis'
       - '@vercel/blob'
       - '@vercel/functions'
@@ -22097,6 +22431,12 @@ snapshots:
   esquery@1.7.0:
     dependencies:
       estraverse: 5.3.0
+
+  esrap@2.4.2(@typescript-eslint/types@8.74.0):
+    dependencies:
+      '@jridgewell/sourcemap-codec': 1.6.0
+    optionalDependencies:
+      '@typescript-eslint/types': 8.74.0
 
   esrecurse@4.3.0:
     dependencies:
@@ -24521,11 +24861,10 @@ snapshots:
       '@oxc-transform-react/binding-win32-ia32-msvc': 0.145.0
       '@oxc-transform-react/binding-win32-x64-msvc': 0.145.0
 
-  oxfmt@0.80.0(@astrojs/compiler-rs@0.5.3):
+  oxfmt@0.80.0:
     dependencies:
       tinypool: 2.2.0
     optionalDependencies:
-      '@astrojs/compiler-rs': 0.5.3
       '@oxfmt/binding-android-arm-eabi': 0.80.0
       '@oxfmt/binding-android-arm64': 0.80.0
       '@oxfmt/binding-darwin-arm64': 0.80.0
@@ -24659,7 +24998,7 @@ snapshots:
 
   package-json-from-dist@1.0.1: {}
 
-  package-manager-detector@1.9.0: {}
+  package-manager-detector@1.10.0: {}
 
   pagefind@1.6.0:
     optionalDependencies:
@@ -25039,7 +25378,7 @@ snapshots:
   publint@0.3.25:
     dependencies:
       '@publint/pack': 0.1.7
-      package-manager-detector: 1.9.0
+      package-manager-detector: 1.10.0
       picocolors: 1.1.1
       sade: 1.8.1
 
@@ -25521,6 +25860,28 @@ snapshots:
       '@rolldown/binding-win32-arm64-msvc': 1.3.4
       '@rolldown/binding-win32-x64-msvc': 1.3.4
 
+  rolldown@1.4.0:
+    dependencies:
+      '@oxc-project/types': 0.161.0
+      '@rolldown/pluginutils': 1.1.1
+    optionalDependencies:
+      '@rolldown/binding-android-arm-eabi': 1.4.0
+      '@rolldown/binding-android-arm64': 1.4.0
+      '@rolldown/binding-darwin-arm64': 1.4.0
+      '@rolldown/binding-darwin-x64': 1.4.0
+      '@rolldown/binding-freebsd-x64': 1.4.0
+      '@rolldown/binding-linux-arm-gnueabihf': 1.4.0
+      '@rolldown/binding-linux-arm64-gnu': 1.4.0
+      '@rolldown/binding-linux-arm64-musl': 1.4.0
+      '@rolldown/binding-linux-ppc64-gnu': 1.4.0
+      '@rolldown/binding-linux-s390x-gnu': 1.4.0
+      '@rolldown/binding-linux-x64-gnu': 1.4.0
+      '@rolldown/binding-linux-x64-musl': 1.4.0
+      '@rolldown/binding-openharmony-arm64': 1.4.0
+      '@rolldown/binding-wasm32-wasi': 1.4.0
+      '@rolldown/binding-win32-arm64-msvc': 1.4.0
+      '@rolldown/binding-win32-x64-msvc': 1.4.0
+
   rou3@0.9.2: {}
 
   roughjs@4.6.6:
@@ -25689,8 +26050,6 @@ snapshots:
       send: 1.2.1(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
-
-  server-destroy@1.0.1: {}
 
   server-only@0.0.1: {}
 
@@ -26637,7 +26996,7 @@ snapshots:
       zod: 4.6.7
     optionalDependencies:
       eslint: 10.15.0(jiti@2.7.0)(supports-color@7.2.0)
-      oxfmt: 0.80.0(@astrojs/compiler-rs@0.5.3)
+      oxfmt: 0.80.0
       oxlint: 1.95.0(oxlint-tsgolint@7.0.2009)
       prettier: 3.10.1
 
@@ -26823,24 +27182,6 @@ snapshots:
       d3-time: 3.1.1
       d3-timer: 3.0.2
 
-  vite@8.4.0(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
-    dependencies:
-      lightningcss: 1.33.0
-      picomatch: 4.0.7
-      postcss: 8.5.34
-      rolldown: 1.3.4
-      tinyglobby: 0.2.17
-    optionalDependencies:
-      '@types/node': 22.20.7
-      esbuild: 0.28.2
-      fsevents: 2.3.3
-      jiti: 2.7.0
-      napi-windows-process-start-time: 0.1.0
-      tsx: 4.23.15
-      yaml: 2.9.1
-    transitivePeerDependencies:
-      - '@types/picomatch'
-
   vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
     dependencies:
       lightningcss: 1.33.0
@@ -26859,9 +27200,45 @@ snapshots:
     transitivePeerDependencies:
       - '@types/picomatch'
 
-  vitefu@1.1.4(vite@8.4.0):
+  vite@8.4.2(@types/node@22.20.7)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.34
+      rolldown: 1.4.0
+      tinyglobby: 0.2.17
     optionalDependencies:
-      vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      '@types/node': 22.20.7
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      napi-windows-process-start-time: 0.1.0
+      tsx: 4.23.15
+      yaml: 2.9.1
+    transitivePeerDependencies:
+      - '@types/picomatch'
+
+  vite@8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1):
+    dependencies:
+      lightningcss: 1.33.0
+      picomatch: 4.0.7
+      postcss: 8.5.34
+      rolldown: 1.4.0
+      tinyglobby: 0.2.17
+    optionalDependencies:
+      '@types/node': 26.6.11
+      esbuild: 0.28.2
+      fsevents: 2.3.3
+      jiti: 2.7.0
+      napi-windows-process-start-time: 0.1.0
+      tsx: 4.23.15
+      yaml: 2.9.1
+    transitivePeerDependencies:
+      - '@types/picomatch'
+
+  vitefu@1.1.4(vite@8.4.2):
+    optionalDependencies:
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
   vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.0):
     dependencies:
@@ -26878,6 +27255,33 @@ snapshots:
       tinyexec: 1.4.0
       tinyglobby: 0.2.17
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+      why-is-node-running: 3.2.1
+    optionalDependencies:
+      '@opentelemetry/api': 1.10.0
+      '@types/node': 26.6.11
+      '@vitest/coverage-v8': 5.1.2(@vitest/browser@5.1.2)(vitest@5.1.2)
+      '@vitest/ui': 5.1.2(vitest@5.1.2)
+      happy-dom: 21.0.4
+    transitivePeerDependencies:
+      - '@types/msw'
+      - '@types/picomatch'
+      - msw
+
+  vitest@5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.11)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.2):
+    dependencies:
+      '@types/chai': 5.2.3
+      '@vitest/mocker': 5.1.2(vite@8.4.2)
+      chai: 6.3.0
+      es-module-lexer: 2.3.2
+      expect-type: 1.4.0
+      magic-string: 1.4.5
+      obug: 3.0.0
+      picomatch: 4.0.7
+      std-env: 4.3.0
+      tinybench: 6.2.5
+      tinyexec: 1.4.0
+      tinyglobby: 0.2.17
+      vite: 8.4.2(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
       why-is-node-running: 3.2.1
     optionalDependencies:
       '@opentelemetry/api': 1.10.0
