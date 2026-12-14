@@ -400,6 +400,7 @@ The signal stops the source streams (support depends on the datasource) and the 
 | A source fails (down, invalid value...) | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
 | Aborted with `signal` | error result `ABORTED`, `cause` is the reason | throws `QErrors.Aborted`, `cause` is the reason |
 | Your DuckDB query fails | the error result of `dsDuck.query` | what `dsDuck.stream` throws |
+| Your `query` callback throws | error result `QUERY_FAILED` (or `ABORTED` when aborted) | what it throws |
 | No source, or an invalid alias | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
 
 The message of a failing source names it: `Can't materialize source 'orders' into table _mat_orders_… - <cause>`.

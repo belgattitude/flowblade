@@ -204,9 +204,9 @@ export class CrossDatabase {
    * Materialize the sources, run `query` in DuckDB on the materialized tables,
    * then drop the tables (best effort), whatever the outcome.
    *
-   * It never throws: a failed source or query is returned as a `QResult` error
-   * (code "QUERY_FAILED", or "ABORTED" with the abort reason as `cause` when
-   * aborted with `signal`).
+   * It never throws: a failed source or query, or a `query` callback that
+   * throws, is returned as a `QResult` error (code "QUERY_FAILED", or
+   * "ABORTED" with the abort reason as `cause` when aborted with `signal`).
    * The meta of the result has a `materialization` span per source.
    */
   query = async <
@@ -243,8 +243,22 @@ export class CrossDatabase {
     try {
       result = await query(materialized.context);
     } catch (error) {
-      await materialized.release();
-      throw error;
+      // the callback threw instead of returning a result: still never throws
+      const aborted = signal?.aborted === true;
+      const cause: unknown = aborted ? signal.reason : error;
+      const meta = new QMeta({});
+      for (const span of materialized.spans) {
+        meta.addSpan(span);
+      }
+      meta.addSpan(await materialized.release());
+      return createQResultError(
+        {
+          message: getErrorMessage(error),
+          code: aborted ? "ABORTED" : "QUERY_FAILED",
+          cause,
+        },
+        meta
+      );
     }
     // prepend in reverse to keep the order of the steps
     for (const span of materialized.spans.toReversed()) {
@@ -406,7 +420,11 @@ export class CrossDatabase {
    * `CrossDatabase` (`storage: { file }`), the file itself is kept.
    */
   close = async (): Promise<void> => {
+    // an attachment in progress sets the alias when done: wait for it, or the
+    // file would stay attached
+    const attaching = this.#target;
     await this.#cache.clear();
+    await attaching?.catch(() => undefined);
     const alias = this.#attachedAlias;
     this.#attachedAlias = undefined;
     this.#target = undefined;

@@ -712,34 +712,65 @@ describe("CrossDatabase", () => {
     const missingTable = ({ dsDuck }: { dsDuck: DuckdbDatasource }) =>
       dsDuck.query(sql`SELECT * FROM missing_table`);
 
-    it("when the query callback throws", async ({ conn }) => {
+    it("when the query callback throws, as an error result", async ({
+      conn,
+    }) => {
       const cross = new CrossDatabase({ duckdb: conn });
 
-      // a bug of the callback is not an error of the call: it is thrown
-      await expect(
-        cross.query({
-          sources: createSources(createDatasources()),
-          query: () => {
-            throw new Error("callback bug");
-          },
-        })
-      ).rejects.toThrow("callback bug");
+      const result = await cross.query({
+        sources: createSources(createDatasources()),
+        query: () => {
+          throw new Error("callback bug");
+        },
+      });
+
+      // query() never throws
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      expect(result.error?.message).toBe("callback bug");
+      expect(result.meta.getSpans().map((span) => span.type)).toStrictEqual([
+        "materialization",
+        "materialization",
+        "cross-database:cleanup",
+      ]);
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
     });
 
-    it("when the query callback rejects", async ({ conn }) => {
+    it("when the query callback rejects, as an error result", async ({
+      conn,
+    }) => {
       const cross = new CrossDatabase({ duckdb: conn });
 
-      // a bug of the callback is not an error of the call: it is thrown
-      await expect(
-        cross.query({
-          sources: createSources(createDatasources()),
-          query: async () => {
-            await Promise.resolve();
-            throw new Error("async callback bug");
-          },
-        })
-      ).rejects.toThrow("async callback bug");
+      const result = await cross.query({
+        sources: createSources(createDatasources()),
+        query: async () => {
+          await Promise.resolve();
+          throw new Error("async callback bug");
+        },
+      });
+
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      expect(result.error?.message).toBe("async callback bug");
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("reports ABORTED with the reason when the callback throws after an abort", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const controller = new AbortController();
+      const reason = new Error("stop it");
+
+      const result = await cross.query({
+        sources: createSources(createDatasources()),
+        signal: controller.signal,
+        query: () => {
+          controller.abort(reason);
+          throw new Error("interrupted");
+        },
+      });
+
+      expect(result.error?.code).toBe("ABORTED");
+      expect(result.error?.cause).toBe(reason);
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
     });
 
@@ -917,6 +948,34 @@ describe("CrossDatabase", () => {
   });
 
   describe("file storage", () => {
+    it("detaches the file when close() runs while it is being attached", async ({
+      conn,
+    }) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-db-"));
+      try {
+        const file = path.join(directory, "scratch.duckdb");
+        const cross = new CrossDatabase({ duckdb: conn, storage: { file } });
+        const attachedDatabases = async () => {
+          const reader = await conn.runAndReadAll(
+            "SELECT count(*) AS count FROM duckdb_databases() WHERE database_name LIKE 'crossdb\\_%' ESCAPE '\\'"
+          );
+          return Number(reader.getRowObjectsJS()[0]?.count);
+        };
+
+        // close() while the first call is still attaching the file
+        const running = cross.query({
+          sources: createSources(createDatasources()),
+          query: joinQuery,
+        });
+        await cross.close();
+        await running;
+
+        await expect(attachedDatabases()).resolves.toBe(0);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+
     it("materializes in an attached file and detaches on close", async ({
       conn,
     }) => {

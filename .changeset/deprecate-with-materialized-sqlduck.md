@@ -2,7 +2,7 @@
 "@flowblade/sqlduck": patch
 ---
 
-Deprecate `withMaterializedKyselyQuery` in favor of `CrossDatabase` (`@flowblade/sqlduck/cross-database`), which supports several sources, any flowblade datasource, file storage, a streaming variant, and reports aborts as `ABORTED`. The function keeps working unchanged.
+Deprecate `withMaterializedKyselyQuery` in favor of `CrossDatabase` (`@flowblade/sqlduck/cross-database`), which supports several sources, any flowblade datasource, file storage, a streaming variant, and reports aborts as `ABORTED`. The function keeps working. Its default materialization changed, see the `strategy` changeset (2,048 rows per chunk and a flush every 204,800 rows when `strategy` is omitted, `strategy` keeps the previous 1,024 and 102,400).
 
 ```typescript
 // Before
