@@ -3,6 +3,7 @@ import { Hono } from "hono";
 import { openAPIRouteHandler } from "hono-openapi";
 import { compress } from "hono/compress";
 
+import { demoCrossDatabaseRouter } from "@/features/demo/cross-database/server/demo-cross-database.router.ts";
 import { demoDuckdbRouter } from "@/features/demo/duckdb/server/demo-duckdb.router.ts";
 import { ethicalProductRouter } from "@/features/products/server/ethical-product.router.ts";
 import { systemRouter } from "@/features/system/system.router.ts";
@@ -23,6 +24,7 @@ export const createHonoApp = () => {
     })
   );
 
+  app.route("/demo/cross-database", demoCrossDatabaseRouter);
   app.route("/demo/duckdb", demoDuckdbRouter);
   app.route("/product/ethical", ethicalProductRouter);
   app.route("/system", systemRouter);
@@ -31,6 +33,7 @@ export const createHonoApp = () => {
 
   app.get(
     "/openapi.json",
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the app is a Hono, returned by basePath()
     openAPIRouteHandler(app, {
       documentation: {
         info: {

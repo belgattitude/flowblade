@@ -12,6 +12,11 @@ import type {
 import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import type { LoadStrategy } from "../loader/types.ts";
 import type { Table } from "../objects/table.ts";
+import type {
+  CrossDatabaseCacheDefaults,
+  CrossDatabaseCacheOptions,
+  CrossDatabaseCallCacheOptions,
+} from "./materialization-cache.ts";
 
 /**
  * Where the materialized tables are created.
@@ -41,6 +46,15 @@ export type CrossDatabaseParams = {
    * @default 1
    */
   concurrency?: number;
+  /**
+   * Defaults of the sources with a `cache` option.
+   * @example
+   * ```typescript
+   * // the sources only need `cache: { namespace }`
+   * new CrossDatabase({ duckdb, cache: { ttl: "5m" } });
+   * ```
+   */
+  cache?: CrossDatabaseCacheDefaults;
   logger?: Logger;
 };
 
@@ -50,6 +64,17 @@ export type CrossDatabaseParams = {
 export type CrossDatabaseSource = {
   readonly datasource: DatasourceInterface;
   readonly source: KyselyQueryWithZodSchema;
+  /**
+   * The database the query reads, ie: `kysely/pg`, `kysely/mssql`. Reported in
+   * the meta and in `cross.cache.entries()`.
+   */
+  readonly sourceDatabase?: string;
+  /**
+   * Reuse the materialized table between runs, instead of dropping it once
+   * the run is done. The tables are kept in the process, until they expire or
+   * are invalidated, see `CrossDatabase.cache`.
+   */
+  readonly cache?: CrossDatabaseCacheOptions;
 };
 
 /** Sources to materialize, by alias. */
@@ -76,6 +101,8 @@ export type CrossDatabaseQueryParams<
   query: (context: CrossDatabaseContext<TSources>) => AsyncQResult<TData>;
   /** Stops the sources streams, the loads and is given to `query`. */
   signal?: AbortSignal;
+  /** Cache options of this call, see `CrossDatabaseCallCacheOptions`. */
+  cache?: CrossDatabaseCallCacheOptions;
 };
 
 export type CrossDatabaseStreamParams<
@@ -87,6 +114,8 @@ export type CrossDatabaseStreamParams<
   query: (context: CrossDatabaseContext<TSources>) => AsyncIterable<TRow>;
   /** Stops the sources streams, the loads and is given to `query`. */
   signal?: AbortSignal;
+  /** Cache options of this call, see `CrossDatabaseCallCacheOptions`. */
+  cache?: CrossDatabaseCallCacheOptions;
 };
 
 /**
@@ -101,6 +130,8 @@ export type CrossDatabaseExportParams<
   sources: TSources;
   /** Query to export, on the materialized tables. */
   sql: (context: CrossDatabaseContext<TSources>) => SqlTag<unknown[]>;
+  /** Cache options of this call, see `CrossDatabaseCallCacheOptions`. */
+  cache?: CrossDatabaseCallCacheOptions;
 };
 
 export type CrossDatabaseToFileParams<TSources extends CrossDatabaseSources> =

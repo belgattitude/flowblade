@@ -17,11 +17,14 @@ It supersedes `withMaterializedKyselyQuery` (deprecated): several sources, any d
 - [Binding a query to its datasource: `kyselySource`](#binding-a-query-to-its-datasource-kyselysource)
 - [Memory or file storage](#memory-or-file-storage)
 - [Load strategy and concurrency](#load-strategy-and-concurrency)
+- [Caching the materialized tables](#caching-the-materialized-tables)
+- [Steps in the meta and the logs](#steps-in-the-meta-and-the-logs)
 - [Streaming the result](#streaming-the-result)
 - [Exporting the result](#exporting-the-result)
 - [Aborting](#aborting)
 - [Errors](#errors)
 - [Lifecycle and cleanup](#lifecycle-and-cleanup)
+- [One instance per process: `getOrCreateCrossDatabase`](#one-instance-per-process-getorcreatecrossdatabase)
 - [Migrating from `withMaterializedKyselyQuery`](#migrating-from-withmaterializedkyselyquery)
 - [Limitations](#limitations)
 
@@ -81,8 +84,9 @@ if (result.error) {
   console.error(result.error.code, result.error.message);
 } else {
   console.log(result.data); // { name: string; total: number }[]
-  // One "materialization" span per source (ddl, affectedRows, timeMs, tableName),
-  // then the sql span of the DuckDB query
+  // One "materialization" span per source (alias, origin, ddl, affectedRows,
+  // timeMs, tableName), then the sql span of the DuckDB query and the cleanup,
+  // see "Steps in the meta and the logs"
   console.log(result.meta.getSpansByType("materialization"));
 }
 ```
@@ -164,7 +168,7 @@ new CrossDatabase({
 });
 ```
 
-- The tables are dropped after every call. Tables loaded in a file are checkpointed once loaded.
+- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded.
 - `close()` only **detaches** a file attached by the `CrossDatabase`. The file is not deleted. It does nothing for `"memory"` and `{ database }`.
 - `database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise the constructor throws.
 
@@ -188,6 +192,116 @@ const cross = new CrossDatabase({
 - The default (`1`) is the safe choice. Raise it when the sources are slow to answer.
 
 See the [loader documentation](./loader.md) for the strategies.
+
+## Caching the materialized tables
+
+By default every call loads its sources and drops the tables afterwards. A source with a `cache` option keeps its table for the next calls instead, until it expires or is invalidated:
+
+```typescript
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  cache: {
+    namespace: "pg-main", // identifies the database, required
+    ttl: "10m", // 500, "500ms", "30s", "10m", "2h" or "1d", see "Choosing the ttl"
+    tags: ["users"], // optional, to invalidate
+  },
+});
+
+await cross.query({ sources: { users }, query }); // loads the source
+await cross.query({ sources: { users }, query }); // reuses the table, no query on dsPg
+
+cross.cache.invalidate({ tags: ["users"] }); // the next call loads again, also if one is loading
+cross.cache.invalidate({ namespace: "pg-main" }); // all the sources of a database
+cross.cache.prune(); // drop the expired tables now
+cross.cache.size(); // number of cached tables
+cross.cache.entries(); // the cached tables: tableName, sourceDatabase, namespace, tags, loadedAt, loadTimeMs, rows, expiresAt, inUse
+await cross.cache.clear(); // drop them all (also done by close())
+```
+
+- **Each source has its own `ttl` and `tags`**: a reference table can be kept for a day while another one is kept for a minute, in the same call.
+- **The key** is a hash of the `namespace`, the compiled SQL, its parameters and the schema of the table. A different query, parameter or schema is a different entry.
+- **`namespace` is required** and must identify the database the datasource reads from. A datasource doesn't tell which database it points to, so the same query run on two databases (one per tenant, production and staging...) needs two namespaces, otherwise one would be served the data of the other. It can be computed: ``namespace: `pg:${tenantId}` ``.
+- **Concurrent calls share one load.** Ten requests needing the same expired source trigger a single query. Aborting a call only stops it from waiting: the load goes on, the others may need it.
+- **A table in use is never dropped.** When it expires, is replaced or invalidated while a call is using it, it is dropped once that call is done, and the next call loads a fresh one. Expired tables are also dropped lazily at the start of every call.
+- **A failed load is not cached** and leaves no table behind.
+- **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
+- **It applies to `query()`, `stream()` and the exports**, and sources with and without `cache` can be mixed in a call.
+- Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossDatabase`: with `storage: { file }` they are in the attached file, and `close()` drops them.
+
+### Choosing the ttl
+
+The `ttl` in force is, by priority:
+
+1. the `cache.ttl` of the **call** (`query()`, `stream()`, `toFile()`...), for all its cached sources,
+2. the `cache.ttl` of the **source**,
+3. the `cache.ttl` of the **`CrossDatabase`**, the default of the sources that have none.
+
+If none is set, the call fails (`QUERY_FAILED`, "No cache ttl for the namespace …").
+
+```typescript
+// default: the sources only need a namespace
+const cross = new CrossDatabase({ duckdb: dsDuck, cache: { ttl: "5m" } });
+
+const users = kyselySource(dsPg, { query, schema, cache: { namespace: "pg-main" } }); // 5m
+const countries = kyselySource(dsPg, { query, schema, cache: { namespace: "pg-main", ttl: "1d" } }); // 1d
+
+// for one call: ie. a report that needs fresher data
+await cross.query({
+  sources: { users, countries },
+  cache: { ttl: "30s" },
+  query,
+});
+```
+
+The `ttl` of a call means two things:
+
+- a cached table is **reused only if it was loaded less than `ttl` ago**: a 2 minutes old table, valid for its source (`10m`), is loaded again by a call with `ttl: "1m"` and replaces the cached one,
+- a table **loaded by the call expires after `ttl`**, so the next calls see it as the call defined it, unless they have their own `ttl`.
+
+A longer `ttl` on a call can't revive an expired table: it is reused while valid for its own `ttl`, or the one the call gave it when loading it. Sources without `cache` are not affected by any of it.
+
+Limits to know:
+
+- The cache lives **in the process** and in the storage of the `CrossDatabase`. It isn't shared by several `CrossDatabase` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
+- There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Keep the `ttl` short for large sources, or choose a file storage.
+- The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
+- Refreshing a table that is in use briefly holds both copies.
+- A crash can leave `_cache_…` tables in a file storage (`close()` drops them): drop them by hand.
+
+## Steps in the meta and the logs
+
+Every step of a call is reported in the meta of the result (also when it fails) and in the `debug` log of the `CrossDatabase` logger:
+
+| Step | Meta span | Notes |
+| --- | --- | --- |
+| Attach the file (`storage: { file }`) | `cross-database:attach` | only in the call that attaches it |
+| Materialize each source | `materialization` | one per source, in order, see below |
+| Your DuckDB query | `sql` | added by `dsDuck` |
+| Cleanup | `cross-database:cleanup` | `affectedRows` is the number of tables dropped, cached tables are given back, not dropped |
+
+A `materialization` span has the `alias` of the source and its `origin`:
+
+| `origin` | Meaning | `ddl` / `timeMs` |
+| --- | --- | --- |
+| `loaded` | created for the call, dropped afterwards | the DDL, the load time |
+| `cache-miss` | created for the call, kept for the next ones | the DDL, the load time |
+| `cache-hit` | already materialized by a previous call | empty, `0` |
+| `cache-shared` | waited for the load of a concurrent call | empty, the time spent waiting |
+
+```typescript
+const result = await cross.query({ sources, query });
+result.meta.getSpans().map((span) => span.type);
+// ["cross-database:attach", "materialization", "materialization", "sql", "cross-database:cleanup"]
+result.meta
+  .getSpansByType("materialization")
+  .map(({ alias, origin, affectedRows }) => ({ alias, origin, affectedRows }));
+// [{ alias: "users", origin: "cache-hit", affectedRows: 2 }, ...]
+```
+
+When a source fails, the meta of the error result holds the steps done before the failure (the sources already loaded) and the cleanup. When several sources are loaded at the same time, the failure aborts the others, so which of them are reported depends on timing. `stream()` and the exports throw and have no meta, their steps are in the logs.
+
+In the logs, the source queries are named after their alias (`Streaming query "users"` in the `KyselyDatasource` logs), and the `CrossDatabase` logger reports the sources being materialized, each source with its origin, table and cache key, a summary (`2 loaded, 1 cache-hit`) and the cleanup. The file attach is logged at `info`.
 
 ## Streaming the result
 
@@ -294,9 +408,27 @@ The message of a failing source names it: `Can't materialize source 'orders' int
 
 - Tables are named after their alias (`_mat_users_<random>`), which keeps logs and spans readable.
 - A failed or aborted load drops every table created for the call.
+- A cached table is kept until its `ttl` is over or it is invalidated, `close()` drops the cached tables of the instance.
 - Cleanup is **best effort**: a failed `DROP TABLE` never replaces your result or error, and may leave a table behind.
 - Dropping releases the memory: the tables of an in-memory storage give their memory back to DuckDB.
-- The `debug` log of the `CrossDatabase` logger (default `sqlduckDefaultLogtapeLogger`) reports each materialized source with its row count and timing.
+- The `debug` log of the `CrossDatabase` logger (default `sqlduckDefaultLogtapeLogger`) reports each step, see [Steps in the meta and the logs](#steps-in-the-meta-and-the-logs).
+
+## One instance per process: `getOrCreateCrossDatabase`
+
+The cache belongs to the `CrossDatabase` instance. Frameworks may evaluate the module creating it several times (dev server hot reloads, API routes and pages bundled separately): each copy then has its own cache and loads the same tables again. `getOrCreateCrossDatabase` saves the instance in `globalThis` under a key, and gives it back to every copy:
+
+```typescript
+import { getOrCreateCrossDatabase } from "@flowblade/sqlduck/cross-database";
+
+export const cross = getOrCreateCrossDatabase("main", {
+  duckdb: dsDuck,
+  cache: { ttl: "5m" },
+});
+```
+
+- Use **one `key` per `CrossDatabase`** you need (per DuckDB connection or storage).
+- The params apply **when the instance is created**, the ones of later calls are ignored: change them by restarting the process, or `await cross.close()` then `deleteCrossDatabase("main")`.
+- Build the sources (`kyselySource`) where you use them, not at module level: the datasource may not be ready yet when the module is evaluated.
 
 ## Migrating from `withMaterializedKyselyQuery`
 
@@ -341,5 +473,6 @@ Differences to know:
 
 - Sources are **Kysely select query builders**. Raw `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
 - `stream()` keeps the DuckDB connection busy until the iteration ends (see above).
+- The [cache](#caching-the-materialized-tables) is in-process, has no size limit, and isn't reloaded after a restart.
 - `close()` detaches the scratch file, it doesn't delete it.
 - Experimental: the API may change in a minor release.

@@ -266,10 +266,8 @@ const { code: formattedMarkdown, errors } = await format(
   markdown,
   oxfmtConfig
 );
-if (errors.length > 0) {
-  for (const error of errors) {
-    console.warn(`oxfmt: ${error.message}`);
-  }
+for (const error of errors) {
+  console.warn(`oxfmt: ${error.message}`);
 }
 
 await writeFile(markdownOutputFile, formattedMarkdown);

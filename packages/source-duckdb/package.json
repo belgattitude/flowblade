@@ -72,7 +72,7 @@
     "@flowblade/dx": "workspace:*",
     "@flowblade/sql-tag": "workspace:^",
     "@logtape/pretty": "2.4.3",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "execa": "10.2.1",
     "npm-run-all2": "9.1.0",
     "rimraf": "6.1.4",
@@ -81,7 +81,7 @@
     "tsx": "4.23.15",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
-    "typescript": "7.1.0-beta",
+    "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

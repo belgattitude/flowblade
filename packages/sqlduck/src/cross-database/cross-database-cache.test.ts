@@ -1,0 +1,704 @@
+import { setTimeout } from "node:timers/promises";
+
+import type { DuckDBConnection } from "@duckdb/node-api";
+import type { DatasourceInterface } from "@flowblade/core";
+import { sql } from "@flowblade/sql-tag";
+import type { Kysely } from "kysely";
+import { describe, expect, vi } from "vitest";
+import * as z from "zod";
+
+import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
+import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
+
+import { CrossDatabase } from "./cross-database.ts";
+import { kyselySource } from "./kysely-source.ts";
+
+const it = createDuckTestIsolated();
+
+type PgDB = { user: { id: number; name: string } };
+
+const createDatasource = (
+  rows: () => AsyncGenerator = async function* createDatasource() {
+    yield { id: 1, name: "a" };
+    yield { id: 2, name: "b" };
+  }
+) => {
+  const db = createDummyKyselyDb<PgDB>("postgresql");
+  return {
+    queryBuilder: db,
+    stream: vi.fn<typeof rows>(rows),
+  } as unknown as DatasourceInterface & {
+    queryBuilder: Kysely<PgDB>;
+    stream: ReturnType<typeof vi.fn>;
+  };
+};
+
+const schema = z.strictObject({ id: z.int32(), name: z.string() });
+
+const usersSource = (
+  ds: ReturnType<typeof createDatasource>,
+  cache?: {
+    namespace: string;
+    ttl?: number | `${number}${"s" | "m"}`;
+    tags?: string[];
+  }
+) =>
+  kyselySource(ds, {
+    query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+    schema,
+    ...(cache === undefined ? {} : { cache }),
+  });
+
+const countTables = async (conn: DuckDBConnection, prefix: string) => {
+  const reader = await conn.runAndReadAll(
+    `SELECT count(*) AS count FROM duckdb_tables() WHERE table_name LIKE '\\${prefix}%' ESCAPE '\\'`
+  );
+  return Number(reader.getRowObjectsJS()[0]?.count);
+};
+
+describe("CrossDatabase cache", () => {
+  const run = async (
+    cross: CrossDatabase,
+    source: ReturnType<typeof usersSource>
+  ) =>
+    await cross.query({
+      sources: { users: source },
+      query: ({ dsDuck, ref }) =>
+        dsDuck.query(
+          sql<{ id: number }>`SELECT id FROM ${ref.users} ORDER BY id`
+        ),
+    });
+
+  it("loads once and keeps the table between runs", async ({ conn }) => {
+    const ds = createDatasource();
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds, { namespace: "pg", ttl: "60s" });
+
+    const first = await run(cross, source);
+    const second = await run(cross, source);
+
+    expect(first.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(second.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(ds.stream).toHaveBeenCalledOnce();
+    expect(cross.cache.size()).toBe(1);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+    // a miss loads and keeps the table, a hit has no ddl and no load time
+    const [missed] = first.meta.getSpansByType("materialization");
+    expect(missed).toMatchObject({ alias: "users", origin: "cache-miss" });
+    expect(missed?.ddl).not.toBe("");
+    const [hit] = second.meta.getSpansByType("materialization");
+    expect(hit).toMatchObject({
+      alias: "users",
+      origin: "cache-hit",
+      ddl: "",
+      timeMs: 0,
+      affectedRows: 2,
+    });
+    // cached tables are given back, not dropped
+    const [cleanup] = second.meta.getSpansByType("cross-database:cleanup");
+    expect(cleanup?.affectedRows).toBe(0);
+
+    await cross.close();
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+  });
+
+  it("doesn't keep sources without cache", async ({ conn }) => {
+    const ds = createDatasource();
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds);
+    await run(cross, source);
+    await run(cross, source);
+    expect(ds.stream).toHaveBeenCalledTimes(2);
+    await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+  });
+
+  it("shares a single load between concurrent runs", async ({ conn }) => {
+    const ds = createDatasource();
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds, { namespace: "pg", ttl: "60s" });
+    const results = await Promise.all([
+      run(cross, source),
+      run(cross, source),
+      run(cross, source),
+    ]);
+    expect(results.every((r) => r.error === undefined)).toBe(true);
+    // one run loaded, the others waited for it
+    expect(
+      results
+        .map((r) => r.meta.getSpansByType("materialization")[0]?.origin)
+        .toSorted((a, b) => String(a).localeCompare(String(b)))
+    ).toStrictEqual(["cache-miss", "cache-shared", "cache-shared"]);
+    expect(ds.stream).toHaveBeenCalledOnce();
+    await cross.close();
+  });
+
+  it("doesn't keep a load invalidated while it was running", async ({
+    conn,
+  }) => {
+    const gate = Promise.withResolvers<undefined>();
+    let reads = 0;
+    const ds = createDatasource(async function* rows() {
+      reads++;
+      // the read of the first run happens before the "write"
+      if (reads === 1) {
+        await gate.promise;
+      }
+      yield { id: reads, name: "a" };
+    });
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds, {
+      namespace: "pg",
+      ttl: "60s",
+      tags: ["users"],
+    });
+
+    const first = run(cross, source);
+    await vi.waitFor(() => {
+      expect(reads).toBe(1);
+    });
+    // the data changes, the application invalidates: the load is in progress
+    expect(cross.cache.invalidate({ tags: ["users"] })).toBe(1);
+    gate.resolve(undefined);
+
+    const firstResult = await first;
+    expect(firstResult.data).toStrictEqual([{ id: 1 }]);
+    // used by its run only, not reported as kept
+    expect(firstResult.meta.getSpansByType("materialization")[0]?.origin).toBe(
+      "loaded"
+    );
+    expect(cross.cache.size()).toBe(0);
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    });
+
+    // the next run reads again, and keeps it
+    const second = await run(cross, source);
+    expect(second.data).toStrictEqual([{ id: 2 }]);
+    expect(cross.cache.size()).toBe(1);
+    await cross.close();
+  });
+
+  it("separates namespaces", async ({ conn }) => {
+    const dsA = createDatasource();
+    const dsB = createDatasource(async function* dsB() {
+      yield { id: 9, name: "z" };
+    });
+    const cross = new CrossDatabase({ duckdb: conn });
+    const a = await run(
+      cross,
+      usersSource(dsA, { namespace: "tenant:a", ttl: "60s" })
+    );
+    const b = await run(
+      cross,
+      usersSource(dsB, { namespace: "tenant:b", ttl: "60s" })
+    );
+    expect(a.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(b.data).toStrictEqual([{ id: 9 }]);
+    expect(cross.cache.size()).toBe(2);
+    await cross.close();
+  });
+
+  it("reloads after invalidation by tag", async ({ conn }) => {
+    const ds = createDatasource();
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds, {
+      namespace: "pg",
+      ttl: "60s",
+      tags: ["users"],
+    });
+    await run(cross, source);
+    expect(cross.cache.invalidate({ tags: ["other"] })).toBe(0);
+    expect(cross.cache.invalidate({ tags: ["users"] })).toBe(1);
+    // the unused table is dropped right away (not awaited)
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    });
+    await run(cross, source);
+    expect(ds.stream).toHaveBeenCalledTimes(2);
+    await cross.close();
+  });
+
+  it("reloads once the ttl is over and prunes the old table", async ({
+    conn,
+  }) => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const ds = createDatasource();
+      const cross = new CrossDatabase({ duckdb: conn });
+      const source = usersSource(ds, { namespace: "pg", ttl: "1s" });
+      await run(cross, source);
+      vi.setSystemTime(Date.now() + 1500);
+      await run(cross, source);
+      expect(ds.stream).toHaveBeenCalledTimes(2);
+      await vi.waitFor(async () => {
+        await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+      });
+      await cross.close();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("doesn't cache a failed load and leaves no table", async ({ conn }) => {
+    const ds = createDatasource(async function* ds() {
+      yield { id: 1, name: "a" };
+      throw new Error("source down");
+    });
+    const cross = new CrossDatabase({ duckdb: conn });
+    const result = await run(
+      cross,
+      usersSource(ds, { namespace: "pg", ttl: "60s" })
+    );
+    expect(result.error?.code).toBe("QUERY_FAILED");
+    expect(cross.cache.size()).toBe(0);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+  });
+
+  describe("entries", () => {
+    it("lists the cached tables with their ttl, tags and namespace", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const before = Date.now();
+
+      await run(
+        cross,
+        usersSource(createDatasource(), {
+          namespace: "pg",
+          ttl: "10m",
+          tags: ["users"],
+        })
+      );
+
+      const [entry, ...others] = cross.cache.entries();
+      expect(others).toHaveLength(0);
+      expect(entry).toMatchObject({
+        namespace: "pg",
+        tags: ["users"],
+        inUse: 0,
+      });
+      expect(entry?.tableName).toMatch(/_cache_users_\w+$/);
+      // detected from the dialect of the datasource
+      expect(entry?.sourceDatabase).toBe("kysely/pg");
+      expect(entry?.loadedAt.getTime()).toBeGreaterThanOrEqual(before);
+      // what the first call spent loading the table, kept for the next ones
+      expect(entry?.rows).toBe(2);
+      expect(entry?.loadTimeMs).toBeGreaterThanOrEqual(0);
+      expect(
+        (entry?.expiresAt.getTime() ?? 0) - (entry?.loadedAt.getTime() ?? 0)
+      ).toBe(600_000);
+      await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+    });
+
+    it("keeps the source database, also reported in the span", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const source = kyselySource(createDatasource(), {
+        query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+        schema,
+        cache: { namespace: "pg", ttl: "10m" },
+        sourceDatabase: "kysely/pg:reporting",
+      });
+
+      const first = await run(cross, source);
+      const second = await run(cross, source);
+
+      expect(cross.cache.entries()[0]?.sourceDatabase).toBe(
+        "kysely/pg:reporting"
+      );
+      // a hit reports it too
+      for (const result of [first, second]) {
+        expect(result.meta.getSpansByType("materialization")[0]).toMatchObject({
+          alias: "users",
+          sourceDatabase: "kysely/pg:reporting",
+        });
+      }
+    });
+
+    it("keeps the load time of the first call, whatever the next calls do", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const ds = createDatasource(async function* slow() {
+        await setTimeout(50);
+        yield { id: 1, name: "a" };
+      });
+      const source = usersSource(ds, { namespace: "pg", ttl: "10m" });
+
+      const first = await run(cross, source);
+      const [loaded] = cross.cache.entries();
+      const second = await run(cross, source);
+
+      const [span] = first.meta.getSpansByType("materialization");
+      expect(loaded?.loadTimeMs).toBeGreaterThanOrEqual(40);
+      expect(loaded?.loadTimeMs).toBe(span?.timeMs);
+      // a hit has no load time in its span (0), the entry still has the real one
+      expect(second.meta.getSpansByType("materialization")[0]?.timeMs).toBe(0);
+      expect(cross.cache.entries()[0]?.loadTimeMs).toBe(loaded?.loadTimeMs);
+    });
+
+    it("is empty without cached sources, after invalidation and after clear", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      await run(cross, usersSource(createDatasource()));
+      expect(cross.cache.entries()).toStrictEqual([]);
+
+      const cached = usersSource(createDatasource(), {
+        namespace: "pg",
+        ttl: "10m",
+        tags: ["users"],
+      });
+      await run(cross, cached);
+      expect(cross.cache.entries()).toHaveLength(1);
+      cross.cache.invalidate({ tags: ["users"] });
+      expect(cross.cache.entries()).toStrictEqual([]);
+
+      await run(cross, cached);
+      expect(cross.cache.entries()).toHaveLength(1);
+      await cross.cache.clear();
+      expect(cross.cache.entries()).toStrictEqual([]);
+    });
+
+    it("shows the table in use while a call is running", async ({ conn }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      let inUse: number | undefined;
+
+      await cross.query({
+        sources: {
+          users: usersSource(createDatasource(), {
+            namespace: "pg",
+            ttl: "10m",
+          }),
+        },
+        query: ({ dsDuck, ref }) => {
+          inUse = cross.cache.entries()[0]?.inUse;
+          return dsDuck.query(sql`SELECT id FROM ${ref.users}`);
+        },
+      });
+
+      expect(inUse).toBe(1);
+      expect(cross.cache.entries()[0]?.inUse).toBe(0);
+    });
+  });
+
+  describe("releases the tables when a call fails", () => {
+    const ordersSource = (ds: ReturnType<typeof createDatasource>) =>
+      kyselySource(ds, {
+        query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+        schema,
+      });
+
+    it("drops the tables not cached and keeps the cached ones when the query is invalid", async ({
+      conn,
+    }) => {
+      const cached = createDatasource();
+      const cross = new CrossDatabase({ duckdb: conn });
+
+      const result = await cross.query({
+        sources: {
+          users: usersSource(cached, { namespace: "pg", ttl: "60s" }),
+          others: ordersSource(createDatasource()),
+        },
+        query: ({ dsDuck }) => dsDuck.query(sql`SELECT * FROM missing_table`),
+      });
+
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+      // the cached table is valid, it is kept for the next call
+      await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+      expect(cross.cache.size()).toBe(1);
+      const next = await run(
+        cross,
+        usersSource(cached, { namespace: "pg", ttl: "60s" })
+      );
+      expect(next.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+      expect(cached.stream).toHaveBeenCalledOnce();
+    });
+
+    it("drops the tables not cached when a cached source fails", async ({
+      conn,
+    }) => {
+      const failing = createDatasource(async function* failing() {
+        yield { id: 1, name: "a" };
+        throw new Error("source down");
+      });
+      const cross = new CrossDatabase({ duckdb: conn, concurrency: 1 });
+
+      const result = await cross.query({
+        sources: {
+          // loaded first, then the cached source fails
+          others: ordersSource(createDatasource()),
+          users: usersSource(failing, { namespace: "pg", ttl: "60s" }),
+        },
+        query: ({ dsDuck, ref }) =>
+          dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+      });
+
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+      expect(cross.cache.size()).toBe(0);
+    });
+
+    it("lets the next call load again after a failed load", async ({
+      conn,
+    }) => {
+      let attempt = 0;
+      const flaky = createDatasource(async function* flaky() {
+        attempt += 1;
+        yield { id: 1, name: "a" };
+        if (attempt === 1) {
+          throw new Error("source down");
+        }
+      });
+      const cross = new CrossDatabase({ duckdb: conn });
+      const source = usersSource(flaky, { namespace: "pg", ttl: "60s" });
+
+      const failed = await run(cross, source);
+      const retried = await run(cross, source);
+
+      expect(failed.error?.code).toBe("QUERY_FAILED");
+      expect(retried.error).toBeUndefined();
+      expect(retried.data).toStrictEqual([{ id: 1 }]);
+      await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+    });
+
+    it("lets the concurrent calls fail without leaving a table", async ({
+      conn,
+    }) => {
+      const down = createDatasource(async function* down() {
+        yield { id: 1, name: "a" };
+        await Promise.resolve();
+        throw new Error("source down");
+      });
+      const cross = new CrossDatabase({ duckdb: conn });
+      const source = usersSource(down, { namespace: "pg", ttl: "60s" });
+
+      const results = await Promise.all([
+        run(cross, source),
+        run(cross, source),
+        run(cross, source),
+      ]);
+
+      for (const result of results) {
+        expect(result.error?.code).toBe("QUERY_FAILED");
+      }
+      expect(cross.cache.size()).toBe(0);
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+    });
+  });
+
+  describe("ttl", () => {
+    const at = (offsetMs: number) => {
+      vi.setSystemTime(new Date("2030-01-01T00:00:00Z").getTime() + offsetMs);
+    };
+
+    it("uses the ttl of the CrossDatabase when the source has none", async ({
+      conn,
+    }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        at(0);
+        const ds = createDatasource();
+        const cross = new CrossDatabase({
+          duckdb: conn,
+          cache: { ttl: "1m" },
+        });
+        const source = usersSource(ds, { namespace: "pg" });
+
+        await run(cross, source);
+        at(59_000);
+        await run(cross, source);
+        expect(ds.stream).toHaveBeenCalledOnce();
+        at(61_000);
+        await run(cross, source);
+        expect(ds.stream).toHaveBeenCalledTimes(2);
+        await cross.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("prefers the ttl of the source to the one of the CrossDatabase", async ({
+      conn,
+    }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        at(0);
+        const ds = createDatasource();
+        const cross = new CrossDatabase({
+          duckdb: conn,
+          cache: { ttl: "1m" },
+        });
+        const source = usersSource(ds, { namespace: "pg", ttl: "10m" });
+
+        await run(cross, source);
+        at(5 * 60_000);
+        await run(cross, source);
+        expect(ds.stream).toHaveBeenCalledOnce();
+        await cross.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("lets a call reload a table older than its ttl, and keeps it for its ttl", async ({
+      conn,
+    }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        at(0);
+        const ds = createDatasource();
+        const cross = new CrossDatabase({ duckdb: conn });
+        const source = usersSource(ds, { namespace: "pg", ttl: "10m" });
+
+        await run(cross, source);
+        at(120_000);
+        // 2 minutes old, fine for the source (10m) but not for this call
+        const strict = await cross.query({
+          sources: { users: source },
+          cache: { ttl: "1m" },
+          query: ({ dsDuck, ref }) =>
+            dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+        });
+        expect(strict.meta.getSpansByType("materialization")[0]?.origin).toBe(
+          "cache-miss"
+        );
+        expect(ds.stream).toHaveBeenCalledTimes(2);
+
+        // the table loaded by the call expires after the ttl of the call
+        at(120_000 + 61_000);
+        await run(cross, source);
+        expect(ds.stream).toHaveBeenCalledTimes(3);
+        await cross.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("can lengthen the ttl of a call over the one of the source", async ({
+      conn,
+    }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        at(0);
+        const ds = createDatasource();
+        const cross = new CrossDatabase({ duckdb: conn });
+        const source = usersSource(ds, { namespace: "pg", ttl: "1m" });
+
+        const first = await cross.query({
+          sources: { users: source },
+          cache: { ttl: "1h" },
+          query: ({ dsDuck, ref }) =>
+            dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+        });
+        expect(first.error).toBeUndefined();
+        at(30 * 60_000);
+        const second = await cross.query({
+          sources: { users: source },
+          cache: { ttl: "1h" },
+          query: ({ dsDuck, ref }) =>
+            dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+        });
+        expect(second.meta.getSpansByType("materialization")[0]?.origin).toBe(
+          "cache-hit"
+        );
+        expect(ds.stream).toHaveBeenCalledOnce();
+        await cross.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("applies to stream() and the exports", async ({ conn }) => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      try {
+        at(0);
+        const ds = createDatasource();
+        const cross = new CrossDatabase({ duckdb: conn });
+        const source = usersSource(ds, { namespace: "pg", ttl: "10m" });
+        await run(cross, source);
+        at(120_000);
+
+        const rows: unknown[] = [];
+        for await (const row of cross.stream({
+          sources: { users: source },
+          cache: { ttl: "1m" },
+          query: ({ dsDuck, ref }) =>
+            dsDuck.stream(sql`SELECT id FROM ${ref.users}`),
+        })) {
+          rows.push(row);
+        }
+        expect(rows).toHaveLength(2);
+        expect(ds.stream).toHaveBeenCalledTimes(2);
+        await cross.close();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("doesn't touch the sources without cache", async ({ conn }) => {
+      const ds = createDatasource();
+      const cross = new CrossDatabase({ duckdb: conn, cache: { ttl: "1m" } });
+      const source = usersSource(ds);
+      await run(cross, source);
+      await run(cross, source);
+      expect(ds.stream).toHaveBeenCalledTimes(2);
+      expect(cross.cache.size()).toBe(0);
+    });
+
+    it("fails the call when no ttl is set anywhere", async ({ conn }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const result = await run(
+        cross,
+        usersSource(createDatasource(), { namespace: "pg" })
+      );
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      expect(result.error?.message).toMatch(
+        /No cache ttl for the namespace 'pg'/
+      );
+      // a call ttl is enough
+      const withCallTtl = await cross.query({
+        sources: {
+          users: usersSource(createDatasource(), { namespace: "pg" }),
+        },
+        cache: { ttl: "1m" },
+        query: ({ dsDuck, ref }) =>
+          dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+      });
+      expect(withCallTtl.error).toBeUndefined();
+      await cross.close();
+    });
+
+    it("validates the ttls", async ({ conn }) => {
+      expect(
+        () => new CrossDatabase({ duckdb: conn, cache: { ttl: 0 } })
+      ).toThrow("ttl");
+      const cross = new CrossDatabase({ duckdb: conn });
+      const result = await cross.query({
+        sources: {
+          users: usersSource(createDatasource(), {
+            namespace: "pg",
+            ttl: "1m",
+          }),
+        },
+        cache: { ttl: "abc" as "1m" },
+        query: ({ dsDuck, ref }) =>
+          dsDuck.query(sql`SELECT id FROM ${ref.users}`),
+      });
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      expect(result.error?.message).toMatch(/Invalid cache ttl 'abc'/);
+    });
+  });
+
+  it("validates the cache options", () => {
+    const ds = createDatasource();
+    expect(() => usersSource(ds, { namespace: "", ttl: "1s" })).toThrow(
+      "namespace"
+    );
+    expect(() => usersSource(ds, { namespace: "pg", ttl: 0 })).toThrow("ttl");
+  });
+});

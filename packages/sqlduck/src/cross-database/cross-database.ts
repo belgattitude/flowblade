@@ -1,4 +1,8 @@
-import type { AsyncQResult } from "@flowblade/core";
+import type {
+  AsyncQResult,
+  QMetaMaterializationSpan,
+  QMetaSpan,
+} from "@flowblade/core";
 import { QErrors, QMeta } from "@flowblade/core";
 import { createQResultError } from "@flowblade/core/datasource";
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
@@ -33,6 +37,18 @@ import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
 import type { TableSchemaZod } from "../validation/zod/table-schema-zod.ts";
+import {
+  type CacheEntry,
+  createCacheKey,
+  type CrossDatabaseCallCacheOptions,
+  type CrossDatabaseCacheEntryInfo,
+  type CrossDatabaseDuration,
+  type CrossDatabaseInvalidateParams,
+  MaterializationCache,
+  type NormalizedCacheOptions,
+  normalizeCacheOptions,
+  parseDuration,
+} from "./materialization-cache.ts";
 import type {
   CrossDatabaseContext,
   CrossDatabaseExportParams,
@@ -49,12 +65,66 @@ import type {
 
 type Target = { database?: string; schema?: string };
 
-type Item = { alias: string; source: CrossDatabaseSource; table: Table };
+type Item = {
+  alias: string;
+  source: CrossDatabaseSource;
+  /** Replaced by the cached table when there is one. */
+  table: Table;
+  cache?: {
+    options: NormalizedCacheOptions;
+    key: string;
+    /** Set when the call has a ttl: older tables are not reused. */
+    maxAgeMs?: number;
+  };
+  /** Set when the table comes from the cache, and must be given back. */
+  entry?: CacheEntry<LoadResult>;
+  /** How the table was obtained, set once loaded. */
+  origin?: MaterializationOrigin;
+};
+
+type MaterializationOrigin = NonNullable<QMetaMaterializationSpan["origin"]>;
+
+/**
+ * A source can't be materialized: carries the spans of the steps done.
+ */
+class MaterializeError extends Error {
+  readonly spans: QMetaSpan[];
+  constructor(
+    message: string,
+    options: { cause: unknown; spans: QMetaSpan[] }
+  ) {
+    super(message, { cause: options.cause });
+    this.name = "MaterializeError";
+    this.spans = options.spans;
+  }
+}
 
 type Materialized<TSources extends CrossDatabaseSources> = {
   context: CrossDatabaseContext<TSources>;
-  loads: { alias: string; table: Table; result: LoadResult }[];
-  release: () => Promise<void>;
+  /** The steps done to materialize: attach and one span per source. */
+  spans: QMetaSpan[];
+  /** Drop or give back the tables, returns the span of the step. */
+  release: () => Promise<QMetaSpan>;
+};
+
+const getCacheOrigin = (params: {
+  loadedHere: boolean;
+  hit: boolean;
+  /** Invalidated while loading: used by the call, dropped afterwards. */
+  retired: boolean;
+}): MaterializationOrigin => {
+  if (params.loadedHere) {
+    return params.retired ? "loaded" : "cache-miss";
+  }
+  return params.hit ? "cache-hit" : "cache-shared";
+};
+
+const summarizeOrigins = (items: Item[]): string => {
+  const counts = new Map<string, number>();
+  for (const { origin = "loaded" } of items) {
+    counts.set(origin, (counts.get(origin) ?? 0) + 1);
+  }
+  return [...counts].map(([origin, count]) => `${count} ${origin}`).join(", ");
 };
 
 const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
@@ -101,6 +171,11 @@ export class CrossDatabase {
   readonly #strategy: LoadStrategy;
   readonly #concurrency: number;
   readonly #logger: Logger;
+  /** Ttl of the cached sources that have none. */
+  readonly #defaultTtl: CrossDatabaseDuration | undefined;
+  readonly #cache = new MaterializationCache<LoadResult>(
+    async (table) => await dropTableQuietly(this.#dsDuck, table)
+  );
   #target: Promise<Target> | undefined;
   #attachedAlias: string | undefined;
 
@@ -118,6 +193,11 @@ export class CrossDatabase {
     this.#strategy = strategy ?? new ChunkAppenderStrategy();
     this.#concurrency = concurrency;
     this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
+    if (params.cache?.ttl !== undefined) {
+      // fail early on an invalid ttl
+      parseDuration(params.cache.ttl);
+    }
+    this.#defaultTtl = params.cache?.ttl;
   }
 
   /**
@@ -135,45 +215,43 @@ export class CrossDatabase {
   >(
     params: CrossDatabaseQueryParams<TSources, TData>
   ): AsyncQResult<TData> => {
-    const { sources, query, signal } = params;
+    const { sources, query, signal, cache } = params;
     let materialized: Materialized<TSources>;
     try {
-      materialized = await this.#materialize(sources, signal);
+      materialized = await this.#materialize(sources, signal, cache);
     } catch (error) {
       const aborted = signal?.aborted === true;
       // the abort reason, like the datasources do
       const cause: unknown = aborted ? signal.reason : error;
+      const meta = new QMeta({});
+      // the steps done before the failure
+      if (error instanceof MaterializeError) {
+        for (const span of error.spans) {
+          meta.addSpan(span);
+        }
+      }
       return createQResultError(
         {
           message: getErrorMessage(error),
           code: aborted ? "ABORTED" : "QUERY_FAILED",
           cause,
         },
-        new QMeta({})
+        meta
       );
     }
+    let result: Awaited<AsyncQResult<TData>>;
     try {
-      const result = await query(materialized.context);
-      if (!result.error) {
-        // prepend in reverse to keep the order of the sources
-        for (const {
-          table,
-          result: loaded,
-        } of materialized.loads.toReversed()) {
-          result.meta.prependSpan(
-            createMaterializationSpan({
-              ddl: loaded.createTableDDL ?? "",
-              timeMs: loaded.timeMs,
-              affectedRows: loaded.totalRows,
-              tableName: table.getFullName(),
-            })
-          );
-        }
-      }
-      return result;
-    } finally {
+      result = await query(materialized.context);
+    } catch (error) {
       await materialized.release();
+      throw error;
     }
+    // prepend in reverse to keep the order of the steps
+    for (const span of materialized.spans.toReversed()) {
+      result.meta.prependSpan(span);
+    }
+    result.meta.addSpan(await materialized.release());
+    return result;
   };
 
   /**
@@ -206,8 +284,8 @@ export class CrossDatabase {
   async *stream<TSources extends CrossDatabaseSources, TRow = unknown>(
     params: CrossDatabaseStreamParams<TSources, TRow>
   ): AsyncIterableIterator<TRow> {
-    const { sources, query, signal } = params;
-    const materialized = await this.#materializeOrThrow(sources, signal);
+    const { sources, query, signal, cache } = params;
+    const materialized = await this.#materializeOrThrow(sources, signal, cache);
     try {
       yield* query(materialized.context);
     } finally {
@@ -268,10 +346,67 @@ export class CrossDatabase {
     );
 
   /**
-   * Detach the database file attached by the `CrossDatabase`
-   * (`storage: { file }`), the file itself is kept. No-op otherwise.
+   * The materialized tables kept for the sources with a `cache` option.
+   *
+   * They live in the process (and in the storage of the `CrossDatabase`):
+   * they are dropped when they expire (lazily, at the next run, or with
+   * `prune()`), when invalidated and on `close()`. A table in use by a run is
+   * dropped once the run is done.
+   *
+   * @example
+   * ```typescript
+   * // the next run reloads the sources tagged 'users'
+   * cross.cache.invalidate({ tags: ["users"] });
+   * // or all the sources of a database
+   * cross.cache.invalidate({ namespace: "pg-main" });
+   * ```
+   */
+  readonly cache = {
+    /**
+     * Stop serving the entries with any of the `tags`, or of the `namespace`:
+     * the next run loads them again.
+     * @returns The number of invalidated entries.
+     */
+    invalidate: (params: CrossDatabaseInvalidateParams): number =>
+      this.#cache.invalidate(params),
+    /**
+     * Drop the expired tables.
+     * @returns The number of pruned entries.
+     */
+    prune: (): number => this.#cache.prune(),
+    /** Drop all the cached tables. */
+    clear: async (): Promise<void> => await this.#cache.clear(),
+    /** Number of cached tables that can be served. */
+    size: (): number => this.#cache.size,
+    /**
+     * The cached tables that can be served, with their `expiresAt` (end of
+     * their `ttl`), `tags` and `namespace`. Expired tables are listed until
+     * they are pruned or loaded again.
+     */
+    entries: (): CrossDatabaseCacheEntryInfo[] =>
+      this.#cache.entries().map((entry) => {
+        return {
+          tableName: entry.table.getFullName(),
+          ...(entry.sourceDatabase === undefined
+            ? {}
+            : { sourceDatabase: entry.sourceDatabase }),
+          namespace: entry.namespace,
+          tags: entry.tags,
+          loadedAt: new Date(entry.loadedAt),
+          loadTimeMs: entry.result.timeMs,
+          rows: entry.result.totalRows,
+          expiresAt: new Date(entry.expiresAt),
+          inUse: entry.refs,
+        };
+      }),
+  };
+
+  /**
+   * Drop the cached tables, then detach the database file attached by the
+   * `CrossDatabase` (`storage: { file }`), the file itself is kept.
    */
   close = async (): Promise<void> => {
+    await this.#cache.clear();
     const alias = this.#attachedAlias;
     this.#attachedAlias = undefined;
     this.#target = undefined;
@@ -293,9 +428,9 @@ export class CrossDatabase {
       exportParams: TExportParams
     ) => Promise<TResult>
   ): Promise<TResult> => {
-    const { sources, sql, ...rest } = params;
+    const { sources, sql, cache, ...rest } = params;
     const { signal } = rest as { signal?: AbortSignal };
-    const materialized = await this.#materializeOrThrow(sources, signal);
+    const materialized = await this.#materializeOrThrow(sources, signal, cache);
     try {
       const exporter = new QueryExporter({
         datasource: this.#dsDuck,
@@ -316,10 +451,11 @@ export class CrossDatabase {
    */
   readonly #materializeOrThrow = async <TSources extends CrossDatabaseSources>(
     sources: TSources,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    callCache: CrossDatabaseCallCacheOptions | undefined
   ): Promise<Materialized<TSources>> => {
     try {
-      return await this.#materialize(sources, signal);
+      return await this.#materialize(sources, signal, callCache);
     } catch (error) {
       if (signal?.aborted === true) {
         throw new QErrors.Aborted(getErrorMessage(error), {
@@ -330,20 +466,29 @@ export class CrossDatabase {
     }
   };
 
-  readonly #resolveTarget = async (): Promise<Target> => {
+  readonly #resolveTarget = async (): Promise<{
+    target: Target;
+    /** Time to attach the file, when attached by this call. */
+    attachMs?: number;
+  }> => {
     const storage = this.#storage;
     if (storage === "memory") {
-      return {};
+      return { target: {} };
     }
     if ("database" in storage) {
       return {
-        database: storage.database,
-        ...(storage.schema === undefined ? {} : { schema: storage.schema }),
+        target: {
+          database: storage.database,
+          ...(storage.schema === undefined ? {} : { schema: storage.schema }),
+        },
       };
     }
+    const start = Date.now();
+    const attaching = this.#target === undefined;
     this.#target ??= this.#attachFile(storage.file);
     try {
-      return await this.#target;
+      const target = await this.#target;
+      return attaching ? { target, attachMs: Date.now() - start } : { target };
     } catch (error) {
       this.#target = undefined;
       throw error;
@@ -361,8 +506,11 @@ export class CrossDatabase {
 
   readonly #materialize = async <TSources extends CrossDatabaseSources>(
     sources: TSources,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    callCache?: CrossDatabaseCallCacheOptions
   ): Promise<Materialized<TSources>> => {
+    const callTtlMs =
+      callCache?.ttl === undefined ? undefined : parseDuration(callCache.ttl);
     const entries = Object.entries(sources);
     if (entries.length === 0) {
       throw new Error("At least one source is required");
@@ -374,29 +522,118 @@ export class CrossDatabase {
         );
       }
     }
-    const target = await this.#resolveTarget();
+    // lazy cleanup of the expired tables
+    this.#cache.prune();
+    const { target, attachMs } = await this.#resolveTarget();
     // the names are generated from validated aliases
     const items: Item[] = entries.map(([alias, source]) => {
-      return {
+      const uncached = source.cache === undefined;
+      const item: Item = {
         alias,
         source,
-        table: createRandomTable({ prefix: `_mat_${alias}`, ...target }),
+        table: createRandomTable({
+          prefix: `${uncached ? "_mat" : "_cache"}_${alias}`,
+          ...target,
+        }),
       };
+      if (source.cache !== undefined) {
+        // the call wins over the source, which wins over the default
+        const options = normalizeCacheOptions(
+          source.cache,
+          callCache?.ttl ?? source.cache.ttl ?? this.#defaultTtl
+        );
+        const compiled = source.source.getQuery().compile();
+        item.cache = {
+          options,
+          ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
+          key: createCacheKey({
+            namespace: options.namespace,
+            sql: compiled.sql,
+            parameters: compiled.parameters,
+            schema: source.source.getSchema(),
+          }),
+        };
+      }
+      return item;
     });
-    const release = async (): Promise<void> => {
-      await Promise.all(
-        items.map(({ table }) => dropTableQuietly(this.#dsDuck, table))
+    const spans: QMetaSpan[] = [];
+    if (attachMs !== undefined) {
+      spans.push({
+        type: "cross-database:attach",
+        timeMs: attachMs,
+        affectedRows: 0,
+      });
+    }
+    const release = async (): Promise<QMetaSpan> => {
+      const start = Date.now();
+      const kept = items.flatMap((item) =>
+        item.entry === undefined ? [] : [item.entry]
       );
+      // not cached sources: the table of a failed load is dropped as well
+      const dropped = items.filter((item) => item.cache === undefined);
+      for (const entry of kept) {
+        this.#cache.release(entry);
+      }
+      await Promise.all(
+        dropped.map(
+          async (item) => await dropTableQuietly(this.#dsDuck, item.table)
+        )
+      );
+      const timeMs = Date.now() - start;
+      this.#logger.debug(
+        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {kept} cached table(s) released",
+        { timeMs, dropped: dropped.length, kept: kept.length }
+      );
+      return {
+        type: "cross-database:cleanup",
+        timeMs,
+        affectedRows: dropped.length,
+      };
     };
+    const toSpans = (results: (LoadResult | undefined)[]): QMetaSpan[] =>
+      items.flatMap((item, index) => {
+        const result = results[index];
+        return result === undefined
+          ? []
+          : [
+              createMaterializationSpan({
+                ddl: result.createTableDDL ?? "",
+                timeMs: result.timeMs,
+                affectedRows: result.totalRows,
+                tableName: item.table.getFullName(),
+                alias: item.alias,
+                ...(item.source.sourceDatabase === undefined
+                  ? {}
+                  : { sourceDatabase: item.source.sourceDatabase }),
+                ...(item.origin === undefined ? {} : { origin: item.origin }),
+              }),
+            ];
+      });
 
+    this.#logger.debug("Materializing {count} source(s): {aliases}", {
+      count: items.length,
+      aliases: items.map((item) => item.alias).join(", "),
+    });
+    const start = Date.now();
     const { results, failure } = await this.#loadAll(items, signal);
     if (failure !== undefined) {
-      await release();
-      throw new Error(
+      const cleanup = await release();
+      throw new MaterializeError(
         `Can't materialize source '${failure.alias}' into table ${failure.table} - ${getErrorMessage(failure.cause)}`,
-        { cause: failure.cause }
+        {
+          cause: failure.cause,
+          spans: [...spans, ...toSpans(results), cleanup],
+        }
       );
     }
+    this.#logger.debug(
+      "Materialized {count} source(s) in {timeMs}ms ({summary})",
+      {
+        count: items.length,
+        timeMs: Date.now() - start,
+        summary: summarizeOrigins(items),
+      }
+    );
 
     const context = {
       dsDuck: this.#dsDuck,
@@ -407,14 +644,7 @@ export class CrossDatabase {
       ),
       ...(signal === undefined ? {} : { signal }),
     } as CrossDatabaseContext<TSources>;
-    return {
-      context,
-      loads: items.flatMap(({ alias, table }, index) => {
-        const result = results[index];
-        return result === undefined ? [] : [{ alias, table, result }];
-      }),
-      release,
-    };
+    return { context, spans: [...spans, ...toSpans(results)], release };
   };
 
   /**
@@ -468,6 +698,70 @@ export class CrossDatabase {
   };
 
   readonly #loadSource = async (
+    item: Item,
+    signal: AbortSignal
+  ): Promise<LoadResult> => {
+    const { cache } = item;
+    if (cache === undefined) {
+      item.origin = "loaded";
+      return await this.#loadInto(item, signal);
+    }
+    const start = Date.now();
+    let loadedHere = false;
+    const { entry, hit } = await this.#cache.acquire({
+      key: cache.key,
+      options: cache.options,
+      maxAgeMs: cache.maxAgeMs,
+      signal,
+      // other runs may wait for this load: only the waiting is aborted
+      load: async () => {
+        loadedHere = true;
+        const { table } = item;
+        try {
+          const result = await this.#loadInto(
+            item,
+            new AbortController().signal
+          );
+          return {
+            table,
+            result,
+            sourceDatabase: item.source.sourceDatabase,
+          };
+        } catch (error) {
+          await dropTableQuietly(this.#dsDuck, table);
+          throw error;
+        }
+      },
+    });
+    item.entry = entry;
+    item.table = entry.table;
+    item.origin = getCacheOrigin({
+      loadedHere,
+      hit,
+      retired: entry.retired,
+    });
+    this.#logger.debug(
+      "Source '{alias}': {origin}, table '{table}' (namespace '{namespace}', key '{key}')",
+      {
+        alias: item.alias,
+        origin: item.origin,
+        table: entry.table.getFullName(),
+        namespace: cache.options.namespace,
+        key: cache.key,
+      }
+    );
+    if (item.origin === "cache-miss") {
+      return entry.result;
+    }
+    // nothing loaded by this run: the time is the one spent waiting, if any
+    return {
+      ...entry.result,
+      timeMs: hit ? 0 : Date.now() - start,
+      createTableDDL: "",
+    };
+  };
+
+  readonly #loadInto = async (
     { alias, source: { datasource, source }, table }: Item,
     signal: AbortSignal
   ): Promise<LoadResult> => {
@@ -480,6 +774,8 @@ export class CrossDatabase {
       table,
       schema: source.getSchema() as TableSchemaZod,
       rows: datasource.stream(source.getQuery(), {
+        // the name of the query in the datasource logs
+        name: alias,
         chunkSize: strategy.chunkSize,
         signal,
       }),

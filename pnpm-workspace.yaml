@@ -11,13 +11,13 @@ savePrefix: ""
 autoDedupe: true
 
 lockfile:
+  format: v13
   integrityTarget: tar
   includeResolutionSettings: true
 
 autoInstallPeers: false
 strictPeerDependencies: false
 resolvePeersFromWorkspaceRoot: true
-dedupePeers: true
 # This fixes most typescript errors because of missing peer @types/*
 addMissingPeerTypes: true
 
@@ -40,10 +40,6 @@ trustPolicyExclude:
 
 verifyDepsBeforeRun: install
 
-# pnpm 12.9.1 has an issue still that makes every run command
-# running postinstall scripts, even id virtualStoreType is project
-enableGlobalVirtualStore: false
-#https://github.com/pnpm/pnpm/issues/14972
 virtualStoreType: project
 
 # nextjs standalone build requires this to be hoisted without symlinks

@@ -22,17 +22,17 @@
     "typecheck": "tsc --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@astrojs/vercel": "11.0.22",
-    "blume": "2.2.7"
+    "@astrojs/vercel": "12.0.1",
+    "blume": "2.3.0"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "2.38.2",
     "@flowblade/dx": "workspace:*",
     "@total-typescript/ts-reset": "0.6.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "rimraf": "6.1.4",
     "tailwindcss": "4.3.5",
-    "typescript": "7.1.0-beta",
+     "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   },
   "devEngines": {

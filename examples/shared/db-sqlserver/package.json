@@ -64,7 +64,7 @@
     "@httpx/assert": "0.18.0",
     "@prisma/client": "7.10.1",
     "@total-typescript/ts-reset": "0.6.1",
-    "@types/node": "26.6.11",
+    "@types/node": "26.6.12",
     "cross-env": "10.1.0",
     "execa": "10.2.1",
     "kysely": "0.29.9",
@@ -74,10 +74,10 @@
     "prisma-markdown": "4.0.1",
     "regexp.escape": "2.0.1",
     "rimraf": "6.1.4",
-    "tedious": "20.4.3",
-    "tinyrainbow": "3.2.0",
+    "tedious": "20.4.4",
+    "tinyrainbow": "3.2.1",
     "tsx": "4.23.15",
-    "typescript": "7.1.0-beta",
+    "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   },
   "peerDependencies": {

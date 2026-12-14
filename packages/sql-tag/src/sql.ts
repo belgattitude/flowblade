@@ -1,6 +1,33 @@
-import sqlt, { bulk, empty, join, raw, type RawValue } from "sql-template-tag";
+import sqlt, {
+  bulk,
+  empty,
+  join,
+  raw,
+  Sql,
+  type RawValue,
+} from "sql-template-tag";
 
 import type { SqlTag } from "./types";
+
+type SqlLike = { strings: readonly string[]; values: readonly unknown[] };
+
+/**
+ * `sql-template-tag` recognizes a nested fragment with `instanceof Sql`. A
+ * bundler can load the library several times (one copy per route, per
+ * hot reload...): a fragment built by another copy isn't an instance of ours
+ * and would be bound as a parameter instead of being inlined. Re-wrap it.
+ */
+const fromOtherCopy = (value: unknown): value is SqlLike =>
+  typeof value === "object" &&
+  value !== null &&
+  !(value instanceof Sql) &&
+  Array.isArray((value as SqlLike).strings) &&
+  Array.isArray((value as SqlLike).values) &&
+  typeof (value as { sql?: unknown }).sql === "string" &&
+  typeof (value as { text?: unknown }).text === "string";
+
+const adopt = (value: RawValue): RawValue =>
+  fromOtherCopy(value) ? new Sql(value.strings, value.values) : value;
 
 /**
  * Tagged Sql template literal function.
@@ -30,7 +57,10 @@ export const sql = Object.assign(
   <T = unknown>(
     sqlFragments: TemplateStringsArray,
     ...parameters: RawValue[]
-  ): SqlTag<T[]> => sqlt(sqlFragments, ...parameters) as SqlTag<T[]>,
+  ): SqlTag<T[]> =>
+    sqlt(sqlFragments, ...parameters.map((value) => adopt(value))) as SqlTag<
+      T[]
+    >,
   {
     /**
      * Placeholder value for an empty SQL string. Useful for conditionals and
@@ -136,7 +166,12 @@ export const sql = Object.assign(
       prefix?: string,
       suffix?: string
     ): SqlTag<unknown> {
-      return join(array, separator, prefix, suffix) as SqlTag<unknown>;
+      return join(
+        array.map((value) => adopt(value)),
+        separator,
+        prefix,
+        suffix
+      ) as SqlTag<unknown>;
     },
 
     /**

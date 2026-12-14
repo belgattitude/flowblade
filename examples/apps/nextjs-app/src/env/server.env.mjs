@@ -35,6 +35,8 @@ export const serverEnv = createEnv({
           'Memory limit for DuckDB connections, e.g. "512MB", "2.7GB", "4GiB" or "80%".',
       })
       .optional(),
+    /** A directory shared between containers, its disk usage is shown in the system page. */
+    CONTAINER_SHARED_VOLUME_DIRECTORY: z.string().optional(),
     DUCKDB_TEMP_DIRECTORY: z.string().optional(),
     /** Duckdb global configuration */
     DUCKDB_THREADS: duckValidatorsZod.threads

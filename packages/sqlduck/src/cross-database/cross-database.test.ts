@@ -113,6 +113,22 @@ describe("CrossDatabase", () => {
       FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id
       GROUP BY 1 ORDER BY 1`);
 
+  it("names the source queries after their alias", async ({ conn }) => {
+    const ds = createDatasources();
+    const cross = new CrossDatabase({ duckdb: conn });
+
+    await cross.query({ sources: createSources(ds), query: joinQuery });
+
+    expect(ds.dsPg.stream).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: "users" })
+    );
+    expect(ds.dsMssql.stream).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ name: "orders" })
+    );
+  });
+
   it("joins sources of different datasources and drops the tables", async ({
     conn,
   }) => {
@@ -134,11 +150,19 @@ describe("CrossDatabase", () => {
     expect(spans.map((span) => span.affectedRows)).toStrictEqual([2, 3]);
     expect(spans[0]?.tableName).toMatch(/^_mat_users_/);
     expect(spans[1]?.tableName).toMatch(/^_mat_orders_/);
+    // every step: the sources, the duckdb query, the cleanup
     expect(result.meta.getSpans().map((span) => span.type)).toStrictEqual([
       "materialization",
       "materialization",
       "sql",
+      "cross-database:cleanup",
     ]);
+    expect(spans.map((span) => [span.alias, span.origin])).toStrictEqual([
+      ["users", "loaded"],
+      ["orders", "loaded"],
+    ]);
+    const [cleanup] = result.meta.getSpansByType("cross-database:cleanup");
+    expect(cleanup?.affectedRows).toBe(2);
     expect(ds.dsPg.stream).toHaveBeenCalledOnce();
     expect(ds.dsMssql.stream).toHaveBeenCalledOnce();
     await expect(countMaterializedTables(conn)).resolves.toBe(0);
@@ -161,6 +185,7 @@ describe("CrossDatabase", () => {
     expect(result.data).toHaveLength(2);
     expect(open).toHaveBeenCalledTimes(2);
     expect(ds.dsPg.stream).toHaveBeenCalledWith(expect.anything(), {
+      name: "users",
       chunkSize: 512,
       signal: expect.any(AbortSignal),
     });
@@ -190,6 +215,55 @@ describe("CrossDatabase", () => {
     );
     expect(query).not.toHaveBeenCalled();
     await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    // the loads in progress are aborted by the failure: which sources are
+    // done is timing dependent, the cleanup always ends the steps
+    expect(result.meta.getSpans().at(-1)?.type).toBe("cross-database:cleanup");
+  });
+
+  it("keeps the steps done before a source fails in the meta", async ({
+    conn,
+  }) => {
+    const ds = createDatasources({
+      // eslint-disable-next-line require-yield
+      orders: async function* orders() {
+        throw new Error("mssql is down");
+      },
+    });
+    // one at a time: users is loaded when orders fails
+    const cross = new CrossDatabase({ duckdb: conn, concurrency: 1 });
+
+    const result = await cross.query({
+      sources: createSources(ds),
+      query: joinQuery,
+    });
+
+    expect(result.error?.code).toBe("QUERY_FAILED");
+    expect(result.meta.getSpans().map((span) => span.type)).toStrictEqual([
+      "materialization",
+      "cross-database:cleanup",
+    ]);
+    expect(result.meta.getSpansByType("materialization")[0]).toMatchObject({
+      alias: "users",
+      origin: "loaded",
+      affectedRows: 2,
+    });
+  });
+
+  it("adds the steps to the meta of a failed query", async ({ conn }) => {
+    const cross = new CrossDatabase({ duckdb: conn });
+
+    const result = await cross.query({
+      sources: createSources(createDatasources()),
+      query: ({ dsDuck }) => dsDuck.query(sql`SELECT * FROM missing_table`),
+    });
+
+    expect(result.error?.code).toBe("QUERY_FAILED");
+    expect(result.meta.getSpans().map((span) => span.type)).toStrictEqual([
+      "materialization",
+      "materialization",
+      "sql",
+      "cross-database:cleanup",
+    ]);
   });
 
   describe("abort", () => {
@@ -627,6 +701,221 @@ describe("CrossDatabase", () => {
     });
   });
 
+  describe("releases the tables when a call fails", () => {
+    const failingOrders = () =>
+      createDatasources({
+        // eslint-disable-next-line require-yield
+        orders: async function* orders() {
+          throw new Error("mssql is down");
+        },
+      });
+    const missingTable = ({ dsDuck }: { dsDuck: DuckdbDatasource }) =>
+      dsDuck.query(sql`SELECT * FROM missing_table`);
+
+    it("when the query callback throws", async ({ conn }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+
+      // a bug of the callback is not an error of the call: it is thrown
+      await expect(
+        cross.query({
+          sources: createSources(createDatasources()),
+          query: () => {
+            throw new Error("callback bug");
+          },
+        })
+      ).rejects.toThrow("callback bug");
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("when the query callback rejects", async ({ conn }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+
+      // a bug of the callback is not an error of the call: it is thrown
+      await expect(
+        cross.query({
+          sources: createSources(createDatasources()),
+          query: async () => {
+            await Promise.resolve();
+            throw new Error("async callback bug");
+          },
+        })
+      ).rejects.toThrow("async callback bug");
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("when a row doesn't match the schema, after another source is loaded", async ({
+      conn,
+    }) => {
+      const ds = createDatasources({
+        orders: async function* orders() {
+          yield { user_id: 1, total: 10 };
+          // not an int32
+          yield { user_id: 2, total: "seven" } as unknown as {
+            user_id: number;
+            total: number;
+          };
+        },
+      });
+      // one at a time: users is fully loaded when orders fails halfway
+      const cross = new CrossDatabase({ duckdb: conn, concurrency: 1 });
+      const query = vi.fn<typeof joinQuery>(joinQuery);
+
+      const result = await cross.query({
+        sources: createSources(ds),
+        query,
+      });
+
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      expect(query).not.toHaveBeenCalled();
+      // neither the complete table nor the half loaded one remain
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      expect(result.meta.getSpans().at(-1)?.type).toBe(
+        "cross-database:cleanup"
+      );
+    });
+
+    it("when a source fails halfway through a large load", async ({ conn }) => {
+      const ds = createDatasources({
+        users: async function* users() {
+          for (let id = 0; id < 50_000; id++) {
+            yield { id, name: `user-${id}` };
+          }
+          throw new Error("connection lost");
+        },
+      });
+      const cross = new CrossDatabase({ duckdb: conn });
+
+      const result = await cross.query({
+        sources: createSources(ds),
+        query: joinQuery,
+      });
+
+      expect(result.error?.message).toMatch(/connection lost/);
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("when the DuckDB query is invalid, and releases the memory", async ({
+      conn,
+    }) => {
+      const rowCount = 100_000;
+      const bigDatasources = () =>
+        createDatasources({
+          users: async function* users() {
+            for (let id = 0; id < rowCount; id++) {
+              yield { id, name: `user-${id}` };
+            }
+          },
+          orders: async function* orders() {
+            for (let id = 0; id < rowCount; id++) {
+              yield { user_id: id, total: 1 };
+            }
+          },
+        });
+      const tableBytes = async () => {
+        const rows = await new DuckMemory(conn).getAll();
+        return rows
+          .filter(
+            ({ tag }) => tag === "IN_MEMORY_TABLE" || tag === "BASE_TABLE"
+          )
+          .reduce((total, row) => total + row.memory_usage_bytes, 0n);
+      };
+      const cross = new CrossDatabase({ duckdb: conn });
+      const failingRun = async () =>
+        await cross.query({
+          sources: createSources(bigDatasources()),
+          query: missingTable,
+        });
+      // warms up the allocators and the lazily created structures
+      await failingRun();
+      const baseline = await tableBytes();
+
+      const result = await failingRun();
+
+      expect(result.error?.code).toBe("QUERY_FAILED");
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      await expect(tableBytes()).resolves.toBeLessThanOrEqual(baseline);
+    });
+
+    it("on every call of a series of failures, without leaking", async ({
+      conn,
+    }) => {
+      const cross = new CrossDatabase({ duckdb: conn, concurrency: 2 });
+
+      for (let attempt = 0; attempt < 10; attempt++) {
+        const failedSource = await cross.query({
+          sources: createSources(failingOrders()),
+          query: joinQuery,
+        });
+        const failedQuery = await cross.query({
+          sources: createSources(createDatasources()),
+          query: missingTable,
+        });
+        expect(failedSource.error?.code).toBe("QUERY_FAILED");
+        expect(failedQuery.error?.code).toBe("QUERY_FAILED");
+        await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      }
+      // a success after the failures still works
+      const result = await cross.query({
+        sources: createSources(createDatasources()),
+        query: joinQuery,
+      });
+      expect(result.data).toStrictEqual([
+        { name: "a", total: 15 },
+        { name: "b", total: 7 },
+      ]);
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("when a stream fails while iterating", async ({ conn }) => {
+      const cross = new CrossDatabase({ duckdb: conn });
+      const rows: unknown[] = [];
+
+      const iterate = async () => {
+        for await (const row of cross.stream({
+          sources: createSources(createDatasources()),
+          // the cast fails for the second row
+          query: ({ dsDuck, ref }) =>
+            dsDuck.stream(
+              sql`SELECT CAST(CASE WHEN id = 2 THEN 'x' ELSE '1' END AS INTEGER) AS id FROM ${ref.users} ORDER BY id`
+            ),
+        })) {
+          rows.push(row);
+        }
+      };
+
+      await expect(iterate()).rejects.toBeInstanceOf(QErrors.QueryFailed);
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      // the connection is usable again
+      const reader = await conn.runAndReadAll("SELECT 1 AS x");
+      expect(reader.getRowObjectsJS()).toStrictEqual([{ x: 1 }]);
+    });
+
+    it("when an export query is invalid, without exporting", async ({
+      conn,
+    }) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-fail-"));
+      try {
+        const file = path.join(directory, "totals.csv");
+        const cross = new CrossDatabase({ duckdb: conn });
+
+        const error = await cross
+          .toFile({
+            sources: createSources(createDatasources()),
+            sql: () => sql`SELECT * FROM missing_table`,
+            format: { type: "csv" },
+            file,
+          })
+          .catch((error_: unknown) => error_);
+
+        expect(error).toBeInstanceOf(QErrors.QueryFailed);
+        expect(existsSync(file)).toBe(false);
+        await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    });
+  });
+
   describe("file storage", () => {
     it("materializes in an attached file and detaches on close", async ({
       conn,
@@ -651,6 +940,15 @@ describe("CrossDatabase", () => {
 
         expect(result.error).toBeUndefined();
         expect(result.data).toHaveLength(2);
+        // the file is attached by the first run only
+        expect(result.meta.getSpans()[0]?.type).toBe("cross-database:attach");
+        const second = await cross.query({
+          sources: createSources(ds),
+          query: joinQuery,
+        });
+        expect(
+          second.meta.getSpansByType("cross-database:attach")
+        ).toHaveLength(0);
         expect(database).toMatch(/^crossdb_[a-z]{8}$/);
         const attached = async () => {
           const reader = await conn.runAndReadAll(

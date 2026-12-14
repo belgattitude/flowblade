@@ -383,7 +383,28 @@ const exported = await cross.toFile({
 // also: cross.toObjectStorage({ ..., url }) and cross.toResponse({ ..., filename })
 ```
 
-See the [cross-database guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/cross-database.md) for errors, aborts, lifecycle, limitations and the migration from `withMaterializedKyselyQuery`.
+Keep a source between calls with `cache` (in the process, until the `ttl` is over or it is invalidated):
+
+```typescript
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  // the namespace identifies the database, it's part of the cache key
+  cache: { namespace: "pg-main", ttl: "10m", tags: ["users"] },
+});
+
+await cross.query({ sources: { users }, query }); // loads
+await cross.query({ sources: { users }, query }); // served from the cache
+cross.cache.invalidate({ tags: ["users"] }); // the next call loads again
+
+// the ttl of a source defaults to the one of the CrossDatabase, a call can override it
+const cross = new CrossDatabase({ duckdb: dsDuck, cache: { ttl: "5m" } });
+await cross.query({ sources, cache: { ttl: "30s" }, query });
+```
+
+The meta of the result reports every step (`cross-database:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`), the `sql` span and `cross-database:cleanup`).
+
+See the [cross-database guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/cross-database.md) for caching, errors, aborts, lifecycle, limitations and the migration from `withMaterializedKyselyQuery`.
 
 ## Query Kysely data materialized in DuckDB
 

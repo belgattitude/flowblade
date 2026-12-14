@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
+import type { Database as DBKyselyPg } from "@examples/db-pg/kysely-types";
 import type { DBKyselySqlServer } from "@examples/db-sqlserver/kysely-types";
 import { configure } from "@logtape/logtape";
 import type { Kysely } from "kysely";
@@ -34,6 +35,23 @@ export async function register() {
     } catch {
       console.error(
         '❌ Could not initialize "dbKyselyMssqlConn" connection from instrumentation.ts'
+      );
+    }
+
+    try {
+      const { initializeDbKyselyPgConn } =
+        await import("@/server/config/db.kysely-pg.config").then((mod) => mod);
+      console.log(
+        '✅ Registering global "dbKyselyPgConn" connection from instrumentation.ts'
+      );
+      (
+        globalThis as unknown as {
+          dbKyselyPgConn: Kysely<DBKyselyPg>;
+        }
+      ).dbKyselyPgConn = initializeDbKyselyPgConn();
+    } catch {
+      console.error(
+        '❌ Could not initialize "dbKyselyPgConn" connection from instrumentation.ts'
       );
     }
 

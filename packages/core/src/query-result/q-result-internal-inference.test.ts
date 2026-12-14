@@ -39,6 +39,7 @@ describe("QResult internal inference test", () => {
           }[]
         >();
       });
+
       describe("when a result is an error", () => {
         it("should return undefined", () => {
           const errorResult = new QResult({
@@ -62,6 +63,7 @@ describe("QResult internal inference test", () => {
           const successResult = createSuccessResult();
           expectTypeOf(successResult.$inferError).toEqualTypeOf<undefined>();
         });
+
         describe("when a result is an error", () => {
           it("should return QError", () => {
             const errorResult = new QResult({

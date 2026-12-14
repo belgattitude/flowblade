@@ -34,6 +34,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
   // The table is loaded once, the tests below only read it (so that they don't
   // depend on each other: filtering, shuffling...)
   let result: LoadResult;
+
   it.beforeAll(async ({ conn }) => {
     result = await new DuckTableLoader({
       conn,

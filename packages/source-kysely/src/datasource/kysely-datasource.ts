@@ -1018,6 +1018,7 @@ class KyselyTransactionDatasourceImpl<TDatabase>
     savepointCounter++;
     const name = `flowblade_sp_${savepointCounter}`;
     // the savepoint names are checked by kysely types, not needed here
+    // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the connection is the Kysely transaction, typed any by the datasource interface
     const trx = this.getConnection() as ControlledTransaction<
       TDatabase,
       [string]
