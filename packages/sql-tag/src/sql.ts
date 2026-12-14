@@ -9,25 +9,21 @@ import sqlt, {
 
 import type { SqlTag } from "./types";
 
-type SqlLike = { strings: readonly string[]; values: readonly unknown[] };
-
 /**
  * `sql-template-tag` recognizes a nested fragment with `instanceof Sql`. A
  * bundler can load the library several times (one copy per route, per
  * hot reload...): a fragment built by another copy isn't an instance of ours
  * and would be bound as a parameter instead of being inlined. Re-wrap it.
  */
-const fromOtherCopy = (value: unknown): value is SqlLike =>
-  typeof value === "object" &&
-  value !== null &&
-  !(value instanceof Sql) &&
-  Array.isArray((value as SqlLike).strings) &&
-  Array.isArray((value as SqlLike).values) &&
-  typeof (value as { sql?: unknown }).sql === "string" &&
-  typeof (value as { text?: unknown }).text === "string";
-
-const adopt = (value: RawValue): RawValue =>
-  fromOtherCopy(value) ? new Sql(value.strings, value.values) : value;
+const adopt = (value: RawValue): RawValue => {
+  const other = value as { strings?: unknown; values?: unknown } | null;
+  return other instanceof Object &&
+    !(other instanceof Sql) &&
+    Array.isArray(other.strings) &&
+    Array.isArray(other.values)
+    ? new Sql(other.strings as string[], other.values)
+    : value;
+};
 
 /**
  * Tagged Sql template literal function.

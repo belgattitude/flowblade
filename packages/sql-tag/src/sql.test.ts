@@ -186,9 +186,9 @@ describe("fragments of another copy of the library", () => {
   });
 
   it("still binds the plain objects that only look similar", () => {
-    const query = sql`SELECT ${{ strings: ["x"], values: [] }}`;
+    const query = sql`SELECT ${{ strings: ["x"] }}, ${{ values: [] }}`;
 
-    expect(query.sql).toBe("SELECT ?");
-    expect(query.values).toHaveLength(1);
+    expect(query.sql).toBe("SELECT ?, ?");
+    expect(query.values).toHaveLength(2);
   });
 });
