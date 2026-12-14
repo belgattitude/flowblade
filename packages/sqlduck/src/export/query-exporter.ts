@@ -356,10 +356,14 @@ export class QueryExporter {
     signal?.throwIfAborted();
 
     const temporaryDirectory = await mkdtemp(
-      path.join(path.resolve(directory), "flowblade-sqlduck-export-")
+      path.join(
+        /*turbopackIgnore: true*/ path.resolve(directory),
+        "flowblade-sqlduck-export-"
+      )
     );
     // Web standard Crypto API (cryptographically secure, unguessable name)
     const temporaryPath = path.join(
+      /*turbopackIgnore: true*/
       temporaryDirectory,
       `${globalThis.crypto.randomUUID()}.${extension}`
     );

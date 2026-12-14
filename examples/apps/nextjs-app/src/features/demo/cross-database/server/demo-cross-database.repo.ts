@@ -59,8 +59,7 @@ export class DemoCrossDatabaseRepo {
    * for the next calls (shared by every method using them), until the ttl is
    * over or `invalidateReferences()` is called.
    *
-   * Built per call: the connection of the datasource is registered at startup
-   * (see instrumentation.ts), after this class is instantiated.
+   * Built per call, so the cache options and the query builder are fresh.
    */
   readonly #brands = () =>
     kyselySource(this.#dsPg, {

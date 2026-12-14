@@ -8,6 +8,9 @@ import { zDsn, zJdbcUrlDsnCompatible } from "./validators.utils.mjs";
 export const serverEnv = createEnv({
   emptyStringAsUndefined: true,
   experimental__runtimeEnv: process.env,
+  // `next build` runs without the runtime environment (secrets, databases...):
+  // the build scripts set SKIP_ENV_VALIDATION, the server validates on start.
+  skipValidation: process.env.SKIP_ENV_VALIDATION === "1",
   server: {
     BETTER_AUTH_SECRET: z.string().min(32).optional(),
     BLOB_READ_WRITE_TOKEN: z.string().min(10).optional(),
@@ -18,7 +21,9 @@ export const serverEnv = createEnv({
           "sqlserver://<SERVER>.database.windows.net:1433;database=<DATABASE>;authentication=azure-active-directory-msi-app-service;clientId=<CLIENT_ID>;encrypt=true;trustServerCertificate=false;hostNameInCertificate=*.database.windows.net;loginTimeout=30",
       })
       .optional(),
-    DB_FLOWBLADE_POSTGRES_DSN: zDsn.optional(),
+    DB_FLOWBLADE_POSTGRES_DSN: zDsn.meta({
+      description: "The postgres connection string, required at runtime.",
+    }),
     DUCKDB_EXTENSION_DIRECTORY: z.string().optional(),
     DUCKDB_FLOWBLADE_DB_DSN: duckDsnZodSchema
       .meta({

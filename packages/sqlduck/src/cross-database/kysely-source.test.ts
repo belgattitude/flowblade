@@ -28,6 +28,45 @@ describe("detectKyselySourceDatabase", () => {
     );
   });
 
+  it.each([
+    ["postgresql", "kysely/pg"],
+    ["mssql", "kysely/mssql"],
+    ["sqlite", "kysely/sqlite"],
+  ] as const)(
+    "detects %s as %s when the class names are minified",
+    (type, expected) => {
+      const { adapter } = createDummyKyselyDb<DB>(type).getExecutor();
+      // what a minifier does to `PostgresAdapter`: another name, same adapter
+      const minified = Object.create(adapter, {
+        constructor: { value: { name: "a" } },
+      }) as object;
+
+      expect(
+        detectKyselySourceDatabase({
+          getExecutor: () => {
+            return { adapter: minified };
+          },
+        })
+      ).toBe(expected);
+    }
+  );
+
+  it("detects mysql by its capabilities", () => {
+    const adapter = {
+      supportsOutput: false,
+      supportsReturning: false,
+      supportsTransactionalDdl: false,
+    };
+
+    expect(
+      detectKyselySourceDatabase({
+        getExecutor: () => {
+          return { adapter };
+        },
+      })
+    ).toBe("kysely/mysql");
+  });
+
   it("falls back to kysely when the dialect is unknown or it isn't kysely", () => {
     const custom = {
       getExecutor: () => {

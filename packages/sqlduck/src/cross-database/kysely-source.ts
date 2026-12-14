@@ -30,18 +30,47 @@ const KYSELY_DIALECTS: Readonly<Record<string, string>> = {
 export const detectKyselySourceDatabase = (queryBuilder: unknown): string => {
   const getExecutor = (
     queryBuilder as {
-      getExecutor?: () => { adapter?: { constructor?: { name?: string } } };
+      getExecutor?: () => { adapter?: KyselyAdapterLike };
     } | null
   )?.getExecutor;
-  let adapterName: string | undefined;
+  let adapter: KyselyAdapterLike | undefined;
   try {
-    adapterName = getExecutor?.call(queryBuilder)?.adapter?.constructor?.name;
+    adapter = getExecutor?.call(queryBuilder)?.adapter;
   } catch {
     // not a Kysely instance
   }
-  const dialect =
-    adapterName === undefined ? undefined : KYSELY_DIALECTS[adapterName];
+  if (adapter === undefined) {
+    return "kysely";
+  }
+  const byName = KYSELY_DIALECTS[adapter.constructor?.name ?? ""];
+  const dialect = byName ?? detectByCapabilities(adapter);
   return dialect === undefined ? "kysely" : `kysely/${dialect}`;
+};
+
+type KyselyAdapterLike = {
+  constructor?: { name?: string };
+  supportsOutput?: boolean;
+  supportsReturning?: boolean;
+  supportsTransactionalDdl?: boolean;
+};
+
+/**
+ * The class names are mangled by minifiers (ie: a production Next.js bundle),
+ * the capabilities of the adapters aren't: each dialect has its own.
+ */
+const detectByCapabilities = (
+  adapter: KyselyAdapterLike
+): string | undefined => {
+  if (adapter.supportsOutput === true) {
+    return "mssql";
+  }
+  if (adapter.supportsReturning === true) {
+    return adapter.supportsTransactionalDdl === true ? "pg" : "sqlite";
+  }
+  if (adapter.supportsReturning === false) {
+    return adapter.supportsTransactionalDdl === false ? "mysql" : undefined;
+  }
+  return undefined;
 };
 
 /**

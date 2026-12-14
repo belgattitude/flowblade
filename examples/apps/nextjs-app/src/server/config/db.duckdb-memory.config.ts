@@ -56,11 +56,6 @@ export const createDuckDbMemoryConnection = async (
 };
 
 // @see instrumentation.ts
-export const dbDuckDbMemoryConn =
-  process.env.NODE_ENV === "production"
-    ? await createDuckDbMemoryConnection()
-    : (
-        globalThis as unknown as {
-          dbDuckDbMemoryConn: DuckDBConnection;
-        }
-      ).dbDuckDbMemoryConn;
+export const { dbDuckDbMemoryConn } = globalThis as unknown as {
+  dbDuckDbMemoryConn: DuckDBConnection;
+};

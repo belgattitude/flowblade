@@ -19,11 +19,11 @@
     "#*.ts": "./src/*.ts"
   },
   "scripts": {
-    "build": "tsx ./scripts/install-local-fonts.ts && next build",
-    "build-bun": "tsx ./scripts/install-local-fonts.ts && bun --bun run next build",
-    "build-no-paths": "tsx ./scripts/install-local-fonts.ts && cross-env NEXT_BUILD_TSCONFIG=./tsconfig.no-paths.json next build",
+    "build": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 next build",
+    "build-bun": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 bun --bun run next build",
+    "build-no-paths": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 NEXT_BUILD_TSCONFIG=./tsconfig.no-paths.json next build",
     "build-pruned": "pnpm --workspace-root turbo prune @examples/nextjs-app --docker --out-dir=./.turbo-pruned/nextjs-app/",
-    "build-standalone": "tsx ./scripts/install-local-fonts.ts && cross-env NEXT_BUILD_OUTPUT=standalone next build",
+    "build-standalone": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 NEXT_BUILD_OUTPUT=standalone next build",
     "bundle-analyze": "next experimental-analyze",
     "check": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "clean": "rimraf ./.next ./coverage ./tsconfig.tsbuildinfo",
@@ -38,8 +38,8 @@
     "fix": "dx-oxlint --fix && dx-oxfmt --write",
     "format": "dx-oxfmt --write",
     "install-local-fonts": "tsx ./scripts/install-local-fonts.ts",
-    "lint": "next typegen && dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
-    "lint-fix": "next typegen && dx-oxlint --fix && dx-oxfmt --write",
+    "lint": "cross-env SKIP_ENV_VALIDATION=1 next typegen && dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
+    "lint-fix": "cross-env SKIP_ENV_VALIDATION=1 next typegen && dx-oxlint --fix && dx-oxfmt --write",
     "services-down": "docker compose -f ../../../docker/postgres/compose.yml down",
     "services-up": "docker compose -f ../../../docker/postgres/compose.yml up",
     "start": "next start",
@@ -47,10 +47,10 @@
     "test-e2e": "vitest --config=vitest.e2e.config.ts run",
     "test-unit": "vitest run",
     "test-unit-watch": "vitest --ui",
-    "typecheck": "next typegen && dx-typecheck --project tsconfig.json --noEmit",
-    "typecheck-bun": "next typegen && dx-typecheck-bun --project tsconfig.json --noEmit",
-    "typecheck-no-paths": "next typegen && dx-typecheck --project tsconfig.no-paths.json --noEmit",
-    "typegen": "next typegen"
+    "typecheck": "cross-env SKIP_ENV_VALIDATION=1 next typegen && dx-typecheck --project tsconfig.json --noEmit",
+    "typecheck-bun": "cross-env SKIP_ENV_VALIDATION=1 next typegen && dx-typecheck-bun --project tsconfig.json --noEmit",
+    "typecheck-no-paths": "cross-env SKIP_ENV_VALIDATION=1 next typegen && dx-typecheck --project tsconfig.no-paths.json --noEmit",
+    "typegen": "cross-env SKIP_ENV_VALIDATION=1 next typegen"
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",

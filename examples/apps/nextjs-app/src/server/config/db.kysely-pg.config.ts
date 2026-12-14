@@ -11,8 +11,11 @@ const createDbKysely = (): Kysely<Database> =>
 export const initializeDbKyselyPgConn = (): Kysely<Database> =>
   createDbKysely();
 
+// `next build` imports the routes without the runtime environment: nothing is
+// created during the build phase
 export const dbKyselyPg =
-  process.env.NODE_ENV === "production"
+  process.env.NODE_ENV === "production" &&
+  process.env.NEXT_PHASE !== "phase-production-build"
     ? createDbKysely()
     : (
         globalThis as unknown as {
