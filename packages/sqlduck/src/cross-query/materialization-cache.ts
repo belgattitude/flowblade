@@ -236,6 +236,13 @@ export const createCacheKey = (params: {
     .slice(0, 32);
 };
 
+/**
+ * Assert that the query parameters can be part of a cache key.
+ * @throws {TypeError} If a parameter has a `toPostgres` or `toJSON` method.
+ * @throws {TypeError} If a parameter is a custom Date, array or object (non standard prototype or own keys).
+ * @throws {TypeError} If a parameter has an accessor property or is cyclic.
+ * @throws {TypeError} If a parameter has an unsupported type (ie: function, symbol).
+ */
 const assertCacheKeyParameters = (
   value: unknown,
   ancestors = new Set<object>()

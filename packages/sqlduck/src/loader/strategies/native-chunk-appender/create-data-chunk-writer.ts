@@ -130,6 +130,12 @@ class Validity {
   }
 }
 
+/**
+ * Check that a value is an integer within [min, max].
+ *
+ * @throws {TypeError} when the value isn't an integer
+ * @throws {Error} when the value is out of the `label` range
+ */
 const checkSafeInt = (
   v: unknown,
   min: number,
@@ -145,6 +151,11 @@ const checkSafeInt = (
   return v as number;
 };
 
+/**
+ * Check that a bigint fits in an int64.
+ *
+ * @throws {Error} when the bigint is out of int64 range
+ */
 const checkInt64 = (v: unknown): bigint => {
   if (BigInt.asIntN(64, v as bigint) !== v) {
     throw new Error(`bigint out of int64 range`);
@@ -152,6 +163,11 @@ const checkInt64 = (v: unknown): bigint => {
   return v;
 };
 
+/**
+ * Check that a bigint fits in an uint64.
+ *
+ * @throws {Error} when the bigint is out of uint64 range
+ */
 const checkUInt64 = (v: unknown): bigint => {
   if (BigInt.asUintN(64, v as bigint) !== v) {
     throw new Error(`bigint out of uint64 range`);
@@ -317,6 +333,11 @@ const createDecimal64Writer =
     copyItems(b, vector, items, validity);
   };
 
+/**
+ * Writer of UUID vectors.
+ *
+ * @throws {Error} when a value is out of int128 range
+ */
 const createUUIDWriter =
   (b: DuckChunkBindings): VectorWriter =>
   (vector, values, n) => {
@@ -426,6 +447,11 @@ const createVarcharWriter =
     validity.flush(b, vector);
   };
 
+/**
+ * Writer of LIST vectors, delegating the items to the child writer.
+ *
+ * @throws {TypeError} when a value isn't null, an array or a DuckDBListValue
+ */
 const createListWriter =
   (b: DuckChunkBindings, childWriter: VectorWriter): VectorWriter =>
   (vector, values, n) => {
@@ -669,6 +695,10 @@ const withColumnContext = (
  *
  * The error of an invalid value is prefixed with the name of its column when
  * `columnNames` is provided.
+ *
+ * @throws {Error} when the returned writer gets a number of columns different from `types`
+ * @throws {Error} when the returned writer gets a column whose number of values differs from the chunk row count
+ * @throws {Error} when a value is invalid for its column type, prefixed with the column name
  */
 export const createDataChunkWriter = (
   types: readonly DuckDBType[],

@@ -9,6 +9,11 @@ type Params = {
   database?: string;
 };
 
+/**
+ * Create a Table with a random name, optionally prefixed.
+ *
+ * @throws {Error} when `prefix` isn't a valid DuckDB identifier (only alphanumeric characters and underscores allowed)
+ */
 export const createRandomTable = (params?: Params): Table => {
   const { schema, database, prefix = "" } = params ?? {};
   if (prefix !== "" && !isDuckdbValidIdentifier(prefix)) {

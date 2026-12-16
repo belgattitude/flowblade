@@ -27,6 +27,11 @@ export class ManagerQueryExecutor {
     this.#className = className;
   }
 
+  /**
+   * Run a query and return its rows as JS objects, serialized with the connection lock
+   *
+   * @throws {Error} when the query fails, the original error is the cause
+   */
   getRowObjectsJS = async <TRow extends object = DefaultRow>(
     name: string,
     rawSql: string,

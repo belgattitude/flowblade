@@ -127,6 +127,10 @@ const isSyncIterable = <T>(
  * ```
  *
  * @yields {unknown[][]} Chunks of columns aligned with `columns`, each column holding up to `chunkSize` values.
+ *
+ * @throws {Error} when `chunkSize` isn't a positive safe integer
+ * @throws {Error} when `converters` contains keys that aren't in `columns`
+ * @throws {DOMException} when the `signal` is aborted (the abort reason)
  */
 export async function* rowsToConvertedColumnsChunks<
   TRow extends Record<string, unknown>,

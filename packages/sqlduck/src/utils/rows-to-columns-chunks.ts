@@ -36,6 +36,10 @@ type RowsToColumnsChunksParams<
  * @yields {Record<keyof TRow, unknown[]>} Chunks of column-oriented data, each column holding up to `chunkSize` values.
  * @returns An async iterator yielding chunks of column-oriented data.
  *
+ * @throws {Error} when `chunkSize` isn't a positive safe integer
+ * @throws {Error} when `transformers` contains keys that aren't in the first row
+ * @throws {DOMException} when the `signal` is aborted (the abort reason)
+ *
  * @example
  * ```typescript
  *  async function* generateRows() {

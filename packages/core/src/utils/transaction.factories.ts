@@ -443,6 +443,9 @@ const runAttempt = async <TTx, TData>(
           queryError = { error };
         }
       },
+      /**
+       * @throws {Error} when the transaction has already ended
+       */
       assertActive: () => {
         if (ended) {
           throw new Error(transactionEndedMessage);
@@ -857,6 +860,9 @@ export const runSavepoint = async <TSp, TData>(
             parent.onQueryFailed(error);
           }
         },
+        /**
+         * @throws {Error} when this transaction or its parent has already ended
+         */
         assertActive: () => {
           parent.assertActive();
           if (ended) {

@@ -8,6 +8,11 @@ import type {
 } from "../core/types.ts";
 import { duckValidatorsZod } from "./duck-validators-zod.ts";
 
+/**
+ * Assert the value is a valid alias name.
+ *
+ * @throws {TypeError} when the value isn't a valid alias name
+ */
 export function assertValidAliasName(
   aliasName: string
 ): asserts aliasName is DuckAliasName {
@@ -19,6 +24,11 @@ export function assertValidAliasName(
   }
 }
 
+/**
+ * Assert the value is a valid schema name.
+ *
+ * @throws {TypeError} when the value isn't a valid schema name
+ */
 export function assertValidSchemaName(
   schemaName: string
 ): asserts schemaName is DuckSchemaName {
@@ -30,6 +40,11 @@ export function assertValidSchemaName(
   }
 }
 
+/**
+ * Assert the value is a valid table name.
+ *
+ * @throws {TypeError} when the value isn't a valid table name
+ */
 export function assertValidTableName(
   tableName: string
 ): asserts tableName is DuckTableName {

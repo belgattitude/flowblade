@@ -21,7 +21,7 @@ export class FileSystemUtils {
   /**
    * Create a directory recursively if it doesn't exist
    *
-   * @throws Error if it can't be created
+   * @throws {Error} when the directory can't be created (an already existing directory is ignored)
    */
   createDirectory = (path: string, recursive = true) => {
     try {
@@ -46,6 +46,8 @@ export class FileSystemUtils {
   };
   /**
    * Create a directory recursively if it doesn't exist and ensure it's writable
+   *
+   * @throws {Error} when the directory can't be created, when the path isn't a directory or when it isn't writable
    */
   createAndEnsureWritableDirectory = (
     label: string,
@@ -99,6 +101,11 @@ export class FileSystemUtils {
     }
   };
 
+  /**
+   * Split a path into its directory and filename
+   *
+   * @throws {Error} when the path has no directory or no filename
+   */
   parsePath = (path: string): ParsedPath => {
     const dir = dirname(path);
     if (dir.trim() === "") {
@@ -158,6 +165,8 @@ export class FileSystemUtils {
 
   /**
    * Return directory and filename as absolute directory (cross-platform)
+   *
+   * @throws {Error} when `dirname` or `filename` isn't a non empty string
    */
   join = (params: { dirname: string; filename: string }): string => {
     const { dirname, filename } = params;

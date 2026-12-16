@@ -18,6 +18,8 @@ export type TableDatabase = {
  * database when not set, compared case-insensitively like DuckDB does.
  * In-memory databases have no path in `duckdb_databases()`, whatever their
  * name.
+ *
+ * @throws {Error} when the database of the table isn't attached
  */
 export const resolveTableDatabase = async (
   conn: DuckDBConnection,

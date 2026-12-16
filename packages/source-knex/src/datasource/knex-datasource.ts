@@ -181,6 +181,8 @@ const isTransaction = (connection: Knex): connection is Knex.Transaction =>
  * In a transaction, the running query is added to `pending` until it settles:
  * the transaction waits for it before committing or rolling back (a driver
  * like tedious doesn't queue a request sent on a busy connection).
+ *
+ * @throws {unknown} the abort reason when the signal is (or gets) aborted, or the error of the query when it fails
  */
 const raceAbort = async <T>(
   query: PromiseLike<T>,
@@ -514,6 +516,10 @@ export class KnexDatasource
    *
    * @yields The rows of the query, one at a time.
    *
+   * @throws {Error} when the transaction has already ended
+   * @throws {unknown} the abort reason when the `signal` is aborted
+   * @throws {Error} when the streaming query fails, the original error is the cause
+   *
    * @example
    * ```typescript
    * for await (const row of ds.stream(ds.queryBuilder('brand').select('*'))) {
@@ -658,6 +664,9 @@ export class KnexDatasource
       getErrorMessage: this.getErrorMessage,
       isConflictError: this.isTransactionConflict,
       log: { logger: this.logger, source: "knex" },
+      /**
+       * @throws {Error} when the datasource is already a transaction (nested transactions aren't supported)
+       */
       begin: async (context) => {
         if (isTransaction(this.db)) {
           throw new Error(
@@ -821,6 +830,11 @@ class KnexTransactionDatasourceImpl
     this.transactionContext = context;
   }
 
+  /**
+   * Roll back the transaction by throwing, caught by the transaction runner.
+   *
+   * @throws {QErrors.RolledBack} always, with the optional `reason`
+   */
   rollback = (reason?: string): never => {
     throw new QErrors.RolledBack(reason);
   };
@@ -847,6 +861,8 @@ class KnexTransactionDatasourceImpl
   /**
    * Run `fn` in a savepoint of the transaction: released when it resolves,
    * rolled back to when it throws (the transaction continues).
+   *
+   * @throws {Error} when the datasource isn't in a transaction
    */
   savepoint = async <TData>(
     fn: (tx: KnexTransactionDatasource) => Promise<TData>,

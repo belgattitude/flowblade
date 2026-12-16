@@ -28,6 +28,11 @@ export class DuckExec {
     const res = await withConnectionLock(this.#conn, () => this.#conn.run(sql));
     return (await res.getRowObjectsJson()) as T;
   };
+  /**
+   * Return the only row, or null when there are none
+   *
+   * @throws {Error} when there is more than one row
+   */
   getOneRowObjectJS = async <T extends GenericJSRowObject>(
     sql: string
   ): Promise<T | null> => {
@@ -38,6 +43,11 @@ export class DuckExec {
     this.#ensureOneRow(rows);
     return rows[0] as T;
   };
+  /**
+   * Return the only row as JSON, or null when there are none
+   *
+   * @throws {Error} when there is more than one row
+   */
   getOneRowObjectJson = async <T extends GenericJsonRowObject>(
     sql: string
   ): Promise<T | null> => {
@@ -49,6 +59,9 @@ export class DuckExec {
     return rows[0] as T;
   };
 
+  /**
+   * @throws {Error} when there is more than one row
+   */
   readonly #ensureOneRow = (
     rows: GenericJSRowObject[] | GenericJsonRowObject[]
   ): void => {

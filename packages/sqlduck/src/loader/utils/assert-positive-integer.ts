@@ -1,6 +1,8 @@
 /**
  * Assert that an optional option is a safe integer between 1 and `max`
  * (unbounded when `max` is omitted).
+ *
+ * @throws {Error} when the value is defined and isn't a safe integer in [1, max]
  */
 export const assertPositiveInteger = (
   value: number | undefined,

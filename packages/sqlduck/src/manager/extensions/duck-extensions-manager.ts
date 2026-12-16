@@ -26,6 +26,11 @@ export class DuckExtensionsManager {
     });
   }
 
+  /**
+   * Install an extension
+   *
+   * @throws {Error} when the name isn't a valid extension name, or when the install fails
+   */
   install = async (
     name: string,
     params?: {
@@ -45,6 +50,8 @@ export class DuckExtensionsManager {
 
   /**
    * Load an installed extension. A no-op when it is already loaded.
+   *
+   * @throws {Error} when the name isn't a valid extension name, or when the load fails (ie: not installed)
    *
    * @example
    * ```typescript

@@ -44,6 +44,8 @@ const DECIMAL_MAX_WIDTH = 38;
  * the default width (18) and widens up to 38 when the bounds or the scale
  * require it. Bounds too large to fit (ie: implicit z.float32() / z.float64()
  * ones) are ignored, out of range values will be rejected at conversion.
+ *
+ * @throws {RangeError} when the scale exceeds the maximum DECIMAL width (38)
  */
 const getDecimalWidth = (params: {
   scale: number;

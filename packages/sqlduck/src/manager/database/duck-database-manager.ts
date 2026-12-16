@@ -63,6 +63,9 @@ export class DuckDatabaseManager {
   /**
    * Attach a database to the current connection
    *
+   * @throws {ZodError} when `dbParams` isn't a valid connection params
+   * @throws {Error} when the attach fails, ie: the file is already attached (unless `runDetachIfAttachOrReplaceFailWithAlreadyAttached` recovers from it)
+   *
    * @example
    * ```typescript
    * const dbManager = new DuckDatabaseManager(conn);
@@ -347,7 +350,8 @@ export class DuckDatabaseManager {
 
   /**
    * Set the default database to use
-   * @throws if the database alias does not exist
+   * @throws {ZodError} when the alias isn't a valid alias name
+   * @throws {Error} when the database alias does not exist
    */
   use = async (dbAlias: string): Promise<true> => {
     const safeAlias = duckValidatorsZod.aliasName.parse(dbAlias);
@@ -360,6 +364,9 @@ export class DuckDatabaseManager {
 
   /**
    * Helper to create an initial database file.
+   *
+   * @throws {Error} when the directory can't be created or isn't writable
+   * @throws {Error} when the database file can't be created, the underlying error is rethrown
    */
   createDatabaseFile = async (params: {
     path: string;

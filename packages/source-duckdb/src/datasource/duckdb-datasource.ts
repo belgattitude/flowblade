@@ -697,6 +697,12 @@ export class DuckdbDatasource
       defaultRetry: this.defaultOptions.transaction?.retry,
       isConflictError: isDuckdbTransactionConflict,
       log: { logger: this.logger, source: "duckdb" },
+      /**
+       * @throws {Error} when already in a transaction (nested transactions aren't supported)
+       * @throws {Error} when the connection is held by this async context (ie: in a `withConnectionLock()` callback)
+       * @throws {Error} when an `isolationLevel` is set, DuckDB doesn't support it
+       * @throws {unknown} the error of the `BEGIN TRANSACTION` statement (the lock is released), or the abort reason when `signal` aborts while waiting for the lock
+       */
       begin: async (context) => {
         const lock = getConnectionLock(this.db);
         const contextHold = getContextHold(lock);
@@ -925,6 +931,11 @@ class DuckdbTransactionDatasourceImpl
     this.transactionContext = context;
   }
 
+  /**
+   * Roll back the transaction by throwing, caught by the transaction runner.
+   *
+   * @throws {QErrors.RolledBack} always, with the optional `reason`
+   */
   rollback = (reason?: string): never => {
     throw new QErrors.RolledBack(reason);
   };

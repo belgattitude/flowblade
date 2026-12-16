@@ -612,7 +612,9 @@ export class KyselyDatasource<TDatabase>
    * ```
    *
    * @yields Each row of the query result as it is streamed.
-   * @throws QErrors.QueryFailed with the driver error as cause when the query fails, QErrors.Aborted with the abort reason as cause when aborted.
+   * @throws {Error} when the query isn't streamable
+   * @throws {QErrors.QueryFailed} with the driver error as cause when the query fails
+   * @throws {QErrors.Aborted} with the abort reason as cause when aborted
    */
   async *stream<
     TQuery extends KyselyQueryOrRawQuery,
@@ -796,6 +798,9 @@ export class KyselyDatasource<TDatabase>
       getErrorMessage: getKyselyErrorMessage,
       isConflictError: this.isTransactionConflict,
       log: { logger: this.logger, source: "kysely" },
+      /**
+       * @throws {Error} when the datasource is already a transaction (nested transactions aren't supported)
+       */
       begin: async (context) => {
         if (this.db.isTransaction) {
           throw new Error(
@@ -826,6 +831,9 @@ export class KyselyDatasource<TDatabase>
       commit: async ({ trx }) => {
         await trx.commit().execute();
       },
+      /**
+       * @throws {unknown} the rollback error, unless the transaction was already rolled back
+       */
       rollback: async ({ trx }) => {
         try {
           await trx.rollback().execute();
@@ -965,6 +973,11 @@ class KyselyTransactionDatasourceImpl<TDatabase>
     this.transactionContext = context;
   }
 
+  /**
+   * Roll back the transaction by throwing, caught by the transaction runner.
+   *
+   * @throws {QErrors.RolledBack} always, with the optional `reason`
+   */
   rollback = (reason?: string): never => {
     throw new QErrors.RolledBack(reason);
   };
@@ -993,6 +1006,8 @@ class KyselyTransactionDatasourceImpl<TDatabase>
    * Server, SQLite), the result is a "TRANSACTION_FAILED" error otherwise.
    * SQL Server has no RELEASE SAVEPOINT: its savepoints end with the
    * transaction.
+   *
+   * @throws {Error} when the datasource isn't in a transaction
    *
    * @example
    * ```typescript
@@ -1041,6 +1056,9 @@ class KyselyTransactionDatasourceImpl<TDatabase>
       rollback: async () => {
         await trx.rollbackToSavepoint(name).execute();
       },
+      /**
+       * @throws {unknown} the release error, unless the dialect has no RELEASE SAVEPOINT (ie: SQL Server)
+       */
       release: async () => {
         try {
           await trx.releaseSavepoint(name).execute();

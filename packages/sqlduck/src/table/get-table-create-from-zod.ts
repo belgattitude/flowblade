@@ -95,6 +95,8 @@ const decimalTypeRegexp = /^DECIMAL\(\s*(\d+)\s*,\s*(\d+)\s*\)$/i;
 /**
  * Resolve a custom duckdbType (ie: 'UUID', 'DECIMAL(10,2)') to its DuckDBType,
  * returns undefined when not supported.
+ *
+ * @throws {Error} when a DECIMAL width isn't between 1 and 38 or its scale exceeds its width
  */
 const getCustomDuckDbType = (duckdbType: string): DuckDBType | undefined => {
   const decimalMatch = decimalTypeRegexp.exec(duckdbType.trim());
@@ -159,6 +161,15 @@ const getDuckdbStringColumnType = (def: {
   }
 };
 
+/**
+ * Generate the CREATE TABLE DDL and the column types of a table from a zod schema.
+ *
+ * @throws {TypeError} when the schema has no property
+ * @throws {Error} when the schema has an unrepresentable type (zod `toJSONSchema` throws)
+ * @throws {Error} when a `duckdbType` isn't supported or is an invalid DECIMAL
+ * @throws {Error} when a column or array item type can't be inferred
+ * @throws {Error} when `duckdbCollate` is invalid or set on a non VARCHAR column
+ */
 export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
   params: GetTableCreateFromZodParams<TSchema>
 ): TableCreateFromZodResult<TSchema> => {
