@@ -81,7 +81,7 @@
     "build-release": "dx-build",
     "check": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "check-dist": "dx-escheck",
-    "check-size-disabled": "dx-size-limit",
+    "check-size": "dx-size-limit",
     "clean": "rimraf ./dist ./coverage ./tsconfig.tsbuildinfo ./tests/tmp",
     "docgen": "run-s docgen-typedoc",
     "docgen-typedoc": "rimraf ./docs/api && typedoc --plugin typedoc-plugin-markdown --out ./docs/api",
