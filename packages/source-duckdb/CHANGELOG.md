@@ -1,5 +1,13 @@
 # @flowblade/source-duckdb
 
+## 0.36.2
+
+### Patch Changes
+
+- Updated dependencies [[`36cda40`](https://github.com/belgattitude/flowblade/commit/36cda40d8dbcc4f23e6a51ac5b4c89debd4231a9), [`36cda40`](https://github.com/belgattitude/flowblade/commit/36cda40d8dbcc4f23e6a51ac5b4c89debd4231a9)]:
+  - @flowblade/core@0.11.0
+  - @flowblade/sql-tag@0.5.2
+
 ## 0.36.1
 
 ### Patch Changes

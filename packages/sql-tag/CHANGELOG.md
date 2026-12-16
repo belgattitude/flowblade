@@ -1,5 +1,11 @@
 # @flowblade/sql-tag
 
+## 0.5.2
+
+### Patch Changes
+
+- [#1547](https://github.com/belgattitude/flowblade/pull/1547) [`36cda40`](https://github.com/belgattitude/flowblade/commit/36cda40d8dbcc4f23e6a51ac5b4c89debd4231a9) Thanks [@belgattitude](https://github.com/belgattitude)! - `sql` and `sql.join` accept a fragment built by **another copy of the library** (ie: the `ref` of a `CrossQuery` shared between routes that the bundler built separately, or after a hot reload). Such a fragment wasn't an instance of the `Sql` class of the copy running the template, and was bound as a parameter instead of being inlined (`FROM $1`). Plain objects that only look similar are still bound.
+
 ## 0.5.1
 
 ### Patch Changes
