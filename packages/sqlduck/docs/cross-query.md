@@ -8,7 +8,7 @@ Applications often keep related data in separate databases. For example, a repor
 
 The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](https://duckdb.org/2026/11/05/jetbrains-datagrip): both use DuckDB to query across database connections. The implementations differ: DataGrip uses custom DuckDB table functions, while CrossQuery materializes source-query results into temporary tables before running the DuckDB query. By default, per-run tables are dropped afterward; cached source tables remain until they expire or are invalidated, and cleanup is best effort (see [Lifecycle and cleanup](#lifecycle-and-cleanup)).
 
-`CrossQuery` is a flowblade datasource (it implements `DatasourceInterface` of `@flowblade/core`) and, like Kysely, it separates **building** a query from **running** it. It supersedes `withMaterializedKyselyQuery` (deprecated): several sources, any datasource, file storage, a streaming variant and aborts reported as `ABORTED`.
+`CrossQuery` is a flowblade datasource (it implements `DatasourceInterface` of `@flowblade/core`) and, like Kysely, it separates **building** a query from **running** it. It supports several sources, any datasource, file storage, a streaming variant and aborts reported as `ABORTED`.
 
 ## Contents
 
@@ -28,7 +28,6 @@ The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](h
 - [Errors](#errors)
 - [Lifecycle and cleanup](#lifecycle-and-cleanup)
 - [One instance per process: `getOrCreateCrossQuery`](#one-instance-per-process-getorcreatecrossquery)
-- [Migrating from `withMaterializedKyselyQuery`](#migrating-from-withmaterializedkyselyquery)
 - [Limitations](#limitations)
 
 ## Quick start
@@ -347,7 +346,7 @@ A longer `ttl` on a statement can't revive an expired table: it is reused while 
 Limits to know:
 
 - The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
-- **Cached tables in memory are uncompressed**: `cache: { compress: true }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
+- **Cached tables in memory are uncompressed**: `cache: { memory: { compress: true } }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
 - There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.
@@ -523,45 +522,6 @@ export const cross = getOrCreateCrossQuery("main", {
 - Use **one `key` per `CrossQuery`** you need (per DuckDB connection or storage).
 - The params apply **when the instance is created**, the ones of later calls are ignored (a warning is logged, once per datasource, when a later call passes another `duckdb` than the one the instance was created with: the first one is kept, use `close()` and `deleteCrossQuery(key)` to switch; pass `{ onCreate: (key, params) => … }` as third argument to be told when an instance is created, e.g. to log it): change them by restarting the process, or `await cross.close()` then `deleteCrossQuery("main")`.
 - Build the sources (`kyselySource`) where you use them, not at module level: the datasource may not be ready yet when the module is evaluated.
-
-## Migrating from `withMaterializedKyselyQuery`
-
-```typescript
-// Before
-const result = await withMaterializedKyselyQuery({
-  duckConn: conn,
-  database: "scratch",
-  schema: "staging",
-  table: new KyselyQueryWithZodSchema({
-    query: db.selectFrom("user").select(["id", "name"]),
-    schema: z.strictObject({ id: z.int32(), name: z.string() }),
-  }),
-  query: ({ dsDuck, table }) =>
-    dsDuck.query(sql`SELECT * FROM ${sql.raw(table.getFullName())}`),
-});
-
-// After
-const dsSource = new KyselyDatasource<DB>({ connection: db });
-const cross = new CrossQuery({
-  duckdb: conn,
-  storage: { database: "scratch", schema: "staging" },
-});
-const statement = cross.queryBuilder
-  .with({
-    users: kyselySource(dsSource, {
-      query: (qb) => qb.selectFrom("user").select(["id", "name"]),
-      schema: z.strictObject({ id: z.int32(), name: z.string() }),
-    }),
-  })
-  .sql(({ ref }) => sql`SELECT * FROM ${ref.users}`);
-const result = await cross.query(statement);
-```
-
-Differences to know:
-
-- The source goes through a flowblade datasource (wrap an existing Kysely instance with `new KyselyDatasource({ connection: db })`).
-- Aborts are reported as `ABORTED` (`QUERY_FAILED` before).
-- The default load strategy is `new ChunkAppenderStrategy()` (2048 rows per chunk), as for the `QueryExporter`.
 
 ## Limitations
 

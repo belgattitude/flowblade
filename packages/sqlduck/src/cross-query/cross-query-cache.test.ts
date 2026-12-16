@@ -850,7 +850,7 @@ describe("CrossQuery cache", () => {
               : { storage: params.storage }),
             ...(params.compress === undefined
               ? {}
-              : { cache: { compress: params.compress } }),
+              : { cache: { memory: { compress: params.compress } } }),
           });
           await run(
             cross,
@@ -907,7 +907,7 @@ describe("CrossQuery cache", () => {
           queryBuilder: Kysely<{ big: { id: number; grp: number } }>;
         };
         const measure = async (compress: boolean) => {
-          const cross = new CrossQuery({ duckdb: conn, cache: { compress } });
+          const cross = new CrossQuery({ duckdb: conn, cache: { memory: { compress } } });
           const source = kyselySource(ds, {
             query: (qb) => qb.selectFrom("big").select(["id", "grp"]),
             schema: z.strictObject({ id: z.int32(), grp: z.int32() }),

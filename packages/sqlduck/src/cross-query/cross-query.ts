@@ -285,7 +285,7 @@ export class CrossQuery implements DatasourceInterface {
       parseDuration(params.cache.ttl);
     }
     this.#defaultTtl = params.cache?.ttl;
-    this.#compressCache = params.cache?.compress ?? false;
+    this.#compressCache = params.cache?.memory?.compress ?? false;
     if (params.cache?.pruneInterval !== undefined) {
       // fail early on an invalid interval
       this.#pruneIntervalMs = parseDuration(
@@ -1138,7 +1138,7 @@ export class CrossQuery implements DatasourceInterface {
       mode: "create",
       checkpoint: {
         // an attached database is written, a table of a cached source in
-        // memory is compressed when asked (see `cache.compress`)
+        // memory is compressed when asked (see `cache.memory.compress`)
         onComplete:
           table.databaseName !== undefined ||
           (this.#compressCache && cache !== undefined),

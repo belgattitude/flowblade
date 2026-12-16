@@ -53,10 +53,10 @@ export type CrossQueryCacheDefaults = {
    */
   pruneInterval?: CrossQueryDuration;
   /**
-   * Compress the cached tables kept in memory, once loaded. Not set by
-   * default.
+   * Options of the cached tables kept in memory (the `"memory"` storage).
+   * `memory.compress` is not set by default.
    *
-   * A table loaded in memory is uncompressed, `compress` checkpoints the
+   * A table loaded in memory is uncompressed, `memory.compress` checkpoints the
    * database after each load of a cached source (the tables of the sources
    * without `cache` are dropped after the query: they aren't compressed).
    * It has no effect with a file or attached database storage, which is
@@ -81,11 +81,17 @@ export type CrossQueryCacheDefaults = {
    * ```typescript
    * new CrossQuery({
    *   duckdb,
-   *   cache: { ttl: "10m", compress: true },
+   *   cache: { ttl: "10m", memory: { compress: true } },
    * });
    * ```
    */
-  compress?: boolean;
+  memory?: {
+    /**
+     * Compress the cached tables kept in memory, once loaded. Not set by
+     * default, see `memory`.
+     */
+    compress?: boolean;
+  };
 };
 
 /**

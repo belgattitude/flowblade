@@ -63,7 +63,7 @@ if (result.error) {
     );
   ```
 
-- **`cache.compress`**: Cached tables kept in memory are uncompressed: `cache: { compress: true }` on the `CrossQuery` checkpoints the database after each load of a cached source, which compresses its table. It is opt-in and costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
+- **`cache.memory.compress`**: Cached tables kept in memory are uncompressed: `cache: { memory: { compress: true } }` on the `CrossQuery` checkpoints the database after each load of a cached source, which compresses its table. It is opt-in and costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
 
 - **Datasource methods** take a statement and the standard options (`name`, `signal`): `query()` never throws (`QUERY_FAILED`, `ABORTED`), `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` behave like the other datasources (error factories, `defaultOptions`), `stream()` throws while iterating.
 
