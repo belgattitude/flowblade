@@ -1,4 +1,5 @@
 import type { SqlTag } from "@flowblade/sql-tag";
+import type { Compilable, Kysely } from "kysely";
 
 import {
   EXPORTABLE_QUERY,
@@ -13,6 +14,7 @@ import {
 import type {
   CrossQueryRefs,
   CrossQuerySources,
+  CrossQueryTables,
   CompiledCrossQuery,
 } from "./types.ts";
 
@@ -39,7 +41,9 @@ export type CrossQueryStatementEngine = {
 export type CrossQueryStatementInternals = {
   readonly engine: CrossQueryStatementEngine;
   readonly sources: CrossQuerySources;
-  readonly sql: (refs: CrossQueryRefs<CrossQuerySources>) => SqlTag<unknown[]>;
+  readonly sql: (
+    refs: CrossQueryRefs<CrossQuerySources>
+  ) => SqlTag<unknown[]> | PromiseLike<SqlTag<unknown[]>>;
   readonly cache: CrossQueryCallCacheOptions | undefined;
 };
 
@@ -73,7 +77,20 @@ export type CrossQueryStatement<TData extends unknown[] = unknown[]> =
   };
 
 /**
- * Sources of a cross query, waiting for their `sql()`.
+ * What the `kysely()` callback of a statement receives: the materialized
+ * tables, and a Kysely instance typed with them.
+ */
+export type CrossQueryKyselyContext<TSources extends CrossQuerySources> =
+  CrossQueryRefs<TSources> & {
+    /**
+     * Compile-only Kysely: the tables are the aliases of the sources, with the
+     * row types of their queries. It never runs a query, the statement does.
+     */
+    db: Kysely<CrossQueryTables<TSources>>;
+  };
+
+/**
+ * Sources of a cross query, waiting for their `sql()` or `kysely()`.
  */
 export type CrossQueryWithSources<TSources extends CrossQuerySources> = {
   readonly sources: TSources;
@@ -100,6 +117,36 @@ export type CrossQueryWithSources<TSources extends CrossQuerySources> = {
   sql: <TData extends unknown[]>(
     build: (refs: CrossQueryRefs<TSources>) => SqlTag<TData>
   ) => CrossQueryStatement<TData>;
+  /**
+   * Same as `sql()`, with a Kysely query on the tables of the sources: the
+   * aliases are the table names, typed with the rows of the sources, so a
+   * wrong table or column is a compile error and the type of the rows is
+   * inferred. Kysely only compiles the query, DuckDB runs it.
+   *
+   * Use `sql()` for what Kysely can't express (DuckDB specific syntax...), or
+   * Kysely's `sql` tag inside the query.
+   *
+   * An alias or a CTE named like a source is refused.
+   *
+   * @example
+   * ```typescript
+   * const statement = cross.queryBuilder
+   *   .with({ users, orders })
+   *   .kysely(({ db }) =>
+   *     db
+   *       .selectFrom("users as u")
+   *       .innerJoin("orders as o", "o.user_id", "u.id")
+   *       .select((eb) => [
+   *         "u.name",
+   *         eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+   *       ])
+   *       .groupBy("u.name")
+   *   );
+   * ```
+   */
+  kysely: <TRow>(
+    build: (context: CrossQueryKyselyContext<TSources>) => Compilable<TRow>
+  ) => CrossQueryStatement<TRow[]>;
 };
 
 /**
@@ -205,6 +252,28 @@ const createWithSources = <TSources extends CrossQuerySources>(
         engine,
         sources,
         sql: build as CrossQueryStatementInternals["sql"],
+        cache,
+      }),
+    kysely: <TRow>(
+      build: (context: CrossQueryKyselyContext<TSources>) => Compilable<TRow>
+    ): CrossQueryStatement<TRow[]> =>
+      createStatement<TRow[]>({
+        engine,
+        sources,
+        sql: async ({ ref, tables }) => {
+          // Kysely is an optional peer dependency, only loaded when used
+          const { compileKyselyStatement } =
+            await import("./kysely-compile.ts");
+          return compileKyselyStatement({
+            tables,
+            build: (db) =>
+              build({
+                db: db as unknown as Kysely<CrossQueryTables<TSources>>,
+                ref: ref as CrossQueryRefs<TSources>["ref"],
+                tables: tables as CrossQueryRefs<TSources>["tables"],
+              }),
+          });
+        },
         cache,
       }),
   });

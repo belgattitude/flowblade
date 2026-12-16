@@ -1,4 +1,5 @@
 import type { DatasourceInterface } from "@flowblade/core";
+import type { InferResult } from "kysely";
 
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import type { AnySelectQueryBuilder } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
@@ -121,7 +122,7 @@ export const kyselySource = <
      */
     sourceDatabase?: string;
   }
-): CrossQuerySource => {
+): CrossQuerySource<InferResult<TQuery>[number]> => {
   if (params.cache !== undefined) {
     // fail early on invalid options
     assertCacheOptions(params.cache);

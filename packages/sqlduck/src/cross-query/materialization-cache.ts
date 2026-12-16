@@ -44,6 +44,48 @@ export type CrossQueryCacheDefaults = {
    * Used by the sources that have no `ttl` in their `cache` option.
    */
   ttl?: CrossQueryDuration;
+  /**
+   * Remove the expired tables every `pruneInterval`, ie: `"1m"`, instead of
+   * waiting for the next call or `cache.prune()`. Not set by default.
+   *
+   * The timer starts with the first cached table, doesn't keep the process
+   * alive and stops on `close()` (it starts again with the next cached table).
+   */
+  pruneInterval?: CrossQueryDuration;
+  /**
+   * Compress the cached tables kept in memory, once loaded. Not set by
+   * default.
+   *
+   * A table loaded in memory is uncompressed, `compress` checkpoints the
+   * database after each load of a cached source (the tables of the sources
+   * without `cache` are dropped after the query: they aren't compressed).
+   * It has no effect with a file or attached database storage, which is
+   * already checkpointed.
+   *
+   * Cost and gain, measured with DuckDB 2.0.1 on rows made of an integer, a
+   * random float, a short string and a random UUID:
+   *
+   * | Rows | Load | Checkpoint | Memory before / after |
+   * | --- | --- | --- | --- |
+   * | 100k | 75 ms | 30 ms | 8 / 4 MB |
+   * | 1M | 528 ms | 42 ms | 82 / 39 MB |
+   * | 5M | 2615 ms | 144 ms | 410 / 194 MB |
+   *
+   * So about 30 ms plus 25 ms per million rows added to each load (5 to 8%
+   * of the load for large tables) for a table about 2x smaller. The gain
+   * depends on the data: repetitive values shrank 10x, random values
+   * compress little. DuckDB may make other writers on the database wait
+   * during a checkpoint.
+   *
+   * @example
+   * ```typescript
+   * new CrossQuery({
+   *   duckdb,
+   *   cache: { ttl: "10m", compress: true },
+   * });
+   * ```
+   */
+  compress?: boolean;
 };
 
 /**
@@ -103,7 +145,10 @@ const UNITS_MS = { ms: 1, s: 1000, m: 60_000, h: 3_600_000, d: 86_400_000 };
  *
  * @throws {Error} If the duration is malformed, non-finite or not positive.
  */
-export const parseDuration = (value: CrossQueryDuration): number => {
+export const parseDuration = (
+  value: CrossQueryDuration,
+  label = "cache ttl"
+): number => {
   let ms: number;
   if (typeof value === "number") {
     ms = value;
@@ -111,13 +156,13 @@ export const parseDuration = (value: CrossQueryDuration): number => {
     const match = /^(\d+(?:\.\d+)?)(ms|s|m|h|d)$/.exec(value);
     if (match === null) {
       throw new Error(
-        `Invalid cache ttl '${value}', expected a number of milliseconds or a duration like '30s', '10m'`
+        `Invalid ${label} '${value}', expected a number of milliseconds or a duration like '30s', '10m'`
       );
     }
     ms = Number(match[1]) * UNITS_MS[match[2] as keyof typeof UNITS_MS];
   }
   if (!Number.isFinite(ms) || ms <= 0) {
-    throw new Error(`Invalid cache ttl '${String(value)}', must be positive`);
+    throw new Error(`Invalid ${label} '${String(value)}', must be positive`);
   }
   return ms;
 };

@@ -312,17 +312,17 @@ import * as z from "zod";
 const cross = new CrossQuery({ duckdb: dsDuck });
 
 // 1. Build: no I/O, a repository can return it
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+});
+const orders = kyselySource(dsMssql, {
+  query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+  schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
+});
+
 const salesByUser = cross.queryBuilder
-  .with({
-    users: kyselySource(dsPg, {
-      query: (qb) => qb.selectFrom("user").select(["id", "name"]),
-      schema: z.strictObject({ id: z.int32(), name: z.string() }),
-    }),
-    orders: kyselySource(dsMssql, {
-      query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
-      schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
-    }),
-  })
+  .with({ users, orders })
   // `ref.<alias>` embeds a materialized table in the sql tag
   .sql(
     ({ ref }) => sql<{ name: string; total: number }>`
@@ -344,6 +344,28 @@ if (result.error) {
   console.log(result.meta.getSpansByType("materialization"));
 }
 ```
+
+Alternatively, build the final DuckDB query with Kysely's typed builder. The source aliases are table names typed with their query rows, so unknown tables and columns are compile errors and the selected row type is inferred:
+
+```typescript
+import { sql as ksql } from "kysely";
+
+const salesByUserWithKysely = cross.queryBuilder
+  .with({ users, orders })
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u")
+      .innerJoin("orders as o", "o.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+        ksql<string>`upper(u.name)`.as("upper_name"),
+      ])
+      .groupBy("u.name")
+  );
+```
+
+The callback's `db` only compiles the final query using Kysely's Postgres dialect; DuckDB runs the generated SQL, and source queries still run on their own datasources. The callback runs when the statement executes, after materialization, and the optional `kysely` peer dependency is loaded only then. Use Kysely's `sql` tag (`ksql` above) inside `.kysely()`; `@flowblade/sql-tag` is for the `.sql()` builder.
 
 `kyselySource(datasource, { query, schema })` binds a query to the datasource running it: the query is built from the datasource's `queryBuilder`, so it can't be built for one database and run on another, and its rows are checked against the zod schema.
 
@@ -408,9 +430,14 @@ cross.cache.invalidate({ tags: ["users"] }); // the next call loads again
 
 // the ttl of a source defaults to the one of the CrossQuery,
 // a statement can override it
-const cross = new CrossQuery({ duckdb: dsDuck, cache: { ttl: "5m" } });
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  cache: { ttl: "5m", pruneInterval: "1m" },
+});
 const fresher = statement.cache({ ttl: "30s" });
 ```
+
+`pruneInterval` is optional (unset by default) and periodically removes expired cached tables. It does not change the `ttl` freshness rule, and a table in use is retained until its call finishes.
 
 `cross.withTables({ sources, signal }, async ({ dsDuck, ref }) => ...)` is the escape hatch when a single statement isn't enough (several DuckDB queries on the same tables, your own result...). It throws like `stream()`.
 

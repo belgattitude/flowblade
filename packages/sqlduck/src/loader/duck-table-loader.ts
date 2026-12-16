@@ -24,6 +24,7 @@ import { ChunkAppenderStrategy } from "./strategies/chunk-appender/chunk-appende
 import type {
   LoadMode,
   LoadParams,
+  LoadCheckpointOptions,
   LoadResult,
   LoadStrategy,
   LoadStrategySession,
@@ -49,6 +50,23 @@ export type DuckTableLoaderParams = {
    * @default new ChunkAppenderStrategy()
    */
   strategy?: LoadStrategy;
+  /**
+   * Checkpoint options used by the loads that don't set their own `checkpoint`
+   * (a load option replaces the same default option).
+   *
+   * Use it to compress the in-memory tables of every load, see
+   * `LoadCheckpointOptions.onComplete` for the cost and the gain.
+   *
+   * @example
+   * ```typescript
+   * const loader = new DuckTableLoader({
+   *   conn,
+   *   // in-memory tables are compressed once loaded
+   *   defaultCheckpoint: { onComplete: true },
+   * });
+   * ```
+   */
+  defaultCheckpoint?: LoadCheckpointOptions;
 };
 
 const DEFAULT_PROGRESS_INTERVAL_MS = 1000;
@@ -94,11 +112,17 @@ export class DuckTableLoader {
   readonly #conn: DuckDBConnection;
   readonly #logger: Logger;
   readonly #strategy: LoadStrategy;
+  readonly #defaultCheckpoint: LoadCheckpointOptions;
 
   constructor(params: DuckTableLoaderParams) {
     this.#conn = params.conn;
     this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
     this.#strategy = params.strategy ?? new ChunkAppenderStrategy();
+    this.#defaultCheckpoint = params.defaultCheckpoint ?? {};
+    assertPositiveInteger(
+      this.#defaultCheckpoint.everyRows,
+      "defaultCheckpoint.everyRows"
+    );
   }
 
   /**
@@ -116,6 +140,12 @@ export class DuckTableLoader {
     return await withConnectionLock(this.#conn, () => this.#load(params), {
       signal: params.signal,
     });
+  };
+
+  readonly #resolveCheckpoint = (
+    checkpoint: LoadCheckpointOptions | undefined
+  ): LoadCheckpointOptions => {
+    return { ...this.#defaultCheckpoint, ...checkpoint };
   };
 
   readonly #assertValidParams = (params: LoadParams<TableSchemaZod>): void => {
@@ -138,17 +168,10 @@ export class DuckTableLoader {
   readonly #load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
   ): Promise<LoadResult> => {
-    const {
-      table,
-      schema,
-      rows,
-      mode = "create",
-      checkpoint,
-      progress,
-      signal,
-    } = params;
+    const { table, schema, rows, mode = "create", progress, signal } = params;
     const strategy = this.#strategy;
     const conn = this.#conn;
+    const checkpoint = this.#resolveCheckpoint(params.checkpoint);
     // DuckDB can't checkpoint in a transaction: a failed CHECKPOINT would
     // fail the transaction of the callback the load runs in
     const inTransaction = isInConnectionTransaction(conn);
@@ -161,7 +184,8 @@ export class DuckTableLoader {
     const timeStart = performance.now();
     const tableFullName = table.getFullName();
 
-    // Checkpoints only matter for databases stored in a file
+    // A file database is checkpointed by default (the data is written to the
+    // file), an in-memory one only when asked (it compresses the table)
     const database = await resolveTableDatabase(conn, table);
     const checkpointOnComplete =
       !inTransaction && (checkpoint?.onComplete ?? database.isFile);

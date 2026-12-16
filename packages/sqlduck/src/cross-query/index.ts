@@ -6,6 +6,7 @@ export {
 export type { GetOrCreateCrossQueryOptions } from "./get-or-create-cross-query.ts";
 export type {
   CrossQueryBuilder,
+  CrossQueryKyselyContext,
   CrossQueryStatement,
   CrossQueryWithSources,
 } from "./cross-query-statement.ts";
@@ -19,6 +20,7 @@ export type {
   CrossQuerySources,
   CrossQueryRefs,
   CrossQueryStorage,
+  CrossQueryTables,
   CrossQueryWithTablesParams,
   CompiledCrossQuery,
   MaterializedRef,

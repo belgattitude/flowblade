@@ -12,26 +12,27 @@ import { CrossQuery, kyselySource } from "@flowblade/sqlduck/cross-query";
 import * as z from "zod";
 
 // dsPg and dsMssql are KyselyDatasource, dsDuck is a DuckdbDatasource
-const cross = new CrossQuery({ duckdb: dsDuck });
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  cache: { ttl: "5m", pruneInterval: "1m" }, // pruneInterval is optional, unset by default
+});
 
 // 1. Build: no I/O, a repository can return it
-const salesByUser = cross.queryBuilder
-  .with({
-    users: kyselySource(dsPg, {
-      query: (qb) => qb.selectFrom("user").select(["id", "name"]),
-      schema: z.strictObject({ id: z.int32(), name: z.string() }),
-    }),
-    orders: kyselySource(dsMssql, {
-      query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
-      schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
-    }),
-  })
-  .sql(
-    ({ ref }) => sql<{ name: string; total: number }>`
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+});
+const orders = kyselySource(dsMssql, {
+  query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+  schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
+});
+
+const salesByUser = cross.queryBuilder.with({ users, orders }).sql(
+  ({ ref }) => sql<{ name: string; total: number }>`
       SELECT u.name, CAST(sum(o.total) AS INTEGER) AS total
       FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id
       GROUP BY 1`
-  );
+);
 
 // 2. Run
 const result = await cross.query(salesByUser, { signal });
@@ -45,6 +46,25 @@ if (result.error) {
 ```
 
 - **Statements** (`cross.queryBuilder.with(sources).sql(build)`) are immutable. `.cache({ ttl })` returns a copy with a `ttl` for its runs and `compile()` returns the compiled source queries (SQL, parameters, cache keys). A statement can only be run by the `CrossQuery` that built it.
+- **`.kysely()`** is an alternative to `.sql()` for building the final DuckDB query with Kysely's typed builder; source queries still run on their own datasources. The callback runs when the statement executes, after materialization. Its `db` only compiles with Kysely's Postgres dialect, DuckDB runs the generated SQL, and source aliases are replaced with generated table names. The optional `kysely` peer dependency is loaded only when a `.kysely()` statement executes. Inside the callback use Kysely's `sql` tag; `@flowblade/sql-tag` is for `.sql()`. An unknown table or column is a compile error, and a table/subquery alias or CTE named like a source is refused. Avoid inlined SQL literals containing placeholder-looking text such as `$1`, which can be mistaken for a parameter.
+
+  ```typescript
+  const salesByUser = cross.queryBuilder
+    .with({ users, orders })
+    .kysely(({ db }) =>
+      db
+        .selectFrom("users as u")
+        .innerJoin("orders as o", "o.user_id", "u.id")
+        .select((eb) => [
+          "u.name",
+          eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+        ])
+        .groupBy("u.name")
+    );
+  ```
+
+- **`cache.compress`**: Cached tables kept in memory are uncompressed: `cache: { compress: true }` on the `CrossQuery` checkpoints the database after each load of a cached source, which compresses its table. It is opt-in and costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
+
 - **Datasource methods** take a statement and the standard options (`name`, `signal`): `query()` never throws (`QUERY_FAILED`, `ABORTED`), `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` behave like the other datasources (error factories, `defaultOptions`), `stream()` throws while iterating.
 
   ```typescript
@@ -108,7 +128,7 @@ if (result.error) {
 
 - **Aborts** (`signal`) stop the source streams and the loads, and are reported as `ABORTED` with the abort reason as `cause`.
 
-- **`cache`** on a source keeps its materialized table between calls, until the `ttl` is over or it is invalidated by `tags` or `namespace`. Concurrent calls share a single load, a table in use is never dropped, a failed load is not cached, and invalidating (or closing) while a source is loading doesn't keep what that load read. The `namespace` is required: it identifies the database the datasource reads from, and is part of the cache key (with the compiled query, its parameters and the schema). Each source has its own `ttl` and `tags`. The `ttl` comes from the statement (`.cache({ ttl })`: older tables are loaded again, and what the statement loads expires after it), else from the source, else from the `CrossQuery` (`cache: { ttl }`, so the sources only need a `namespace`). The cache lives in the process and has no size limit.
+- **`cache`** on a source keeps its materialized table between calls, until the `ttl` is over or it is invalidated by `tags` or `namespace`. Concurrent calls share a single load, a table in use is never dropped, a failed load is not cached, and invalidating (or closing) while a source is loading doesn't keep what that load read. The `namespace` is required: it identifies the database the datasource reads from, and is part of the cache key (with the compiled query, its parameters and the schema). Each source has its own `ttl` and `tags`. The `ttl` comes from the statement (`.cache({ ttl })`: older tables are loaded again, and what the statement loads expires after it), else from the source, else from the `CrossQuery` (`cache: { ttl }`, so the sources only need a `namespace`). The cache lives in the process and has no size limit. The optional `cache.pruneInterval` periodically removes expired tables; it is unset by default and doesn't change the `ttl` freshness rule. A table in use is retained until its call finishes.
 
   ```typescript
   const users = kyselySource(dsPg, {
@@ -123,11 +143,11 @@ if (result.error) {
   await cross.query(statement); // served from the cache
 
   cross.cache.invalidate({ tags: ["users"] });
-  cross.cache.prune(); // drop the expired tables
+  cross.cache.prune(); // drop the expired tables now
+  // Or set cache.pruneInterval on CrossQuery for periodic pruning.
   cross.cache.entries(); // list the cached tables: tableName, sourceDatabase, tags, loadedAt, loadTimeMs, expiresAt...
 
-  // default ttl, and a ttl for one statement
-  const cross = new CrossQuery({ duckdb: dsDuck, cache: { ttl: "5m" } });
+  // A statement can override the 5m CrossQuery default.
   const fresher = statement.cache({ ttl: "30s" });
   ```
 

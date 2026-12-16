@@ -83,7 +83,9 @@ export type CrossQueryCloseOptions = {
 /**
  * A query and the datasource that runs it, see `kyselySource()`.
  */
-export type CrossQuerySource = {
+export type CrossQuerySource<TRow = unknown> = {
+  /** Type of the rows of the source, not set at runtime. */
+  readonly "~row"?: TRow;
   readonly datasource: DatasourceInterface;
   readonly source: KyselyQueryWithZodSchema;
   /**
@@ -112,6 +114,16 @@ export type CrossQueryContext<TSources extends CrossQuerySources> = {
   /** The materialized tables as SQL fragments, by source alias. */
   ref: { readonly [K in keyof TSources]: MaterializedRef };
   signal?: AbortSignal;
+};
+
+/**
+ * The tables of a cross query for Kysely, by source alias, with the row type
+ * of each source.
+ */
+export type CrossQueryTables<TSources extends CrossQuerySources> = {
+  [K in keyof TSources]: TSources[K] extends CrossQuerySource<infer TRow>
+    ? TRow
+    : never;
 };
 
 /**

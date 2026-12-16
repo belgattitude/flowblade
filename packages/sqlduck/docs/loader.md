@@ -134,7 +134,7 @@ database when not set.
 
 | Option       | Default                                                     | Description                           |
 | ------------ | ----------------------------------------------------------- | ------------------------------------- |
-| `onComplete` | `true` for a database stored in a file, `false` in memory   | Checkpoint once all rows are loaded   |
+| `onComplete` | `defaultCheckpoint` of the loader, then `true` for a database stored in a file, `false` in memory | Checkpoint once all rows are loaded   |
 | `everyRows`  | none                                                        | Checkpoint each time N more rows load |
 
 The storage is read from `duckdb_databases()` (in-memory databases have no
@@ -144,6 +144,38 @@ instance opened on a file (`DuckDBInstance.create("data.db")`) is
 checkpointed. A database that is not attached fails the load before the
 table is created. A failing checkpoint is logged as a warning and does not
 fail the load.
+
+#### Compress an in-memory table
+
+A loaded in-memory table is kept uncompressed, a checkpoint compresses it in
+memory. It is opt-in, because it costs time and only pays off for tables that
+live long (ie: cached ones). Set it for a load, or for every load of a loader
+with `defaultCheckpoint` (a `checkpoint` option of a load replaces the same
+default option):
+
+```typescript
+const loader = new DuckTableLoader({
+  conn,
+  defaultCheckpoint: { onComplete: true },
+});
+
+await loader.load({ table, schema, rows }); // compressed once loaded
+await loader.load({ table, schema, rows, checkpoint: { onComplete: false } }); // not
+```
+
+Measured with DuckDB 2.0.1 (rows of an integer, a random float, a short string
+and a random UUID):
+
+| Rows | Load    | Checkpoint | Memory before / after |
+| ---- | ------- | ---------- | --------------------- |
+| 100k | 75 ms   | 30 ms      | 8 / 4 MB              |
+| 1M   | 528 ms  | 42 ms      | 82 / 39 MB            |
+| 5M   | 2615 ms | 144 ms     | 410 / 194 MB          |
+
+About 30 ms plus 25 ms per million rows (5 to 8% of the load for large
+tables) for a 2x smaller table. The gain depends on the data: repetitive
+values shrank 10x (96 to 9 MB for 3M rows), random values compress little. DuckDB may make other
+writers on the database wait during a checkpoint.
 
 A checkpoint is not a flush: flushing (see the strategy `flushEveryRows`
 option) moves the appender buffer into the table, a checkpoint moves the

@@ -1,20 +1,21 @@
 # Cross-query
 
-> ⚠️ **Experimental**: the API below may change in a minor release.
+## Introduction
 
-`CrossQuery` (`@flowblade/sqlduck/cross-query`) lets you query data from **several databases together**, with DuckDB as the engine:
+Applications often keep related data in separate databases. For example, a report might need customer records from Postgres and orders from SQL Server. You could fetch both result sets into your application and join them there, but that moves relational work out of SQL and leaves your application to coordinate the queries.
 
-1. each source is a query on its own datasource (postgres, mssql, mysql...),
-2. the rows are streamed into temporary DuckDB tables (in memory or in a DuckDB file),
-3. you run **one DuckDB query** (joins, aggregations...) on those tables,
-4. the temporary tables are dropped, whatever the outcome.
+`CrossQuery` (`@flowblade/sqlduck/cross-query`) lets each source database run its own query, then streams those results into DuckDB tables and runs one DuckDB SQL query across them. This gives you a single place to express the cross-database join or aggregation without building a separate query engine.
+
+The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](https://duckdb.org/2026/11/05/jetbrains-datagrip): both use DuckDB to query across database connections. The implementations differ: DataGrip uses custom DuckDB table functions, while CrossQuery materializes source-query results into temporary tables before running the DuckDB query. By default, per-run tables are dropped afterward; cached source tables remain until they expire or are invalidated, and cleanup is best effort (see [Lifecycle and cleanup](#lifecycle-and-cleanup)).
 
 `CrossQuery` is a flowblade datasource (it implements `DatasourceInterface` of `@flowblade/core`) and, like Kysely, it separates **building** a query from **running** it. It supersedes `withMaterializedKyselyQuery` (deprecated): several sources, any datasource, file storage, a streaming variant and aborts reported as `ABORTED`.
 
 ## Contents
 
+- [Introduction](#introduction)
 - [Quick start](#quick-start)
 - [Statements: build, then run](#statements-build-then-run)
+- [Building the query with Kysely](#building-the-query-with-kysely)
 - [Binding a query to its datasource: `kyselySource`](#binding-a-query-to-its-datasource-kyselysource)
 - [Memory or file storage](#memory-or-file-storage)
 - [Load strategy and concurrency](#load-strategy-and-concurrency)
@@ -134,6 +135,45 @@ The datasource methods take the standard options (`name`, `signal`, and `chunkSi
 
 The error factories can also be set for the whole instance with the `defaultOptions` param of `CrossQuery` (`queryOrThrow`, `queryOneOrThrow`), like the other datasources. `getConnection()` returns the DuckDB connection.
 
+## Building the query with Kysely
+
+Use `.kysely()` instead of `.sql()` when you want to build the final DuckDB query with Kysely's typed query builder. This is separate from the Kysely query in `kyselySource`: source queries still run on their own datasources, while this builder describes the single query DuckDB runs over the materialized source tables.
+
+```typescript
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+});
+const orders = kyselySource(dsMssql, {
+  query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+  schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
+});
+
+const salesByUserWithKysely = cross.queryBuilder
+  .with({ users, orders })
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u")
+      .innerJoin("orders as o", "o.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+      ])
+      .groupBy("u.name")
+      .orderBy("total", "desc")
+  );
+// CrossQueryStatement<{ name: string; total: number }[]>
+
+await cross.query(salesByUserWithKysely); // like any statement: stream, export, cache...
+```
+
+- The `db` supplied to the callback is compile-only: it uses Kysely's Postgres dialect to generate SQL, which DuckDB runs. It is not a connection to a source database. The generated table names (including their database and schema when configured) replace the source aliases.
+- The callback runs when the statement executes, after its sources have been materialized; building the statement does no I/O. `kysely` is an optional peer dependency and is loaded only when a `.kysely()` statement executes.
+- Use Kysely's `sql` tag inside the callback (for example, `import { sql as ksql } from "kysely"`) for expressions the builder can't express. Use `.sql()` with `sql` from `@flowblade/sql-tag` when you want to write the DuckDB query directly. Joins, aggregations, subqueries, CTEs (including recursive CTEs) and bound parameters are supported.
+- **Cast what DuckDB returns as another type**: `sum()` can come back as a `bigint` or a string, `cast(..., "integer")` gives the type you declared. The row type is what you declare, like with the `sql` tag.
+- A table or subquery alias, or a CTE, **named like a source** is refused (`QUERY_FAILED`): `selectFrom("orders as users")` would have its `users` references replaced. Rename it; column aliases can use any name.
+- Kysely compiles parameters as `$1`, `$2`, and so on. An inlined SQL literal that itself contains text like `$1` can be mistaken for a parameter placeholder; avoid placeholder-looking text in inlined literals and use bound values instead.
+
 ## Binding a query to its datasource: `kyselySource`
 
 `kyselySource(datasource, { query, schema })` binds a query to **the datasource that runs it**.
@@ -251,6 +291,17 @@ cross.cache.entries(); // the cached tables: tableName, sourceDatabase, namespac
 await cross.cache.clear(); // drop them all (also done by close())
 ```
 
+To remove expired tables periodically, set `pruneInterval` in the `CrossQuery` cache defaults:
+
+```typescript
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  cache: { ttl: "5m", pruneInterval: "1m" },
+});
+```
+
+`pruneInterval` is optional and unset by default. Use a positive finite number of milliseconds or a positive duration string with `ms`, `s`, `m`, `h` or `d` units, such as `"1m"`; invalid, non-positive or non-finite values throw when `CrossQuery` is constructed. The timer starts when the first cached source is used, stops on `close()`, and starts again if another cached source is used afterward. It does not keep the process alive.
+
 - **Sources with different keys have their own `ttl` and `tags`**: a reference table can be kept for a day while another one is kept for a minute, in the same call. Sources sharing a key combine their tags and use the shortest TTL.
 - **The key** is a hash of the `namespace`, the compiled SQL, its parameters and the schema of the table. A different query, parameter or schema is a different entry.
 - **`namespace` is required** and must distinguish every context that can change visible rows: database, tenant, credentials/role, row-level security, and session settings. A datasource doesn't tell which database or authorization context it uses, so the same query run with different visibility must use different namespaces, otherwise one caller can receive another context's cached rows. It can be computed: ``namespace: `pg:${tenantId}:${role}` ``.
@@ -296,7 +347,8 @@ A longer `ttl` on a statement can't revive an expired table: it is reused while 
 Limits to know:
 
 - The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
-- There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Keep the `ttl` short for large sources, or choose a file storage.
+- **Cached tables in memory are uncompressed**: `cache: { compress: true }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
+- There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.
 - A crash can leave `_cache_…` tables in a file storage (`close()` drops them): drop them by hand.
@@ -516,6 +568,7 @@ Differences to know:
 - Sources are **Kysely select query builders**. Raw `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
 - `stream()` keeps the DuckDB connection busy until the iteration ends (see above).
 - A statement is one DuckDB query: use `withTables()` for anything else.
+- With `.kysely()`, the query is compiled with the Postgres dialect of Kysely: DuckDB specific syntax needs Kysely's `sql` tag or `.sql()`.
 - The [cache](#caching-the-materialized-tables) is in-process, has no size limit, and isn't reloaded after a restart.
 - `close()` detaches the scratch file, it doesn't delete it.
 - Experimental: the API may change in a minor release.

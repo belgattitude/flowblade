@@ -191,6 +191,11 @@ export class CrossQuery implements DatasourceInterface {
   /** Ttl of the cached sources that have none. */
   readonly #defaultTtl: CrossQueryDuration | undefined;
   readonly #defaultOptions: DatasourceDefaultOptions;
+  /** Interval (ms) pruning the expired tables, if any. */
+  readonly #pruneIntervalMs: number | undefined;
+  /** Checkpoint the in-memory tables of the cached sources. */
+  readonly #compressCache: boolean;
+  #pruneTimer: ReturnType<typeof setInterval> | undefined;
   readonly #cache = new MaterializationCache<LoadResult>(
     async (table) => await dropTableQuietly(this.#dsDuck, table)
   );
@@ -206,7 +211,7 @@ export class CrossQuery implements DatasourceInterface {
       try {
         const { ref, tables } = materialized.context;
         return {
-          sql: internals.sql({ ref, tables }),
+          sql: await internals.sql({ ref, tables }),
           release: async () => {
             await materialized.release();
           },
@@ -280,6 +285,14 @@ export class CrossQuery implements DatasourceInterface {
       parseDuration(params.cache.ttl);
     }
     this.#defaultTtl = params.cache?.ttl;
+    this.#compressCache = params.cache?.compress ?? false;
+    if (params.cache?.pruneInterval !== undefined) {
+      // fail early on an invalid interval
+      this.#pruneIntervalMs = parseDuration(
+        params.cache.pruneInterval,
+        "cache pruneInterval"
+      );
+    }
     this.#defaultOptions = params.defaultOptions ?? {};
   }
 
@@ -352,7 +365,7 @@ export class CrossQuery implements DatasourceInterface {
       cache: internals.cache,
       signal,
       run: async ({ dsDuck, ref, tables, signal: runSignal }) =>
-        await dsDuck.query(internals.sql({ ref, tables }), {
+        await dsDuck.query(await internals.sql({ ref, tables }), {
           ...(name === undefined ? {} : { name }),
           ...(runSignal === undefined ? {} : { signal: runSignal }),
         }),
@@ -449,7 +462,7 @@ export class CrossQuery implements DatasourceInterface {
     );
     try {
       const { ref, tables, dsDuck, signal: runSignal } = materialized.context;
-      yield* dsDuck.stream<TData>(internals.sql({ ref, tables }), {
+      yield* dsDuck.stream<TData>(await internals.sql({ ref, tables }), {
         ...(name === undefined ? {} : { name }),
         ...(runSignal === undefined ? {} : { signal: runSignal }),
         ...(chunkSize === undefined ? {} : { chunkSize }),
@@ -588,6 +601,7 @@ export class CrossQuery implements DatasourceInterface {
               DEFAULT_GRACEFUL_CLOSE_TIMEOUT
           );
     this.#isClosing = true;
+    this.#stopPruneTimer();
     const closing = (async () => {
       if (timeoutMs !== undefined && this.#activeRuns > 0) {
         await this.#waitIdleWithin(timeoutMs);
@@ -615,6 +629,29 @@ export class CrossQuery implements DatasourceInterface {
       this.#isClosing = false;
       this.#closeController = new AbortController();
     }
+  };
+
+  /**
+   * Start the timer pruning the expired tables (once cached tables exist).
+   */
+  readonly #startPruneTimer = (): void => {
+    if (this.#pruneIntervalMs === undefined || this.#pruneTimer !== undefined) {
+      return;
+    }
+    this.#pruneTimer = setInterval(() => {
+      try {
+        this.#cache.prune();
+      } catch (error) {
+        this.#logger.warn("cross-query: pruning the cache failed", { error });
+      }
+    }, this.#pruneIntervalMs);
+    // never keep the process alive for a cleanup
+    this.#pruneTimer.unref();
+  };
+
+  readonly #stopPruneTimer = (): void => {
+    clearInterval(this.#pruneTimer);
+    this.#pruneTimer = undefined;
   };
 
   readonly #waitIdleWithin = async (timeoutMs: number): Promise<void> => {
@@ -1029,6 +1066,7 @@ export class CrossQuery implements DatasourceInterface {
     }
     const start = Date.now();
     let loadedHere = false;
+    this.#startPruneTimer();
     const { entry, hit } = await this.#cache.acquire({
       key: cache.key,
       options: cache.options,
@@ -1080,7 +1118,7 @@ export class CrossQuery implements DatasourceInterface {
   };
 
   readonly #loadInto = async (
-    { alias, source: { datasource, source }, table }: Item,
+    { alias, source: { datasource, source }, table, cache }: Item,
     signal: AbortSignal
   ): Promise<LoadResult> => {
     const strategy = this.#strategy;
@@ -1098,7 +1136,13 @@ export class CrossQuery implements DatasourceInterface {
         signal,
       }),
       mode: "create",
-      checkpoint: { onComplete: table.databaseName !== undefined },
+      checkpoint: {
+        // an attached database is written, a table of a cached source in
+        // memory is compressed when asked (see `cache.compress`)
+        onComplete:
+          table.databaseName !== undefined ||
+          (this.#compressCache && cache !== undefined),
+      },
       signal,
     });
     const materializedRows = await countMaterializedTableRows(

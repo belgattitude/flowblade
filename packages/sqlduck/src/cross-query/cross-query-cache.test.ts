@@ -832,6 +832,158 @@ describe("CrossQuery cache", () => {
       }
     });
 
+    describe("compress", () => {
+      const countCheckpoints = async (
+        conn: DuckDBConnection,
+        params: {
+          compress?: boolean;
+          cached: boolean;
+          storage?: ConstructorParameters<typeof CrossQuery>[0]["storage"];
+        }
+      ) => {
+        const spy = vi.spyOn(conn, "runAndReadAll");
+        try {
+          const cross = new CrossQuery({
+            duckdb: conn,
+            ...(params.storage === undefined
+              ? {}
+              : { storage: params.storage }),
+            ...(params.compress === undefined
+              ? {}
+              : { cache: { compress: params.compress } }),
+          });
+          await run(
+            cross,
+            usersSource(
+              createDatasource(),
+              params.cached ? { namespace: "pg", ttl: "10m" } : undefined
+            )
+          );
+          await cross.close();
+          return spy.mock.calls.filter(([sql]) => sql.startsWith("CHECKPOINT"))
+            .length;
+        } finally {
+          spy.mockRestore();
+        }
+      };
+
+      it("checkpoints the cached tables in memory", async ({ conn }) => {
+        await expect(
+          countCheckpoints(conn, { compress: true, cached: true })
+        ).resolves.toBe(1);
+      });
+
+      it("doesn't checkpoint by default", async ({ conn }) => {
+        await expect(countCheckpoints(conn, { cached: true })).resolves.toBe(0);
+        await expect(
+          countCheckpoints(conn, { compress: false, cached: true })
+        ).resolves.toBe(0);
+      });
+
+      it("doesn't checkpoint the sources without cache", async ({ conn }) => {
+        await expect(
+          countCheckpoints(conn, { compress: true, cached: false })
+        ).resolves.toBe(0);
+      });
+
+      it("compresses the table in memory", async ({ conn }) => {
+        const tableMemory = async () => {
+          const reader = await conn.runAndReadAll(
+            "SELECT coalesce(sum(memory_usage_bytes), 0)::DOUBLE AS bytes FROM duckdb_memory() WHERE tag = 'IN_MEMORY_TABLE'"
+          );
+          return Number(reader.getRowObjects()[0]?.bytes);
+        };
+        const ds = {
+          queryBuilder: createDummyKyselyDb<{
+            big: { id: number; grp: number };
+          }>("postgresql"),
+          stream: () =>
+            (async function* big() {
+              for (let id = 0; id < 300_000; id++) {
+                yield { id, grp: id % 10 };
+              }
+            })(),
+        } as unknown as DatasourceInterface & {
+          queryBuilder: Kysely<{ big: { id: number; grp: number } }>;
+        };
+        const measure = async (compress: boolean) => {
+          const cross = new CrossQuery({ duckdb: conn, cache: { compress } });
+          const source = kyselySource(ds, {
+            query: (qb) => qb.selectFrom("big").select(["id", "grp"]),
+            schema: z.strictObject({ id: z.int32(), grp: z.int32() }),
+            cache: { namespace: `pg-${String(compress)}`, ttl: "10m" },
+          });
+          await cross.queryOrThrow(
+            cross.queryBuilder
+              .with({ big: source })
+              .sql(
+                ({ ref }) =>
+                  sql<{ n: number }>`SELECT 1 AS n FROM ${ref.big} LIMIT 1`
+              )
+          );
+          const bytes = await tableMemory();
+          await cross.close();
+          return bytes;
+        };
+
+        const plain = await measure(false);
+        const compressed = await measure(true);
+
+        expect(compressed).toBeLessThan(plain / 2);
+      });
+    });
+
+    describe("pruneInterval", () => {
+      it("removes the expired tables without a call", async ({ conn }) => {
+        const cross = new CrossQuery({
+          duckdb: conn,
+          cache: { ttl: "20ms", pruneInterval: "10ms" },
+        });
+        await run(cross, usersSource(createDatasource(), { namespace: "pg" }));
+        expect(cross.cache.size()).toBe(1);
+
+        await expect.poll(() => cross.cache.size(), { timeout: 2000 }).toBe(0);
+        await cross.close();
+      });
+
+      it("keeps the tables when not set", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn, cache: { ttl: "10ms" } });
+        await run(cross, usersSource(createDatasource(), { namespace: "pg" }));
+
+        await setTimeout(60);
+
+        expect(cross.cache.size()).toBe(1);
+        await cross.close();
+      });
+
+      it("stops on close() and starts again with the next cached table", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({
+          duckdb: conn,
+          cache: { ttl: "20ms", pruneInterval: "10ms" },
+        });
+        const source = usersSource(createDatasource(), { namespace: "pg" });
+        await run(cross, source);
+        await cross.close();
+        expect(cross.cache.size()).toBe(0);
+
+        await run(cross, source);
+        await expect.poll(() => cross.cache.size(), { timeout: 2000 }).toBe(0);
+        await cross.close();
+      });
+
+      it("refuses an invalid interval", ({ conn: duckdb }) => {
+        expect(
+          () => new CrossQuery({ duckdb, cache: { pruneInterval: "0s" } })
+        ).toThrow("Invalid cache pruneInterval");
+        expect(
+          () =>
+            new CrossQuery({ duckdb, cache: { pruneInterval: "soon" as "1m" } })
+        ).toThrow("Invalid cache pruneInterval");
+      });
+    });
+
     it("prefers the ttl of the source to the one of the CrossQuery", async ({
       conn,
     }) => {
