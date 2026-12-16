@@ -11,9 +11,6 @@ Applications often keep related data in separate databases. For example, a repor
 
 `CrossQuery` (`@flowblade/sqlduck/cross-query`) lets each source database run its own query, then streams those results into DuckDB tables and runs one DuckDB SQL query across them. This gives you a single place to express the cross-database join or aggregation without building a separate query engine.
 
-The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](https://duckdb.org/2026/11/05/jetbrains-datagrip): both use DuckDB to query across database connections. The implementations differ: DataGrip uses custom DuckDB table functions, while CrossQuery materializes source-query results into temporary tables before running the DuckDB query. By default, per-run tables are dropped afterward; cached source tables remain until they expire or are invalidated, and cleanup is best effort (see [Lifecycle and cleanup](#lifecycle-and-cleanup)).
-
-`CrossQuery` is a flowblade datasource (it implements `DatasourceInterface` of `@flowblade/core`) and, like Kysely, it separates **building** a query from **running** it. It supports several sources, any datasource, file storage, a streaming variant and aborts reported as `ABORTED`.
 
 ## Quick start
 
@@ -21,7 +18,6 @@ The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](h
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { KyselyDatasource } from "@flowblade/source-kysely";
-import { sql } from "@flowblade/sql-tag";
 import {
   CrossQuery,
   kyselySource,
@@ -55,13 +51,18 @@ const salesByUser = cross.queryBuilder
       schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
     }),
   })
-  .sql(
-    ({ ref }) => sql<{ name: string; total: number }>`
-      SELECT u.name, CAST(sum(o.total) AS INTEGER) AS total
-      FROM ${ref.users} u
-      JOIN ${ref.orders} o ON o.user_id = u.id
-      GROUP BY 1
-      ORDER BY 2 DESC`
+  // the aliases of the sources are the (typed) tables of a Kysely query,
+  // DuckDB runs it
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u")
+      .innerJoin("orders as o", "o.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+      ])
+      .groupBy("u.name")
+      .orderBy("total", "desc")
   );
 
 // 5. ...and run it as often as needed
@@ -80,7 +81,7 @@ if (result.error) {
 }
 ```
 
-`query()` never throws: it returns a `QResult`, like the datasources.
+`query()` never throws: it returns a `QResult`, like the datasources. The query is built with Kysely on the aliases of the sources (see [Building the query with Kysely](#building-the-query-with-kysely)); use `.sql()` with a `sql` tag for DuckDB specific syntax.
 
 ## Statements: build, then run
 

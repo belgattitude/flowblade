@@ -36,7 +36,6 @@ The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](h
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { KyselyDatasource } from "@flowblade/source-kysely";
-import { sql } from "@flowblade/sql-tag";
 import {
   CrossQuery,
   kyselySource,
@@ -70,13 +69,18 @@ const salesByUser = cross.queryBuilder
       schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
     }),
   })
-  .sql(
-    ({ ref }) => sql<{ name: string; total: number }>`
-      SELECT u.name, CAST(sum(o.total) AS INTEGER) AS total
-      FROM ${ref.users} u
-      JOIN ${ref.orders} o ON o.user_id = u.id
-      GROUP BY 1
-      ORDER BY 2 DESC`
+  // the aliases of the sources are the (typed) tables of a Kysely query,
+  // DuckDB runs it
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u")
+      .innerJoin("orders as o", "o.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+      ])
+      .groupBy("u.name")
+      .orderBy("total", "desc")
   );
 
 // 5. ...and run it as often as needed
@@ -95,7 +99,7 @@ if (result.error) {
 }
 ```
 
-`query()` never throws: it returns a `QResult`, like the datasources.
+`query()` never throws: it returns a `QResult`, like the datasources. The query is built with Kysely on the aliases of the sources (see [Building the query with Kysely](#building-the-query-with-kysely)); use `.sql()` with a `sql` tag for DuckDB specific syntax.
 
 ## Statements: build, then run
 
