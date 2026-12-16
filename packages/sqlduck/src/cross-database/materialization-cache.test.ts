@@ -88,6 +88,9 @@ describe("createCacheKey", () => {
         schema: z.object({ d: z.date() }),
       })
     ).not.toThrow();
+    expect(createCacheKey({ ...base, parameters: [1n] })).not.toBe(
+      createCacheKey({ ...base, parameters: ["1n"] })
+    );
   });
 });
 
@@ -161,6 +164,117 @@ describe("MaterializationCache", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("merges tags and enforces the stricter TTL of shared sources", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cache, load, loads } = setup();
+      const first = await cache.acquire({
+        key: "k",
+        options: options(5000, ["tag-a"]),
+        load,
+      });
+      cache.release(first.entry);
+
+      vi.advanceTimersByTime(200);
+      const stricter = await cache.acquire({
+        key: "k",
+        options: options(100, ["tag-b"]),
+        load,
+      });
+      expect(stricter.hit).toBe(false);
+      expect(loads()).toBe(2);
+      expect(stricter.entry.tags).toStrictEqual(["tag-a", "tag-b"]);
+      cache.release(stricter.entry);
+
+      const shared = await cache.acquire({
+        key: "k",
+        options: options(5000, ["tag-c"]),
+        load,
+      });
+      expect(shared.hit).toBe(true);
+      expect(shared.entry.tags).toStrictEqual(["tag-a", "tag-b", "tag-c"]);
+      cache.release(shared.entry);
+      expect(cache.invalidate({ tags: ["tag-c"] })).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("merges tags and the shortest TTL of concurrent sources", async () => {
+    vi.useFakeTimers();
+    try {
+      const { cache } = setup();
+      const gate = Promise.withResolvers<undefined>();
+      const load = async () => {
+        await gate.promise;
+        return { table: new Table("shared"), result: 1 };
+      };
+      const first = cache.acquire({
+        key: "k",
+        options: options(5000, ["tag-a"]),
+        load,
+      });
+      const second = cache.acquire({
+        key: "k",
+        options: options(100, ["tag-b"]),
+        load,
+      });
+      gate.resolve(undefined);
+      const [a, b] = await Promise.all([first, second]);
+      expect(a.entry).toBe(b.entry);
+      expect(a.entry.tags).toStrictEqual(["tag-a", "tag-b"]);
+      expect(a.entry.expiresAt - a.entry.loadedAt).toBe(100);
+      cache.release(a.entry);
+      cache.release(b.entry);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not serve a cache hit to an already-aborted call", async () => {
+    const { cache, load } = setup();
+    const first = await cache.acquire({ key: "k", options: options(), load });
+    cache.release(first.entry);
+    const controller = new AbortController();
+    controller.abort(new Error("stop"));
+
+    await expect(
+      cache.acquire({
+        key: "k",
+        options: options(),
+        load,
+        signal: controller.signal,
+      })
+    ).rejects.toThrow("stop");
+  });
+
+  it("waits for cache drops already started by release or invalidation", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const cache = new MaterializationCache<number>(
+      async () => await gate.promise
+    );
+    const acquired = await cache.acquire({
+      key: "k",
+      options: options(),
+      load: async () => {
+        return { table: new Table("t"), result: 1 };
+      },
+    });
+    cache.release(acquired.entry);
+    cache.invalidate({ namespace: "ns" });
+
+    let cleared = false;
+    const clearing = (async () => {
+      await cache.clear();
+      cleared = true;
+    })();
+    await Promise.resolve();
+    expect(cleared).toBe(false);
+    gate.resolve(undefined);
+    await clearing;
+    expect(cleared).toBe(true);
   });
 
   it("drops a replaced table once its last run is done", async () => {
@@ -264,6 +378,34 @@ describe("MaterializationCache", () => {
       expect(cache.size).toBe(0);
     });
 
+    it("starts a new generation for calls after invalidation", async () => {
+      const { cache, dropped } = setup();
+      const old = slowLoad("old_snapshot");
+      const first = cache.acquire({
+        key: "k",
+        options: options(1000, ["users"]),
+        load: old.load,
+      });
+      expect(cache.invalidate({ tags: ["users"] })).toBe(1);
+
+      const second = await cache.acquire({
+        key: "k",
+        options: options(1000, ["users"]),
+        load: async () => {
+          return { table: new Table("new_snapshot"), result: 2 };
+        },
+      });
+      expect(second.entry.table.tableName).toBe("new_snapshot");
+      old.finish();
+      const firstResult = await first;
+      expect(firstResult.entry.table.tableName).toBe("old_snapshot");
+      expect(cache.entries()).toStrictEqual([second.entry]);
+
+      cache.release(firstResult.entry);
+      cache.release(second.entry);
+      expect(dropped).toStrictEqual(["old_snapshot"]);
+    });
+
     it("keeps a load that the invalidation doesn't match", async () => {
       const { cache } = setup();
       const slow = slowLoad("kept");
@@ -288,8 +430,9 @@ describe("MaterializationCache", () => {
         options: options(),
         load: slow.load,
       });
-      await cache.clear();
+      const clearing = cache.clear();
       slow.finish();
+      await clearing;
       const { entry } = await loading;
       expect(cache.size).toBe(0);
       cache.release(entry);
@@ -356,5 +499,33 @@ describe("MaterializationCache", () => {
     expect(dropped).toStrictEqual([]);
     await cache.clear();
     expect(dropped).toStrictEqual(["slow"]);
+  });
+
+  it("aborts the shared load when its last waiter gives up", async () => {
+    const { cache } = setup();
+    const caller = new AbortController();
+    let loadSignal: AbortSignal | undefined;
+    const load = (signal: AbortSignal) => {
+      loadSignal = signal;
+      const { promise, reject } = Promise.withResolvers<{
+        table: Table;
+        result: number;
+      }>();
+      signal.addEventListener("abort", () => reject(new Error("aborted")), {
+        once: true,
+      });
+      return promise;
+    };
+    const waiting = cache.acquire({
+      key: "k",
+      options: options(),
+      load,
+      signal: caller.signal,
+    });
+    caller.abort(new Error("stop"));
+
+    await expect(waiting).rejects.toThrow("stop");
+    expect(loadSignal?.aborted).toBe(true);
+    await cache.clear();
   });
 });

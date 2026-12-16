@@ -5,7 +5,10 @@ import type {
 } from "@flowblade/core";
 import { QErrors, QMeta } from "@flowblade/core";
 import { createQResultError } from "@flowblade/core/datasource";
-import type { DuckdbDatasource } from "@flowblade/source-duckdb";
+import {
+  isInConnectionTransaction,
+  type DuckdbDatasource,
+} from "@flowblade/source-duckdb";
 import { sql as sqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 import { customAlphabet } from "nanoid/non-secure";
@@ -19,6 +22,7 @@ import type {
   ToResponseParams,
 } from "../export/types.ts";
 import {
+  countMaterializedTableRows,
   dropTableQuietly,
   getInvalidMaterializationTarget,
 } from "../integrations/kysely/materialize-kysely-query.ts";
@@ -178,6 +182,30 @@ export class CrossDatabase {
   );
   #target: Promise<Target> | undefined;
   #attachedAlias: string | undefined;
+  #activeRuns = 0;
+  #isClosing = false;
+  #closePromise: Promise<void> | undefined;
+  readonly #idleWaiters: (() => void)[] = [];
+
+  readonly #beginRun = (): (() => void) => {
+    if (this.#isClosing) {
+      throw new Error("CrossDatabase is closing");
+    }
+    this.#activeRuns++;
+    let finished = false;
+    return () => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      this.#activeRuns--;
+      if (this.#activeRuns === 0) {
+        for (const resolve of this.#idleWaiters.splice(0)) {
+          resolve();
+        }
+      }
+    };
+  };
 
   constructor(params: CrossDatabaseParams) {
     const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
@@ -420,18 +448,37 @@ export class CrossDatabase {
    * `CrossDatabase` (`storage: { file }`), the file itself is kept.
    */
   close = async (): Promise<void> => {
-    // an attachment in progress sets the alias when done: wait for it, or the
-    // file would stay attached
-    const attaching = this.#target;
-    await this.#cache.clear();
-    await attaching?.catch(() => undefined);
-    const alias = this.#attachedAlias;
-    this.#attachedAlias = undefined;
-    this.#target = undefined;
-    if (alias !== undefined) {
-      await new DuckDatabaseManager(this.#dsDuck.getConnection(), {
-        logger: this.#logger,
-      }).detach(alias);
+    if (this.#closePromise !== undefined) {
+      await this.#closePromise;
+      return;
+    }
+    this.#isClosing = true;
+    const closing = (async () => {
+      if (this.#activeRuns > 0) {
+        const idle = Promise.withResolvers<undefined>();
+        this.#idleWaiters.push(() => idle.resolve(undefined));
+        await idle.promise;
+      }
+      // an attachment in progress sets the alias when done: wait for it, or the
+      // file would stay attached
+      const attaching = this.#target;
+      await this.#cache.clear();
+      await attaching?.catch(() => undefined);
+      const alias = this.#attachedAlias;
+      if (alias !== undefined) {
+        await new DuckDatabaseManager(this.#dsDuck.getConnection(), {
+          logger: this.#logger,
+        }).detach(alias);
+      }
+      this.#attachedAlias = undefined;
+      this.#target = undefined;
+    })();
+    this.#closePromise = closing;
+    try {
+      await closing;
+    } finally {
+      this.#closePromise = undefined;
+      this.#isClosing = false;
     }
   };
 
@@ -527,6 +574,38 @@ export class CrossDatabase {
     signal: AbortSignal | undefined,
     callCache?: CrossDatabaseCallCacheOptions
   ): Promise<Materialized<TSources>> => {
+    const finish = this.#beginRun();
+    try {
+      const materialized = await this.#materializeRun(
+        sources,
+        signal,
+        callCache
+      );
+      let releasePromise: Promise<QMetaSpan> | undefined;
+      return {
+        ...materialized,
+        release: async () => {
+          releasePromise ??= (async () => {
+            try {
+              return await materialized.release();
+            } finally {
+              finish();
+            }
+          })();
+          return await releasePromise;
+        },
+      };
+    } catch (error) {
+      finish();
+      throw error;
+    }
+  };
+
+  readonly #materializeRun = async <TSources extends CrossDatabaseSources>(
+    sources: TSources,
+    signal: AbortSignal | undefined,
+    callCache?: CrossDatabaseCallCacheOptions
+  ): Promise<Materialized<TSources>> => {
     const callTtlMs =
       callCache?.ttl === undefined ? undefined : parseDuration(callCache.ttl);
     const entries = Object.entries(sources);
@@ -540,12 +619,17 @@ export class CrossDatabase {
         );
       }
     }
-    // lazy cleanup of the expired tables
-    this.#cache.prune();
+    const inTransaction = isInConnectionTransaction(
+      this.#dsDuck.getConnection()
+    );
+    // lazy cleanup outside transactions, which may roll back
+    if (!inTransaction) {
+      this.#cache.prune();
+    }
     const { target, attachMs } = await this.#resolveTarget();
     // the names are generated from validated aliases
     const items: Item[] = entries.map(([alias, source]) => {
-      const uncached = source.cache === undefined;
+      const uncached = source.cache === undefined || inTransaction;
       const item: Item = {
         alias,
         source,
@@ -554,7 +638,7 @@ export class CrossDatabase {
           ...target,
         }),
       };
-      if (source.cache !== undefined) {
+      if (source.cache !== undefined && !inTransaction) {
         // the call wins over the source, which wins over the default
         const options = normalizeCacheOptions(
           source.cache,
@@ -693,6 +777,7 @@ export class CrossDatabase {
           return;
         }
         try {
+          loadSignal.throwIfAborted();
           results[index] = await this.#loadSource(item, loadSignal);
         } catch (error) {
           if (failure === undefined) {
@@ -731,15 +816,12 @@ export class CrossDatabase {
       options: cache.options,
       maxAgeMs: cache.maxAgeMs,
       signal,
-      // other runs may wait for this load: only the waiting is aborted
-      load: async () => {
+      // The cache aborts this load when its last waiting run gives up.
+      load: async (loadSignal) => {
         loadedHere = true;
         const { table } = item;
         try {
-          const result = await this.#loadInto(
-            item,
-            new AbortController().signal
-          );
+          const result = await this.#loadInto(item, loadSignal);
           return {
             table,
             result,
@@ -801,15 +883,20 @@ export class CrossDatabase {
       checkpoint: { onComplete: table.databaseName !== undefined },
       signal,
     });
+    const materializedRows = await countMaterializedTableRows(
+      this.#dsDuck,
+      table
+    );
+    const actualResult = { ...result, totalRows: materializedRows };
     this.#logger.debug(
       "Materialized source '{alias}' into table '{table}' ({rowCount} rows) in {timeMs}ms",
       {
         alias,
         table: table.getFullName(),
-        rowCount: result.totalRows,
-        timeMs: result.timeMs,
+        rowCount: actualResult.totalRows,
+        timeMs: actualResult.timeMs,
       }
     );
-    return result;
+    return actualResult;
   };
 }

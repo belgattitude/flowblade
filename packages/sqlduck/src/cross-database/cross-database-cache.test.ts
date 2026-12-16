@@ -1,7 +1,11 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";
@@ -10,6 +14,7 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
+import { PreparedInsertStrategy } from "../loader/strategies/prepared-insert/prepared-insert-strategy.ts";
 import { CrossDatabase } from "./cross-database.ts";
 import { kyselySource } from "./kysely-source.ts";
 
@@ -100,6 +105,164 @@ describe("CrossDatabase cache", () => {
 
     await cross.close();
     await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+  });
+
+  it("reports rows actually materialized when conflicts are ignored", async ({
+    conn,
+  }) => {
+    const ds = createDatasource(async function* duplicateRows() {
+      yield { id: 1, name: "first" };
+      yield { id: 1, name: "duplicate" };
+      yield { id: 2, name: "second" };
+    });
+    const source = kyselySource(ds, {
+      query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+      schema: z.strictObject({
+        id: z.int32().meta({ primaryKey: true }),
+        name: z.string(),
+      }),
+      cache: { namespace: "pg", ttl: "60s" },
+    });
+    const cross = new CrossDatabase({
+      duckdb: conn,
+      strategy: new PreparedInsertStrategy({ onConflict: "ignore" }),
+    });
+
+    const result = await cross.query({
+      sources: { users: source },
+      query: ({ dsDuck, ref }) =>
+        dsDuck.query(
+          sql<{ id: number }>`SELECT id FROM ${ref.users} ORDER BY id`
+        ),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(result.meta.getSpansByType("materialization")[0]?.affectedRows).toBe(
+      2
+    );
+    expect(cross.cache.entries()[0]?.rows).toBe(2);
+    await cross.close();
+  });
+
+  it("rejects an already-aborted call even when its source is cached", async ({
+    conn,
+  }) => {
+    const ds = createDatasource();
+    const cross = new CrossDatabase({ duckdb: conn });
+    const source = usersSource(ds, { namespace: "pg", ttl: "60s" });
+    await run(cross, source);
+    const controller = new AbortController();
+    controller.abort(new Error("stop"));
+    let callbackCalled = false;
+
+    const result = await cross.query({
+      sources: { users: source },
+      signal: controller.signal,
+      query: async ({ dsDuck, ref }) => {
+        callbackCalled = true;
+        return await dsDuck.query(sql`SELECT id FROM ${ref.users}`);
+      },
+    });
+
+    expect(result.error?.code).toBe("ABORTED");
+    expect(callbackCalled).toBe(false);
+    await cross.close();
+  });
+
+  it("bypasses the cache in a transaction so rollback leaves no entry", async ({
+    conn,
+  }) => {
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossDatabase({ duckdb: dsDuck });
+    const ds = createDatasource();
+    const source = usersSource(ds, { namespace: "pg", ttl: "60s" });
+
+    const transaction = await dsDuck.transaction(async () => {
+      const result = await run(cross, source);
+      expect(result.error).toBeUndefined();
+      throw new Error("force rollback");
+    });
+
+    expect(transaction.error).toBeDefined();
+    expect(cross.cache.size()).toBe(0);
+    await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+    const afterRollback = await run(cross, source);
+    expect(afterRollback.error).toBeUndefined();
+    expect(ds.stream).toHaveBeenCalledTimes(2);
+    expect(cross.cache.size()).toBe(1);
+    await cross.close();
+  });
+
+  it("defers expired cache pruning until after a transaction", async ({
+    conn,
+  }) => {
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossDatabase({ duckdb: dsDuck });
+    const ds = createDatasource();
+    const source = usersSource(ds, { namespace: "pg", ttl: 1 });
+    await run(cross, source);
+    await setTimeout(10);
+
+    const transaction = await dsDuck.transaction(async () => {
+      const result = await run(cross, source);
+      expect(result.error).toBeUndefined();
+      throw new Error("force rollback");
+    });
+
+    expect(transaction.error).toBeDefined();
+    expect(cross.cache.size()).toBe(1);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
+    const afterRollback = await run(cross, source);
+    expect(afterRollback.error).toBeUndefined();
+    expect(ds.stream).toHaveBeenCalledTimes(3);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+    await cross.close();
+  });
+
+  it("waits for an active file-backed query before detaching storage", async ({
+    conn,
+  }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "cross-close-"));
+    const cross = new CrossDatabase({
+      duckdb: conn,
+      storage: { file: path.join(directory, "storage.duckdb") },
+    });
+    const ds = createDatasource();
+    const started = Promise.withResolvers<undefined>();
+    const paused = Promise.withResolvers<undefined>();
+    const queryPromise = cross.query({
+      sources: { users: usersSource(ds) },
+      query: async ({ dsDuck, ref }) => {
+        started.resolve(undefined);
+        await paused.promise;
+        return await dsDuck.query(
+          sql<{ id: number }>`SELECT id FROM ${ref.users} ORDER BY id`
+        );
+      },
+    });
+    try {
+      await started.promise;
+      let closeFinished = false;
+      const closing = (async () => {
+        await cross.close();
+        closeFinished = true;
+      })();
+      await Promise.resolve();
+      expect(closeFinished).toBe(false);
+      paused.resolve(undefined);
+      const result = await queryPromise;
+      expect(result.error).toBeUndefined();
+      expect(result.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+      await closing;
+      expect(closeFinished).toBe(true);
+    } finally {
+      paused.resolve(undefined);
+      await queryPromise.catch(() => undefined);
+      await cross.close().catch(() => undefined);
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("doesn't keep sources without cache", async ({ conn }) => {

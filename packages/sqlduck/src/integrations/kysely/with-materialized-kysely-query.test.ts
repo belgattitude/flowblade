@@ -9,6 +9,8 @@ import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
 import { NativeChunkAppenderStrategy } from "../../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { PreparedInsertStrategy } from "../../loader/strategies/prepared-insert/prepared-insert-strategy.ts";
+import type { AnySelectQueryBuilder } from "./kysely-query-with-zod-schema.ts";
 import { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import { withMaterializedKyselyQuery } from "./with-materialized-kysely-query.ts";
 
@@ -102,6 +104,40 @@ describe("withMaterializedKyselyQuery", () => {
 
     expect(result.error).toBeUndefined();
     expect(result.meta.getSpansByType("materialization")).toHaveLength(1);
+  });
+
+  it("reports rows actually materialized when conflicts are ignored", async ({
+    conn: duckConn,
+  }) => {
+    const query = {
+      async *stream() {
+        yield { id: 1 };
+        yield { id: 1 };
+        yield { id: 2 };
+      },
+    } as unknown as AnySelectQueryBuilder;
+    const table = new KyselyQueryWithZodSchema({
+      query,
+      schema: z.strictObject({ id: z.int32().meta({ primaryKey: true }) }),
+    });
+
+    const result = await withMaterializedKyselyQuery({
+      duckConn,
+      table,
+      strategy: new PreparedInsertStrategy({ onConflict: "ignore" }),
+      query: async ({ dsDuck, table }) =>
+        await dsDuck.query(
+          sql<{
+            id: number;
+          }>`SELECT id FROM ${sql.raw(table.getFullName())} ORDER BY id`
+        ),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(result.meta.getSpansByType("materialization")[0]?.affectedRows).toBe(
+      2
+    );
   });
 
   describe("materialized table cleanup", () => {

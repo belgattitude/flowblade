@@ -1,5 +1,6 @@
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { withConnectionLock } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/sql-tag";
 
 import { DuckTableLoader } from "../../loader/duck-table-loader.ts";
 import { ChunkAppenderStrategy } from "../../loader/strategies/chunk-appender/chunk-appender-strategy.ts";
@@ -66,6 +67,19 @@ export const createMaterializedTable = (params: {
     ...(database === undefined ? {} : { database }),
     ...(schema === undefined ? {} : { schema }),
   });
+};
+
+export const countMaterializedTableRows = async (
+  dsDuck: DuckdbDatasource,
+  table: Table
+): Promise<number> => {
+  const { data } = await dsDuck.queryOneOrThrow(
+    sql<{ count: number | bigint }>`
+      SELECT COUNT(*)::BIGINT AS count
+      FROM ${sql.raw(table.getFullName())}
+    `
+  );
+  return Number(data.count);
 };
 
 /**

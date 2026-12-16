@@ -10,6 +10,7 @@ import { getErrorMessage } from "../../utils/get-error-message.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import {
   createMaterializedTable,
+  countMaterializedTableRows,
   dropTableQuietly,
   getInvalidMaterializationTarget,
   loadKyselyQueryIntoTable,
@@ -113,6 +114,10 @@ export const withMaterializedKyselyQuery = async <
       );
     }
 
+    const affectedRows = await countMaterializedTableRows(
+      dsDuck,
+      materializedTable
+    );
     const queryResult = await query({
       dsDuck,
       table: materializedTable,
@@ -124,7 +129,7 @@ export const withMaterializedKyselyQuery = async <
           // Never undefined, the 'create' mode always runs a DDL
           ddl: materialized.createTableDDL ?? "",
           timeMs: materialized.timeMs,
-          affectedRows: materialized.totalRows,
+          affectedRows,
           tableName: materializedTable.getFullName(),
         })
       );

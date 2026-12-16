@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { serialize } from "node:v8";
 
 import * as z from "zod";
 
@@ -163,16 +164,12 @@ export const createCacheKey = (params: {
   const { namespace, sql, parameters, schema } = params;
   return createHash("sha256")
     .update(
-      JSON.stringify(
-        [
-          namespace,
-          sql,
-          parameters,
-          z.toJSONSchema(schema, { unrepresentable: "any" }),
-        ],
-        (_key, value: unknown) =>
-          typeof value === "bigint" ? `${value}n` : value
-      )
+      serialize([
+        namespace,
+        sql,
+        parameters,
+        z.toJSONSchema(schema, { unrepresentable: "any" }),
+      ])
     )
     .digest("hex")
     .slice(0, 32);
@@ -181,12 +178,12 @@ export const createCacheKey = (params: {
 export type CacheEntry<TResult> = {
   readonly key: string;
   readonly namespace: string;
-  readonly tags: readonly string[];
+  tags: readonly string[];
   readonly table: Table;
   readonly result: TResult;
   readonly sourceDatabase: string | undefined;
   readonly loadedAt: number;
-  readonly expiresAt: number;
+  expiresAt: number;
   /** Number of runs using the table. */
   refs: number;
   /** No longer served, the table is dropped once unused. */
@@ -194,15 +191,18 @@ export type CacheEntry<TResult> = {
 };
 
 type Pending<TResult> = {
+  readonly key: string;
   /** Runs waiting for the load, each one gets a ref on the entry. */
   waiters: number;
-  readonly options: NormalizedCacheOptions;
+  options: NormalizedCacheOptions;
+  readonly controller: AbortController;
   /**
    * Invalidated while loading: the runs waiting for it use the table, but it
    * isn't kept, what it read may be older than the invalidation.
    */
   invalidated: boolean;
   promise: Promise<CacheEntry<TResult>>;
+  entry?: CacheEntry<TResult>;
 };
 
 export type Acquired<TResult> = {
@@ -238,12 +238,14 @@ const waitFor = async <T>(
  * - concurrent runs needing the same key share a single load,
  * - a table in use (`refs > 0`) is never dropped: when replaced, invalidated
  *   or expired it is retired, and dropped when its last run is done,
- * - the load is not tied to the signal of the run that triggered it, since
- *   other runs may wait for it.
+ * - the shared load is aborted once its last waiting run gives up.
  */
 export class MaterializationCache<TResult> {
   readonly #entries = new Map<string, CacheEntry<TResult>>();
   readonly #pending = new Map<string, Pending<TResult>>();
+  readonly #loads = new Set<Pending<TResult>>();
+  readonly #drops = new Set<Promise<void>>();
+  readonly #dropFailures: Error[] = [];
   readonly #drop: (table: Table) => Promise<void>;
 
   constructor(drop: (table: Table) => Promise<void>) {
@@ -265,7 +267,7 @@ export class MaterializationCache<TResult> {
      * A table loaded longer ago is not reused, even if it isn't expired.
      */
     maxAgeMs?: number | undefined;
-    load: () => Promise<{
+    load: (signal: AbortSignal) => Promise<{
       table: Table;
       result: TResult;
       sourceDatabase?: string | undefined;
@@ -273,49 +275,69 @@ export class MaterializationCache<TResult> {
     signal?: AbortSignal | undefined;
   }): Promise<Acquired<TResult>> => {
     const { key, options, maxAgeMs, load, signal } = params;
+    signal?.throwIfAborted();
     const current = this.#entries.get(key);
     const now = Date.now();
+    const effectiveMaxAge = Math.min(maxAgeMs ?? Infinity, options.ttlMs);
     if (
       current !== undefined &&
       current.expiresAt > now &&
-      (maxAgeMs === undefined || now - current.loadedAt <= maxAgeMs)
+      now - current.loadedAt <= effectiveMaxAge
     ) {
+      current.tags = [...new Set([...current.tags, ...options.tags])];
+      current.expiresAt = Math.min(
+        current.expiresAt,
+        current.loadedAt + options.ttlMs
+      );
       current.refs++;
       return { entry: current, hit: true };
     }
     let pending = this.#pending.get(key);
     if (pending === undefined) {
       const created: Pending<TResult> = {
+        key,
         waiters: 0,
-        options,
+        options: { ...options, tags: [...options.tags] },
+        controller: new AbortController(),
         invalidated: false,
         promise: Promise.resolve() as unknown as Promise<CacheEntry<TResult>>,
       };
-      created.promise = this.#load(key, options, load, created);
+      created.promise = this.#load(key, load, created);
       this.#pending.set(key, created);
+      this.#loads.add(created);
       pending = created;
+    } else {
+      pending.options = {
+        ...pending.options,
+        ttlMs: Math.min(pending.options.ttlMs, options.ttlMs),
+        tags: [...new Set([...pending.options.tags, ...options.tags])],
+      };
     }
     pending.waiters++;
     try {
       return { entry: await waitFor(pending.promise, signal), hit: false };
     } catch (error) {
-      // gave up (abort): give back the ref counted for this run, once loaded
-      pending.promise
-        .then((entry) => {
-          this.release(entry);
-          return entry;
-        })
-        .catch(() => {
-          // the load failed, no ref was taken
-        });
+      if (pending.entry === undefined) {
+        pending.waiters--;
+        if (pending.waiters === 0 && !pending.controller.signal.aborted) {
+          pending.invalidated = true;
+          if (this.#pending.get(key) === pending) {
+            this.#pending.delete(key);
+          }
+          pending.controller.abort(
+            error instanceof Error ? error : new Error(String(error))
+          );
+        }
+      } else {
+        this.release(pending.entry);
+      }
       throw error;
     }
   };
 
   readonly #load = async (
     key: string,
-    options: NormalizedCacheOptions,
-    load: () => Promise<{
+    load: (signal: AbortSignal) => Promise<{
       table: Table;
       result: TResult;
       sourceDatabase?: string | undefined;
@@ -323,31 +345,42 @@ export class MaterializationCache<TResult> {
     pending: Pending<TResult>
   ): Promise<CacheEntry<TResult>> => {
     try {
-      const { table, result, sourceDatabase } = await load();
+      const { table, result, sourceDatabase } = await load(
+        pending.controller.signal
+      );
+      const retired = pending.invalidated || pending.controller.signal.aborted;
+      const previous = this.#entries.get(key);
       const entry: CacheEntry<TResult> = {
         key,
-        namespace: options.namespace,
-        tags: options.tags,
+        namespace: pending.options.namespace,
+        tags: [
+          ...new Set([...(previous?.tags ?? []), ...pending.options.tags]),
+        ],
         table,
         result,
         sourceDatabase,
         loadedAt: Date.now(),
-        expiresAt: Date.now() + options.ttlMs,
+        expiresAt: Date.now() + pending.options.ttlMs,
         refs: pending.waiters,
         // an invalidated load is dropped once the waiting runs are done
-        retired: pending.invalidated,
+        retired,
       };
-      if (!pending.invalidated) {
-        const previous = this.#entries.get(key);
+      pending.entry = entry;
+      if (!retired) {
         this.#entries.set(key, entry);
         if (previous !== undefined) {
           this.#retire(previous);
         }
+      } else if (entry.refs === 0) {
+        await this.#dropTracked(entry.table);
       }
       return entry;
     } finally {
       // synchronous with the entry registration: no run can join in between
-      this.#pending.delete(key);
+      if (this.#pending.get(key) === pending) {
+        this.#pending.delete(key);
+      }
+      this.#loads.delete(pending);
     }
   };
 
@@ -357,7 +390,7 @@ export class MaterializationCache<TResult> {
   release = (entry: CacheEntry<TResult>): void => {
     entry.refs--;
     if (entry.retired && entry.refs === 0) {
-      void this.#drop(entry.table);
+      void this.#dropTracked(entry.table).catch(() => undefined);
     }
   };
 
@@ -379,9 +412,12 @@ export class MaterializationCache<TResult> {
       (namespace === undefined || options.namespace === namespace) &&
       (tags === undefined || options.tags.some((tag) => tags.includes(tag)));
     let count = this.#retireWhere(matches);
-    for (const pending of this.#pending.values()) {
+    for (const pending of this.#loads) {
       if (!pending.invalidated && matches(pending.options)) {
         pending.invalidated = true;
+        if (this.#pending.get(pending.key) === pending) {
+          this.#pending.delete(pending.key);
+        }
         count++;
       }
     }
@@ -402,18 +438,29 @@ export class MaterializationCache<TResult> {
    * The loads in progress are not kept.
    */
   clear = async (): Promise<void> => {
-    for (const pending of this.#pending.values()) {
+    const pendingLoads = [...this.#loads];
+    for (const pending of pendingLoads) {
       pending.invalidated = true;
+      if (this.#pending.get(pending.key) === pending) {
+        this.#pending.delete(pending.key);
+      }
     }
     const drops: Promise<void>[] = [];
     for (const entry of this.#entries.values()) {
       entry.retired = true;
       if (entry.refs === 0) {
-        drops.push(this.#drop(entry.table));
+        drops.push(this.#dropTracked(entry.table));
       }
     }
     this.#entries.clear();
-    await Promise.all(drops);
+    await Promise.allSettled(drops);
+    await Promise.allSettled(pendingLoads.map((pending) => pending.promise));
+    await Promise.allSettled(this.#drops);
+    const failure = this.#dropFailures.shift();
+    if (failure !== undefined) {
+      this.#dropFailures.length = 0;
+      throw failure;
+    }
   };
 
   readonly #retireWhere = (
@@ -433,7 +480,36 @@ export class MaterializationCache<TResult> {
   readonly #retire = (entry: CacheEntry<TResult>): void => {
     entry.retired = true;
     if (entry.refs === 0) {
-      void this.#drop(entry.table);
+      void this.#dropTracked(entry.table).catch(() => undefined);
     }
+  };
+
+  readonly #dropTracked = (table: Table): Promise<void> => {
+    let operation: Promise<void>;
+    try {
+      operation = this.#drop(table);
+    } catch (error) {
+      operation = Promise.reject(
+        error instanceof Error ? error : new Error(String(error))
+      );
+    }
+    const tracking: { promise?: Promise<void> } = {};
+    const tracked = (async () => {
+      try {
+        await operation;
+      } catch (error) {
+        const dropError =
+          error instanceof Error ? error : new Error(String(error));
+        this.#dropFailures.push(dropError);
+        throw dropError;
+      } finally {
+        if (tracking.promise !== undefined) {
+          this.#drops.delete(tracking.promise);
+        }
+      }
+    })();
+    tracking.promise = tracked;
+    this.#drops.add(tracked);
+    return tracked;
   };
 }

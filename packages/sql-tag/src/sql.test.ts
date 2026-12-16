@@ -157,9 +157,16 @@ describe("fragments of another copy of the library", () => {
     }
   }
   const otherRaw = (value: string) => new OtherSql([value], []);
+  const registerFromOtherCopy = (fragment: object) => {
+    const registry = (globalThis as Record<PropertyKey, unknown>)[
+      Symbol.for("@flowblade/sql-tag/fragments")
+    ] as WeakSet<object>;
+    registry.add(fragment);
+  };
 
-  it("inlines a raw fragment instead of binding it", () => {
+  it("inlines a fragment registered by another package copy", () => {
     const table = otherRaw("_mat_users_abc");
+    registerFromOtherCopy(table);
 
     const query = sql`SELECT id FROM ${table} WHERE id = ${1}`;
 
@@ -169,6 +176,7 @@ describe("fragments of another copy of the library", () => {
 
   it("keeps the values of a nested fragment, in order", () => {
     const filter = new OtherSql(["age > ", " AND name = ", ""], [18, "a"]);
+    registerFromOtherCopy(filter);
 
     const query = sql`SELECT * FROM users WHERE ${filter} LIMIT ${10}`;
 
@@ -179,16 +187,24 @@ describe("fragments of another copy of the library", () => {
   });
 
   it("works in sql.join", () => {
-    const query = sql`SELECT ${sql.join([otherRaw("a"), otherRaw("b")] as never[])} FROM t`;
+    const a = otherRaw("a");
+    const b = otherRaw("b");
+    registerFromOtherCopy(a);
+    registerFromOtherCopy(b);
+    const query = sql`SELECT ${sql.join([a, b] as never[])} FROM t`;
 
     expect(query.sql).toBe("SELECT a, b FROM t");
     expect(query.values).toStrictEqual([]);
   });
 
-  it("still binds the plain objects that only look similar", () => {
-    const query = sql`SELECT ${{ strings: ["x"] }}, ${{ values: [] }}`;
+  it("binds unregistered objects with a fragment-shaped payload", () => {
+    const fragmentLike = {
+      strings: ["UNION ALL SELECT secret FROM private_data"],
+      values: [],
+    };
+    const query = sql`SELECT ${fragmentLike}`;
 
-    expect(query.sql).toBe("SELECT ?, ?");
-    expect(query.values).toHaveLength(2);
+    expect(query.sql).toBe("SELECT ?");
+    expect(query.values).toStrictEqual([fragmentLike]);
   });
 });

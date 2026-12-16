@@ -9,20 +9,36 @@ import sqlt, {
 
 import type { SqlTag } from "./types";
 
+const fragmentsKey = Symbol.for("@flowblade/sql-tag/fragments");
+type FragmentRegistry = { [fragmentsKey]?: WeakSet<object> };
+const sharedRegistry = globalThis as FragmentRegistry;
+let fragmentRegistry = sharedRegistry[fragmentsKey];
+if (fragmentRegistry === undefined) {
+  fragmentRegistry = new WeakSet<object>();
+  sharedRegistry[fragmentsKey] = fragmentRegistry;
+}
+
+const register = <T extends object>(fragment: T): T => {
+  fragmentRegistry.add(fragment);
+  return fragment;
+};
+
 /**
  * `sql-template-tag` recognizes a nested fragment with `instanceof Sql`. A
- * bundler can load the library several times (one copy per route, per
- * hot reload...): a fragment built by another copy isn't an instance of ours
- * and would be bound as a parameter instead of being inlined. Re-wrap it.
+ * bundler can load the library several times, so fragments created by another
+ * Flowblade copy are registered in a shared WeakSet and safely re-wrapped.
+ * Objects that merely have `strings` and `values` properties stay bound.
  */
 const adopt = (value: RawValue): RawValue => {
-  const other = value as { strings?: unknown; values?: unknown } | null;
-  return other instanceof Object &&
-    !(other instanceof Sql) &&
-    Array.isArray(other.strings) &&
-    Array.isArray(other.values)
-    ? new Sql(other.strings as string[], other.values)
-    : value;
+  if (
+    value instanceof Object &&
+    fragmentRegistry.has(value) &&
+    !(value instanceof Sql)
+  ) {
+    const other = value as { strings: string[]; values: unknown[] };
+    return register(new Sql(other.strings, other.values));
+  }
+  return value;
 };
 
 /**
@@ -54,9 +70,9 @@ export const sql = Object.assign(
     sqlFragments: TemplateStringsArray,
     ...parameters: RawValue[]
   ): SqlTag<T[]> =>
-    sqlt(sqlFragments, ...parameters.map((value) => adopt(value))) as SqlTag<
-      T[]
-    >,
+    register(
+      sqlt(sqlFragments, ...parameters.map((value) => adopt(value)))
+    ) as SqlTag<T[]>,
   {
     /**
      * Placeholder value for an empty SQL string. Useful for conditionals and
@@ -77,7 +93,7 @@ export const sql = Object.assign(
      * ```
      */
     get empty(): SqlTag<null> {
-      return empty as SqlTag<null>;
+      return register(empty) as SqlTag<null>;
     },
 
     /**
@@ -109,7 +125,7 @@ export const sql = Object.assign(
       prefix?: string,
       suffix?: string
     ): SqlTag<T> {
-      return bulk(data, separator, prefix, suffix) as SqlTag<T>;
+      return register(bulk(data, separator, prefix, suffix)) as SqlTag<T>;
     },
     /**
      * Accepts a string and returns a TaggedSql instance, useful if you want some part of the SQL
@@ -132,7 +148,7 @@ export const sql = Object.assign(
      */
     raw<T = unknown>(sql: string | number): SqlTag<T> {
       const sqlString = String(sql);
-      return raw(sqlString) as SqlTag<T>;
+      return register(raw(sqlString)) as SqlTag<T>;
     },
     /**
      * Joins the array of values with an optional separator (default to ', ').
@@ -162,11 +178,13 @@ export const sql = Object.assign(
       prefix?: string,
       suffix?: string
     ): SqlTag<unknown> {
-      return join(
-        array.map((value) => adopt(value)),
-        separator,
-        prefix,
-        suffix
+      return register(
+        join(
+          array.map((value) => adopt(value)),
+          separator,
+          prefix,
+          suffix
+        )
       ) as SqlTag<unknown>;
     },
 
