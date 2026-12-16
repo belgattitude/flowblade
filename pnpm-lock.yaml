@@ -193,7 +193,7 @@ overrides:
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   esbuild: ^0.28.2
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
-  glob@>=9.0.0 <=14.0.1: 14.0.6
+  glob@>=9.0.0 <=14.0.1: 14.0.9
   minimatch@<11.0.8: 11.0.8
   mysql2@<=3.23.0: 3.24.6
   path-to-regexp@>=4.0.0 <6.3.0: 9.0.0
@@ -10307,10 +10307,6 @@ packages:
     resolution: {integrity: sha512-8h5hu4L1Ynh+jAYrqniMpmt0ifWG7udtE+OfTzlNYrVM9FdfO1oiJo7azXN9iA3GCdl//C+DAQUMfRwx92++6g==}
     engines: {node: '>=10.13.0'}
 
-  glob@14.0.6:
-    resolution: {integrity: sha512-3/P6jJLkVJQD7CrJQrq/hC5UX8xhlNochVF1eVOB6dKkcFuApMsBAFodOgF6oNqLePHLkZPO3uSJc6NXdu2d6w==}
-    engines: {node: 18 || 20 || >=22}
-
   glob@14.0.9:
     resolution: {integrity: sha512-uPPfPfoEd6Am03LDfzs5U9CP71+qpXjPWNBeiGp3X/pqmW/NkpP+nvvSEU8m7hDz4iw59xGpjpkcBNdya/KtUw==}
     engines: {node: 18 || 20 || >=22}
@@ -16228,7 +16224,7 @@ snapshots:
       content-disposition: 3.1.0
       fastify-plugin: 6.0.1
       fastq: 1.20.3
-      glob: 14.0.6
+      glob: 14.0.9
 
   '@fastify/swagger-ui@6.1.5':
     dependencies:
@@ -19961,7 +19957,7 @@ snapshots:
 
   archiver-utils@5.0.2:
     dependencies:
-      glob: 14.0.6
+      glob: 14.0.9
       graceful-fs: 4.2.12
       is-stream: 2.0.1
       lazystream: 1.0.1
@@ -22279,12 +22275,6 @@ snapshots:
   glob-parent@6.0.2:
     dependencies:
       is-glob: 4.0.3
-
-  glob@14.0.6:
-    dependencies:
-      minimatch: 11.0.8
-      minipass: 7.1.3
-      path-scurry: 3.0.3
 
   glob@14.0.9:
     dependencies:
