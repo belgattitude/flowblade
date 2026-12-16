@@ -25,7 +25,9 @@ export const ProductsGrid: FC<{ rows: ProductRow[] }> = ({ rows }) => (
     className="h-[600px]"
     columnDefs={colDefs}
     rowData={rows}
-    getRowId={(params) => String(params.data.id)}
+    getRowId={(params) =>
+      `${params.data.id}:${params.data.categoryId ?? "none"}`
+    }
     autoSizeStrategy={undefined}
   />
 );

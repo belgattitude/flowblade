@@ -11,17 +11,13 @@ Applications often keep related data in separate databases. For example, a repor
 
 `CrossQuery` (`@flowblade/sqlduck/cross-query`) lets each source database run its own query, then streams those results into DuckDB tables and runs one DuckDB SQL query across them. This gives you a single place to express the cross-database join or aggregation without building a separate query engine.
 
-
 ## Quick start
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { KyselyDatasource } from "@flowblade/source-kysely";
-import {
-  CrossQuery,
-  kyselySource,
-} from "@flowblade/sqlduck/cross-query";
+import { CrossQuery, kyselySource } from "@flowblade/sqlduck/cross-query";
 import * as z from "zod";
 
 // 1. The source databases, each one wrapped by a flowblade datasource
@@ -92,14 +88,22 @@ if (result.error) {
 export const salesByUser = (since: Date) =>
   cross.queryBuilder
     .with({ users: usersSource(dsPg), orders: ordersSince(dsMssql, since) })
-    .sql(({ ref }) => sql<Row>`SELECT ... FROM ${ref.users} u JOIN ${ref.orders} o ...`);
+    .sql(
+      ({ ref }) =>
+        sql<Row>`SELECT ... FROM ${ref.users} u JOIN ${ref.orders} o ...`
+    );
 
 // caller
-await cross.query(salesByUser(since), { signal });       // QResult, never throws
-await cross.queryOrThrow(salesByUser(since));            // { data, meta }, throws
-await cross.queryOne(salesByUser(since));                // one row or null
-for await (const row of cross.stream(salesByUser(since))) {}
-await exporter.toResponse({ source: salesByUser(since), format: { type: "parquet" }, filename: "sales.parquet" });
+await cross.query(salesByUser(since), { signal }); // QResult, never throws
+await cross.queryOrThrow(salesByUser(since)); // { data, meta }, throws
+await cross.queryOne(salesByUser(since)); // one row or null
+for await (const row of cross.stream(salesByUser(since))) {
+}
+await exporter.toResponse({
+  source: salesByUser(since),
+  format: { type: "parquet" },
+  filename: "sales.parquet",
+});
 ```
 
 - The `sql` function receives `{ ref, tables }` for the materialized tables: `ref` embeds them in the `sql` tag, `tables` gives `Table` objects (`getFullName()`, `databaseName`...). The keys come from the keys of `sources`: a typo is a compile error. The aliases must be valid DuckDB identifiers (letters, digits and underscores).
@@ -289,11 +293,13 @@ const cross = new CrossQuery({
 
 - **Sources with different keys have their own `ttl` and `tags`**: a reference table can be kept for a day while another one is kept for a minute, in the same call. Sources sharing a key combine their tags and use the shortest TTL.
 - **The key** is a hash of the `namespace`, the compiled SQL, its parameters and the schema of the table. A different query, parameter or schema is a different entry.
+- Cached parameters must be primitives, `Date`, `Buffer`, arrays or plain objects made of those values. Custom class instances and cyclic objects are rejected because their database representations can't be safely inferred for a cache key; run such a source without caching.
 - **`namespace` is required** and must distinguish every context that can change visible rows: database, tenant, credentials/role, row-level security, and session settings. A datasource doesn't tell which database or authorization context it uses, so the same query run with different visibility must use different namespaces, otherwise one caller can receive another context's cached rows. It can be computed: ``namespace: `pg:${tenantId}:${role}` ``.
 - **Concurrent calls share one load.** Ten requests needing the same expired source trigger a single query. Aborting one call stops it from waiting; the shared load is aborted when its last waiting call gives up.
 - **A table in use is never dropped.** When it expires, is replaced or invalidated while a call is using it, it is dropped once that call is done, and the next call loads a fresh one. Expired tables are also dropped lazily at the start of every call.
 - **A failed load is not cached** and leaves no table behind.
 - **Calls inside a DuckDB transaction bypass the cache.** This avoids sharing a load that is waiting for the transaction's connection lock and prevents rolled-back tables from remaining cached.
+- `cross.cache.clear()` is not allowed inside a DuckDB transaction: a rollback could restore dropped tables after the cache registry has forgotten them.
 - **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
 - **It applies to every way of running a statement** (`query()`, `stream()`, the exports...), and sources with and without `cache` can be mixed in a call.
 - Cached tables are named `_cache_<alias>_<random>` (`_mat_â€¦` for the others) and live in the storage of the `CrossQuery`: with `storage: { file }` they are in the attached file, and `close()` drops them.
@@ -312,8 +318,16 @@ If none is set, the run fails (`QUERY_FAILED`, "No cache ttl for the namespace â
 // default: the sources only need a namespace
 const cross = new CrossQuery({ duckdb: dsDuck, cache: { ttl: "5m" } });
 
-const users = kyselySource(dsPg, { query, schema, cache: { namespace: "pg-main" } }); // 5m
-const countries = kyselySource(dsPg, { query, schema, cache: { namespace: "pg-main", ttl: "1d" } }); // 1d
+const users = kyselySource(dsPg, {
+  query,
+  schema,
+  cache: { namespace: "pg-main" },
+}); // 5m
+const countries = kyselySource(dsPg, {
+  query,
+  schema,
+  cache: { namespace: "pg-main", ttl: "1d" },
+}); // 1d
 
 // for one statement: ie. a report that needs fresher data
 const fresh = cross.queryBuilder

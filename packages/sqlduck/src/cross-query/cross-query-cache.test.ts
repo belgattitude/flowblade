@@ -14,6 +14,7 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
+import { QueryExporter } from "../export/query-exporter.ts";
 import { PreparedInsertStrategy } from "../loader/strategies/prepared-insert/prepared-insert-strategy.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
@@ -220,6 +221,138 @@ describe("CrossQuery cache", () => {
     expect(ds.stream).toHaveBeenCalledTimes(3);
     await expect(countTables(conn, "_cache_")).resolves.toBe(1);
     await cross.close();
+  });
+
+  it("rejects cache clearing inside a transaction before mutating entries", async ({
+    conn,
+  }) => {
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossQuery({ duckdb: dsDuck });
+    const source = usersSource(createDatasource(), {
+      namespace: "pg",
+      ttl: "60s",
+    });
+    await run(cross, source);
+
+    const transaction = await dsDuck.transaction(async () => {
+      await expect(cross.cache.clear()).rejects.toThrow(
+        /outside.*transaction/i
+      );
+      throw new Error("force rollback");
+    });
+
+    expect(transaction.error).toBeDefined();
+    expect(cross.cache.size()).toBe(1);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+    await cross.close();
+  });
+
+  it("does not leave a materialization untracked when close races its final count", async ({
+    conn,
+  }) => {
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const countStarted = Promise.withResolvers<undefined>();
+    const continueCount = Promise.withResolvers<undefined>();
+    const continueCallback = Promise.withResolvers<undefined>();
+    const countRows = dsDuck.queryOneOrThrow.bind(dsDuck);
+    vi.spyOn(dsDuck, "queryOneOrThrow").mockImplementation(
+      async (query, options) => {
+        countStarted.resolve(undefined);
+        await continueCount.promise;
+        return await countRows(query, options);
+      }
+    );
+    const cross = new CrossQuery({ duckdb: dsDuck });
+    const callback = vi.fn<() => Promise<void>>(async () => {
+      await continueCallback.promise;
+    });
+    const queryPromise = cross.withTables(
+      { sources: { users: usersSource(createDatasource()) } },
+      callback
+    );
+    queryPromise.catch(() => undefined);
+
+    await countStarted.promise;
+    const closing = cross.close();
+    continueCount.resolve(undefined);
+    const closedWithoutCallback = await Promise.race([
+      closing.then(() => true),
+      setTimeout(100).then(() => false),
+    ]);
+
+    continueCallback.resolve(undefined);
+    await queryPromise.catch(() => undefined);
+    await closing;
+
+    expect(closedWithoutCallback).toBe(true);
+    expect(callback).not.toHaveBeenCalled();
+    await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+  });
+
+  it("aborts an export on close and releases its tables after COPY stops", async ({
+    conn,
+  }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "cross-export-"));
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const copyStarted = Promise.withResolvers<AbortSignal | undefined>();
+    const letCopyFinish = Promise.withResolvers<undefined>();
+    const queryOrThrow = dsDuck.queryOrThrow.bind(dsDuck);
+    vi.spyOn(dsDuck, "queryOrThrow").mockImplementation(
+      async (query, options) => {
+        const signal = options?.signal;
+        copyStarted.resolve(signal);
+        const abort = Promise.withResolvers<never>();
+        const onAbort = () => {
+          abort.reject(
+            signal?.reason instanceof Error
+              ? signal.reason
+              : new Error(String(signal?.reason))
+          );
+        };
+        if (signal === undefined) {
+          await letCopyFinish.promise;
+        } else {
+          signal.addEventListener("abort", onAbort, { once: true });
+          try {
+            await Promise.race([letCopyFinish.promise, abort.promise]);
+          } finally {
+            signal.removeEventListener("abort", onAbort);
+          }
+        }
+        return await queryOrThrow(query, options);
+      }
+    );
+    const cross = new CrossQuery({ duckdb: dsDuck });
+    const statement = cross.queryBuilder
+      .with({ users: usersSource(createDatasource()) })
+      .sql(({ ref }) => sql`SELECT id FROM ${ref.users}`);
+    const exporting = new QueryExporter({ datasource: dsDuck }).toFile({
+      source: statement,
+      format: { type: "csv" },
+      file: path.join(directory, "users.csv"),
+    });
+    exporting.catch(() => undefined);
+
+    try {
+      const signal = await copyStarted.promise;
+      const closing = cross.close();
+      const closed = await Promise.race([
+        closing.then(() => true),
+        setTimeout(100).then(() => false),
+      ]);
+      letCopyFinish.resolve(undefined);
+      await exporting.catch(() => undefined);
+      await closing;
+
+      expect(signal?.aborted).toBe(true);
+      expect(closed).toBe(true);
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+    } finally {
+      letCopyFinish.resolve(undefined);
+      await exporting.catch(() => undefined);
+      await cross.close().catch(() => undefined);
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 
   it("waits for an active file-backed query before detaching storage when graceful", async ({

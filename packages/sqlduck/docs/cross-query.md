@@ -307,11 +307,13 @@ const cross = new CrossQuery({
 
 - **Sources with different keys have their own `ttl` and `tags`**: a reference table can be kept for a day while another one is kept for a minute, in the same call. Sources sharing a key combine their tags and use the shortest TTL.
 - **The key** is a hash of the `namespace`, the compiled SQL, its parameters and the schema of the table. A different query, parameter or schema is a different entry.
+- Cached parameters must be primitives, `Date`, `Buffer`, arrays or plain objects made of those values. Custom class instances and cyclic objects are rejected because their database representations can't be safely inferred for a cache key; run such a source without caching.
 - **`namespace` is required** and must distinguish every context that can change visible rows: database, tenant, credentials/role, row-level security, and session settings. A datasource doesn't tell which database or authorization context it uses, so the same query run with different visibility must use different namespaces, otherwise one caller can receive another context's cached rows. It can be computed: ``namespace: `pg:${tenantId}:${role}` ``.
 - **Concurrent calls share one load.** Ten requests needing the same expired source trigger a single query. Aborting one call stops it from waiting; the shared load is aborted when its last waiting call gives up.
 - **A table in use is never dropped.** When it expires, is replaced or invalidated while a call is using it, it is dropped once that call is done, and the next call loads a fresh one. Expired tables are also dropped lazily at the start of every call.
 - **A failed load is not cached** and leaves no table behind.
 - **Calls inside a DuckDB transaction bypass the cache.** This avoids sharing a load that is waiting for the transaction's connection lock and prevents rolled-back tables from remaining cached.
+- `cross.cache.clear()` is not allowed inside a DuckDB transaction: a rollback could restore dropped tables after the cache registry has forgotten them.
 - **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
 - **It applies to every way of running a statement** (`query()`, `stream()`, the exports...), and sources with and without `cache` can be mixed in a call.
 - Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossQuery`: with `storage: { file }` they are in the attached file, and `close()` drops them.

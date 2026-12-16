@@ -455,12 +455,21 @@ export class QueryExporter {
     output: string,
     params: ExportQueryParams
   ): Promise<{ rowCount: number; queryTimeMs: number }> => {
-    const { format, mapQuery, selectColumns, signal } = params;
+    const { format, mapQuery, selectColumns } = params;
+    const { signal } = params;
     if (format.type === "excel") {
       await this.#ensureExtension("excel", signal);
     }
     const source = await this.#openSource(params);
+    let exportSignal = signal;
+    if (source.signal !== undefined) {
+      exportSignal =
+        signal === undefined
+          ? source.signal
+          : AbortSignal.any([signal, source.signal]);
+    }
     try {
+      exportSignal?.throwIfAborted();
       const queryTimeStart = performance.now();
       const { data } = await this.#datasource.queryOrThrow<
         { Count?: unknown }[]
@@ -471,10 +480,10 @@ export class QueryExporter {
           output,
           selectColumns
         ),
-        { name: "sqlduck.export", signal }
+        { name: "sqlduck.export", signal: exportSignal }
       );
       const queryTimeMs = elapsedMs(queryTimeStart);
-      signal?.throwIfAborted();
+      exportSignal?.throwIfAborted();
       return { rowCount: Number(data[0]?.Count ?? 0), queryTimeMs };
     } finally {
       await source.release();
@@ -488,7 +497,11 @@ export class QueryExporter {
    */
   readonly #openSource = async (
     params: ExportQueryParams
-  ): Promise<{ sql: SqlTag<unknown[]>; release: () => Promise<void> }> => {
+  ): Promise<{
+    sql: SqlTag<unknown[]>;
+    signal?: AbortSignal | undefined;
+    release: () => Promise<void>;
+  }> => {
     if (params.source === undefined) {
       return { sql: params.sql, release: () => Promise.resolve() };
     }

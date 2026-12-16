@@ -222,6 +222,7 @@ export const createCacheKey = (params: {
   schema: z.ZodType;
 }): string => {
   const { namespace, sql, parameters, schema } = params;
+  assertCacheKeyParameters(parameters);
   return createHash("sha256")
     .update(
       serialize([
@@ -233,6 +234,98 @@ export const createCacheKey = (params: {
     )
     .digest("hex")
     .slice(0, 32);
+};
+
+const assertCacheKeyParameters = (
+  value: unknown,
+  ancestors = new Set<object>()
+): void => {
+  if (
+    value === null ||
+    value === undefined ||
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "bigint" ||
+    typeof value === "boolean"
+  ) {
+    return;
+  }
+  if (
+    typeof value === "object" &&
+    value !== null &&
+    typeof (value as { toPostgres?: unknown }).toPostgres === "function"
+  ) {
+    throw new TypeError(
+      "Unsupported query parameter with toPostgres in cache key"
+    );
+  }
+  if (value instanceof Date) {
+    if (
+      Object.getPrototypeOf(value) !== Date.prototype ||
+      Reflect.ownKeys(value).length > 0
+    ) {
+      throw new TypeError(
+        "Unsupported custom Date query parameter in cache key"
+      );
+    }
+    return;
+  }
+  if (Buffer.isBuffer(value)) {
+    return;
+  }
+  if (Array.isArray(value)) {
+    if (Object.getPrototypeOf(value) !== Array.prototype) {
+      throw new TypeError(
+        "Unsupported custom array query parameter in cache key"
+      );
+    }
+    if (ancestors.has(value)) {
+      throw new TypeError("Unsupported cyclic query parameter in cache key");
+    }
+    ancestors.add(value);
+    for (let index = 0; index < value.length; index++) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+      if (descriptor !== undefined && !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError(
+          "Unsupported accessor query parameter in cache key"
+        );
+      }
+      assertCacheKeyParameters(descriptor?.value, ancestors);
+    }
+    ancestors.delete(value);
+    return;
+  }
+  if (typeof value === "object") {
+    const prototype: unknown = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError(
+        "Unsupported custom object query parameter in cache key"
+      );
+    }
+    if (typeof (value as { toJSON?: unknown }).toJSON === "function") {
+      throw new TypeError(
+        "Unsupported query parameter with toJSON in cache key"
+      );
+    }
+    if (ancestors.has(value)) {
+      throw new TypeError("Unsupported cyclic query parameter in cache key");
+    }
+    ancestors.add(value);
+    for (const key of Object.keys(value)) {
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (descriptor === undefined || !Object.hasOwn(descriptor, "value")) {
+        throw new TypeError(
+          "Unsupported accessor query parameter in cache key"
+        );
+      }
+      assertCacheKeyParameters(descriptor.value, ancestors);
+    }
+    ancestors.delete(value);
+    return;
+  }
+  throw new TypeError(
+    `Unsupported query parameter in cache key: ${typeof value}`
+  );
 };
 
 export type CacheEntry<TResult> = {
@@ -359,7 +452,10 @@ export class MaterializationCache<TResult> {
       const created: Pending<TResult> = {
         key,
         waiters: 0,
-        options: { ...options, tags: [...options.tags] },
+        options: {
+          ...options,
+          tags: [...new Set([...(current?.tags ?? []), ...options.tags])],
+        },
         controller: new AbortController(),
         invalidated: false,
         promise: Promise.resolve() as unknown as Promise<CacheEntry<TResult>>,

@@ -1,5 +1,24 @@
 name: flowblade-example-nextjs
 services:
+  postgres:
+    container_name: "flowblade-nextjs-postgres"
+    image: postgres:19.0-alpine3.25
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-flowblade}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-flowblade}
+      POSTGRES_USER: ${POSTGRES_USER:-flowblade}
+    healthcheck:
+      test:
+        ["CMD-SHELL", 'pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"']
+      interval: 2s
+      timeout: 5s
+      retries: 5
+    networks:
+      - flowblade-net
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - postgres_db_data:/var/lib/postgresql
   app-bun:
     container_name: "flowblade-nextjs-app-bun"
     build:
@@ -9,6 +28,11 @@ services:
       tags:
         - flowblade-nextjs-app-bun:latest
     restart: no
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_FLOWBLADE_POSTGRES_DSN: ${DB_FLOWBLADE_POSTGRES_DSN:-postgres://${POSTGRES_USER:-flowblade}:${POSTGRES_PASSWORD:-flowblade}@postgres:5432/${POSTGRES_DB:-flowblade}}
     networks:
       - flowblade-net
     ports:
@@ -18,3 +42,6 @@ networks:
   flowblade-net:
     driver: bridge
     enable_ipv6: false
+
+volumes:
+  postgres_db_data:

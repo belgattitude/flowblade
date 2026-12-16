@@ -11,6 +11,34 @@ const buildOutput = buildEnv.NEXT_BUILD_OUTPUT ?? undefined;
 
 const monorepoRoot = path.resolve(import.meta.dirname, "..", "..", "..");
 
+// Since nextjs 16 turbopack in standalone mode (vercel included) the tracing of
+// the libduckdb.so is broken although duckdb.node is correctly traced
+// (included). This bug might be more general and impact optional dependencies.
+//
+// The native packages are not at the same place with every linker (the
+// patterns are relative to the app directory):
+// - hoisted (docker, vercel): node_modules/@duckdb/node-bindings-*
+// - isolated (local): node_modules/.pnpm/@duckdb+node-bindings-*/node_modules/@duckdb/node-bindings-*
+const duckdbBindings = [
+  "../../../node_modules/@duckdb/node-bindings-*",
+  "../../../node_modules/.pnpm/@duckdb+node-bindings-*/node_modules/@duckdb/node-bindings-*",
+];
+const duckdbNativeFiles = duckdbBindings.flatMap((directory) =>
+  ["so", "node", "dylib", "dll"].map((ext) => `${directory}/*.${ext}`)
+);
+// Every route that loads @duckdb/node-api on the server (a route needs its own
+// entry: the includes are matched by route)
+const duckdbRoutes = [
+  "/api/\\[\\[\\.\\.\\.route\\]\\]",
+  "/admin/system/info",
+  "/admin/system/info/duckdb",
+  "/admin/system/info/cross-query",
+  "/admin/playground/cross-query",
+];
+const duckdbTracingIncludes = Object.fromEntries(
+  duckdbRoutes.map((route) => [route, duckdbNativeFiles])
+);
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactCompiler: true,
@@ -26,18 +54,7 @@ const nextConfig = {
     "tarn",
   ],
   outputFileTracingRoot: monorepoRoot,
-  outputFileTracingIncludes: {
-    // Since nextjs 16 turbopack in standalone mode (vercel included)
-    // the tracing of the libduckdb.so is broken although duckdb.node is
-    // correctly traced (included).
-    // This bug might be more general and impact optional dependencies
-    "/api/\\[\\[\\.\\.\\.route\\]\\]": [
-      "../../../node_modules/@duckdb/node-bindings-*/*.so",
-      "../../../node_modules/@duckdb/node-bindings-*/*.node",
-      "../../../node_modules/@duckdb/node-bindings-*/*.dylib",
-      "../../../node_modules/@duckdb/node-bindings-*/*.dll",
-    ],
-  },
+  outputFileTracingIncludes: duckdbTracingIncludes,
   experimental: {
     // Prefer loading of ES Modules over CommonJS
     // @link {https://nextjs.org/blog/next-11-1#es-modules-support|Blog 11.1.0}

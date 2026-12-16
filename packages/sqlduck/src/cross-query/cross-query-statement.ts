@@ -32,7 +32,11 @@ export type CrossQueryStatementEngine = {
   readonly open: (
     internals: CrossQueryStatementInternals,
     signal: AbortSignal | undefined
-  ) => Promise<{ sql: SqlTag<unknown[]>; release: () => Promise<void> }>;
+  ) => Promise<{
+    sql: SqlTag<unknown[]>;
+    signal?: AbortSignal | undefined;
+    release: () => Promise<void>;
+  }>;
 };
 
 /**

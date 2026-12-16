@@ -23,6 +23,8 @@ export type ExportableQueryHandle = {
    */
   open: (params: { signal?: AbortSignal | undefined }) => Promise<{
     sql: SqlTag<unknown[]>;
+    /** A query lifecycle signal, such as a `CrossQuery` shutdown signal. */
+    signal?: AbortSignal | undefined;
     release: () => Promise<void>;
   }>;
 };

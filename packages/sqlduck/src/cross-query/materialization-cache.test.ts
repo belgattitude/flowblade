@@ -92,6 +92,28 @@ describe("createCacheKey", () => {
       createCacheKey({ ...base, parameters: ["1n"] })
     );
   });
+
+  it("rejects parameter objects whose database representation is not serializable", () => {
+    class One {
+      // oxlint-disable-next-line class-methods-use-this -- PostgreSQL calls this prototype method
+      toPostgres() {
+        return "1";
+      }
+    }
+    class Two {
+      // oxlint-disable-next-line class-methods-use-this -- PostgreSQL calls this prototype method
+      toPostgres() {
+        return "2";
+      }
+    }
+
+    expect(() => createCacheKey({ ...base, parameters: [new One()] })).toThrow(
+      /unsupported.*parameter/i
+    );
+    expect(() => createCacheKey({ ...base, parameters: [new Two()] })).toThrow(
+      /unsupported.*parameter/i
+    );
+  });
 });
 
 describe("MaterializationCache", () => {
@@ -455,6 +477,39 @@ describe("MaterializationCache", () => {
       const { entry } = await loading;
       cache.release(entry);
       expect(cache.size).toBe(1);
+    });
+
+    it("invalidates a refresh when the previous entry matches its tags", async () => {
+      vi.useFakeTimers();
+      try {
+        const { cache, dropped } = setup();
+        const first = await cache.acquire({
+          key: "k",
+          options: options(10 * 60_000, ["users"]),
+          load: async () => {
+            return { table: new Table("old"), result: 1 };
+          },
+        });
+        cache.release(first.entry);
+        vi.setSystemTime(Date.now() + 2 * 60_000);
+
+        const refresh = slowLoad("refresh");
+        const loading = cache.acquire({
+          key: "k",
+          options: options(60_000, ["reports"]),
+          maxAgeMs: 60_000,
+          load: refresh.load,
+        });
+
+        expect(cache.invalidate({ tags: ["users"] })).toBe(2);
+        refresh.finish();
+        const { entry } = await loading;
+        expect(cache.entries()).toStrictEqual([]);
+        cache.release(entry);
+        expect(dropped.toSorted()).toStrictEqual(["old", "refresh"]);
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     it("doesn't keep a load finishing after clear()", async () => {

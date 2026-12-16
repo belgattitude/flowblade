@@ -26,6 +26,11 @@ const spanSchema = v.variant("type", [
     sql: v.string(),
     timeMs: v.number(),
   }),
+  v.object({
+    type: v.literal("cross-query:cleanup"),
+    affectedRows: v.number(),
+    timeMs: v.number(),
+  }),
 ]);
 
 const categoryPathsResponseSchema = v.object({
@@ -82,6 +87,7 @@ const productsResponseSchema = v.object({
         brand: v.nullable(v.string()),
         category: v.nullable(v.string()),
         categoryPath: v.nullable(v.string()),
+        categoryId: v.nullable(v.number()),
         code: v.nullable(v.string()),
         id: v.number(),
         name: v.string(),

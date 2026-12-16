@@ -29,6 +29,7 @@ export interface ProductRow {
   category: string | null;
   /** Full path of the category, ex: "Drinks > Coffee & tea" */
   categoryPath: string | null;
+  categoryId: number | null;
 }
 
 /**
@@ -175,7 +176,8 @@ export class DemoCrossQueryRepo {
               p.name,
               b.name AS brand,
               t.name AS category,
-              t.path AS "categoryPath"
+              t.path AS "categoryPath",
+              pc.category_id::INTEGER AS "categoryId"
             FROM ${ref.products} p
             LEFT JOIN ${ref.brands} b ON b.id = p.brand_id
             LEFT JOIN ${ref.productCategories} pc ON pc.product_id = p.id

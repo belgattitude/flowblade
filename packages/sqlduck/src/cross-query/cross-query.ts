@@ -115,6 +115,8 @@ class MaterializeError extends Error {
 
 type Materialized<TSources extends CrossQuerySources> = {
   context: CrossQueryContext<TSources>;
+  /** Includes both the caller's signal and the `CrossQuery` shutdown signal. */
+  signal: AbortSignal;
   /** The steps done to materialize: attach and one span per source. */
   spans: QMetaSpan[];
   /** Drop or give back the tables, returns the span of the step. */
@@ -206,12 +208,16 @@ export class CrossQuery implements DatasourceInterface {
       const materialized = await this.#materializeOrThrow(
         internals.sources,
         signal,
-        internals.cache
+        internals.cache,
+        false
       );
       try {
         const { ref, tables } = materialized.context;
+        const query = await internals.sql({ ref, tables });
+        materialized.signal.throwIfAborted();
         return {
-          sql: await internals.sql({ ref, tables }),
+          sql: query,
+          signal: materialized.signal,
           release: async () => {
             await materialized.release();
           },
@@ -539,8 +545,15 @@ export class CrossQuery implements DatasourceInterface {
      * @returns The number of pruned entries.
      */
     prune: (): number => this.#cache.prune(),
-    /** Drop all the cached tables. */
-    clear: async (): Promise<void> => await this.#cache.clear(),
+    /** Drop all the cached tables; unavailable inside a connection transaction. */
+    clear: async (): Promise<void> => {
+      if (isInConnectionTransaction(this.#dsDuck.getConnection())) {
+        throw new Error(
+          "CrossQuery cache cannot be cleared inside a transaction"
+        );
+      }
+      await this.#cache.clear();
+    },
     /** Number of cached tables that can be served. */
     size: (): number => this.#cache.size,
     /**
@@ -768,10 +781,16 @@ export class CrossQuery implements DatasourceInterface {
   readonly #materializeOrThrow = async <TSources extends CrossQuerySources>(
     sources: TSources,
     signal: AbortSignal | undefined,
-    callCache: CrossQueryCallCacheOptions | undefined
+    callCache: CrossQueryCallCacheOptions | undefined,
+    releaseOnClose = true
   ): Promise<Materialized<TSources>> => {
     try {
-      return await this.#materialize(sources, signal, callCache);
+      return await this.#materialize(
+        sources,
+        signal,
+        callCache,
+        releaseOnClose
+      );
     } catch (error) {
       if (signal?.aborted === true) {
         throw new QErrors.Aborted(getErrorMessage(error), {
@@ -823,7 +842,8 @@ export class CrossQuery implements DatasourceInterface {
   readonly #materialize = async <TSources extends CrossQuerySources>(
     sources: TSources,
     signal: AbortSignal | undefined,
-    callCache?: CrossQueryCallCacheOptions
+    callCache?: CrossQueryCallCacheOptions,
+    releaseOnClose = true
   ): Promise<Materialized<TSources>> => {
     const finish = this.#beginRun();
     try {
@@ -836,6 +856,12 @@ export class CrossQuery implements DatasourceInterface {
         runSignal,
         callCache
       );
+      try {
+        runSignal.throwIfAborted();
+      } catch (error) {
+        await materialized.release();
+        throw error;
+      }
       let releasePromise: Promise<QMetaSpan> | undefined;
       const release = async (): Promise<QMetaSpan> => {
         releasePromise ??= (async () => {
@@ -848,8 +874,10 @@ export class CrossQuery implements DatasourceInterface {
         })();
         return await releasePromise;
       };
-      this.#heldReleases.add(release);
-      return { ...materialized, release };
+      if (releaseOnClose) {
+        this.#heldReleases.add(release);
+      }
+      return { ...materialized, signal: runSignal, release };
     } catch (error) {
       finish();
       throw error;
@@ -858,7 +886,7 @@ export class CrossQuery implements DatasourceInterface {
 
   readonly #materializeRun = async <TSources extends CrossQuerySources>(
     sources: TSources,
-    signal: AbortSignal | undefined,
+    signal: AbortSignal,
     callCache?: CrossQueryCallCacheOptions
   ): Promise<Materialized<TSources>> => {
     const callTtlMs =
@@ -999,9 +1027,14 @@ export class CrossQuery implements DatasourceInterface {
         // the name is generated (validated identifiers)
         items.map((i) => [i.alias, sqlTag.raw(i.table.getFullName())])
       ),
-      ...(signal === undefined ? {} : { signal }),
+      signal,
     } as CrossQueryContext<TSources>;
-    return { context, spans: [...spans, ...toSpans(results)], release };
+    return {
+      context,
+      signal,
+      spans: [...spans, ...toSpans(results)],
+      release,
+    };
   };
 
   /**
