@@ -16,6 +16,7 @@ import oxfmtConfig from "../oxfmt.config.ts";
 const totalStart = performance.now();
 
 const generateStart = performance.now();
+// oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the app is a Hono, returned by basePath()
 const content = await generateSpecs(honoApiConfig.app);
 const generateTime = CliFormat.ms(generateStart);
 

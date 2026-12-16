@@ -5,6 +5,10 @@ export default createVitestConfig(
   {
     resolve: {
       tsconfigPaths: true,
+      alias: {
+        // server-only throws outside the "react-server" condition, use its no-op entry in tests
+        "server-only": `${import.meta.dirname}/node_modules/server-only/empty.js`,
+      },
     },
     test: {
       include: ["./src/**/*.test.{js,jsx,ts,tsx}"],

@@ -3,6 +3,8 @@ import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import type { LoadStrategy } from "../loader/types.ts";
+import type { ExportableQuery } from "./exportable-query.ts";
 
 /**
  * CSV export options.
@@ -154,11 +156,53 @@ export type ExportKyselySource = {
     database?: string;
     /** Must already exist */
     schema?: string;
+    /**
+     * How the rows of the Kysely query are written into the temporary table.
+     * Any `LoadStrategy` can be given. The query is streamed with the
+     * strategy's `chunkSize`.
+     * @default ChunkAppenderStrategy
+     *
+     * @example
+     * ```typescript
+     * materialization: { strategy: new NativeChunkAppenderStrategy() }
+     * ```
+     */
+    strategy?: LoadStrategy;
   };
 };
 
+/**
+ * Export a cross query, ie: a statement built with `cross.queryBuilder` that
+ * joins several databases in DuckDB. Its sources are materialized before the
+ * export and the temporary tables dropped afterwards, whatever the outcome.
+ * The `signal` of the export also stops the materialization.
+ *
+ * @example
+ * ```typescript
+ * const statement = cross.queryBuilder
+ *   .with({ users, orders })
+ *   .sql(({ ref }) => sql`SELECT u.name, o.total FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id`);
+ *
+ * await exporter.toFile({
+ *   source: statement,
+ *   format: { type: "parquet" },
+ *   file: "/data/exports/totals.parquet",
+ * });
+ * ```
+ */
+export type ExportCrossQuerySource = {
+  /** A statement built with `cross.queryBuilder`. */
+  source: ExportableQuery;
+  sql?: never;
+  materialization?: never;
+};
+
 /** Parameters shared by every persistence strategy of a `QueryExporter`. */
-export type ExportQueryParams = (ExportSqlSource | ExportKyselySource) & {
+export type ExportQueryParams = (
+  | ExportSqlSource
+  | ExportKyselySource
+  | ExportCrossQuerySource
+) & {
   format: ExportFormat;
   /**
    * Rewrite the query in SQL before it is exported, typically by wrapping it

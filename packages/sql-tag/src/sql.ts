@@ -1,6 +1,45 @@
-import sqlt, { bulk, empty, join, raw, type RawValue } from "sql-template-tag";
+import sqlt, {
+  bulk,
+  empty,
+  join,
+  raw,
+  Sql,
+  type RawValue,
+} from "sql-template-tag";
 
 import type { SqlTag } from "./types";
+
+const fragmentsKey = Symbol.for("@flowblade/sql-tag/fragments");
+type FragmentRegistry = { [fragmentsKey]?: WeakSet<object> };
+const sharedRegistry = globalThis as FragmentRegistry;
+let fragmentRegistry = sharedRegistry[fragmentsKey];
+if (fragmentRegistry === undefined) {
+  fragmentRegistry = new WeakSet<object>();
+  sharedRegistry[fragmentsKey] = fragmentRegistry;
+}
+
+const register = <T extends object>(fragment: T): T => {
+  fragmentRegistry.add(fragment);
+  return fragment;
+};
+
+/**
+ * `sql-template-tag` recognizes a nested fragment with `instanceof Sql`. A
+ * bundler can load the library several times, so fragments created by another
+ * Flowblade copy are registered in a shared WeakSet and safely re-wrapped.
+ * Objects that merely have `strings` and `values` properties stay bound.
+ */
+const adopt = (value: RawValue): RawValue => {
+  if (
+    value instanceof Object &&
+    fragmentRegistry.has(value) &&
+    !(value instanceof Sql)
+  ) {
+    const other = value as { strings: string[]; values: unknown[] };
+    return register(new Sql(other.strings, other.values));
+  }
+  return value;
+};
 
 /**
  * Tagged Sql template literal function.
@@ -24,13 +63,19 @@ import type { SqlTag } from "./types";
  * query.statement; // 'SELECT id FROM products WHERE id IN (:1, :2, :3)'
  * query.values;    // [1, 2, 3]
  * ```
+ *
+ * @throws {TypeError} If the template strings and interpolated values do not
+ *   form a valid SQL fragment.
  */
 
 export const sql = Object.assign(
   <T = unknown>(
     sqlFragments: TemplateStringsArray,
     ...parameters: RawValue[]
-  ): SqlTag<T[]> => sqlt(sqlFragments, ...parameters) as SqlTag<T[]>,
+  ): SqlTag<T[]> =>
+    register(
+      sqlt(sqlFragments, ...parameters.map((value) => adopt(value)))
+    ) as SqlTag<T[]>,
   {
     /**
      * Placeholder value for an empty SQL string. Useful for conditionals and
@@ -51,7 +96,7 @@ export const sql = Object.assign(
      * ```
      */
     get empty(): SqlTag<null> {
-      return empty as SqlTag<null>;
+      return register(empty) as SqlTag<null>;
     },
 
     /**
@@ -76,6 +121,9 @@ export const sql = Object.assign(
      * insert.sql;    //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)"
      * insert.values; //=> ["Laptop", 999.99, 50, "active", "Keyboard", 79.99, 100, "active"]
      * ```
+     *
+     * @throws {TypeError} If `data` is empty, contains an empty row, or its
+     *   rows have different lengths.
      */
     bulk<T = unknown>(
       data: readonly (readonly RawValue[])[],
@@ -83,7 +131,7 @@ export const sql = Object.assign(
       prefix?: string,
       suffix?: string
     ): SqlTag<T> {
-      return bulk(data, separator, prefix, suffix) as SqlTag<T>;
+      return register(bulk(data, separator, prefix, suffix)) as SqlTag<T>;
     },
     /**
      * Accepts a string and returns a TaggedSql instance, useful if you want some part of the SQL
@@ -106,7 +154,7 @@ export const sql = Object.assign(
      */
     raw<T = unknown>(sql: string | number): SqlTag<T> {
       const sqlString = String(sql);
-      return raw(sqlString) as SqlTag<T>;
+      return register(raw(sqlString)) as SqlTag<T>;
     },
     /**
      * Joins the array of values with an optional separator (default to ', ').
@@ -129,6 +177,8 @@ export const sql = Object.assign(
      *       ], 'AND')}
      *     `;
      * ```
+     *
+     * @throws {TypeError} If `array` is empty.
      */
     join(
       array: readonly RawValue[],
@@ -136,7 +186,14 @@ export const sql = Object.assign(
       prefix?: string,
       suffix?: string
     ): SqlTag<unknown> {
-      return join(array, separator, prefix, suffix) as SqlTag<unknown>;
+      return register(
+        join(
+          array.map((value) => adopt(value)),
+          separator,
+          prefix,
+          suffix
+        )
+      ) as SqlTag<unknown>;
     },
 
     /**
@@ -158,6 +215,8 @@ export const sql = Object.assign(
      *    )}
      *  `;
      * ```
+     *
+     * @throws {unknown} If the selected callback throws.
      */
     if(
       condition: boolean,

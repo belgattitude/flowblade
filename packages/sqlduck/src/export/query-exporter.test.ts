@@ -13,6 +13,8 @@ import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
 import { QueryExporter } from "./query-exporter.ts";
 
 const it = createDuckTest({ threads: 1 }).extend<{ directory: string }>({
@@ -283,6 +285,27 @@ describe("QueryExporter", () => {
       return Number(reader.getRowObjectsJS()[0]?.count);
     };
 
+    it("exports a kysely query with the given load strategy", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const strategy = new NativeChunkAppenderStrategy({ chunkSize: 512 });
+      const open = vi.spyOn(strategy, "open");
+      const exported = await exporter.toFile({
+        source: createSource(users),
+        materialization: { strategy },
+        format: { type: "csv", header: true },
+        file: path.join(directory, "users.csv"),
+      });
+
+      expect(exported.rowCount).toBe(2);
+      expect(open).toHaveBeenCalledOnce();
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
     it("exports a kysely query to a file and drops its temporary table", async ({
       conn,
       directory,
@@ -423,6 +446,101 @@ describe("QueryExporter", () => {
           file: path.join(directory, "users.csv"),
         })
       ).rejects.toThrow("Invalid schema name 'x; DROP TABLE users'");
+    });
+  });
+
+  describe("exportable query source", () => {
+    const createExportable = (
+      open: (params: { signal?: AbortSignal | undefined }) => Promise<{
+        sql: ReturnType<typeof sql>;
+        release: () => Promise<void>;
+      }>
+    ) => {
+      return { [EXPORTABLE_QUERY]: { open } };
+    };
+
+    it("exports what the source opens, then releases it", async ({
+      conn,
+      directory,
+    }) => {
+      const release = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      const open = vi.fn<
+        (params: { signal?: AbortSignal | undefined }) => Promise<{
+          sql: ReturnType<typeof sql>;
+          release: () => Promise<void>;
+        }>
+      >(() =>
+        Promise.resolve({ sql: sql`SELECT ${7}::INTEGER AS id`, release })
+      );
+      const file = path.join(directory, "source.csv");
+      const { signal } = new AbortController();
+
+      await new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      }).toFile({
+        source: createExportable(open),
+        format: { type: "csv", header: true },
+        file,
+        signal,
+      });
+
+      expect(open).toHaveBeenCalledExactlyOnceWith({ signal });
+      expect(release).toHaveBeenCalledOnce();
+      await expect(readFile(file, "utf8")).resolves.toBe("id\n7\n");
+    });
+
+    it("releases the source when the export fails", async ({
+      conn,
+      directory,
+    }) => {
+      const release = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      const file = path.join(directory, "source.csv");
+
+      await expect(
+        new QueryExporter({
+          datasource: new DuckdbDatasource({ connection: conn }),
+        }).toFile({
+          source: createExportable(() =>
+            Promise.resolve({ sql: sql`SELECT * FROM missing_table`, release })
+          ),
+          format: { type: "csv" },
+          file,
+        })
+      ).rejects.toThrow(/missing_table/);
+
+      expect(release).toHaveBeenCalledOnce();
+    });
+
+    it("rethrows what open throws and writes no file", async ({
+      conn,
+      directory,
+    }) => {
+      const file = path.join(directory, "source.csv");
+
+      await expect(
+        new QueryExporter({
+          datasource: new DuckdbDatasource({ connection: conn }),
+        }).toFile({
+          source: createExportable(() =>
+            Promise.reject(new Error("can't open"))
+          ),
+          format: { type: "csv" },
+          file,
+        })
+      ).rejects.toThrow("can't open");
+
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("recognizes exportable queries", () => {
+      expect(
+        isExportableQuery(
+          createExportable(() => Promise.reject(new Error("x")))
+        )
+      ).toBe(true);
+      expect(isExportableQuery({ open: () => undefined })).toBe(false);
+      expect(isExportableQuery(null)).toBe(false);
+      expect(isExportableQuery({ [EXPORTABLE_QUERY]: {} })).toBe(false);
     });
   });
 

@@ -1,0 +1,161 @@
+import type { DuckDBConnection } from "@duckdb/node-api";
+import type {
+  DatasourceDefaultOptions,
+  DatasourceInterface,
+} from "@flowblade/core";
+import type { DuckdbDatasource } from "@flowblade/source-duckdb";
+import type { sql } from "@flowblade/sql-tag";
+import type { Logger } from "@logtape/logtape";
+
+import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import type { LoadStrategy } from "../loader/types.ts";
+import type { Table } from "../objects/table.ts";
+import type {
+  CrossQueryCacheDefaults,
+  CrossQueryCacheOptions,
+  CrossQueryCallCacheOptions,
+  CrossQueryDuration,
+} from "./materialization-cache.ts";
+
+/**
+ * Where the materialized tables are created.
+ *
+ * - `"memory"`: in the current database of the DuckDB connection (the default),
+ * - `{ file }`: in a DuckDB file, attached by the `CrossQuery` on first use
+ *   and detached by `close()`,
+ * - `{ database, schema? }`: in a database that is already attached.
+ */
+export type CrossQueryStorage =
+  | "memory"
+  | { file: string }
+  | { database: string; schema?: string };
+
+export type CrossQueryParams = {
+  /** The DuckDB where the sources are materialized and queried. */
+  duckdb: DuckdbDatasource | DuckDBConnection;
+  /** @default "memory" */
+  storage?: CrossQueryStorage;
+  /**
+   * How the rows are written into the materialized tables.
+   * @default new ChunkAppenderStrategy()
+   */
+  strategy?: LoadStrategy;
+  /**
+   * Number of sources loaded at the same time.
+   * @default 1
+   */
+  concurrency?: number;
+  /**
+   * Defaults of the sources with a `cache` option.
+   * @example
+   * ```typescript
+   * // the sources only need `cache: { namespace }`
+   * new CrossQuery({ duckdb, cache: { ttl: "5m" } });
+   * ```
+   */
+  cache?: CrossQueryCacheDefaults;
+  /**
+   * Default options of the datasource methods, like the other datasources
+   * (`queryOrThrow` and `queryOneOrThrow` error factories).
+   */
+  defaultOptions?: DatasourceDefaultOptions;
+  logger?: Logger;
+};
+
+/**
+ * Options of `CrossQuery.close()`.
+ */
+export type CrossQueryCloseOptions = {
+  /**
+   * By default `close()` closes immediately: the calls in progress are
+   * aborted and their tables dropped.
+   *
+   * With `graceful`, the calls in progress are given time to finish first, and
+   * are aborted once the `timeout` is over.
+   * - `true`: wait up to 2 seconds
+   * - `{ timeout }`: wait up to `timeout` (a number of milliseconds or a
+   *   duration like `"500ms"`, `"5s"`)
+   * @default false
+   */
+  graceful?: boolean | { timeout?: CrossQueryDuration };
+};
+
+/**
+ * A query and the datasource that runs it, see `kyselySource()`.
+ */
+export type CrossQuerySource<TRow = unknown> = {
+  /** Type of the rows of the source, not set at runtime. */
+  readonly "~row"?: TRow;
+  readonly datasource: DatasourceInterface;
+  readonly source: KyselyQueryWithZodSchema;
+  /**
+   * The database the query reads, ie: `kysely/pg`, `kysely/mssql`. Reported in
+   * the meta and in `cross.cache.entries()`.
+   */
+  readonly sourceDatabase?: string;
+  /**
+   * Reuse the materialized table between runs, instead of dropping it once
+   * the run is done. The tables are kept in the process, until they expire or
+   * are invalidated, see `CrossQuery.cache`.
+   */
+  readonly cache?: CrossQueryCacheOptions;
+};
+
+/** Sources to materialize, by alias. */
+export type CrossQuerySources = Record<string, CrossQuerySource>;
+
+/** SQL fragment referencing a materialized table, ready for the `sql` tag. */
+export type MaterializedRef = ReturnType<typeof sql.raw>;
+
+export type CrossQueryContext<TSources extends CrossQuerySources> = {
+  dsDuck: DuckdbDatasource;
+  /** The materialized tables, by source alias. */
+  tables: { readonly [K in keyof TSources]: Table };
+  /** The materialized tables as SQL fragments, by source alias. */
+  ref: { readonly [K in keyof TSources]: MaterializedRef };
+  signal?: AbortSignal;
+};
+
+/**
+ * The tables of a cross query for Kysely, by source alias, with the row type
+ * of each source.
+ */
+export type CrossQueryTables<TSources extends CrossQuerySources> = {
+  [K in keyof TSources]: TSources[K] extends CrossQuerySource<infer TRow>
+    ? TRow
+    : never;
+};
+
+/**
+ * What the `sql` of a statement receives: the materialized tables.
+ */
+export type CrossQueryRefs<TSources extends CrossQuerySources> = Pick<
+  CrossQueryContext<TSources>,
+  "ref" | "tables"
+>;
+
+/**
+ * Parameters of `cross.withTables()`.
+ */
+export type CrossQueryWithTablesParams<TSources extends CrossQuerySources> = {
+  sources: TSources;
+  /** Stops the sources streams, the loads and is given to the callback. */
+  signal?: AbortSignal;
+  /** Cache options of this call, see `CrossQueryCallCacheOptions`. */
+  cache?: CrossQueryCallCacheOptions;
+};
+
+/**
+ * Result of `statement.compile()`.
+ */
+export type CompiledCrossQuery = {
+  sources: {
+    alias: string;
+    /** SQL of the source query, in the dialect of its database. */
+    sql: string;
+    parameters: unknown[];
+    sourceDatabase?: string;
+    /** Set for the sources with a `cache` option. */
+    cache?: { namespace: string; key: string };
+  }[];
+};

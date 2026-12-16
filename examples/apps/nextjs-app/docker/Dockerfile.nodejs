@@ -1,4 +1,4 @@
-ARG NODE_VERSION=26.13
+ARG NODE_VERSION=26.15
 ARG DEBIAN_VERSION=trixie-slim
 
 #############################################################

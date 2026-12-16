@@ -17,11 +17,20 @@ The build context is the **monorepo root**. Run from this directory:
 cd ./examples/apps/nextjs-app/docker
 
 docker compose -f docker-compose-nodejs.yml build   # or docker-compose-bun.yml
-docker compose -f docker-compose-nodejs.yml up
+docker compose -f docker-compose-nodejs.yml up -d --wait
 docker compose -f docker-compose-nodejs.yml down
 
 # Build both images in parallel (builds only, use compose to run)
 docker buildx bake -f docker-compose-nodejs.yml -f docker-compose-bun.yml
+```
+
+Each Compose file starts PostgreSQL on the app's private network and waits for it to become healthy before starting the app. The demo credentials default to `flowblade`; set `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` and `DB_FLOWBLADE_POSTGRES_DSN` to matching values before using this beyond local development. PostgreSQL is also published on `127.0.0.1:5433` for migrations:
+
+```bash
+DB_FLOWBLADE_POSTGRES_DSN=postgres://flowblade:flowblade@localhost:5433/flowblade \
+  pnpm --filter @examples/db-pg migrate-latest
+DB_FLOWBLADE_POSTGRES_DSN=postgres://flowblade:flowblade@localhost:5433/flowblade \
+  pnpm --filter @examples/db-pg seed
 ```
 
 ### Ignore files

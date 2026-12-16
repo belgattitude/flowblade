@@ -92,9 +92,43 @@ export type LoadCheckpointOptions = {
   everyRows?: number;
   /**
    * Checkpoint the database once all rows are loaded.
-   * @default true when the table database is stored in a file, false for
-   * in-memory databases (the database is `table.databaseName` or the
-   * current database)
+   *
+   * - **File database**: the checkpoint writes the data, compressed, to the
+   *   file.
+   * - **In-memory database**: a loaded table is kept uncompressed, a
+   *   checkpoint compresses it in memory. It is opt-in: it costs time and
+   *   only pays off for tables that live long (ie: cached ones).
+   *
+   * Measured with DuckDB 2.0.1 on in-memory tables of rows made of an
+   * integer, a random float, a short string and a random UUID:
+   *
+   * | Rows | Load | Checkpoint | Memory before / after |
+   * | --- | --- | --- | --- |
+   * | 100k | 75 ms | 30 ms | 8 / 4 MB |
+   * | 1M | 528 ms | 42 ms | 82 / 39 MB |
+   * | 5M | 2615 ms | 144 ms | 410 / 194 MB |
+   *
+   * So about 30 ms plus 25 ms per million rows (5 to 8% of the load for
+   * large tables), and a 2x smaller table. The gain depends on the data:
+   * repetitive values (ie: 100 distinct integers, 1000 distinct strings)
+   * shrank 10x (96 to 9 MB for 3M rows), random values compress little.
+   * DuckDB may make other writers on the database wait during a checkpoint.
+   *
+   * Defaults to the `defaultCheckpoint` of the loader, then to `true` when
+   * the table database is stored in a file and `false` for in-memory
+   * databases (the database is `table.databaseName` or the current database).
+   *
+   * @default true for a file database, false for an in-memory one
+   * @example
+   * ```typescript
+   * await loader.load({
+   *   table,
+   *   schema,
+   *   rows,
+   *   // keep the in-memory table compressed
+   *   checkpoint: { onComplete: true },
+   * });
+   * ```
    */
   onComplete?: boolean;
 };

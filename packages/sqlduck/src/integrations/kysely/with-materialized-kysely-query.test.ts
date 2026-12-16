@@ -8,6 +8,9 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
+import { NativeChunkAppenderStrategy } from "../../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { PreparedInsertStrategy } from "../../loader/strategies/prepared-insert/prepared-insert-strategy.ts";
+import type { AnySelectQueryBuilder } from "./kysely-query-with-zod-schema.ts";
 import { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import { withMaterializedKyselyQuery } from "./with-materialized-kysely-query.ts";
 
@@ -79,6 +82,62 @@ describe("withMaterializedKyselyQuery", () => {
     expect(meta.getLatestSpan()?.type).toBe("sql");
 
     expect(data).toStrictEqual([]);
+  });
+
+  it("should materialize with the native chunk appender", async ({
+    conn: duckConn,
+  }) => {
+    const table = new KyselyQueryWithZodSchema({
+      query: db.selectFrom("user").select(["id", "name"]),
+      schema: z.strictObject({ id: z.int32(), name: z.string() }),
+    });
+
+    const result = await withMaterializedKyselyQuery({
+      duckConn,
+      table,
+      strategy: new NativeChunkAppenderStrategy(),
+      query: async ({ dsDuck, table }) =>
+        await dsDuck.query(
+          sql<{ id: number }>`SELECT id FROM ${sql.raw(table.getFullName())}`
+        ),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.meta.getSpansByType("materialization")).toHaveLength(1);
+  });
+
+  it("reports rows actually materialized when conflicts are ignored", async ({
+    conn: duckConn,
+  }) => {
+    const query = {
+      async *stream() {
+        yield { id: 1 };
+        yield { id: 1 };
+        yield { id: 2 };
+      },
+    } as unknown as AnySelectQueryBuilder;
+    const table = new KyselyQueryWithZodSchema({
+      query,
+      schema: z.strictObject({ id: z.int32().meta({ primaryKey: true }) }),
+    });
+
+    const result = await withMaterializedKyselyQuery({
+      duckConn,
+      table,
+      strategy: new PreparedInsertStrategy({ onConflict: "ignore" }),
+      query: async ({ dsDuck, table }) =>
+        await dsDuck.query(
+          sql<{
+            id: number;
+          }>`SELECT id FROM ${sql.raw(table.getFullName())} ORDER BY id`
+        ),
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(result.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(result.meta.getSpansByType("materialization")[0]?.affectedRows).toBe(
+      2
+    );
   });
 
   describe("materialized table cleanup", () => {
@@ -244,7 +303,7 @@ describe("withMaterializedKyselyQuery", () => {
         },
       });
       expect(result.isError()).toBe(false);
-      expect(streamOptions).toStrictEqual({ chunkSize: 1024, signal });
+      expect(streamOptions).toStrictEqual({ chunkSize: 2048, signal });
       expect(querySignal).toBe(signal);
     });
   });

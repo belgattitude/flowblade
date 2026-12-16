@@ -2,6 +2,55 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 0.51.0
+
+### Kysely materialization uses the default `ChunkAppenderStrategy`
+
+`withMaterializedKyselyQuery` and the Kysely sources of `QueryExporter` used a `ChunkAppenderStrategy` of 1024 rows per chunk (flushed every 102,400 rows). They now use `new ChunkAppenderStrategy()`: 2048 rows per chunk, flushed every 204,800 rows, and accept a `strategy` option (`withMaterializedKyselyQuery({ strategy })`, `materialization: { strategy }` for the exporter).
+
+**Migrate**: nothing to do, unless you rely on the chunk size of the Kysely stream. To keep the previous behavior:
+
+```typescript
+new ChunkAppenderStrategy({ chunkSize: 1024, flushEveryRows: 102_400 });
+```
+
+### `withMaterializedKyselyQuery` is deprecated
+
+Use `CrossQuery` from `@flowblade/sqlduck/cross-query`. The function keeps working; see the [CrossQuery guide](./docs/cross-query.md) for its API.
+
+```typescript
+// Before
+const result = await withMaterializedKyselyQuery({
+  duckConn: conn,
+  database: "scratch",
+  schema: "staging",
+  table: new KyselyQueryWithZodSchema({
+    query: db.selectFrom("user").select(["id", "name"]),
+    schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  }),
+  query: ({ dsDuck, table }) =>
+    dsDuck.query(sql`SELECT * FROM ${sql.raw(table.getFullName())}`),
+});
+
+// After
+const dsSource = new KyselyDatasource<DB>({ connection: db });
+const cross = new CrossQuery({
+  duckdb: conn,
+  storage: { database: "scratch", schema: "staging" },
+});
+const statement = cross.queryBuilder
+  .with({
+    users: kyselySource(dsSource, {
+      query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+      schema: z.strictObject({ id: z.int32(), name: z.string() }),
+    }),
+  })
+  .sql(({ ref }) => sql`SELECT * FROM ${ref.users}`);
+const result = await cross.query(statement);
+```
+
+The source now goes through a flowblade datasource, so wrap the existing Kysely instance with `new KyselyDatasource({ connection: db })`. Aborts are reported as `ABORTED` rather than `QUERY_FAILED`, and the default load strategy is `new ChunkAppenderStrategy()` (2048 rows per chunk), as for `QueryExporter`.
+
 ## 0.50.0
 
 ### `SqlDuck` and `toTable` are removed

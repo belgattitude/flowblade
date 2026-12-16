@@ -66,7 +66,7 @@ describe("filesystem.utils", () => {
       vi.mocked(fs.existsSync).mockReturnValue(false);
       vi.mocked(fs.statSync).mockReturnValue({
         isDirectory: () => true,
-      } as fs.Stats);
+      } as unknown as fs.Stats);
 
       createAndEnsureWritableDirectory("test-dir", "/new/path");
 
@@ -91,7 +91,7 @@ describe("filesystem.utils", () => {
       vi.mocked(fs.existsSync).mockReturnValue(true);
       vi.mocked(fs.statSync).mockReturnValue({
         isDirectory: () => false,
-      } as fs.Stats);
+      } as unknown as fs.Stats);
 
       expect(() =>
         createAndEnsureWritableDirectory("test-dir", "/existing/file")
@@ -102,7 +102,7 @@ describe("filesystem.utils", () => {
       vi.mocked(fs.existsSync).mockReturnValue(true);
       vi.mocked(fs.statSync).mockReturnValue({
         isDirectory: () => true,
-      } as fs.Stats);
+      } as unknown as fs.Stats);
       vi.mocked(fs.accessSync).mockImplementationOnce(() => {
         throw new Error("Not writable");
       });
@@ -116,7 +116,7 @@ describe("filesystem.utils", () => {
       vi.mocked(fs.existsSync).mockReturnValue(true);
       vi.mocked(fs.statSync).mockReturnValue({
         isDirectory: () => true,
-      } as fs.Stats);
+      } as unknown as fs.Stats);
       vi.mocked(fs.accessSync).mockReturnValue();
 
       expect(() =>

@@ -22,6 +22,8 @@ import {
   FrameIcon,
   PieChartIcon,
   MapIcon,
+  ShieldIcon,
+  LayoutDashboardIcon,
 } from "lucide-react";
 import * as React from "react";
 
@@ -51,11 +53,20 @@ const data = {
   ],
   navMain: [
     {
+      title: "Dashboard",
+      url: "/dashboard",
+      icon: <LayoutDashboardIcon />,
+    },
+    {
       title: "Playground",
       url: "#",
       icon: <TerminalSquareIcon />,
       isActive: true,
       items: [
+        {
+          title: "Cross query",
+          url: "/admin/playground/cross-query",
+        },
         {
           title: "History",
           url: "#",
@@ -132,6 +143,18 @@ const data = {
         {
           title: "Limits",
           url: "#",
+        },
+      ],
+    },
+    {
+      title: "Admin",
+      url: "#",
+      icon: <ShieldIcon />,
+      isActive: true,
+      items: [
+        {
+          title: "System",
+          url: "/admin/system/info",
         },
       ],
     },

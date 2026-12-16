@@ -1,16 +1,15 @@
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { withConnectionLock } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/sql-tag";
 
 import { DuckTableLoader } from "../../loader/duck-table-loader.ts";
 import { ChunkAppenderStrategy } from "../../loader/strategies/chunk-appender/chunk-appender-strategy.ts";
-import type { LoadResult } from "../../loader/types.ts";
+import type { LoadResult, LoadStrategy } from "../../loader/types.ts";
 import type { Table } from "../../objects/table.ts";
 import { createRandomTable } from "../../table/create-random-table.ts";
 import { isDuckdbValidIdentifier } from "../../validation/core/is-duckdb-valid-identifier.ts";
 import type { TableSchemaZod } from "../../validation/zod/table-schema-zod.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
-
-const chunkSize = 1024;
 
 export type MaterializeKyselyQueryParams = {
   dsDuck: DuckdbDatasource;
@@ -27,6 +26,12 @@ export type MaterializeKyselyQueryParams = {
   schema?: string | undefined;
   /** Stops the Kysely query stream and the load. */
   signal?: AbortSignal | undefined;
+  /**
+   * How the rows are written into the materialized table. The Kysely query is
+   * streamed with the strategy's `chunkSize`.
+   * @default new ChunkAppenderStrategy()
+   */
+  strategy?: LoadStrategy | undefined;
 };
 
 /**
@@ -65,25 +70,43 @@ export const createMaterializedTable = (params: {
 };
 
 /**
+ * Count the rows in a materialized table.
+ *
+ * @throws {unknown} If the DuckDB count query fails.
+ */
+export const countMaterializedTableRows = async (
+  dsDuck: DuckdbDatasource,
+  table: Table
+): Promise<number> => {
+  const { data } = await dsDuck.queryOneOrThrow(
+    sql<{ count: number | bigint }>`
+      SELECT COUNT(*)::BIGINT AS count
+      FROM ${sql.raw(table.getFullName())}
+    `
+  );
+  return Number(data.count);
+};
+
+/**
  * Stream the rows of a kysely query into a duckdb table. Throws when the
  * load fails: the table may then be partially created and must be dropped.
+ *
+ * @throws {unknown} If the Kysely stream, DuckDB loader or abort signal fails.
  */
 export const loadKyselyQueryIntoTable = async (
   params: MaterializeKyselyQueryParams & { materializedTable: Table }
 ): Promise<LoadResult> => {
   const { dsDuck, table, materializedTable, signal } = params;
+  const strategy = params.strategy ?? new ChunkAppenderStrategy();
   return await new DuckTableLoader({
     conn: dsDuck.getConnection(),
-    strategy: new ChunkAppenderStrategy({
-      chunkSize,
-      flushEveryRows: 100 * chunkSize,
-    }),
+    strategy,
   }).load({
     table: materializedTable,
     // Typed after the kysely query, unsupported zod types are rejected
     // when the table is created
     schema: table.getSchema() as TableSchemaZod,
-    rows: table.getQuery().stream({ chunkSize, signal }),
+    rows: table.getQuery().stream({ chunkSize: strategy.chunkSize, signal }),
     mode: "create",
     checkpoint: {
       onComplete: materializedTable.databaseName !== undefined,

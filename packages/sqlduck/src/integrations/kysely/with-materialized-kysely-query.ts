@@ -4,12 +4,13 @@ import { QMeta } from "@flowblade/core";
 import { createQResultError } from "@flowblade/core/datasource";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 
-import type { LoadResult } from "../../loader/types.ts";
+import type { LoadResult, LoadStrategy } from "../../loader/types.ts";
 import type { Table } from "../../objects/table.ts";
 import { getErrorMessage } from "../../utils/get-error-message.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import {
   createMaterializedTable,
+  countMaterializedTableRows,
   dropTableQuietly,
   getInvalidMaterializationTarget,
   loadKyselyQueryIntoTable,
@@ -34,6 +35,12 @@ type Params<TData extends unknown[]> = {
    */
   signal?: AbortSignal;
   /**
+   * How the rows are written into the materialized table, ie:
+   * `new NativeChunkAppenderStrategy()` (experimental, faster).
+   * @default ChunkAppenderStrategy
+   */
+  strategy?: LoadStrategy;
+  /**
    * Query to run in duckdb on the materialized table.
    * Its rows type is the one returned by `withMaterializedKyselyQuery`.
    */
@@ -53,7 +60,7 @@ export const createMaterializationSpan = (
   };
 };
 
-const toDuckdbDatasource = (
+export const toDuckdbDatasource = (
   duckConn: DuckdbDatasource | DuckDBConnection
 ): DuckdbDatasource =>
   duckConn instanceof DuckDBConnection
@@ -65,13 +72,23 @@ const toDuckdbDatasource = (
  * then attempt to drop the table (whatever the outcome). Cleanup is best effort;
  * a failed drop does not replace the query result or error and may leave the
  * table behind.
+ *
+ * @deprecated Use `CrossQuery` from `@flowblade/sqlduck/cross-query`
+ * (`cross.query(cross.queryBuilder.with(sources).sql(...))`): it supports
+ * several sources, any datasource, file storage and reports aborts as "ABORTED".
+ *
+ * Materialization failures are returned as `QResult` errors. Failures while
+ * counting the materialized rows or errors thrown/rejected by `query` propagate
+ * from this function.
+ *
+ * @throws {unknown} If counting the materialized rows or `query` fails.
  */
 export const withMaterializedKyselyQuery = async <
   TData extends unknown[] = unknown[],
 >(
   params: Params<TData>
 ): AsyncQResult<TData> => {
-  const { duckConn, table, query, database, schema, signal } = params;
+  const { duckConn, table, query, database, schema, signal, strategy } = params;
   const invalidTarget = getInvalidMaterializationTarget({ database, schema });
   if (invalidTarget !== null) {
     return createQResultError(
@@ -90,6 +107,7 @@ export const withMaterializedKyselyQuery = async <
         table,
         materializedTable,
         signal,
+        strategy,
       });
     } catch (error) {
       return createQResultError(
@@ -102,6 +120,10 @@ export const withMaterializedKyselyQuery = async <
       );
     }
 
+    const affectedRows = await countMaterializedTableRows(
+      dsDuck,
+      materializedTable
+    );
     const queryResult = await query({
       dsDuck,
       table: materializedTable,
@@ -113,7 +135,7 @@ export const withMaterializedKyselyQuery = async <
           // Never undefined, the 'create' mode always runs a DDL
           ddl: materialized.createTableDDL ?? "",
           timeMs: materialized.timeMs,
-          affectedRows: materialized.totalRows,
+          affectedRows,
           tableName: materializedTable.getFullName(),
         })
       );

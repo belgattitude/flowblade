@@ -220,6 +220,122 @@ describe("DuckTableLoader", () => {
       expect(countCheckpoints()).toBe(1);
     });
 
+    describe("defaultCheckpoint", () => {
+      const load = async (
+        conn: DuckDBConnection,
+        loaderCheckpoint: ConstructorParameters<
+          typeof DuckTableLoader
+        >[0]["defaultCheckpoint"],
+        checkpoint?: { onComplete?: boolean }
+      ) => {
+        await new DuckTableLoader({
+          conn,
+          ...(loaderCheckpoint === undefined
+            ? {}
+            : { defaultCheckpoint: loaderCheckpoint }),
+        }).load({
+          table: new Table("test_default_cp"),
+          schema,
+          rows: rows(2),
+          mode: "createOrReplace",
+          ...(checkpoint === undefined ? {} : { checkpoint }),
+        });
+      };
+
+      it("should checkpoint an in-memory database when the loader asks for it", async ({
+        conn,
+        onTestFinished,
+      }) => {
+        const countCheckpoints = spyCheckpoints(conn, onTestFinished);
+        await load(conn, { onComplete: true });
+        expect(countCheckpoints()).toBe(1);
+      });
+
+      it("should let a load replace the default", async ({
+        conn,
+        onTestFinished,
+      }) => {
+        const countCheckpoints = spyCheckpoints(conn, onTestFinished);
+        await load(conn, { onComplete: true }, { onComplete: false });
+        expect(countCheckpoints()).toBe(0);
+      });
+
+      it("should not checkpoint an in-memory database by default", async ({
+        conn,
+        onTestFinished,
+      }) => {
+        const countCheckpoints = spyCheckpoints(conn, onTestFinished);
+        await load(conn, {});
+        expect(countCheckpoints()).toBe(0);
+      });
+
+      it("should keep the checkpoint of a file database when the default sets another option", async ({
+        conn,
+        onTestFinished,
+      }) => {
+        await mkdir(testTempDir, { recursive: true });
+        await new DuckDatabaseManager(conn).attachOrReplace({
+          type: "filesystem",
+          alias: "loader_default_cp_db",
+          path: path.join(testTempDir, "loader-default-cp.db"),
+          options: { accessMode: "READ_WRITE" },
+        });
+        const countCheckpoints = spyCheckpoints(conn, onTestFinished);
+        await new DuckTableLoader({
+          conn,
+          defaultCheckpoint: { everyRows: 1_000_000 },
+        }).load({
+          table: new Table({
+            name: "test_default_cp",
+            database: "loader_default_cp_db",
+          }),
+          schema,
+          rows: rows(2),
+          mode: "createOrReplace",
+        });
+        expect(countCheckpoints()).toBe(1);
+      });
+
+      it("should reject an invalid default", ({ conn }) => {
+        expect(
+          () =>
+            new DuckTableLoader({ conn, defaultCheckpoint: { everyRows: 0 } })
+        ).toThrow("defaultCheckpoint.everyRows");
+      });
+
+      it("should compress the in-memory table", async ({ conn }) => {
+        const tableMemory = async () => {
+          const reader = await conn.runAndReadAll(
+            "SELECT coalesce(sum(memory_usage_bytes), 0)::DOUBLE AS bytes FROM duckdb_memory() WHERE tag = 'IN_MEMORY_TABLE'"
+          );
+          return Number(reader.getRowObjects()[0]?.bytes);
+        };
+        const loadMany = async (name: string, onComplete: boolean) => {
+          await new DuckTableLoader({
+            conn,
+            defaultCheckpoint: { onComplete },
+          }).load({
+            table: new Table(name),
+            schema: z.object({ id: z.int32(), grp: z.int32() }),
+            rows: (function* repetitive() {
+              for (let id = 0; id < 300_000; id++) {
+                yield { id, grp: id % 10 };
+              }
+            })(),
+            mode: "createOrReplace",
+          });
+        };
+
+        await loadMany("test_cp_plain", false);
+        const plain = await tableMemory();
+        await conn.run("DROP TABLE test_cp_plain");
+        await loadMany("test_cp_compressed", true);
+        const compressed = await tableMemory();
+
+        expect(compressed).toBeLessThan(plain / 2);
+      });
+    });
+
     it("should find the database case-insensitively", async ({ conn }) => {
       await conn.run("ATTACH IF NOT EXISTS ':memory:' AS LoaderMixedCase");
       const result = await new DuckTableLoader({ conn }).load({

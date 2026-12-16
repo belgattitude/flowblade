@@ -1,0 +1,14 @@
+# dependencies
+/node_modules
+
+# testing
+/coverage
+
+# misc
+.DS_Store
+
+# local env files
+.env*.local
+
+# typescript
+*.tsbuildinfo

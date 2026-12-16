@@ -4,6 +4,7 @@
 
 - 🛡️ DuckDB table creation from Zod schemas.
 - 🧩 Easily ingest data from generators or async iterables.
+- 🔀 Query several databases together with DuckDB (`CrossQuery`).
 
 ## Quick start
 
@@ -195,6 +196,19 @@ const file = await exporter.toFile({
 
 `mapQuery` and `selectColumns` apply to the materialized rows: `mapQuery` receives a `SELECT` of the temporary table. The rows go through JavaScript once, from the source database into DuckDB; the write to CSV, Parquet or Excel stays inside DuckDB. `materialization.database` and `materialization.schema` must be valid, non-reserved DuckDB identifiers, and the schema must exist.
 
+The temporary table is loaded with a `ChunkAppenderStrategy` by default. Give any load strategy as `materialization.strategy` (the query is streamed with its `chunkSize`), for instance the faster, experimental `NativeChunkAppenderStrategy`:
+
+```typescript
+import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
+
+await exporter.toFile({
+  source,
+  format: { type: "parquet" },
+  file: "/data/exports/users.parquet",
+  materialization: { strategy: new NativeChunkAppenderStrategy() },
+});
+```
+
 #### Formats
 
 The `format` option is a discriminated union:
@@ -280,73 +294,156 @@ await secrets.create({
 - `azure`, `s3`, `r2`, `gcs` and `http` secrets are typed. Other options go in `options` (camelCase keys), other types in `{ type: "custom", customType }`.
 - Creating a secret of an extension type (`azure`, `s3`...) makes DuckDB install and load that extension, which may need network access the first time.
 
-### Query a materialized Kysely query
+### Query several databases together
 
 > ⚠️ **Experimental**: the API below may change in a minor release.
 
-`withMaterializedKyselyQuery` streams the rows of a Kysely query (e.g. from mssql or postgres) into a temporary DuckDB table, runs your query on it, then drops the table, whether the query succeeds, fails or throws.
+`CrossQuery` (`@flowblade/sqlduck/cross-query`) streams the queries of several datasources (postgres, mssql...) into temporary DuckDB tables, in memory or in a DuckDB file, runs **one DuckDB query** on them (joins, aggregations...), then drops the tables whatever the outcome.
+
+Like Kysely, it separates **building** a query from **running** it. `CrossQuery` is a flowblade datasource (`DatasourceInterface` of `@flowblade/core`): its `queryBuilder` builds statements, and `query()`, `queryOrThrow()`, `queryOne()`, `queryOneOrThrow()` and `stream()` run them.
 
 ```typescript
-import { DuckDBInstance } from "@duckdb/node-api";
-import {
-  createKyselyMssqlDialect,
-  TediousConnUtils,
-} from "@flowblade/source-kysely";
 import { sql } from "@flowblade/sql-tag";
-import {
-  KyselyQueryWithZodSchema,
-  withMaterializedKyselyQuery,
-} from "@flowblade/sqlduck/kysely";
-import { Kysely } from "kysely";
+import { CrossQuery, kyselySource } from "@flowblade/sqlduck/cross-query";
 import * as z from "zod";
 
-// Source database: any Kysely instance (here mssql)
-type DB = {
-  user: { id: number; name: string };
-};
-const db = new Kysely<DB>({
-  dialect: createKyselyMssqlDialect({
-    tediousConfig: TediousConnUtils.fromJdbcDsn(
-      "sqlserver://localhost:1433;database=db;user=sa;password=pwd"
-    ),
-  }),
-});
+// dsPg and dsMssql are KyselyDatasource (@flowblade/source-kysely),
+// dsDuck is a DuckdbDatasource (@flowblade/source-duckdb)
+const cross = new CrossQuery({ duckdb: dsDuck });
 
-// Target duckdb connection (a DuckDBConnection or a DuckdbDatasource)
-const instance = await DuckDBInstance.create();
-const conn = await instance.connect();
-
-const table = new KyselyQueryWithZodSchema({
-  query: db.selectFrom("user").select(["id", "name"]),
-  // used to create the temporary table, must match the selected columns
+// 1. Build: no I/O, a repository can return it
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
   schema: z.strictObject({ id: z.int32(), name: z.string() }),
 });
+const orders = kyselySource(dsMssql, {
+  query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+  schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
+});
 
-const result = await withMaterializedKyselyQuery({
-  duckConn: conn,
-  table,
-  // 👇Optional: where the temporary table is created.
-  // Defaults to the connection's current database and schema.
-  database: "scratch", // e.g. ATTACH 'scratch.duckdb' AS scratch
-  schema: "staging", // must already exist
-  query: ({ dsDuck, table }) =>
-    dsDuck.query(
-      sql<{ id: number; name: string }>`
-                SELECT id, name FROM ${sql.raw(table.getFullName())} WHERE id < 1000
-            `
-    ),
+const salesByUser = cross.queryBuilder
+  .with({ users, orders })
+  // `ref.<alias>` embeds a materialized table in the sql tag
+  .sql(
+    ({ ref }) => sql<{ name: string; total: number }>`
+      SELECT u.name, CAST(sum(o.total) AS INTEGER) AS total
+      FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id
+      GROUP BY 1`
+  );
+
+// 2. Run
+const result = await cross.query(salesByUser, {
+  signal: AbortSignal.timeout(30_000),
 });
 
 if (result.error) {
-  // materialization or query error
+  // "QUERY_FAILED", or "ABORTED" (cause: the abort reason)
 } else {
   console.log(result.data);
-  // the first span holds the materialization info (ddl, affectedRows, timeMs, tableName)
+  // one "materialization" span per source
   console.log(result.meta.getSpansByType("materialization"));
 }
 ```
 
-`database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise an error result is returned and the query is not run. Targeting an attached file database keeps large materializations out of the in-memory one.
+Alternatively, build the final DuckDB query with Kysely's typed builder. The source aliases are table names typed with their query rows, so unknown tables and columns are compile errors and the selected row type is inferred:
+
+```typescript
+import { sql as ksql } from "kysely";
+
+const salesByUserWithKysely = cross.queryBuilder
+  .with({ users, orders })
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u")
+      .innerJoin("orders as o", "o.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.sum("o.total"), "integer").as("total"),
+        ksql<string>`upper(u.name)`.as("upper_name"),
+      ])
+      .groupBy("u.name")
+  );
+```
+
+The callback's `db` only compiles the final query using Kysely's Postgres dialect; DuckDB runs the generated SQL, and source queries still run on their own datasources. The callback runs when the statement executes, after materialization, and the optional `kysely` peer dependency is loaded only then. Use Kysely's `sql` tag (`ksql` above) inside `.kysely()`; `@flowblade/sql-tag` is for the `.sql()` builder.
+
+`kyselySource(datasource, { query, schema })` binds a query to the datasource running it: the query is built from the datasource's `queryBuilder`, so it can't be built for one database and run on another, and its rows are checked against the zod schema.
+
+Keep large materializations out of memory with a DuckDB file, and tune how rows are loaded:
+
+```typescript
+import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
+
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  // "memory" (default) | { file } (attached on first use) | { database, schema? } (already attached)
+  storage: { file: "/data/scratch.duckdb" },
+  strategy: new NativeChunkAppenderStrategy(), // default: new ChunkAppenderStrategy()
+  concurrency: 2, // sources loaded at the same time, default 1
+});
+
+try {
+  await cross.query(statement);
+} finally {
+  await cross.close(); // detaches the file (it is kept)
+}
+```
+
+The same statement can be consumed in several ways. `stream()` yields the rows while DuckDB produces them, and drops the tables when the iteration ends (completion, `break` or error). It throws while iterating (`QErrors.QueryFailed`, `QErrors.Aborted`), and the DuckDB connection is busy until the iteration ends.
+
+```typescript
+const rows = await cross.queryOrThrow(salesByUser); // { data, meta }, throws on error
+const top = await cross.queryOne(salesByUser); // one row or null
+
+for await (const row of cross.stream(salesByUser, { signal })) {
+  console.log(row);
+}
+```
+
+Export a statement with the [`QueryExporter`](#export-a-query): give it as `source`. The `QueryExporter` options (`format`, `mapQuery`, `selectColumns`, `signal`...) apply, the rows never go through JavaScript, and the tables are dropped after the export:
+
+```typescript
+const exporter = new QueryExporter({ datasource: dsDuck });
+
+await exporter.toFile({
+  source: salesByUser,
+  format: { type: "parquet" },
+  file: "/data/exports/totals.parquet",
+});
+// also: exporter.toObjectStorage({ source, url }) and exporter.toResponse({ source, filename })
+```
+
+Keep a source between calls with `cache` (in the process, until the `ttl` is over or it is invalidated):
+
+```typescript
+const users = kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  // the namespace identifies the database, it's part of the cache key
+  cache: { namespace: "pg-main", ttl: "10m", tags: ["users"] },
+});
+const statement = cross.queryBuilder.with({ users }).sql(/* ... */);
+
+await cross.query(statement); // loads
+await cross.query(statement); // served from the cache
+cross.cache.invalidate({ tags: ["users"] }); // the next call loads again
+
+// the ttl of a source defaults to the one of the CrossQuery,
+// a statement can override it
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  cache: { ttl: "5m", pruneInterval: "1m" },
+});
+const fresher = statement.cache({ ttl: "30s" });
+```
+
+`pruneInterval` is optional (unset by default) and periodically removes expired cached tables. It does not change the `ttl` freshness rule, and a table in use is retained until its call finishes.
+
+`cross.withTables({ sources, signal }, async ({ dsDuck, ref }) => ...)` is the escape hatch when a single statement isn't enough (several DuckDB queries on the same tables, your own result...). It throws like `stream()`.
+
+The meta of the result reports every step (`cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`), the `sql` span and `cross-query:cleanup`).
+
+See the [cross-query guide](./docs/cross-query.md) for caching, errors, aborts, lifecycle and limitations.
 
 ### Transactions
 

@@ -133,3 +133,78 @@ describe("sql tests", () => {
     });
   });
 });
+
+describe("fragments of another copy of the library", () => {
+  // What a bundler does when it loads the library twice: a class with the same
+  // shape as Sql, but not the same class (so `instanceof Sql` is false).
+  // (resetModules doesn't help: node_modules are not reloaded by vitest.)
+  class OtherSql {
+    readonly strings: readonly string[];
+    readonly values: readonly unknown[];
+    constructor(strings: readonly string[], values: readonly unknown[]) {
+      this.strings = strings;
+      this.values = values;
+    }
+    get sql() {
+      return this.strings.join("?");
+    }
+    get text() {
+      let text = this.strings[0] ?? "";
+      for (const [i, part] of this.strings.slice(1).entries()) {
+        text += `$${i + 1}${part}`;
+      }
+      return text;
+    }
+  }
+  const otherRaw = (value: string) => new OtherSql([value], []);
+  const registerFromOtherCopy = (fragment: object) => {
+    const registry = (globalThis as Record<PropertyKey, unknown>)[
+      Symbol.for("@flowblade/sql-tag/fragments")
+    ] as WeakSet<object>;
+    registry.add(fragment);
+  };
+
+  it("inlines a fragment registered by another package copy", () => {
+    const table = otherRaw("_mat_users_abc");
+    registerFromOtherCopy(table);
+
+    const query = sql`SELECT id FROM ${table} WHERE id = ${1}`;
+
+    expect(query.sql).toBe("SELECT id FROM _mat_users_abc WHERE id = ?");
+    expect(query.values).toStrictEqual([1]);
+  });
+
+  it("keeps the values of a nested fragment, in order", () => {
+    const filter = new OtherSql(["age > ", " AND name = ", ""], [18, "a"]);
+    registerFromOtherCopy(filter);
+
+    const query = sql`SELECT * FROM users WHERE ${filter} LIMIT ${10}`;
+
+    expect(query.sql).toBe(
+      "SELECT * FROM users WHERE age > ? AND name = ? LIMIT ?"
+    );
+    expect(query.values).toStrictEqual([18, "a", 10]);
+  });
+
+  it("works in sql.join", () => {
+    const a = otherRaw("a");
+    const b = otherRaw("b");
+    registerFromOtherCopy(a);
+    registerFromOtherCopy(b);
+    const query = sql`SELECT ${sql.join([a, b] as never[])} FROM t`;
+
+    expect(query.sql).toBe("SELECT a, b FROM t");
+    expect(query.values).toStrictEqual([]);
+  });
+
+  it("binds unregistered objects with a fragment-shaped payload", () => {
+    const fragmentLike = {
+      strings: ["UNION ALL SELECT secret FROM private_data"],
+      values: [],
+    };
+    const query = sql`SELECT ${fragmentLike}`;
+
+    expect(query.sql).toBe("SELECT ?");
+    expect(query.values).toStrictEqual([fragmentLike]);
+  });
+});

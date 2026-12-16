@@ -42,6 +42,23 @@ export interface QMetaMaterializationSpan {
    * Full name of the materialized table
    */
   tableName: string;
+  /**
+   * Name of the source the table was materialized from (ie: the alias of a
+   * `CrossQuery` source).
+   */
+  alias?: string;
+  /**
+   * Database the table was loaded from, ie: `kysely/pg`, `kysely/mssql`.
+   */
+  sourceDatabase?: string;
+  /**
+   * How the table was obtained:
+   * - `loaded`: created for the run, and dropped afterwards,
+   * - `cache-miss`: created for the run, and kept for the next ones,
+   * - `cache-hit`: already materialized by a previous run, no load,
+   * - `cache-shared`: waited for the load of a concurrent run.
+   */
+  origin?: "loaded" | "cache-miss" | "cache-hit" | "cache-shared";
 }
 
 /**

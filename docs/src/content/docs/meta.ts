@@ -8,6 +8,7 @@ export default defineMeta({
     "source-knex",
     "source-duckdb",
     "sqlduck",
+    "sqlduck-cross-query",
     "sql-tag",
     "sql-tag-design",
   ],

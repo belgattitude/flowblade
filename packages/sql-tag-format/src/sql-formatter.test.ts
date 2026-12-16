@@ -52,6 +52,7 @@ describe("Sql tag formatter", () => {
       );
       expect(formatted).toMatchSnapshot("formatOrNull");
     });
+
     describe("formatOrThrow", () => {
       it.each(dialects)("should format the query for %s", (dialect) => {
         const sqlFormatter = new SqlFormatter(dialect, formatterOptions);

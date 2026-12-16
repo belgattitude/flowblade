@@ -52,7 +52,8 @@ const _initializeDuckDb = async (
       const buffer = await res.arrayBuffer();
       const fileNameMatch = /[^/]*$/.exec(config.path);
       if (fileNameMatch) {
-        [config.path] = fileNameMatch;
+        const [fileName] = fileNameMatch;
+        config.path = fileName;
       }
       await db.registerFileBuffer(config.path, new Uint8Array(buffer));
     }

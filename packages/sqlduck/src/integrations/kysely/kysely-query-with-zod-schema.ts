@@ -7,7 +7,7 @@ import type { ZodObject, ZodType } from "zod";
  * row type inferred by `InferResult`.
  */
 // eslint-disable-next-line typescript/no-explicit-any
-type AnySelectQueryBuilder = SelectQueryBuilder<any, any, any>;
+export type AnySelectQueryBuilder = SelectQueryBuilder<any, any, any>;
 
 type Params<TQuery extends AnySelectQueryBuilder> = {
   query: TQuery;
