@@ -99,7 +99,7 @@ overrides:
   "@opentelemetry/api@~1.9.0": 1.10.0
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   esbuild: ^0.28.2
-  follow-redirects@>=1.16.0 <=1.16.1: 1.16.2
+  follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
   glob@>=9.0.0 <=14.0.1: 14.0.6
   minimatch@<11.0.8: 11.0.8
   mysql2@<=3.23.0: 3.24.6
