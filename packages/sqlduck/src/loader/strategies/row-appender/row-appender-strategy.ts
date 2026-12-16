@@ -68,6 +68,11 @@ export class RowAppenderStrategy implements LoadStrategy {
     // Index of the row in the whole load, 0-based
     let rowIndex = 0;
     return {
+      /**
+       * Append the rows of the chunk one by one.
+       *
+       * @throws {Error} when a value can't be appended, with its row index and column name (original error as `cause`)
+       */
       appendChunk: (columns) => {
         const rowCount = columns[0]?.length ?? 0;
         for (let r = 0; r < rowCount; r++) {

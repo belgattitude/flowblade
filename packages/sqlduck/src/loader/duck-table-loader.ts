@@ -131,6 +131,10 @@ export class DuckTableLoader {
    * transaction on the same connection waits for the load, and a load run
    * in a transaction callback runs in the transaction (without checkpoints:
    * DuckDB can't checkpoint in a transaction).
+   *
+   * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
+   * @throws {Error} when the table database isn't attached, the existing table columns don't match the schema, or mode is 'append' and the table doesn't exist
+   * @throws {unknown} the abort reason of `signal`, when aborted
    */
   load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
@@ -148,6 +152,9 @@ export class DuckTableLoader {
     return { ...this.#defaultCheckpoint, ...checkpoint };
   };
 
+  /**
+   * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
+   */
   readonly #assertValidParams = (params: LoadParams<TableSchemaZod>): void => {
     const { checkpoint, progress } = params;
     const checkpointEveryRows = checkpoint?.everyRows;
@@ -165,6 +172,11 @@ export class DuckTableLoader {
     assertPositiveInteger(strategy.chunkSize, "strategy.chunkSize");
   };
 
+  /**
+   * @throws {unknown} the abort reason of `signal`, when aborted
+   * @throws {Error} when mode is 'append' and the table doesn't exist
+   * @throws {Error} when the existing table columns don't match the schema, or the table database isn't attached
+   */
   readonly #load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
   ): Promise<LoadResult> => {

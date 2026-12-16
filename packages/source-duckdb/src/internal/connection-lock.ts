@@ -188,6 +188,10 @@ export const getConnectionLock = (
  * - Beginning a transaction on the same connection in `fn` fails, it would
  *   wait for `fn` forever.
  *
+ * @throws {unknown} the error of `fn`, rethrown as is (in a transaction it also fails the transaction)
+ * @throws {unknown} the abort reason when `options.signal` aborts while waiting for the lock
+ * @throws {Error} when called in a transaction callback that has already ended
+ *
  * @example
  * ```typescript
  * import { withConnectionLock } from "@flowblade/source-duckdb";

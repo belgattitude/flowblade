@@ -50,6 +50,11 @@ export class DuckSettingsManager {
     });
   }
 
+  /**
+   * Read the current value of DuckDB settings
+   *
+   * @throws {Error} when the settings query fails or returns no rows
+   */
   getCurrentSettings = async <T extends string>(
     settings: T[]
   ): Promise<Record<T, string>> => {
@@ -95,6 +100,9 @@ export class DuckSettingsManager {
    *   enclosing one.
    * - Concurrent calls on the same connection are rejected: they would
    *   restore each other's settings. Use a connection per concurrent task.
+   *
+   * @throws {Error} when another call is already running on this connection in another task
+   * @throws {Error} when a setting can't be set (ie: unknown, global or invalid value), the failed `SET SESSION` error is the cause
    *
    * @example
    * ```typescript

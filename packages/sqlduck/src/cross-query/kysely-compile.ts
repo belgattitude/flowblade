@@ -56,6 +56,10 @@ class SourceTablesTransformer extends OperationNodeTransformer {
     return super.transformTable(node);
   }
 
+  /**
+   * Rewrites an alias node.
+   * @throws {Error} If a table or subquery alias has the same name as a source.
+   */
   protected override transformAlias(node: AliasNode): AliasNode {
     const alias = node.alias as { name?: string };
     // a column alias is harmless, a table or a subquery alias isn't
@@ -69,6 +73,10 @@ class SourceTablesTransformer extends OperationNodeTransformer {
     return super.transformAlias(node);
   }
 
+  /**
+   * Rewrites the name of a CTE.
+   * @throws {Error} If the CTE has the same name as a source.
+   */
   protected override transformCommonTableExpressionName(
     node: CommonTableExpressionNameNode
   ): CommonTableExpressionNameNode {
@@ -112,6 +120,7 @@ const createCompileOnlyDb = (
 
 /**
  * Compiled Kysely query (`$1`, `$2`... placeholders) as a flowblade sql tag.
+ * @throws {Error} If the number of placeholders differs from the number of parameters.
  */
 const toSqlTag = (compiled: CompiledQuery): SqlTag<unknown[]> => {
   const parts = compiled.sql.split(/\$\d+/);

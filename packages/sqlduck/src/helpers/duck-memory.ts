@@ -72,6 +72,10 @@ export class DuckMemory {
     return (await res.getRowObjectsJS()) as DuckMemoryRow[];
   };
 
+  /**
+   * @throws {Error} when the tag isn't a known DuckDB memory tag
+   * @throws {Error} when more than one row is returned
+   */
   getByTag = async (tag: DuckMemoryTag): Promise<DuckMemoryRow | null> => {
     if (!duckMemoryTags.includes(tag)) {
       throw new Error(`Invalid DuckDB memory tag: ${tag}`);
@@ -99,6 +103,9 @@ export class DuckMemory {
     };
   };
 
+  /**
+   * @throws {Error} when `orderBy` isn't a known order by parameter
+   */
   readonly #applyOrderBy = (query: string, orderBy?: OrderByParams): string => {
     if (orderBy === undefined) {
       return query;

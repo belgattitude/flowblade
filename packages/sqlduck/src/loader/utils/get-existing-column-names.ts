@@ -33,6 +33,8 @@ export const getExistingColumnNames = async (
 /**
  * Throw when the existing table columns don't match the schema columns,
  * the appender strategies write values by position.
+ *
+ * @throws {Error} when the column names or their order differ (case-insensitive)
  */
 export const assertSameColumns = (
   table: Table,

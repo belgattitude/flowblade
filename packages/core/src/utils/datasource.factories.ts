@@ -95,6 +95,8 @@ export const toOneRowQResult = <TData extends unknown[], TError extends QError>(
  * row, the `onError` factory error for the other failures, or the default
  * error (ie: `QErrors.QueryFailed`, `QErrors.Aborted`) without factory.
  *
+ * @throws {QError} the `onError`/`onTooManyResults` factory error, or the default error (ie: `QErrors.QueryFailed`, `QErrors.Aborted`), when the result has an error
+ *
  * @example
  * ```typescript
  * const result = await this.query(query, options);
@@ -128,6 +130,9 @@ export const getDataOrThrow = <TData>(
  *
  * Error factories set in the options win over the defaults (ie: datasource
  * `defaultOptions.queryOneOrThrow` param).
+ *
+ * @throws {QNoResultError} when there's no row and no `defaultValue` is set (or the `onNoResult` factory error)
+ * @throws {QError} the `onError`/`onTooManyResults` factory error, or the default error (ie: `QErrors.QueryFailed`, `QErrors.TooManyResults`, `QErrors.Aborted`), when the result has an error
  */
 export const getOneRowOrThrow = <TRow, TDefault = never>(
   result: QResult<TRow | null, QError>,

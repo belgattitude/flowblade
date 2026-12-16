@@ -10,6 +10,13 @@ import type {
   TableCreateFromZodResult,
 } from "./get-table-create-from-zod.ts";
 
+/**
+ * Generate the DDL of a table from a zod schema and run it on the connection.
+ *
+ * @throws {TypeError} when the schema has no property
+ * @throws {Error} when a column type can't be inferred or is invalid (see `getTableCreateFromZod`)
+ * @throws {Error} when DuckDB fails to run the generated DDL (ie: table already exists)
+ */
 export const createTableFromZod = async <TSchema extends TableSchemaZod>(
   params: {
     conn: DuckDBConnection;

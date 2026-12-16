@@ -135,6 +135,8 @@ const createDuckValueConverterTypeError = (params: {
  * Epoch in milliseconds (bigint) of a timestamp input, null for null/undefined.
  * Numbers and bigints are epoch milliseconds, strings are ISO / SQL timestamps
  * or YYYY-MM-DD dates.
+ *
+ * @throws {TypeError} when the value isn't a Date, string, number, bigint, null or undefined, or is an unparseable string
  */
 const toEpochMs = (
   value: TimestampInput,
@@ -178,6 +180,8 @@ export class DuckValueConverter {
   /**
    * Bigint values are expected to be the unsigned 128-bit representation of
    * the uuid (ie: BigInt("0x019d2155d29271fa87d79d1f1ed83569")).
+   *
+   * @throws {TypeError} when the value isn't a string, bigint, null or undefined
    */
   toUUID = (
     value: string | bigint | null | undefined
@@ -202,6 +206,9 @@ export class DuckValueConverter {
       value,
     });
   };
+  /**
+   * @throws {TypeError} when the value isn't a string, null or undefined
+   */
   toStringEnum = (value: string | null | undefined): string | null => {
     if (typeof value === "string") {
       return value;
@@ -214,6 +221,13 @@ export class DuckValueConverter {
       value,
     });
   };
+  /**
+   * Create a converter to DECIMAL(width, scale) values.
+   *
+   * The returned converter throws:
+   * @throws {RangeError} when a number doesn't fit in DECIMAL(width, scale) (including NaN and Infinity)
+   * @throws {TypeError} when the value isn't a number, bigint, null or undefined
+   */
   createDecimalConverter = (width: number, scale: number) => {
     const scaleFactor = 10 ** scale;
     const maxScaled = 10 ** width;
@@ -253,6 +267,9 @@ export class DuckValueConverter {
     };
   };
 
+  /**
+   * @throws {TypeError} when the value isn't a Date, null, undefined or a valid date string
+   */
   toDate = (value: Date | string | null | undefined) => {
     if (value === null || value === undefined) {
       return null;
@@ -277,6 +294,10 @@ export class DuckValueConverter {
       value,
     });
   };
+  /**
+   * @throws {TypeError} when the value isn't a string, number, bigint, null or undefined
+   * @throws {SyntaxError} when a string isn't a valid integer (RangeError for a non-integer number)
+   */
   toBigInt = (
     value: string | number | bigint | null | undefined
   ): bigint | null => {

@@ -8,6 +8,8 @@ export type ValueMapperFn<TIn = any, TOut = any> = (v: TIn) => TOut;
 
 /**
  * Return the converter for a duck type, or false when values can be passed as is.
+ *
+ * @throws {Error} when the duck type is unsupported (ie: nested types, unions, unknown type ids)
  */
 const getDuckTypeConverter = (
   converter: DuckValueConverter,

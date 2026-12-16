@@ -28,6 +28,11 @@ export type ExponentialBackoffOptions = {
   jitter?: BackoffJitter;
 };
 
+/**
+ * Assert a delay option is a usable number of milliseconds.
+ *
+ * @throws {TypeError} when the delay isn't a non-negative finite number
+ */
 const assertDelay = (name: string, value: number): void => {
   if (!Number.isFinite(value) || value < 0) {
     throw new TypeError(

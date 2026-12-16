@@ -204,6 +204,12 @@ export class CrossQuery implements DatasourceInterface {
   /** What the statements use to run, see `queryBuilder`. */
   readonly #engine: CrossQueryStatementEngine = {
     owner: this,
+    /**
+     * Materialize the sources and build the query of a statement.
+     * @throws {QErrors.QueryFailed} If a source can't be materialized.
+     * @throws {QErrors.Aborted} If aborted with `signal`.
+     * @throws {unknown} The error of the `sql` callback, after releasing the tables.
+     */
     open: async (internals, signal) => {
       const materialized = await this.#materializeOrThrow(
         internals.sources,
@@ -239,6 +245,10 @@ export class CrossQuery implements DatasourceInterface {
   /** Releases of the runs that hold materialized tables. */
   readonly #heldReleases = new Set<() => Promise<QMetaSpan>>();
 
+  /**
+   * Register a run in progress.
+   * @throws {Error} If the CrossQuery is closing.
+   */
   readonly #beginRun = (): (() => void) => {
     if (this.#isClosing) {
       throw new Error("CrossQuery is closing");
@@ -545,7 +555,10 @@ export class CrossQuery implements DatasourceInterface {
      * @returns The number of pruned entries.
      */
     prune: (): number => this.#cache.prune(),
-    /** Drop all the cached tables; unavailable inside a connection transaction. */
+    /**
+     * Drop all the cached tables; unavailable inside a connection transaction.
+     * @throws {Error} If called inside a connection transaction.
+     */
     clear: async (): Promise<void> => {
       if (isInConnectionTransaction(this.#dsDuck.getConnection())) {
         throw new Error(
@@ -757,6 +770,11 @@ export class CrossQuery implements DatasourceInterface {
     return result;
   };
 
+  /**
+   * Read the internals of a statement built by this instance.
+   * @throws {Error} If the statement wasn't built with `queryBuilder`.
+   * @throws {Error} If the statement was built by another CrossQuery instance.
+   */
   readonly #getInternals = (
     statement: unknown
   ): CrossQueryStatementInternals => {
@@ -777,6 +795,8 @@ export class CrossQuery implements DatasourceInterface {
   /**
    * Materialize the sources, throwing the errors of the datasources
    * (`QErrors.QueryFailed`, or `QErrors.Aborted` when aborted with `signal`).
+   * @throws {QErrors.Aborted} If `signal` is aborted.
+   * @throws {QErrors.QueryFailed} If materializing the sources fails otherwise.
    */
   readonly #materializeOrThrow = async <TSources extends CrossQuerySources>(
     sources: TSources,
@@ -801,6 +821,10 @@ export class CrossQuery implements DatasourceInterface {
     }
   };
 
+  /**
+   * Resolve the database/schema that holds the materialized tables.
+   * @throws {unknown} If attaching the storage file fails (retried by the next call).
+   */
   readonly #resolveTarget = async (): Promise<{
     target: Target;
     /** Time to attach the file, when attached by this call. */
@@ -839,6 +863,11 @@ export class CrossQuery implements DatasourceInterface {
     return { database: alias };
   };
 
+  /**
+   * Materialize the sources, tracking the run until it is released.
+   * @throws {Error} If the CrossQuery is closing.
+   * @throws {unknown} If the run is aborted (`signal` or close) or the materialization fails.
+   */
   readonly #materialize = async <TSources extends CrossQuerySources>(
     sources: TSources,
     signal: AbortSignal | undefined,
@@ -884,6 +913,12 @@ export class CrossQuery implements DatasourceInterface {
     }
   };
 
+  /**
+   * Create and load the tables of the sources, reusing the cached ones.
+   * @throws {Error} If there is no source.
+   * @throws {Error} If a source alias isn't a valid DuckDB identifier.
+   * @throws {MaterializeError} If a source fails to load, after releasing the tables.
+   */
   readonly #materializeRun = async <TSources extends CrossQuerySources>(
     sources: TSources,
     signal: AbortSignal,
@@ -1088,6 +1123,10 @@ export class CrossQuery implements DatasourceInterface {
     return failure === undefined ? { results } : { results, failure };
   };
 
+  /**
+   * Load a source into its table, from the cache when it is cached.
+   * @throws {unknown} If the load fails or is aborted (the table of a failed load is dropped).
+   */
   readonly #loadSource = async (
     item: Item,
     signal: AbortSignal

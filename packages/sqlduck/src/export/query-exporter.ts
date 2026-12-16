@@ -35,6 +35,11 @@ import type {
   ToResponseParams,
 } from "./types.ts";
 
+/**
+ * Return the path when it's not blank.
+ *
+ * @throws {Error} when the path is empty or blank
+ */
 const assertPath = (name: string, value: string): string => {
   if (value.trim().length === 0) {
     throw new Error(`${name} must be a non-empty path`);
@@ -95,6 +100,11 @@ const objectStorageExtensions = {
   r2: "httpfs",
 } as const;
 
+/**
+ * DuckDB extension required by the scheme of an object storage url.
+ *
+ * @throws {Error} when the url isn't an object storage url of a supported scheme
+ */
 const getObjectStorageExtension = (url: string): "azure" | "httpfs" => {
   const scheme = /^([a-z][\da-z]*):\/\/./i.exec(url)?.[1]?.toLowerCase();
   if (scheme !== undefined && Object.hasOwn(objectStorageExtensions, scheme)) {
@@ -494,6 +504,9 @@ export class QueryExporter {
    * Return the DuckDB query to export: the given one, or a SELECT of the
    * temporary table a Kysely source is materialized into. `release` drops
    * that table.
+   *
+   * @throws {Error} when the materialization target is invalid
+   * @throws {Error} when the Kysely source can't be materialized (original error as `cause`)
    */
   readonly #openSource = async (
     params: ExportQueryParams

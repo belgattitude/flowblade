@@ -15,6 +15,11 @@ import type {
 // Secret names, types, providers and option names are identifiers
 const identifierRegexp = /^[a-z_][a-z0-9_]*$/i;
 
+/**
+ * Return the value if it is a safe SQL identifier.
+ *
+ * @throws {Error} when the value isn't an identifier (letters, digits and underscores, not starting with a digit)
+ */
 const assertIdentifier = (label: string, value: string): string => {
   if (!identifierRegexp.test(value)) {
     throw new Error(`Invalid secret ${label} '${value}'`);

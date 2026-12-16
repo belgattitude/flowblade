@@ -15,6 +15,11 @@ type ExportFormatInfo = {
   contentEncoding?: "gzip" | "zstd";
 };
 
+/**
+ * Exhaustiveness check, never reached for a valid format.
+ *
+ * @throws {Error} when called, the export format is unsupported
+ */
 const assertNever = (value: never): never => {
   throw new Error(`Unsupported export format: ${String(value)}`);
 };
@@ -96,6 +101,12 @@ export const getFormatInfo = (format: ExportFormat): ExportFormatInfo => {
 const isPositiveInteger = (value: number | undefined): boolean =>
   value === undefined || (Number.isSafeInteger(value) && value > 0);
 
+/**
+ * Validate the numeric options of an export format.
+ *
+ * @throws {RangeError} when a parquet `rowGroupSize` isn't a positive safe integer
+ * @throws {RangeError} when an excel `sheetRowLimit` isn't a positive safe integer
+ */
 export const validateFormat = (format: ExportFormat): void => {
   if (format.type === "parquet" && !isPositiveInteger(format.rowGroupSize)) {
     throw new RangeError("rowGroupSize must be a positive safe integer");
@@ -105,6 +116,12 @@ export const validateFormat = (format: ExportFormat): void => {
   }
 };
 
+/**
+ * Wrap the query in a SELECT projecting and renaming the selected columns.
+ *
+ * @throws {Error} when `selectColumns` is empty
+ * @throws {Error} when a source or exported column name is an empty string
+ */
 const compileSelectColumns = (
   queryText: string,
   selectColumns: ExportColumnSelection | undefined

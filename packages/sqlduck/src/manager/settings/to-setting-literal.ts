@@ -3,6 +3,8 @@ import type { DuckSettingValue } from "./duck-settings.types.ts";
 
 /**
  * Convert a setting value to a SQL literal for `SET`.
+ *
+ * @throws {TypeError} when the value is a non finite number (NaN, Infinity)
  */
 export const toSettingLiteral = (value: DuckSettingValue): string => {
   if (typeof value === "boolean" || typeof value === "string") {

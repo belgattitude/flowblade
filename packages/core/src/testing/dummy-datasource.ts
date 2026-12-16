@@ -216,6 +216,9 @@ export class DummyDatasource implements DatasourceInterface {
     };
   };
 
+  /**
+   * @throws {Error} always, streaming isn't implemented in the dummy datasource
+   */
   // eslint-disable-next-line require-yield,sonarjs/generator-without-yield
   async *stream(
     _query: Parameters<DatasourceInterface["stream"]>[0],
