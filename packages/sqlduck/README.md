@@ -370,7 +370,10 @@ try {
 for await (const row of cross.stream({
   sources: { users, orders },
   query: ({ dsDuck, ref, signal }) =>
-    dsDuck.stream(sql`SELECT * FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id`, { signal }),
+    dsDuck.stream(
+      sql`SELECT * FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id`,
+      { signal }
+    ),
 })) {
   console.log(row);
 }

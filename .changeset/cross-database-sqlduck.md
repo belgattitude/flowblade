@@ -70,7 +70,10 @@ if (result.error) {
   for await (const row of cross.stream({
     sources: { users, orders },
     query: ({ dsDuck, ref, signal }) =>
-      dsDuck.stream(sql`SELECT * FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id`, { signal }),
+      dsDuck.stream(
+        sql`SELECT * FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id`,
+        { signal }
+      ),
     signal: AbortSignal.timeout(30_000),
   })) {
     console.log(row);
