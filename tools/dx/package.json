@@ -103,12 +103,12 @@
     "browserslist": "4.29.6",
     "browserslist-to-esbuild": "2.1.1",
     "detect-libc": "2.1.2",
-    "es-check": "9.9.1",
+    "es-check": "9.9.2",
     "eslint": "10.17.0",
     "eslint-plugin-security": "4.2.1",
     "happy-dom": "21.0.4",
-    "oxfmt": "0.82.0",
-    "oxlint": "1.97.0",
+    "oxfmt": "0.83.0",
+    "oxlint": "1.98.0",
     "oxlint-plugin-import-zod": "1.0.1",
     "oxlint-plugin-react-doctor": "0.9.23",
     "oxlint-tailwindcss": "1.17.3",
@@ -120,7 +120,7 @@
     "tsdown": "0.23.10",
     "typescript": "7.1.1-rc",
     "ultracite": "8.3.2",
-    "vite": "8.4.2",
+    "vite": "8.4.4",
     "vitest": "5.1.2"
   },
   "devDependencies": {
@@ -130,7 +130,7 @@
     "cross-env": "10.1.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "rimraf": "6.1.4"
+    "rimraf": "6.1.5"
   },
   "agents": {
     "skills": [

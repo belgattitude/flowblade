@@ -47,10 +47,10 @@
     "kysely": "0.29.9",
     "kysely-codegen": "0.20.0",
     "picocolors": "1.1.1",
-    "rimraf": "6.1.4",
+    "rimraf": "6.1.5",
     "tarn": "3.1.2",
     "tedious": "20.4.4",
-    "tsx": "4.23.15",
+    "tsx": "4.23.16",
     "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   },

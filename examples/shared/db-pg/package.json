@@ -50,8 +50,8 @@
     "@types/pg": "8.23.1",
     "@types/pg-cursor": "2.7.2",
     "kysely": "0.29.9",
-    "rimraf": "6.1.4",
-    "tsx": "4.23.15",
+    "rimraf": "6.1.5",
+    "tsx": "4.23.16",
     "typescript": "7.1.1-rc",
     "vitest": "5.1.2"
   },
