@@ -907,7 +907,10 @@ describe("CrossQuery cache", () => {
           queryBuilder: Kysely<{ big: { id: number; grp: number } }>;
         };
         const measure = async (compress: boolean) => {
-          const cross = new CrossQuery({ duckdb: conn, cache: { memory: { compress } } });
+          const cross = new CrossQuery({
+            duckdb: conn,
+            cache: { memory: { compress } },
+          });
           const source = kyselySource(ds, {
             query: (qb) => qb.selectFrom("big").select(["id", "grp"]),
             schema: z.strictObject({ id: z.int32(), grp: z.int32() }),
