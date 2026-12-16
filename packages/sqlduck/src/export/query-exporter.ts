@@ -20,6 +20,7 @@ import {
   getFormatInfo,
   validateFormat,
 } from "./export-format.ts";
+import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
 import {
   createTemporaryFileStream,
   type TemporaryFileStreamOutcome,
@@ -59,6 +60,9 @@ const removePath = async (target: string): Promise<string | null> => {
 const getQueryText = (params: ExportQueryParams): string => {
   if (params.source === undefined) {
     return params.sql.text;
+  }
+  if (isExportableQuery(params.source)) {
+    return "(cross query)";
   }
   try {
     return params.source.getQuery().compile().sql;
@@ -177,6 +181,10 @@ export class QueryExporter {
    * XLSX export uses DuckDB's Excel extension, which may need to be downloaded
    * the first time it is used.
    *
+   * @throws {unknown} If format/path validation, DuckDB export, file I/O or
+   *   aborting the operation fails. The underlying error or abort reason is
+   *   propagated.
+   *
    * @example
    * ```typescript
    * const file = await exporter.toFile({
@@ -247,6 +255,10 @@ export class QueryExporter {
    * Credentials are not given here: DuckDB uses the secret whose scope
    * matches the url, see `DuckSecretsManager`.
    *
+   * @throws {unknown} If the URL/format is invalid, DuckDB export or
+   *   object-storage I/O fails, or the operation is aborted. The underlying
+   *   error or abort reason is propagated.
+   *
    * @example
    * ```typescript
    * await new DuckSecretsManager(conn).create({
@@ -308,6 +320,12 @@ export class QueryExporter {
    *
    * The query runs before the response is returned: a failing query rejects
    * instead of producing a broken download.
+   * Errors while reading the returned response body happen after this method
+   * resolves and reject the body stream instead.
+   *
+   * @throws {unknown} If option validation, DuckDB export, temporary-file I/O
+   *   or aborting the operation fails. The underlying error or abort reason is
+   *   propagated.
    *
    * @example
    * ```typescript
@@ -473,6 +491,11 @@ export class QueryExporter {
   ): Promise<{ sql: SqlTag<unknown[]>; release: () => Promise<void> }> => {
     if (params.source === undefined) {
       return { sql: params.sql, release: () => Promise.resolve() };
+    }
+    if (isExportableQuery(params.source)) {
+      return await params.source[EXPORTABLE_QUERY].open({
+        signal: params.signal,
+      });
     }
     const { source, materialization, signal } = params;
     const invalidTarget = getInvalidMaterializationTarget(

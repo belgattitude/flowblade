@@ -45,7 +45,7 @@ export const createDb = (params: CreateDbParams = {}): Kysely<Database> => {
   const { connectionString = getConnectionStringFromEnv(), pool } = params;
   return new Kysely<Database>({
     dialect: new PostgresDialect({
-      // required by kysely to stream rows (ie: by sqlduck cross database)
+      // required by kysely to stream rows (ie: by sqlduck cross query)
       cursor: Cursor,
       pool: new Pool({ ...pool, connectionString }),
     }),

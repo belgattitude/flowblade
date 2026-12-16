@@ -63,6 +63,9 @@ const adopt = (value: RawValue): RawValue => {
  * query.statement; // 'SELECT id FROM products WHERE id IN (:1, :2, :3)'
  * query.values;    // [1, 2, 3]
  * ```
+ *
+ * @throws {TypeError} If the template strings and interpolated values do not
+ *   form a valid SQL fragment.
  */
 
 export const sql = Object.assign(
@@ -118,6 +121,9 @@ export const sql = Object.assign(
      * insert.sql;    //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)"
      * insert.values; //=> ["Laptop", 999.99, 50, "active", "Keyboard", 79.99, 100, "active"]
      * ```
+     *
+     * @throws {TypeError} If `data` is empty, contains an empty row, or its
+     *   rows have different lengths.
      */
     bulk<T = unknown>(
       data: readonly (readonly RawValue[])[],
@@ -171,6 +177,8 @@ export const sql = Object.assign(
      *       ], 'AND')}
      *     `;
      * ```
+     *
+     * @throws {TypeError} If `array` is empty.
      */
     join(
       array: readonly RawValue[],
@@ -207,6 +215,8 @@ export const sql = Object.assign(
      *    )}
      *  `;
      * ```
+     *
+     * @throws {unknown} If the selected callback throws.
      */
     if(
       condition: boolean,

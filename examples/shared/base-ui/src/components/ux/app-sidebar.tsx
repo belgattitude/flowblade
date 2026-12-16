@@ -64,8 +64,8 @@ const data = {
       isActive: true,
       items: [
         {
-          title: "Cross database",
-          url: "/admin/playground/cross-database",
+          title: "Cross query",
+          url: "/admin/playground/cross-query",
         },
         {
           title: "History",

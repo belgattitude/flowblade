@@ -61,10 +61,10 @@
       "types": "./dist/integrations/kysely/index.d.mts",
       "default": "./dist/integrations/kysely/index.mjs"
     },
-    "./cross-database": {
-      "flowblade-monorepo-source": "./src/cross-database/index.ts",
-      "types": "./dist/cross-database/index.d.mts",
-      "default": "./dist/cross-database/index.mjs"
+    "./cross-query": {
+      "flowblade-monorepo-source": "./src/cross-query/index.ts",
+      "types": "./dist/cross-query/index.d.mts",
+      "default": "./dist/cross-query/index.mjs"
     },
     "./package.json": "./package.json"
   },

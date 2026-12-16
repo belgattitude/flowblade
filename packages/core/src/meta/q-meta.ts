@@ -44,7 +44,7 @@ export interface QMetaMaterializationSpan {
   tableName: string;
   /**
    * Name of the source the table was materialized from (ie: the alias of a
-   * `CrossDatabase` source).
+   * `CrossQuery` source).
    */
   alias?: string;
   /**

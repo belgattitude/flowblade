@@ -16,7 +16,7 @@ new ChunkAppenderStrategy({ chunkSize: 1024, flushEveryRows: 102_400 });
 
 ### `withMaterializedKyselyQuery` is deprecated
 
-Use `CrossDatabase` from `@flowblade/sqlduck/cross-database`, see the [cross-database guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/cross-database.md#migrating-from-withmaterializedkyselyquery). The function keeps working.
+Use `CrossQuery` from `@flowblade/sqlduck/cross-query`, see the [cross-query guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/cross-query.md#migrating-from-withmaterializedkyselyquery). The function keeps working.
 
 ## 0.50.0
 

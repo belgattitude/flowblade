@@ -1,0 +1,33 @@
+export { CrossQuery } from "./cross-query.ts";
+export {
+  deleteCrossQuery,
+  getOrCreateCrossQuery,
+} from "./get-or-create-cross-query.ts";
+export type { GetOrCreateCrossQueryOptions } from "./get-or-create-cross-query.ts";
+export type {
+  CrossQueryBuilder,
+  CrossQueryStatement,
+  CrossQueryWithSources,
+} from "./cross-query-statement.ts";
+export { kyselySource } from "./kysely-source.ts";
+export type { QueryBuilderDatasource } from "./kysely-source.ts";
+export type {
+  CrossQueryCloseOptions,
+  CrossQueryContext,
+  CrossQueryParams,
+  CrossQuerySource,
+  CrossQuerySources,
+  CrossQueryRefs,
+  CrossQueryStorage,
+  CrossQueryWithTablesParams,
+  CompiledCrossQuery,
+  MaterializedRef,
+} from "./types.ts";
+export type {
+  CrossQueryCacheDefaults,
+  CrossQueryCacheEntryInfo,
+  CrossQueryCacheOptions,
+  CrossQueryCallCacheOptions,
+  CrossQueryDuration,
+  CrossQueryInvalidateParams,
+} from "./materialization-cache.ts";

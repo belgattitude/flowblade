@@ -1,0 +1,1120 @@
+import type { DuckDBConnection } from "@duckdb/node-api";
+import type {
+  AsyncQResult,
+  DatasourceDefaultOptions,
+  DatasourceInterface,
+  QMetaMaterializationSpan,
+  QMetaSpan,
+  QueryOneOrThrowOptions,
+  QueryOneQError,
+  QueryOptions,
+  QueryOrThrowOptions,
+  QueryQError,
+  QueryStreamOptions,
+} from "@flowblade/core";
+import { QErrors, QMeta } from "@flowblade/core";
+import {
+  createQResultError,
+  getDataOrThrow,
+  getOneRowOrThrow,
+  toOneRowQResult,
+} from "@flowblade/core/datasource";
+import {
+  isInConnectionTransaction,
+  type DuckdbDatasource,
+} from "@flowblade/source-duckdb";
+import { sql as sqlTag } from "@flowblade/sql-tag";
+import type { Logger } from "@logtape/logtape";
+import { customAlphabet } from "nanoid/non-secure";
+
+import {
+  countMaterializedTableRows,
+  dropTableQuietly,
+  getInvalidMaterializationTarget,
+} from "../integrations/kysely/materialize-kysely-query.ts";
+import {
+  createMaterializationSpan,
+  toDuckdbDatasource,
+} from "../integrations/kysely/with-materialized-kysely-query.ts";
+import { DuckTableLoader } from "../loader/duck-table-loader.ts";
+import { ChunkAppenderStrategy } from "../loader/strategies/chunk-appender/chunk-appender-strategy.ts";
+import type { LoadResult, LoadStrategy } from "../loader/types.ts";
+import { assertPositiveInteger } from "../loader/utils/assert-positive-integer.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
+import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
+import type { Table } from "../objects/table.ts";
+import { createRandomTable } from "../table/create-random-table.ts";
+import { getErrorMessage } from "../utils/get-error-message.ts";
+import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
+import type { TableSchemaZod } from "../validation/zod/table-schema-zod.ts";
+import {
+  type CrossQueryBuilder,
+  createCrossQueryBuilder,
+  type CrossQueryStatement,
+  type CrossQueryStatementEngine,
+  type CrossQueryStatementInternals,
+  getStatementInternals,
+} from "./cross-query-statement.ts";
+import {
+  type CacheEntry,
+  createCacheKey,
+  type CrossQueryCallCacheOptions,
+  type CrossQueryCacheEntryInfo,
+  type CrossQueryDuration,
+  type CrossQueryInvalidateParams,
+  MaterializationCache,
+  type NormalizedCacheOptions,
+  normalizeCacheOptions,
+  parseDuration,
+} from "./materialization-cache.ts";
+import type {
+  CrossQueryCloseOptions,
+  CrossQueryContext,
+  CrossQueryParams,
+  CrossQuerySource,
+  CrossQuerySources,
+  CrossQueryStorage,
+  CrossQueryWithTablesParams,
+} from "./types.ts";
+
+type Target = { database?: string; schema?: string };
+
+type Item = {
+  alias: string;
+  source: CrossQuerySource;
+  /** Replaced by the cached table when there is one. */
+  table: Table;
+  cache?: {
+    options: NormalizedCacheOptions;
+    key: string;
+    /** Set when the call has a ttl: older tables are not reused. */
+    maxAgeMs?: number;
+  };
+  /** Set when the table comes from the cache, and must be given back. */
+  entry?: CacheEntry<LoadResult>;
+  /** How the table was obtained, set once loaded. */
+  origin?: MaterializationOrigin;
+};
+
+type MaterializationOrigin = NonNullable<QMetaMaterializationSpan["origin"]>;
+
+/**
+ * A source can't be materialized: carries the spans of the steps done.
+ */
+class MaterializeError extends Error {
+  readonly spans: QMetaSpan[];
+  constructor(
+    message: string,
+    options: { cause: unknown; spans: QMetaSpan[] }
+  ) {
+    super(message, { cause: options.cause });
+    this.name = "MaterializeError";
+    this.spans = options.spans;
+  }
+}
+
+type Materialized<TSources extends CrossQuerySources> = {
+  context: CrossQueryContext<TSources>;
+  /** The steps done to materialize: attach and one span per source. */
+  spans: QMetaSpan[];
+  /** Drop or give back the tables, returns the span of the step. */
+  release: () => Promise<QMetaSpan>;
+};
+
+const getCacheOrigin = (params: {
+  loadedHere: boolean;
+  hit: boolean;
+  /** Invalidated while loading: used by the call, dropped afterwards. */
+  retired: boolean;
+}): MaterializationOrigin => {
+  if (params.loadedHere) {
+    return params.retired ? "loaded" : "cache-miss";
+  }
+  return params.hit ? "cache-hit" : "cache-shared";
+};
+
+const summarizeOrigins = (items: Item[]): string => {
+  const counts = new Map<string, number>();
+  for (const { origin = "loaded" } of items) {
+    counts.set(origin, (counts.get(origin) ?? 0) + 1);
+  }
+  return [...counts].map(([origin, count]) => `${count} ${origin}`).join(", ");
+};
+
+/** Time given to the calls in progress by `close({ graceful: true })`. */
+const DEFAULT_GRACEFUL_CLOSE_TIMEOUT = "2s";
+
+const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
+
+/**
+ * Materialize queries of several databases in DuckDB (in memory or in a file),
+ * to query them together with a single DuckDB query.
+ *
+ * Sources are streamed from their own datasource into temporary tables, named
+ * after their alias. The tables are dropped once the query is done.
+ *
+ * @example
+ * ```typescript
+ * const dsPg = new KyselyDatasource<PgDB>({ connection: pgKysely });
+ * const dsMssql = new KyselyDatasource<MssqlDB>({ connection: mssqlKysely });
+ *
+ * const cross = new CrossQuery({
+ *   duckdb: dsDuck,
+ *   storage: { file: "/data/scratch.duckdb" },
+ * });
+ *
+ * const statement = cross.queryBuilder
+ *   .with({
+ *     users: kyselySource(dsPg, {
+ *       query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+ *       schema: z.strictObject({ id: z.int32(), name: z.string() }),
+ *     }),
+ *     orders: kyselySource(dsMssql, {
+ *       query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+ *       schema: z.strictObject({ user_id: z.int32(), total: z.number() }),
+ *     }),
+ *   })
+ *   .sql(({ ref }) => sql<{ name: string; total: number }>`
+ *     SELECT u.name, sum(o.total) AS total
+ *     FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id
+ *     GROUP BY 1`);
+ *
+ * const { data, error } = await cross.query(statement);
+ * ```
+ */
+export class CrossQuery implements DatasourceInterface {
+  readonly #dsDuck: DuckdbDatasource;
+  readonly #storage: CrossQueryStorage;
+  readonly #strategy: LoadStrategy;
+  readonly #concurrency: number;
+  readonly #logger: Logger;
+  /** Ttl of the cached sources that have none. */
+  readonly #defaultTtl: CrossQueryDuration | undefined;
+  readonly #defaultOptions: DatasourceDefaultOptions;
+  readonly #cache = new MaterializationCache<LoadResult>(
+    async (table) => await dropTableQuietly(this.#dsDuck, table)
+  );
+  /** What the statements use to run, see `queryBuilder`. */
+  readonly #engine: CrossQueryStatementEngine = {
+    owner: this,
+    open: async (internals, signal) => {
+      const materialized = await this.#materializeOrThrow(
+        internals.sources,
+        signal,
+        internals.cache
+      );
+      try {
+        const { ref, tables } = materialized.context;
+        return {
+          sql: internals.sql({ ref, tables }),
+          release: async () => {
+            await materialized.release();
+          },
+        };
+      } catch (error) {
+        await materialized.release();
+        throw error;
+      }
+    },
+  };
+  #target: Promise<Target> | undefined;
+  #attachedAlias: string | undefined;
+  #activeRuns = 0;
+  #isClosing = false;
+  #closePromise: Promise<void> | undefined;
+  /** Aborted by a closing `close()`, stops the runs in progress. */
+  #closeController = new AbortController();
+  readonly #idleWaiters: (() => void)[] = [];
+  /** Releases of the runs that hold materialized tables. */
+  readonly #heldReleases = new Set<() => Promise<QMetaSpan>>();
+
+  readonly #beginRun = (): (() => void) => {
+    if (this.#isClosing) {
+      throw new Error("CrossQuery is closing");
+    }
+    this.#activeRuns++;
+    let finished = false;
+    return () => {
+      if (finished) {
+        return;
+      }
+      finished = true;
+      this.#activeRuns--;
+      if (this.#activeRuns === 0) {
+        for (const resolve of this.#idleWaiters.splice(0)) {
+          resolve();
+        }
+      }
+    };
+  };
+
+  readonly #waitIdle = async (): Promise<void> => {
+    if (this.#activeRuns === 0) {
+      return;
+    }
+    const idle = Promise.withResolvers<undefined>();
+    this.#idleWaiters.push(() => idle.resolve(undefined));
+    await idle.promise;
+  };
+
+  /**
+   * @throws {Error} If `concurrency`, the database/schema target name or the
+   *   default cache TTL is invalid.
+   */
+  constructor(params: CrossQueryParams) {
+    const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
+    assertPositiveInteger(concurrency, "concurrency");
+    if (storage !== "memory" && "database" in storage) {
+      const invalid = getInvalidMaterializationTarget(storage);
+      if (invalid !== null) {
+        throw new Error(invalid);
+      }
+    }
+    this.#dsDuck = toDuckdbDatasource(duckdb);
+    this.#storage = storage;
+    this.#strategy = strategy ?? new ChunkAppenderStrategy();
+    this.#concurrency = concurrency;
+    this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
+    if (params.cache?.ttl !== undefined) {
+      // fail early on an invalid ttl
+      parseDuration(params.cache.ttl);
+    }
+    this.#defaultTtl = params.cache?.ttl;
+    this.#defaultOptions = params.defaultOptions ?? {};
+  }
+
+  /**
+   * The DuckDB connection used to materialize and query the sources.
+   */
+  getConnection = (): DuckDBConnection => this.#dsDuck.getConnection();
+
+  /**
+   * Builds the statements to run with `query()`, `stream()`... or to export
+   * with the `QueryExporter` (`source`). Building does nothing until the
+   * statement is run, and a statement can only be run by the `CrossQuery` that
+   * built it.
+   *
+   * @example
+   * ```typescript
+   * const statement = cross.queryBuilder
+   *   .with({ users, orders })
+   *   .sql(({ ref }) => sql<{ name: string; total: number }>`
+   *     SELECT u.name, sum(o.total) AS total
+   *     FROM ${ref.users} u JOIN ${ref.orders} o ON o.user_id = u.id
+   *     GROUP BY 1`);
+   *
+   * const { data, error } = await cross.query(statement, { signal });
+   * ```
+   */
+  readonly queryBuilder: CrossQueryBuilder = createCrossQueryBuilder(
+    this.#engine
+  );
+
+  /**
+   * Materialize the sources of the statement, run its DuckDB query on the
+   * tables, then drop the tables (best effort), whatever the outcome.
+   *
+   * Like the other datasources, it never throws: a failed source or query is
+   * returned as a `QResult` error (code "QUERY_FAILED", or "ABORTED" with the
+   * abort reason as `cause` when aborted with `signal`). The meta of the
+   * result has a `materialization` span per source.
+   *
+   * @example
+   * ```typescript
+   * const { data, error, meta } = await cross.query(statement, { signal });
+   * if (error) {
+   *   // "QUERY_FAILED" or "ABORTED", the tables are already dropped
+   * } else {
+   *   meta.getSpansByType("materialization"); // one span per source
+   * }
+   * ```
+   */
+  query = async <TData extends unknown[]>(
+    statement: CrossQueryStatement<TData>,
+    options?: QueryOptions
+  ): AsyncQResult<TData, QueryQError> => {
+    const { name, signal } = options ?? {};
+    let internals: CrossQueryStatementInternals;
+    try {
+      internals = this.#getInternals(statement);
+    } catch (error) {
+      return createQResultError(
+        {
+          message: getErrorMessage(error),
+          code: "QUERY_FAILED",
+          cause: error,
+        },
+        new QMeta({})
+      );
+    }
+    return (await this.#runQuery({
+      sources: internals.sources,
+      cache: internals.cache,
+      signal,
+      run: async ({ dsDuck, ref, tables, signal: runSignal }) =>
+        await dsDuck.query(internals.sql({ ref, tables }), {
+          ...(name === undefined ? {} : { name }),
+          ...(runSignal === undefined ? {} : { signal: runSignal }),
+        }),
+    })) as Awaited<AsyncQResult<TData, QueryQError>>;
+  };
+
+  /**
+   * Same as `query()`, returning the rows (and the meta) directly and
+   * throwing when it fails: `QErrors.QueryFailed`, or `QErrors.Aborted` when
+   * aborted with `signal`, unless replaced with an `onError` factory (per
+   * call, or `defaultOptions.queryOrThrow` of the `CrossQuery`).
+   */
+  queryOrThrow = async <TData extends unknown[]>(
+    statement: CrossQueryStatement<TData>,
+    options?: QueryOrThrowOptions
+  ): Promise<{ data: TData; meta: QMeta }> => {
+    const result = await this.query<TData>(statement, options);
+    return {
+      data: getDataOrThrow(result, {
+        onError: options?.onError ?? this.#defaultOptions.queryOrThrow?.onError,
+      }),
+      meta: result.meta,
+    };
+  };
+
+  /**
+   * Same as `query()` for a statement returning at most one row: the row, or
+   * `null` when there is none. More than one row is an error
+   * (`TOO_MANY_RESULTS`).
+   */
+  queryOne = async <TData extends unknown[]>(
+    statement: CrossQueryStatement<TData>,
+    options?: QueryOptions
+  ): AsyncQResult<TData[number] | null, QueryOneQError> =>
+    toOneRowQResult(await this.query<TData>(statement, options));
+
+  /**
+   * Same as `queryOne()`, returning the row directly and throwing when it
+   * fails, when there is no row (unless `defaultValue` is set) or more than
+   * one. The errors can be replaced with the `onError`, `onNoResult` and
+   * `onTooManyResults` factories (per call, or `defaultOptions.queryOneOrThrow`
+   * of the `CrossQuery`).
+   */
+  queryOneOrThrow = async <TData extends unknown[], TDefault = never>(
+    statement: CrossQueryStatement<TData>,
+    options?: QueryOneOrThrowOptions<TDefault>
+  ): Promise<{ data: TData[number] | TDefault; meta: QMeta }> => {
+    const result = await this.queryOne<TData>(statement, options);
+    return {
+      data: getOneRowOrThrow(
+        result,
+        options,
+        this.#defaultOptions.queryOneOrThrow
+      ),
+      meta: result.meta,
+    };
+  };
+
+  /**
+   * Same as `query()`, but streams the rows of the DuckDB query instead of
+   * returning them all: the sources are materialized when the iteration
+   * starts, and the tables are dropped (best effort) once the iteration ends,
+   * whatever the outcome (completion, `break` or error).
+   *
+   * Like the datasources `stream()`, failures are thrown while iterating: a
+   * `QErrors.QueryFailed` when a source can't be materialized, a
+   * `QErrors.Aborted` when source materialization is aborted with `signal`, or
+   * the error of the DuckDB stream.
+   *
+   * The DuckDB connection is busy until the iteration ends: don't run another
+   * query on it in the loop.
+   *
+   * @yields Each row of the DuckDB query.
+   * @throws {QErrors.QueryFailed} If a source can't be materialized.
+   * @throws {QErrors.Aborted} If source materialization is aborted with `signal`.
+   *
+   * @example
+   * ```typescript
+   * for await (const row of cross.stream(statement, { signal })) {
+   *   console.log(row);
+   * }
+   * ```
+   */
+  async *stream<TData extends unknown[]>(
+    statement: CrossQueryStatement<TData>,
+    options?: QueryStreamOptions
+  ): AsyncIterableIterator<TData[number]> {
+    const { name, signal, chunkSize } = options ?? {};
+    const internals = this.#getInternals(statement);
+    const materialized = await this.#materializeOrThrow(
+      internals.sources,
+      signal,
+      internals.cache
+    );
+    try {
+      const { ref, tables, dsDuck, signal: runSignal } = materialized.context;
+      yield* dsDuck.stream<TData>(internals.sql({ ref, tables }), {
+        ...(name === undefined ? {} : { name }),
+        ...(runSignal === undefined ? {} : { signal: runSignal }),
+        ...(chunkSize === undefined ? {} : { chunkSize }),
+      });
+    } finally {
+      await materialized.release();
+    }
+  }
+
+  /**
+   * Escape hatch for what a single statement can't do (several DuckDB queries
+   * on the same tables, a transaction, your own result...): materialize the
+   * sources, give the tables to `run`, then drop them whatever the outcome.
+   *
+   * Like `stream()` and the exports, it throws: `QErrors.QueryFailed` when a
+   * source can't be materialized, `QErrors.Aborted` when aborted with
+   * `signal`, or what `run` throws.
+   *
+   * @example
+   * ```typescript
+   * const result = await cross.withTables(
+   *   { sources: { users, orders }, signal },
+   *   async ({ dsDuck, ref }) => {
+   *     const totals = await dsDuck.queryOrThrow(sql`SELECT ... FROM ${ref.users}`);
+   *     const top = await dsDuck.queryOrThrow(sql`SELECT ... FROM ${ref.orders}`);
+   *     return { totals: totals.data, top: top.data };
+   *   }
+   * );
+   * ```
+   */
+  withTables = async <TSources extends CrossQuerySources, TResult>(
+    params: CrossQueryWithTablesParams<TSources>,
+    run: (context: CrossQueryContext<TSources>) => Promise<TResult> | TResult
+  ): Promise<TResult> => {
+    const materialized = await this.#materializeOrThrow(
+      params.sources,
+      params.signal,
+      params.cache
+    );
+    try {
+      return await run(materialized.context);
+    } finally {
+      await materialized.release();
+    }
+  };
+
+  /**
+   * The materialized tables kept for the sources with a `cache` option.
+   *
+   * They live in the process (and in the storage of the `CrossQuery`):
+   * they are dropped when they expire (lazily, at the next run, or with
+   * `prune()`), when invalidated and on `close()`. A table in use by a run is
+   * dropped once the run is done.
+   *
+   * @example
+   * ```typescript
+   * // the next run reloads the sources tagged 'users'
+   * cross.cache.invalidate({ tags: ["users"] });
+   * // or all the sources of a database
+   * cross.cache.invalidate({ namespace: "pg-main" });
+   * ```
+   */
+  readonly cache = {
+    /**
+     * Stop serving the entries with any of the `tags`, or of the `namespace`:
+     * the next run loads them again.
+     * @returns The number of invalidated entries.
+     * @throws {Error} If neither `tags` nor `namespace` is provided.
+     */
+    invalidate: (params: CrossQueryInvalidateParams): number =>
+      this.#cache.invalidate(params),
+    /**
+     * Drop the expired tables.
+     * @returns The number of pruned entries.
+     */
+    prune: (): number => this.#cache.prune(),
+    /** Drop all the cached tables. */
+    clear: async (): Promise<void> => await this.#cache.clear(),
+    /** Number of cached tables that can be served. */
+    size: (): number => this.#cache.size,
+    /**
+     * The cached tables that can be served, with their `expiresAt` (end of
+     * their `ttl`), `tags` and `namespace`. Expired tables are listed until
+     * they are pruned or loaded again.
+     */
+    entries: (): CrossQueryCacheEntryInfo[] =>
+      this.#cache.entries().map((entry) => {
+        return {
+          tableName: entry.table.getFullName(),
+          ...(entry.sourceDatabase === undefined
+            ? {}
+            : { sourceDatabase: entry.sourceDatabase }),
+          namespace: entry.namespace,
+          tags: entry.tags,
+          loadedAt: new Date(entry.loadedAt),
+          loadTimeMs: entry.result.timeMs,
+          rows: entry.result.totalRows,
+          expiresAt: new Date(entry.expiresAt),
+          inUse: entry.refs,
+        };
+      }),
+  };
+
+  /**
+   * Close the `CrossQuery`: abort the calls in progress, drop the cached
+   * tables, then detach the database file attached by the `CrossQuery`
+   * (`storage: { file }`), the file itself is kept.
+   *
+   * It closes immediately by default: the calls in progress are aborted (their
+   * `signal` is aborted, `query()` returns an error, `stream()` and the exports
+   * throw) and their tables dropped. Use `graceful` to let them finish first,
+   * they are aborted once the `timeout` (2 seconds by default) is over.
+   *
+   * New calls are rejected while closing.
+   *
+   * @throws {unknown} If detaching the database fails.
+   *
+   * @example
+   * ```typescript
+   * await cross.close(); // immediately
+   * await cross.close({ graceful: true }); // wait up to 2 seconds
+   * await cross.close({ graceful: { timeout: "10s" } });
+   * ```
+   */
+  close = async (options?: CrossQueryCloseOptions): Promise<void> => {
+    if (this.#closePromise !== undefined) {
+      await this.#closePromise;
+      return;
+    }
+    const { graceful = false } = options ?? {};
+    const timeoutMs =
+      graceful === false
+        ? undefined
+        : parseDuration(
+            (graceful === true ? undefined : graceful.timeout) ??
+              DEFAULT_GRACEFUL_CLOSE_TIMEOUT
+          );
+    this.#isClosing = true;
+    const closing = (async () => {
+      if (timeoutMs !== undefined && this.#activeRuns > 0) {
+        await this.#waitIdleWithin(timeoutMs);
+      }
+      await this.#abortRuns();
+      // an attachment in progress sets the alias when done: wait for it, or the
+      // file would stay attached
+      const attaching = this.#target;
+      await this.#cache.clear();
+      await attaching?.catch(() => undefined);
+      const alias = this.#attachedAlias;
+      if (alias !== undefined) {
+        await new DuckDatabaseManager(this.#dsDuck.getConnection(), {
+          logger: this.#logger,
+        }).detach(alias);
+      }
+      this.#attachedAlias = undefined;
+      this.#target = undefined;
+    })();
+    this.#closePromise = closing;
+    try {
+      await closing;
+    } finally {
+      this.#closePromise = undefined;
+      this.#isClosing = false;
+      this.#closeController = new AbortController();
+    }
+  };
+
+  readonly #waitIdleWithin = async (timeoutMs: number): Promise<void> => {
+    const timeout = Promise.withResolvers<undefined>();
+    const timer = setTimeout(() => timeout.resolve(undefined), timeoutMs);
+    try {
+      await Promise.race([this.#waitIdle(), timeout.promise]);
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+
+  /**
+   * Abort the runs in progress, release the tables of the ones that already
+   * materialized (they may be waiting on a consumer that will never come) and
+   * wait for the others to give up.
+   */
+  readonly #abortRuns = async (): Promise<void> => {
+    if (this.#activeRuns === 0) {
+      return;
+    }
+    this.#closeController.abort(new Error("CrossQuery closed"));
+    await Promise.allSettled(
+      [...this.#heldReleases].map(async (release) => await release())
+    );
+    await this.#waitIdle();
+  };
+
+  readonly #runQuery = async <
+    TSources extends CrossQuerySources,
+    TData extends unknown[],
+  >(params: {
+    sources: TSources;
+    cache: CrossQueryCallCacheOptions | undefined;
+    signal: AbortSignal | undefined;
+    run: (
+      context: CrossQueryContext<TSources>
+    ) => AsyncQResult<TData, QueryQError>;
+  }): AsyncQResult<TData, QueryQError> => {
+    const { sources, run, signal, cache } = params;
+    let materialized: Materialized<TSources>;
+    try {
+      materialized = await this.#materialize(sources, signal, cache);
+    } catch (error) {
+      const aborted = signal?.aborted === true;
+      // the abort reason, like the datasources do
+      const cause: unknown = aborted ? signal.reason : error;
+      const meta = new QMeta({});
+      // the steps done before the failure
+      if (error instanceof MaterializeError) {
+        for (const span of error.spans) {
+          meta.addSpan(span);
+        }
+      }
+      return createQResultError(
+        {
+          message: getErrorMessage(error),
+          code: aborted ? "ABORTED" : "QUERY_FAILED",
+          cause,
+        },
+        meta
+      );
+    }
+    let result: Awaited<AsyncQResult<TData, QueryQError>>;
+    try {
+      result = await run(materialized.context);
+    } catch (error) {
+      // the callback threw instead of returning a result: still never throws
+      const aborted = signal?.aborted === true;
+      const cause: unknown = aborted ? signal.reason : error;
+      const meta = new QMeta({});
+      for (const span of materialized.spans) {
+        meta.addSpan(span);
+      }
+      meta.addSpan(await materialized.release());
+      return createQResultError(
+        {
+          message: getErrorMessage(error),
+          code: aborted ? "ABORTED" : "QUERY_FAILED",
+          cause,
+        },
+        meta
+      );
+    }
+    // prepend in reverse to keep the order of the steps
+    for (const span of materialized.spans.toReversed()) {
+      result.meta.prependSpan(span);
+    }
+    result.meta.addSpan(await materialized.release());
+    return result;
+  };
+
+  readonly #getInternals = (
+    statement: unknown
+  ): CrossQueryStatementInternals => {
+    const internals = getStatementInternals(statement);
+    if (internals === undefined) {
+      throw new Error(
+        "Expected a statement built with cross.queryBuilder.with(...).sql(...)"
+      );
+    }
+    if (internals.engine.owner !== this) {
+      throw new Error(
+        "The statement was built by another CrossQuery instance, build it with the queryBuilder of the one running it"
+      );
+    }
+    return internals;
+  };
+
+  /**
+   * Materialize the sources, throwing the errors of the datasources
+   * (`QErrors.QueryFailed`, or `QErrors.Aborted` when aborted with `signal`).
+   */
+  readonly #materializeOrThrow = async <TSources extends CrossQuerySources>(
+    sources: TSources,
+    signal: AbortSignal | undefined,
+    callCache: CrossQueryCallCacheOptions | undefined
+  ): Promise<Materialized<TSources>> => {
+    try {
+      return await this.#materialize(sources, signal, callCache);
+    } catch (error) {
+      if (signal?.aborted === true) {
+        throw new QErrors.Aborted(getErrorMessage(error), {
+          cause: signal.reason,
+        });
+      }
+      throw new QErrors.QueryFailed(getErrorMessage(error), { cause: error });
+    }
+  };
+
+  readonly #resolveTarget = async (): Promise<{
+    target: Target;
+    /** Time to attach the file, when attached by this call. */
+    attachMs?: number;
+  }> => {
+    const storage = this.#storage;
+    if (storage === "memory") {
+      return { target: {} };
+    }
+    if ("database" in storage) {
+      return {
+        target: {
+          database: storage.database,
+          ...(storage.schema === undefined ? {} : { schema: storage.schema }),
+        },
+      };
+    }
+    const start = Date.now();
+    const attaching = this.#target === undefined;
+    this.#target ??= this.#attachFile(storage.file);
+    try {
+      const target = await this.#target;
+      return attaching ? { target, attachMs: Date.now() - start } : { target };
+    } catch (error) {
+      this.#target = undefined;
+      throw error;
+    }
+  };
+
+  readonly #attachFile = async (file: string): Promise<Target> => {
+    const alias = `crossquery_${randomSuffix()}`;
+    await new DuckDatabaseManager(this.#dsDuck.getConnection(), {
+      logger: this.#logger,
+    }).attachIfNotExists({ type: "filesystem", path: file, alias });
+    this.#attachedAlias = alias;
+    return { database: alias };
+  };
+
+  readonly #materialize = async <TSources extends CrossQuerySources>(
+    sources: TSources,
+    signal: AbortSignal | undefined,
+    callCache?: CrossQueryCallCacheOptions
+  ): Promise<Materialized<TSources>> => {
+    const finish = this.#beginRun();
+    try {
+      const runSignal =
+        signal === undefined
+          ? this.#closeController.signal
+          : AbortSignal.any([signal, this.#closeController.signal]);
+      const materialized = await this.#materializeRun(
+        sources,
+        runSignal,
+        callCache
+      );
+      let releasePromise: Promise<QMetaSpan> | undefined;
+      const release = async (): Promise<QMetaSpan> => {
+        releasePromise ??= (async () => {
+          try {
+            return await materialized.release();
+          } finally {
+            this.#heldReleases.delete(release);
+            finish();
+          }
+        })();
+        return await releasePromise;
+      };
+      this.#heldReleases.add(release);
+      return { ...materialized, release };
+    } catch (error) {
+      finish();
+      throw error;
+    }
+  };
+
+  readonly #materializeRun = async <TSources extends CrossQuerySources>(
+    sources: TSources,
+    signal: AbortSignal | undefined,
+    callCache?: CrossQueryCallCacheOptions
+  ): Promise<Materialized<TSources>> => {
+    const callTtlMs =
+      callCache?.ttl === undefined ? undefined : parseDuration(callCache.ttl);
+    const entries = Object.entries(sources);
+    if (entries.length === 0) {
+      throw new Error("At least one source is required");
+    }
+    for (const [alias] of entries) {
+      if (!isDuckdbValidIdentifier(alias)) {
+        throw new Error(
+          `Invalid source alias '${alias}', only alphanumeric characters and underscores are allowed`
+        );
+      }
+    }
+    const inTransaction = isInConnectionTransaction(
+      this.#dsDuck.getConnection()
+    );
+    // lazy cleanup outside transactions, which may roll back
+    if (!inTransaction) {
+      this.#cache.prune();
+    }
+    const { target, attachMs } = await this.#resolveTarget();
+    // the names are generated from validated aliases
+    const items: Item[] = entries.map(([alias, source]) => {
+      const uncached = source.cache === undefined || inTransaction;
+      const item: Item = {
+        alias,
+        source,
+        table: createRandomTable({
+          prefix: `${uncached ? "_mat" : "_cache"}_${alias}`,
+          ...target,
+        }),
+      };
+      if (source.cache !== undefined && !inTransaction) {
+        // the call wins over the source, which wins over the default
+        const options = normalizeCacheOptions(
+          source.cache,
+          callCache?.ttl ?? source.cache.ttl ?? this.#defaultTtl
+        );
+        const compiled = source.source.getQuery().compile();
+        item.cache = {
+          options,
+          ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
+          key: createCacheKey({
+            namespace: options.namespace,
+            sql: compiled.sql,
+            parameters: compiled.parameters,
+            schema: source.source.getSchema(),
+          }),
+        };
+      }
+      return item;
+    });
+    const spans: QMetaSpan[] = [];
+    if (attachMs !== undefined) {
+      spans.push({
+        type: "cross-query:attach",
+        timeMs: attachMs,
+        affectedRows: 0,
+      });
+    }
+    const release = async (): Promise<QMetaSpan> => {
+      const start = Date.now();
+      const kept = items.flatMap((item) =>
+        item.entry === undefined ? [] : [item.entry]
+      );
+      // not cached sources: the table of a failed load is dropped as well
+      const dropped = items.filter((item) => item.cache === undefined);
+      for (const entry of kept) {
+        this.#cache.release(entry);
+      }
+      await Promise.all(
+        dropped.map(
+          async (item) => await dropTableQuietly(this.#dsDuck, item.table)
+        )
+      );
+      const timeMs = Date.now() - start;
+      this.#logger.debug(
+        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {kept} cached table(s) released",
+        { timeMs, dropped: dropped.length, kept: kept.length }
+      );
+      return {
+        type: "cross-query:cleanup",
+        timeMs,
+        affectedRows: dropped.length,
+      };
+    };
+    const toSpans = (results: (LoadResult | undefined)[]): QMetaSpan[] =>
+      items.flatMap((item, index) => {
+        const result = results[index];
+        return result === undefined
+          ? []
+          : [
+              createMaterializationSpan({
+                ddl: result.createTableDDL ?? "",
+                timeMs: result.timeMs,
+                affectedRows: result.totalRows,
+                tableName: item.table.getFullName(),
+                alias: item.alias,
+                ...(item.source.sourceDatabase === undefined
+                  ? {}
+                  : { sourceDatabase: item.source.sourceDatabase }),
+                ...(item.origin === undefined ? {} : { origin: item.origin }),
+              }),
+            ];
+      });
+
+    this.#logger.debug("Materializing {count} source(s): {aliases}", {
+      count: items.length,
+      aliases: items.map((item) => item.alias).join(", "),
+    });
+    const start = Date.now();
+    const { results, failure } = await this.#loadAll(items, signal);
+    if (failure !== undefined) {
+      const cleanup = await release();
+      throw new MaterializeError(
+        `Can't materialize source '${failure.alias}' into table ${failure.table} - ${getErrorMessage(failure.cause)}`,
+        {
+          cause: failure.cause,
+          spans: [...spans, ...toSpans(results), cleanup],
+        }
+      );
+    }
+    this.#logger.debug(
+      "Materialized {count} source(s) in {timeMs}ms ({summary})",
+      {
+        count: items.length,
+        timeMs: Date.now() - start,
+        summary: summarizeOrigins(items),
+      }
+    );
+
+    const context = {
+      dsDuck: this.#dsDuck,
+      tables: Object.fromEntries(items.map((i) => [i.alias, i.table])),
+      ref: Object.fromEntries(
+        // the name is generated (validated identifiers)
+        items.map((i) => [i.alias, sqlTag.raw(i.table.getFullName())])
+      ),
+      ...(signal === undefined ? {} : { signal }),
+    } as CrossQueryContext<TSources>;
+    return { context, spans: [...spans, ...toSpans(results)], release };
+  };
+
+  /**
+   * Load the sources, `concurrency` at a time. The first failure aborts the
+   * loads in progress and the ones not started.
+   */
+  readonly #loadAll = async (
+    items: Item[],
+    signal: AbortSignal | undefined
+  ): Promise<{
+    results: (LoadResult | undefined)[];
+    failure?: { alias: string; table: string; cause: unknown };
+  }> => {
+    const controller = new AbortController();
+    const loadSignal =
+      signal === undefined
+        ? controller.signal
+        : AbortSignal.any([signal, controller.signal]);
+    const results: (LoadResult | undefined)[] = [];
+    let failure: { alias: string; table: string; cause: unknown } | undefined;
+    let next = 0;
+
+    const worker = async (): Promise<void> => {
+      while (failure === undefined && next < items.length) {
+        const index = next++;
+        const item = items[index];
+        if (item === undefined) {
+          return;
+        }
+        try {
+          loadSignal.throwIfAborted();
+          results[index] = await this.#loadSource(item, loadSignal);
+        } catch (error) {
+          if (failure === undefined) {
+            failure = {
+              alias: item.alias,
+              table: item.table.getFullName(),
+              cause: error,
+            };
+            controller.abort(error);
+          }
+        }
+      }
+    };
+    await Promise.all(
+      Array.from(
+        { length: Math.min(this.#concurrency, items.length) },
+        async () => await worker()
+      )
+    );
+    return failure === undefined ? { results } : { results, failure };
+  };
+
+  readonly #loadSource = async (
+    item: Item,
+    signal: AbortSignal
+  ): Promise<LoadResult> => {
+    const { cache } = item;
+    if (cache === undefined) {
+      item.origin = "loaded";
+      return await this.#loadInto(item, signal);
+    }
+    const start = Date.now();
+    let loadedHere = false;
+    const { entry, hit } = await this.#cache.acquire({
+      key: cache.key,
+      options: cache.options,
+      maxAgeMs: cache.maxAgeMs,
+      signal,
+      // The cache aborts this load when its last waiting run gives up.
+      load: async (loadSignal) => {
+        loadedHere = true;
+        const { table } = item;
+        try {
+          const result = await this.#loadInto(item, loadSignal);
+          return {
+            table,
+            result,
+            sourceDatabase: item.source.sourceDatabase,
+          };
+        } catch (error) {
+          await dropTableQuietly(this.#dsDuck, table);
+          throw error;
+        }
+      },
+    });
+    item.entry = entry;
+    item.table = entry.table;
+    item.origin = getCacheOrigin({
+      loadedHere,
+      hit,
+      retired: entry.retired,
+    });
+    this.#logger.debug(
+      "Source '{alias}': {origin}, table '{table}' (namespace '{namespace}', key '{key}')",
+      {
+        alias: item.alias,
+        origin: item.origin,
+        table: entry.table.getFullName(),
+        namespace: cache.options.namespace,
+        key: cache.key,
+      }
+    );
+    if (item.origin === "cache-miss") {
+      return entry.result;
+    }
+    // nothing loaded by this run: the time is the one spent waiting, if any
+    return {
+      ...entry.result,
+      timeMs: hit ? 0 : Date.now() - start,
+      createTableDDL: "",
+    };
+  };
+
+  readonly #loadInto = async (
+    { alias, source: { datasource, source }, table }: Item,
+    signal: AbortSignal
+  ): Promise<LoadResult> => {
+    const strategy = this.#strategy;
+    const result = await new DuckTableLoader({
+      conn: this.#dsDuck.getConnection(),
+      strategy,
+      logger: this.#logger,
+    }).load({
+      table,
+      schema: source.getSchema() as TableSchemaZod,
+      rows: datasource.stream(source.getQuery(), {
+        // the name of the query in the datasource logs
+        name: alias,
+        chunkSize: strategy.chunkSize,
+        signal,
+      }),
+      mode: "create",
+      checkpoint: { onComplete: table.databaseName !== undefined },
+      signal,
+    });
+    const materializedRows = await countMaterializedTableRows(
+      this.#dsDuck,
+      table
+    );
+    const actualResult = { ...result, totalRows: materializedRows };
+    this.#logger.debug(
+      "Materialized source '{alias}' into table '{table}' ({rowCount} rows) in {timeMs}ms",
+      {
+        alias,
+        table: table.getFullName(),
+        rowCount: actualResult.totalRows,
+        timeMs: actualResult.timeMs,
+      }
+    );
+    return actualResult;
+  };
+}

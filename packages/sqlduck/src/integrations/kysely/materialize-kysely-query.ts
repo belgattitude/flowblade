@@ -69,6 +69,11 @@ export const createMaterializedTable = (params: {
   });
 };
 
+/**
+ * Count the rows in a materialized table.
+ *
+ * @throws {unknown} If the DuckDB count query fails.
+ */
 export const countMaterializedTableRows = async (
   dsDuck: DuckdbDatasource,
   table: Table
@@ -85,6 +90,8 @@ export const countMaterializedTableRows = async (
 /**
  * Stream the rows of a kysely query into a duckdb table. Throws when the
  * load fails: the table may then be partially created and must be dropped.
+ *
+ * @throws {unknown} If the Kysely stream, DuckDB loader or abort signal fails.
  */
 export const loadKyselyQueryIntoTable = async (
   params: MaterializeKyselyQueryParams & { materializedTable: Table }

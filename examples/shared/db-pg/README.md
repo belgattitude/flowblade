@@ -47,7 +47,7 @@ await db.destroy();
 
 ### The `product` table
 
-Same columns as the `product` table of [`@examples/db-sqlserver`](../db-sqlserver), so both can be queried together (ie: with `CrossDatabase` of `@flowblade/sqlduck`).
+Same columns as the `product` table of [`@examples/db-sqlserver`](../db-sqlserver), so both can be queried together (ie: with `CrossQuery` of `@flowblade/sqlduck`).
 
 | Column | Type |  |
 | --- | --- | --- |

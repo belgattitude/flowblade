@@ -73,9 +73,15 @@ export const toDuckdbDatasource = (
  * a failed drop does not replace the query result or error and may leave the
  * table behind.
  *
- * @deprecated Use `CrossDatabase` from `@flowblade/sqlduck/cross-database`
- * (`new CrossDatabase({ duckdb }).query({ sources, query })`): it supports
+ * @deprecated Use `CrossQuery` from `@flowblade/sqlduck/cross-query`
+ * (`cross.query(cross.queryBuilder.with(sources).sql(...))`): it supports
  * several sources, any datasource, file storage and reports aborts as "ABORTED".
+ *
+ * Materialization failures are returned as `QResult` errors. Failures while
+ * counting the materialized rows or errors thrown/rejected by `query` propagate
+ * from this function.
+ *
+ * @throws {unknown} If counting the materialized rows or `query` fails.
  */
 export const withMaterializedKyselyQuery = async <
   TData extends unknown[] = unknown[],

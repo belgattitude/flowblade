@@ -19,7 +19,11 @@ import {
 const TABS = [
   { href: "/admin/system/info", label: "System", icon: ServerIcon },
   { href: "/admin/system/info/duckdb", label: "DuckDB", icon: DatabaseIcon },
-  { href: "/admin/system/info/crossdb", label: "CrossDB", icon: MergeIcon },
+  {
+    href: "/admin/system/info/cross-query",
+    label: "CrossQuery",
+    icon: MergeIcon,
+  },
 ] as const;
 
 interface Props {
