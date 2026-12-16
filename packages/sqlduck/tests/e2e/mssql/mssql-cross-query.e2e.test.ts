@@ -4,7 +4,6 @@ import path from "node:path";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { QErrors } from "@flowblade/core";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type { KyselyDatasource } from "@flowblade/source-kysely";
 import { sql } from "@flowblade/sql-tag";
@@ -144,9 +143,11 @@ describe("MSSQL CrossQuery e2e tests", () => {
   });
 
   describe("exports", () => {
-    const exporter = new QueryExporter({
-      datasource: new DuckdbDatasource({ connection: duckConn }),
-    });
+    // duckConn is set once the tests start
+    const createExporter = () =>
+      new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: duckConn }),
+      });
     const joined = (cross: CrossQuery) =>
       cross.queryBuilder.with(createSources()).sql(
         ({ ref }) => sql`
@@ -159,7 +160,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
       const cross = new CrossQuery({ duckdb: duckConn });
       const out = path.join(directory, "joined.parquet");
 
-      const exported = await exporter.toFile({
+      const exported = await createExporter().toFile({
         source: joined(cross),
         format: { type: "parquet" },
         file: out,
@@ -179,7 +180,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
       const cross = new CrossQuery({ duckdb: duckConn });
       const responseDir = await mkdtemp(path.join(directory, "response-"));
 
-      const response = await exporter.toResponse({
+      const response = await createExporter().toResponse({
         source: joined(cross),
         format: { type: "csv", header: true },
         filename: "joined.csv",
@@ -204,17 +205,19 @@ describe("MSSQL CrossQuery e2e tests", () => {
         storage: { file: path.join(directory, "export-aborted.duckdb") },
       });
       const out = path.join(directory, "aborted.csv");
+      const reason = new Error("client left");
 
-      const error = await exporter
+      const error = await createExporter()
         .toFile({
           source: joined(cross),
           format: { type: "csv" },
           file: out,
-          signal: AbortSignal.abort(new Error("client left")),
+          signal: AbortSignal.abort(reason),
         })
         .catch((error_: unknown) => error_);
 
-      expect(error).toBeInstanceOf(QErrors.Aborted);
+      // an export given an aborted signal throws the reason (QueryExporter)
+      expect(error).toBe(reason);
       expect(existsSync(out)).toBe(false);
       await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
       await cross.close();

@@ -200,7 +200,7 @@ describe("CrossQuery export to Azure Blob Storage e2e tests", () => {
     await expect(countMaterializedTables()).resolves.toBe(0);
   });
 
-  it("throws Aborted and uploads nothing when aborted", async () => {
+  it("throws the abort reason and uploads nothing when aborted", async () => {
     const reason = new Error("stop");
 
     const error = await exporter
@@ -214,8 +214,8 @@ describe("CrossQuery export to Azure Blob Storage e2e tests", () => {
       })
       .catch((error_: unknown) => error_);
 
-    expect(error).toBeInstanceOf(QErrors.Aborted);
-    expect((error as Error).cause).toBe(reason);
+    // an export given an aborted signal throws the reason (QueryExporter)
+    expect(error).toBe(reason);
     await expect(listBlobs("cross-aborted")).resolves.toStrictEqual([]);
     await expect(countMaterializedTables()).resolves.toBe(0);
   });
