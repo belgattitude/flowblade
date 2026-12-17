@@ -194,7 +194,7 @@ overrides:
   esbuild: ^0.28.2
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
   glob@>=9.0.0 <=14.0.1: 14.0.9
-  minimatch@<11.0.8: 11.0.8
+  minimatch@<11.0.8: 11.0.13
   mysql2@<=3.23.0: 3.24.6
   path-to-regexp@>=4.0.0 <6.3.0: 9.0.0
   postcss-selector-parser@<7.1.6: 7.1.7
@@ -11602,12 +11602,8 @@ packages:
     resolution: {integrity: sha512-ixr+1qU0+BBTU3sAhIEtrbnj3OGMh854HwgkSvu5EbMGmkV6TuTELC8q2ng8vChNrZw144/ObcTSdTuJYzPhLw==}
     engines: {node: 20 || >=22}
 
-  minimatch@11.0.12:
-    resolution: {integrity: sha512-fHH9emEDdXEWdzRbfi83v/C5E3RExqwFJjZICvnKeu5hx2h2Ub3XAO7Ytp5dqEC9wlUQa0bHqFgJEvNmIeqShg==}
-    engines: {node: 20 || >=22}
-
-  minimatch@11.0.8:
-    resolution: {integrity: sha512-nk2Crkl8n7Vo4Bt5LE2kgM5N/ghvYn71orMmgINy9uR4LwDuWh8e6Tw7EMXRr/KKnOxBqdD3o0hNdElC5QQL3w==}
+  minimatch@11.0.13:
+    resolution: {integrity: sha512-qmuVbfOV3D3X9d8Ia1FHADJxE0oHHo8R1N39pZsHMt9cgAuiC2QuMeDRz7mUCQtnMq22HNmZ2J+GTcd2BLAi3A==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -16111,7 +16107,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.8
+      minimatch: 11.0.13
     transitivePeerDependencies:
       - supports-color
 
@@ -19080,7 +19076,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -19311,7 +19307,7 @@ snapshots:
       '@typescript-eslint/types': 8.75.0
       '@typescript-eslint/visitor-keys': 8.75.0
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@7.1.1-rc)
@@ -21740,7 +21736,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -22032,7 +22028,7 @@ snapshots:
 
   filelist@1.0.6:
     dependencies:
-      minimatch: 11.0.8
+      minimatch: 11.0.13
 
   fill-range@7.1.1:
     dependencies:
@@ -22267,7 +22263,7 @@ snapshots:
 
   glob@15.0.3:
     dependencies:
-      minimatch: 11.0.12
+      minimatch: 11.0.13
       path-scurry: 4.1.1
 
   globals@17.15.0: {}
@@ -23684,12 +23680,7 @@ snapshots:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.4
 
-  minimatch@11.0.12:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.1.4
-
-  minimatch@11.0.8:
+  minimatch@11.0.13:
     dependencies:
       '@isaacs/nonrecursive-glob-match': 1.1.0
       brace-expansion: 5.1.4
@@ -24968,7 +24959,7 @@ snapshots:
 
   readdir-glob@1.1.3:
     dependencies:
-      minimatch: 11.0.8
+      minimatch: 11.0.13
 
   readdirp@5.1.1: {}
 
@@ -26238,7 +26229,7 @@ snapshots:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.3
-      minimatch: 11.0.8
+      minimatch: 11.0.13
       typescript: 7.1.1-rc
       yaml: 2.9.1
 
