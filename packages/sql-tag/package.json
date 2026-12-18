@@ -68,7 +68,7 @@
     "execa": "10.2.1",
     "npm-run-all2": "9.1.0",
     "rimraf": "6.1.5",
-    "sql-formatter": "15.10.0",
+    "sql-formatter": "15.10.1",
     "tinybench": "6.2.5",
     "tsx": "4.23.16",
     "typedoc": "0.28.20",
