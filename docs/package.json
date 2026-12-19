@@ -23,7 +23,7 @@
   },
   "dependencies": {
     "@astrojs/vercel": "12.0.2",
-    "blume": "2.3.0"
+    "blume": "2.3.2"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "2.38.2",
