@@ -335,7 +335,7 @@ const assertCacheKeyParameters = (
   );
 };
 
-export type CacheEntry<TResult> = {
+export type CacheEntry<out TResult> = {
   readonly key: string;
   readonly namespace: string;
   tags: readonly string[];
@@ -350,7 +350,7 @@ export type CacheEntry<TResult> = {
   retired: boolean;
 };
 
-type Pending<TResult> = {
+type Pending<out TResult> = {
   readonly key: string;
   /** Runs waiting for the load, each one gets a ref on the entry. */
   waiters: number;
@@ -365,7 +365,7 @@ type Pending<TResult> = {
   entry?: CacheEntry<TResult>;
 };
 
-export type Acquired<TResult> = {
+export type Acquired<out TResult> = {
   entry: CacheEntry<TResult>;
   /** Whether the table was already materialized. */
   hit: boolean;
@@ -400,7 +400,7 @@ const waitFor = async <T>(
  *   or expired it is retired, and dropped when its last run is done,
  * - the shared load is aborted once its last waiting run gives up.
  */
-export class MaterializationCache<TResult> {
+export class MaterializationCache<in out TResult> {
   readonly #entries = new Map<string, CacheEntry<TResult>>();
   readonly #pending = new Map<string, Pending<TResult>>();
   readonly #loads = new Set<Pending<TResult>>();

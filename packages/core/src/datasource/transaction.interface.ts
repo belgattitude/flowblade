@@ -165,7 +165,7 @@ export type SavepointOrThrowOptions = SavepointOptions & {
  * Savepoints of a transaction datasource (ie: Kysely, not DuckDB): a part
  * of the transaction that can be rolled back alone.
  */
-export interface TransactionSavepointInterface<TTx> {
+export interface TransactionSavepointInterface<out TTx> {
   /**
    * Run a callback in a savepoint of the transaction and return a QResult
    * holding the value returned by the callback. The callback receives a
@@ -226,7 +226,7 @@ export type TransactionDatasourceInterface = DatasourceInterface &
  * ```
  */
 export interface TransactionalDatasourceInterface<
-  TTx extends TransactionScopeInterface = TransactionDatasourceInterface,
+  out TTx extends TransactionScopeInterface = TransactionDatasourceInterface,
 > {
   /**
    * Run a callback in a transaction and return a QResult holding the value

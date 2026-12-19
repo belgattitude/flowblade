@@ -88,7 +88,7 @@ export type TransactionLogger = {
 const transactionEndedMessage =
   "The transaction has ended, run its queries in the callback and await them";
 
-export type RunTransactionParams<TTx, TData> = {
+export type RunTransactionParams<in out TTx, out TData> = {
   /**
    * Begin the transaction and return what the callback and `commit` /
    * `rollback` receive (ie: the transaction datasource), which reports its
@@ -713,7 +713,7 @@ export const runTransaction = async <TTx, TData>(
   }
 };
 
-export type RunSavepointParams<TSp, TData> = {
+export type RunSavepointParams<in out TSp, out TData> = {
   /**
    * The context of the transaction (or of the enclosing savepoint).
    */

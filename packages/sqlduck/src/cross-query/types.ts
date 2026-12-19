@@ -83,7 +83,7 @@ export type CrossQueryCloseOptions = {
 /**
  * A query and the datasource that runs it, see `kyselySource()`.
  */
-export type CrossQuerySource<TRow = unknown> = {
+export type CrossQuerySource<out TRow = unknown> = {
   /** Type of the rows of the source, not set at runtime. */
   readonly "~row"?: TRow;
   readonly datasource: DatasourceInterface;
