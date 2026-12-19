@@ -275,11 +275,7 @@ export class DuckTableLoader {
           checkpointEveryRows !== undefined &&
           crossedEveryRows(checkpointEveryRows, previousRows, totalRows)
         ) {
-          await this.#tryCheckpoint(
-            database.name,
-            tableFullName,
-            "Failed to checkpoint database '{database}' while loading data into table '{table}' - {errorMessage}"
-          );
+          await this.#tryCheckpoint(database.name, tableFullName, "while");
         }
       }
 
@@ -290,11 +286,7 @@ export class DuckTableLoader {
       session = undefined;
 
       if (checkpointOnComplete) {
-        await this.#tryCheckpoint(
-          database.name,
-          tableFullName,
-          "Failed to checkpoint database '{database}' after loading data into table '{table}' - {errorMessage}"
-        );
+        await this.#tryCheckpoint(database.name, tableFullName, "after");
       }
 
       // Progress always ends with the total. The rows are committed: a
@@ -377,19 +369,26 @@ export class DuckTableLoader {
     }
   };
 
+  /**
+   * Checkpoint the database, a failure is logged: the rows are loaded anyway.
+   */
   readonly #tryCheckpoint = async (
     database: string,
     tableFullName: string,
-    failureMessage: string
+    phase: "while" | "after"
   ): Promise<void> => {
     try {
       await new DuckDatabaseManager(this.#conn).checkpoint(database);
     } catch (error) {
-      this.#logger.warning(failureMessage, {
-        database,
-        table: tableFullName,
-        errorMessage: getErrorMessage(error),
-      });
+      this.#logger.warning(
+        "Failed to checkpoint database '{database}' {phase} loading data into table '{table}' - {errorMessage}",
+        {
+          database,
+          phase,
+          table: tableFullName,
+          errorMessage: getErrorMessage(error),
+        }
+      );
     }
   };
 }
