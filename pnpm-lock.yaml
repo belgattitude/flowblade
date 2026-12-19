@@ -204,7 +204,7 @@ overrides:
   effect@<=3.22.0: 3.22.6
   css-what@>=2.0.0 <8.1.0: 8.1.0
   glob@<14.0.6: 14.0.9
-  minimatch@>=7.4.0 <=11.0.9: 11.0.10
+  minimatch@>=7.4.0 <=11.0.9: 11.0.13
   tar@<8.0.2: 8.0.2
 
 importers:
@@ -11603,10 +11603,6 @@ packages:
     resolution: {integrity: sha512-Otw7NRf3U2Thv7WDOo8UgAJCFAerBmps7TziJJwtr09xcAKMWb+QPTPlWOySRNUca7WgmyktwKT/bUpVCzrb/Q==}
     engines: {node: '>=4'}
 
-  minimatch@11.0.10:
-    resolution: {integrity: sha512-ixr+1qU0+BBTU3sAhIEtrbnj3OGMh854HwgkSvu5EbMGmkV6TuTELC8q2ng8vChNrZw144/ObcTSdTuJYzPhLw==}
-    engines: {node: 20 || >=22}
-
   minimatch@11.0.13:
     resolution: {integrity: sha512-qmuVbfOV3D3X9d8Ia1FHADJxE0oHHo8R1N39pZsHMt9cgAuiC2QuMeDRz7mUCQtnMq22HNmZ2J+GTcd2BLAi3A==}
     engines: {node: 20 || >=22}
@@ -16106,7 +16102,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.10
+      minimatch: 11.0.13
     transitivePeerDependencies:
       - supports-color
 
@@ -19075,7 +19071,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -19306,7 +19302,7 @@ snapshots:
       '@typescript-eslint/types': 8.76.0
       '@typescript-eslint/visitor-keys': 8.76.0
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@7.1.2)
@@ -21672,7 +21668,7 @@ snapshots:
       globals: 17.15.0
       jsx-ast-utils-x: 0.1.0
       lodash.merge: 4.6.2
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       scslre: 0.3.0
       semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -21719,7 +21715,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -22240,7 +22236,7 @@ snapshots:
 
   glob@14.0.9:
     dependencies:
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       minipass: 7.1.3
       path-scurry: 3.0.3
 
@@ -23653,11 +23649,6 @@ snapshots:
   mimic-function@5.0.1: {}
 
   min-indent@1.0.1: {}
-
-  minimatch@11.0.10:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.0
-      brace-expansion: 5.1.5
 
   minimatch@11.0.13:
     dependencies:
@@ -26210,7 +26201,7 @@ snapshots:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.4
-      minimatch: 11.0.10
+      minimatch: 11.0.13
       typescript: 7.1.2
       yaml: 2.9.1
 
