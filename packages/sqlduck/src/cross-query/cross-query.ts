@@ -96,6 +96,15 @@ type Item = {
   origin?: MaterializationOrigin;
 };
 
+type MaterializeOptions = {
+  /**
+   * Give the tables back when `close()` aborts the runs. Not needed when the
+   * run releases them itself (ie: a statement opened by an export).
+   * @default true
+   */
+  releaseOnClose?: boolean;
+};
+
 type MaterializationOrigin = NonNullable<QMetaMaterializationSpan["origin"]>;
 
 /**
@@ -141,6 +150,28 @@ const summarizeOrigins = (items: Item[]): string => {
     counts.set(origin, (counts.get(origin) ?? 0) + 1);
   }
   return [...counts].map(([origin, count]) => `${count} ${origin}`).join(", ");
+};
+
+/**
+ * The `QResult` error of a failed call: "ABORTED" with the abort reason as
+ * `cause` when aborted with `signal` (like the datasources do), else
+ * "QUERY_FAILED".
+ */
+const createFailedResult = (
+  error: unknown,
+  signal: AbortSignal | undefined,
+  meta: QMeta
+) => {
+  const aborted = signal?.aborted === true;
+  const cause: unknown = aborted ? signal.reason : error;
+  return createQResultError(
+    {
+      message: getErrorMessage(error),
+      code: aborted ? "ABORTED" : "QUERY_FAILED",
+      cause,
+    },
+    meta
+  );
 };
 
 /** Time given to the calls in progress by `close({ graceful: true })`. */
@@ -215,7 +246,7 @@ export class CrossQuery implements DatasourceInterface {
         internals.sources,
         signal,
         internals.cache,
-        false
+        { releaseOnClose: false }
       );
       try {
         const { ref, tables } = materialized.context;
@@ -367,14 +398,7 @@ export class CrossQuery implements DatasourceInterface {
     try {
       internals = this.#getInternals(statement);
     } catch (error) {
-      return createQResultError(
-        {
-          message: getErrorMessage(error),
-          code: "QUERY_FAILED",
-          cause: error,
-        },
-        new QMeta({})
-      );
+      return createFailedResult(error, undefined, new QMeta({}));
     }
     return (await this.#runQuery({
       sources: internals.sources,
@@ -722,9 +746,6 @@ export class CrossQuery implements DatasourceInterface {
     try {
       materialized = await this.#materialize(sources, signal, cache);
     } catch (error) {
-      const aborted = signal?.aborted === true;
-      // the abort reason, like the datasources do
-      const cause: unknown = aborted ? signal.reason : error;
       const meta = new QMeta({});
       // the steps done before the failure
       if (error instanceof MaterializeError) {
@@ -732,35 +753,19 @@ export class CrossQuery implements DatasourceInterface {
           meta.addSpan(span);
         }
       }
-      return createQResultError(
-        {
-          message: getErrorMessage(error),
-          code: aborted ? "ABORTED" : "QUERY_FAILED",
-          cause,
-        },
-        meta
-      );
+      return createFailedResult(error, signal, meta);
     }
     let result: Awaited<AsyncQResult<TData, QueryQError>>;
     try {
       result = await run(materialized.context);
     } catch (error) {
       // the callback threw instead of returning a result: still never throws
-      const aborted = signal?.aborted === true;
-      const cause: unknown = aborted ? signal.reason : error;
       const meta = new QMeta({});
       for (const span of materialized.spans) {
         meta.addSpan(span);
       }
       meta.addSpan(await materialized.release());
-      return createQResultError(
-        {
-          message: getErrorMessage(error),
-          code: aborted ? "ABORTED" : "QUERY_FAILED",
-          cause,
-        },
-        meta
-      );
+      return createFailedResult(error, signal, meta);
     }
     // prepend in reverse to keep the order of the steps
     for (const span of materialized.spans.toReversed()) {
@@ -802,15 +807,10 @@ export class CrossQuery implements DatasourceInterface {
     sources: TSources,
     signal: AbortSignal | undefined,
     callCache: CrossQueryCallCacheOptions | undefined,
-    releaseOnClose = true
+    options?: MaterializeOptions
   ): Promise<Materialized<TSources>> => {
     try {
-      return await this.#materialize(
-        sources,
-        signal,
-        callCache,
-        releaseOnClose
-      );
+      return await this.#materialize(sources, signal, callCache, options);
     } catch (error) {
       if (signal?.aborted === true) {
         throw new QErrors.Aborted(getErrorMessage(error), {
@@ -872,7 +872,7 @@ export class CrossQuery implements DatasourceInterface {
     sources: TSources,
     signal: AbortSignal | undefined,
     callCache?: CrossQueryCallCacheOptions,
-    releaseOnClose = true
+    { releaseOnClose = true }: MaterializeOptions = {}
   ): Promise<Materialized<TSources>> => {
     const finish = this.#beginRun();
     try {
