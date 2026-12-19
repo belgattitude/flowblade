@@ -199,8 +199,8 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.1.7
   seroval@<=1.6.2: 1.7.7
   zod@<4.6.7: 4.6.7
-  '@astrojs/node@<=11.1.11': 11.2.0
-  astro@>=5.14.3 <=7.4.6: 7.5.1
+  '@astrojs/node@<=11.1.11': 11.2.1
+  astro@>=5.14.3 <=7.4.6: 7.5.2
   effect@<=3.22.0: 3.22.6
   css-what@>=2.0.0 <8.1.0: 8.1.0
   glob@<14.0.6: 14.0.9
@@ -258,7 +258,7 @@ importers:
     dependencies:
       '@astrojs/vercel':
         specifier: 12.0.2
-        version: 12.0.2(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)
+        version: 12.0.2(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)
       blume:
         specifier: 2.3.0
         version: 2.3.0(@azure/identity@4.14.1(supports-color@7.2.0))(@shikijs/themes@4.6.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(@types/ws@8.18.2)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(csstype@3.2.4)(esbuild@0.28.2)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(prettier@3.10.3)(supports-color@7.2.0)(tsx@4.23.16)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(ws@8.23.3)(yaml@2.9.1)
@@ -2025,8 +2025,8 @@ packages:
       '@types/astrojs__markdown-satteri':
         optional: true
 
-  '@astrojs/node@11.2.0':
-    resolution: {integrity: sha512-NO9UG4oLTKB1aGhsS7gHq+FpZAYLss2vOP0lSEV97Rv7fNLiCyiro4gPLXK2+nDTekaA7bbGtZlWjzHbMthhTw==}
+  '@astrojs/node@11.2.1':
+    resolution: {integrity: sha512-9nC4GGhxsB2eimXHJDrBMz5mwQ1viwDc/x+4l/HhRU63rsuayYSnocArcrbJJLlsXf7BFs3Pop55KR2Jk9PXiQ==}
     peerDependencies:
       '@types/astro': '*'
       astro: ^7.5.0
@@ -2073,7 +2073,7 @@ packages:
     resolution: {integrity: sha512-r3o/4Rt3036scLa9+9WBJtbbf7VzIE6BC99417lwG0TxrQMYErLQEm/UwqoJNKHQpDyxrqHR2Xd2pKR9iMWOLw==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.5.1
+      astro: 7.5.2
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -2082,7 +2082,7 @@ packages:
     resolution: {integrity: sha512-2Ea8C4pKhtX8n0ZsPoHZOcoTBxqxRms4Lx0kOeJ2i1lOO7gsw4h3PO+c1glaga/C4Px3BhOPy7yTxrNZAKFHsw==}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.5.1
+      astro: 7.5.2
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -6285,7 +6285,7 @@ packages:
     engines: {node: '>=22'}
     peerDependencies:
       '@types/astro': '*'
-      astro: 7.5.1
+      astro: 7.5.2
     peerDependenciesMeta:
       '@types/astro':
         optional: true
@@ -8461,8 +8461,8 @@ packages:
   ast-v8-to-istanbul@1.1.1:
     resolution: {integrity: sha512-EAWWb5k7MfWSeLDNNHiUK+WN+c1vBWNXYXUrBVCGzJVhtJg2iZCCtEWbKgLHLMV43KuQgUnK3CHKgwLv11gG2Q==}
 
-  astro@7.5.1:
-    resolution: {integrity: sha512-UD24vKGNrjE3yD9Abjx2At9qZJTHgesQwk1fwfcGlx3+RdzypvqasR4oXKh8GLDZcV+2e6AsqYB1MnCP/kUZIg==}
+  astro@7.5.2:
+    resolution: {integrity: sha512-jBomUHp/VenrBSAiAHG5MFIH0z8AOreLUggeyYLZpfKZPtiwJHJP5UFPoOEGNEAxePLYBwbrknRnsmcNZ19E6Q==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
     hasBin: true
     peerDependencies:
@@ -14931,20 +14931,20 @@ snapshots:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/mdx@8.2.0(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
+  '@astrojs/mdx@8.2.0(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
       '@astrojs/internal-helpers': 0.14.0
       '@astrojs/markdown-satteri': 0.5.0
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       es-module-lexer: 3.0.6
     transitivePeerDependencies:
       - '@types/emnapi__core'
       - '@types/emnapi__runtime'
 
-  '@astrojs/node@11.2.0(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)':
+  '@astrojs/node@11.2.1(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)':
     dependencies:
       '@astrojs/internal-helpers': 0.14.0
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       send: 1.2.1(supports-color@7.2.0)
     transitivePeerDependencies:
       - supports-color
@@ -15005,14 +15005,14 @@ snapshots:
       is-docker: 4.0.0
       package-manager-detector: 1.10.0
 
-  '@astrojs/vercel@11.0.22(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)':
+  '@astrojs/vercel@11.0.22(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)':
     dependencies:
       '@astrojs/internal-helpers': 0.13.3
       '@vercel/analytics': 2.0.1(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@vercel/functions': 3.13.0(@types/ws@8.18.2)(ws@8.23.3)
       '@vercel/nft': 1.11.23(supports-color@7.2.0)
       '@vercel/routing-utils': 6.6.4
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       rolldown: 1.2.19
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -15046,14 +15046,14 @@ snapshots:
       - vue-router
       - ws
 
-  '@astrojs/vercel@12.0.2(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)':
+  '@astrojs/vercel@12.0.2(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)':
     dependencies:
       '@astrojs/internal-helpers': 0.14.0
       '@vercel/analytics': 2.0.1(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@vercel/functions': 4.0.3(@types/ws@8.18.2)(ws@8.23.3)
       '@vercel/nft': 1.11.23(supports-color@7.2.0)
       '@vercel/routing-utils': 6.6.4
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       rolldown: 1.5.1
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -18328,10 +18328,10 @@ snapshots:
       estree-walker: 2.0.2
       picomatch: 4.0.7
 
-  '@scalar/astro@0.4.50(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
+  '@scalar/astro@0.4.50(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))':
     dependencies:
       '@scalar/client-side-rendering': 0.4.32
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
 
   '@scalar/client-side-rendering@0.4.32':
     dependencies:
@@ -20001,7 +20001,7 @@ snapshots:
       estree-walker: 3.0.3
       js-tokens: 10.0.3
 
-  astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@22.20.8)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
+  astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@22.20.8)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.76.0)
       '@astrojs/internal-helpers': 0.14.0
@@ -20039,7 +20039,7 @@ snapshots:
       package-manager-detector: 1.10.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.4.0
+      rolldown: 1.5.1
       shiki: 4.6.1
       smol-toml: 1.9.1
       svgo: 4.1.0
@@ -20126,7 +20126,7 @@ snapshots:
       - uploadthing
       - yaml
 
-  astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
+  astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.76.0)
       '@astrojs/internal-helpers': 0.14.0
@@ -20164,7 +20164,7 @@ snapshots:
       package-manager-detector: 1.10.0
       piccolore: 0.1.3
       picomatch: 4.0.7
-      rolldown: 1.4.0
+      rolldown: 1.5.1
       shiki: 4.6.1
       smol-toml: 1.9.1
       svgo: 4.1.0
@@ -20448,10 +20448,10 @@ snapshots:
     dependencies:
       '@astrojs/check': 0.9.12(prettier@3.10.3)(typescript@6.0.3)
       '@astrojs/markdown-satteri': 0.4.10
-      '@astrojs/mdx': 8.2.0(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
-      '@astrojs/node': 11.2.0(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)
+      '@astrojs/mdx': 8.2.0(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      '@astrojs/node': 11.2.1(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(supports-color@7.2.0)
       '@astrojs/react': 7.1.10(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(oxc-transform-react@0.145.0)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
-      '@astrojs/vercel': 11.0.22(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)
+      '@astrojs/vercel': 11.0.22(@types/react@19.3.4)(@types/ws@8.18.2)(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)(supports-color@7.2.0)(ws@8.23.3)
       '@clack/prompts': 1.9.0
       '@iconify-json/lucide': 1.2.167
       '@iconify/types': 2.0.0
@@ -20459,7 +20459,7 @@ snapshots:
       '@modelcontextprotocol/sdk': 1.32.2(supports-color@7.2.0)
       '@orama/orama': 3.1.18
       '@pierre/diffs': 1.7.3(@shikijs/themes@4.6.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
-      '@scalar/astro': 0.4.50(astro@7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      '@scalar/astro': 0.4.50(astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@26.6.12)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       '@scalar/openapi-parser': 0.29.37
       '@scalar/openapi-types': 0.9.10
       '@shikijs/transformers': 4.6.1
@@ -20472,7 +20472,7 @@ snapshots:
       '@vercel/analytics': 2.0.1(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react@19.3.1)
       '@vitejs/plugin-react': 6.1.1(oxc-transform-react@0.145.0)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
       ai: 7.1.9(zod@4.6.7)
-      astro: 7.5.1(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@22.20.8)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+      astro: 7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@22.20.8)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
       chokidar: 5.0.0
       citty: 0.2.2
       consola: 3.4.2
