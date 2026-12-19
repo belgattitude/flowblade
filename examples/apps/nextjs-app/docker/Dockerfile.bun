@@ -42,14 +42,13 @@ FROM base AS builder
 
 WORKDIR /app
 
-# Hoisted linker will give the smallest image size. As tested with pnpm 12.6.0
-# native deps like duckdb will be duplicated otherwise
+# Default (isolated) node linker, see pnpm-workspace.yaml. The hoisted linker
+# (PNPM_CONFIG_NODE_LINKER=hoisted) may give a smaller image:
 # https://pnpm.io/docker#minimizing-docker-image-size-and-build-time
 # PRISMA_SKIP_POSTINSTALL_GENERATE: disabling some well-known postinstall scripts
 # PRISMA_DISABLE_AI_AGENT_CHECK: disables the prisma cli AI agent detection
 ENV TZ=Etc/UTC \
     CI=true \
-    PNPM_CONFIG_NODE_LINKER=hoisted \
     PNPM_CONFIG_PACKAGE_IMPORT_METHOD=hardlinks \
     PNPM_CONFIG_TRUST_LOCKFILE=true \
     PNPM_CONFIG_IGNORE_MANIFEST_CHECK=true \
