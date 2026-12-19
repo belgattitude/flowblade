@@ -24,7 +24,7 @@
     "build-no-paths": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 NEXT_BUILD_TSCONFIG=./tsconfig.no-paths.json next build",
     "build-pruned": "pnpm --workspace-root turbo prune @examples/nextjs-app --docker --out-dir=./.turbo-pruned/nextjs-app/",
     "build-standalone": "tsx ./scripts/install-local-fonts.ts && cross-env SKIP_ENV_VALIDATION=1 NEXT_BUILD_OUTPUT=standalone next build",
-    "build-standalone-bun-aot": "tsx ./scripts/build-standalone-bun-aot.ts",
+    "build-standalone-bun-aot": "bun ./scripts/build-standalone-bun-aot.ts",
     "bundle-analyze": "next experimental-analyze",
     "check": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "clean": "rimraf ./.next ./coverage ./tsconfig.tsbuildinfo",
