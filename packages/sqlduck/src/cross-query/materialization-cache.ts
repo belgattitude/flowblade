@@ -4,6 +4,7 @@ import { serialize } from "node:v8";
 import * as z from "zod";
 
 import type { Table } from "../objects/table.ts";
+import { toError } from "../utils/to-error.ts";
 
 /**
  * Duration in milliseconds, or a string like `"500ms"`, `"30s"`, `"10m"`,
@@ -237,6 +238,34 @@ export const createCacheKey = (params: {
 };
 
 /**
+ * Assert the own values of an array or a plain object, which must not be
+ * cyclic and must be data properties (no getter).
+ */
+const assertCacheKeyChildren = (
+  value: object,
+  keys: readonly string[],
+  ancestors: Set<object>,
+  allowHoles: boolean
+): void => {
+  if (ancestors.has(value)) {
+    throw new TypeError("Unsupported cyclic query parameter in cache key");
+  }
+  ancestors.add(value);
+  for (const key of keys) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (
+      descriptor === undefined
+        ? !allowHoles
+        : !Object.hasOwn(descriptor, "value")
+    ) {
+      throw new TypeError("Unsupported accessor query parameter in cache key");
+    }
+    assertCacheKeyParameters(descriptor?.value, ancestors);
+  }
+  ancestors.delete(value);
+};
+
+/**
  * Assert that the query parameters can be part of a cache key.
  * @throws {TypeError} If a parameter has a `toPostgres` or `toJSON` method.
  * @throws {TypeError} If a parameter is a custom Date, array or object (non standard prototype or own keys).
@@ -259,7 +288,6 @@ const assertCacheKeyParameters = (
   }
   if (
     typeof value === "object" &&
-    value !== null &&
     typeof (value as { toPostgres?: unknown }).toPostgres === "function"
   ) {
     throw new TypeError(
@@ -286,20 +314,13 @@ const assertCacheKeyParameters = (
         "Unsupported custom array query parameter in cache key"
       );
     }
-    if (ancestors.has(value)) {
-      throw new TypeError("Unsupported cyclic query parameter in cache key");
-    }
-    ancestors.add(value);
-    for (let index = 0; index < value.length; index++) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
-      if (descriptor !== undefined && !Object.hasOwn(descriptor, "value")) {
-        throw new TypeError(
-          "Unsupported accessor query parameter in cache key"
-        );
-      }
-      assertCacheKeyParameters(descriptor?.value, ancestors);
-    }
-    ancestors.delete(value);
+    // holes are allowed, they are serialized as undefined
+    assertCacheKeyChildren(
+      value,
+      Array.from({ length: value.length }, (_, index) => String(index)),
+      ancestors,
+      true
+    );
     return;
   }
   if (typeof value === "object") {
@@ -314,20 +335,7 @@ const assertCacheKeyParameters = (
         "Unsupported query parameter with toJSON in cache key"
       );
     }
-    if (ancestors.has(value)) {
-      throw new TypeError("Unsupported cyclic query parameter in cache key");
-    }
-    ancestors.add(value);
-    for (const key of Object.keys(value)) {
-      const descriptor = Object.getOwnPropertyDescriptor(value, key);
-      if (descriptor === undefined || !Object.hasOwn(descriptor, "value")) {
-        throw new TypeError(
-          "Unsupported accessor query parameter in cache key"
-        );
-      }
-      assertCacheKeyParameters(descriptor.value, ancestors);
-    }
-    ancestors.delete(value);
+    assertCacheKeyChildren(value, Object.keys(value), ancestors, false);
     return;
   }
   throw new TypeError(
@@ -485,13 +493,8 @@ export class MaterializationCache<in out TResult> {
       if (pending.entry === undefined) {
         pending.waiters--;
         if (pending.waiters === 0 && !pending.controller.signal.aborted) {
-          pending.invalidated = true;
-          if (this.#pending.get(key) === pending) {
-            this.#pending.delete(key);
-          }
-          pending.controller.abort(
-            error instanceof Error ? error : new Error(String(error))
-          );
+          this.#invalidatePending(pending);
+          pending.controller.abort(toError(error));
         }
       } else {
         this.release(pending.entry);
@@ -580,10 +583,7 @@ export class MaterializationCache<in out TResult> {
     let count = this.#retireWhere(matches);
     for (const pending of this.#loads) {
       if (!pending.invalidated && matches(pending.options)) {
-        pending.invalidated = true;
-        if (this.#pending.get(pending.key) === pending) {
-          this.#pending.delete(pending.key);
-        }
+        this.#invalidatePending(pending);
         count++;
       }
     }
@@ -608,10 +608,7 @@ export class MaterializationCache<in out TResult> {
   clear = async (): Promise<void> => {
     const pendingLoads = [...this.#loads];
     for (const pending of pendingLoads) {
-      pending.invalidated = true;
-      if (this.#pending.get(pending.key) === pending) {
-        this.#pending.delete(pending.key);
-      }
+      this.#invalidatePending(pending);
     }
     const drops: Promise<void>[] = [];
     for (const entry of this.#entries.values()) {
@@ -628,6 +625,17 @@ export class MaterializationCache<in out TResult> {
     if (failure !== undefined) {
       this.#dropFailures.length = 0;
       throw failure;
+    }
+  };
+
+  /**
+   * Stop sharing a load in progress: the runs already waiting for it use its
+   * table, which isn't kept.
+   */
+  readonly #invalidatePending = (pending: Pending<TResult>): void => {
+    pending.invalidated = true;
+    if (this.#pending.get(pending.key) === pending) {
+      this.#pending.delete(pending.key);
     }
   };
 
@@ -657,17 +665,14 @@ export class MaterializationCache<in out TResult> {
     try {
       operation = this.#drop(table);
     } catch (error) {
-      operation = Promise.reject(
-        error instanceof Error ? error : new Error(String(error))
-      );
+      operation = Promise.reject(toError(error));
     }
     const tracking: { promise?: Promise<void> } = {};
     const tracked = (async () => {
       try {
         await operation;
       } catch (error) {
-        const dropError =
-          error instanceof Error ? error : new Error(String(error));
+        const dropError = toError(error);
         this.#dropFailures.push(dropError);
         throw dropError;
       } finally {
