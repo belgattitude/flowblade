@@ -1,15 +1,12 @@
-import { DuckDBDataChunk } from "@duckdb/node-api";
-
 import type {
   LoadStrategy,
   LoadStrategyContext,
   LoadStrategySession,
 } from "../../types.ts";
 import {
-  assertPositiveInteger,
-  MAX_CHUNK_SIZE,
-} from "../../utils/assert-positive-integer.ts";
-import { crossedEveryRows } from "../../utils/crossed-every-rows.ts";
+  openChunkAppenderSession,
+  resolveAppenderOptions,
+} from "../appender-session.ts";
 import {
   createDataChunkWriter,
   getNativeWriterColumns,
@@ -71,25 +68,14 @@ export class NativeChunkAppenderStrategy implements LoadStrategy {
   readonly #fastStrings: boolean;
 
   constructor(options?: NativeChunkAppenderStrategyOptions) {
-    const {
-      chunkSize = MAX_CHUNK_SIZE,
-      flushEveryRows = 204_800,
-      fastStrings = true,
-    } = options ?? {};
-    assertPositiveInteger(chunkSize, "chunkSize", MAX_CHUNK_SIZE);
-    assertPositiveInteger(flushEveryRows, "flushEveryRows");
+    const { chunkSize, flushEveryRows } = resolveAppenderOptions(options);
     this.chunkSize = chunkSize;
     this.#flushEveryRows = flushEveryRows;
-    this.#fastStrings = fastStrings;
+    this.#fastStrings = options?.fastStrings ?? true;
   }
 
   open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
-    const { conn, table, columnNames, columnTypes, logger } = context;
-    const appender = await conn.createAppender(
-      table.tableName,
-      table.schemaName,
-      table.databaseName
-    );
+    const { table, columnNames, columnTypes, logger } = context;
     const writeChunk = createDataChunkWriter(columnTypes, {
       columnNames,
       fastStrings: this.#fastStrings,
@@ -106,26 +92,10 @@ export class NativeChunkAppenderStrategy implements LoadStrategy {
           .join(", "),
       }
     );
-    const flushEveryRows = this.#flushEveryRows;
-    let totalRows = 0;
-    return {
-      appendChunk: (columns) => {
-        const chunk = DuckDBDataChunk.create(columnTypes);
-        writeChunk(chunk, columns);
-        appender.appendDataChunk(chunk);
-        const previousRows = totalRows;
-        totalRows += columns[0]?.length ?? 0;
-        if (crossedEveryRows(flushEveryRows, previousRows, totalRows)) {
-          appender.flushSync();
-        }
-      },
-      complete: () => {
-        appender.flushSync();
-        appender.closeSync();
-      },
-      abort: () => {
-        appender.closeSync();
-      },
-    };
+    return await openChunkAppenderSession({
+      ...context,
+      flushEveryRows: this.#flushEveryRows,
+      fillChunk: writeChunk,
+    });
   };
 }

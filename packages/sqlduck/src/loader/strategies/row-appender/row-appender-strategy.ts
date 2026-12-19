@@ -5,9 +5,10 @@ import type {
   LoadStrategySession,
 } from "../../types.ts";
 import {
-  assertPositiveInteger,
-  MAX_CHUNK_SIZE,
-} from "../../utils/assert-positive-integer.ts";
+  completeAppender,
+  createTableAppender,
+  resolveAppenderOptions,
+} from "../appender-session.ts";
 
 export type RowAppenderStrategyOptions = {
   /**
@@ -49,21 +50,14 @@ export class RowAppenderStrategy implements LoadStrategy {
   readonly #flushEveryRows: number;
 
   constructor(options?: RowAppenderStrategyOptions) {
-    const { chunkSize = MAX_CHUNK_SIZE, flushEveryRows = 204_800 } =
-      options ?? {};
-    assertPositiveInteger(chunkSize, "chunkSize", MAX_CHUNK_SIZE);
-    assertPositiveInteger(flushEveryRows, "flushEveryRows");
+    const { chunkSize, flushEveryRows } = resolveAppenderOptions(options);
     this.chunkSize = chunkSize;
     this.#flushEveryRows = flushEveryRows;
   }
 
   open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
-    const { conn, table, columnNames, columnTypes } = context;
-    const appender = await conn.createAppender(
-      table.tableName,
-      table.schemaName,
-      table.databaseName
-    );
+    const { columnNames, columnTypes } = context;
+    const appender = await createTableAppender(context);
     const flushEveryRows = this.#flushEveryRows;
     // Index of the row in the whole load, 0-based
     let rowIndex = 0;
@@ -96,8 +90,7 @@ export class RowAppenderStrategy implements LoadStrategy {
         }
       },
       complete: () => {
-        appender.flushSync();
-        appender.closeSync();
+        completeAppender(appender);
       },
       abort: () => {
         appender.closeSync();

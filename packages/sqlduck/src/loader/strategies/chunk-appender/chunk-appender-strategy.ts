@@ -1,15 +1,12 @@
-import { DuckDBDataChunk } from "@duckdb/node-api";
-
 import type {
   LoadStrategy,
   LoadStrategyContext,
   LoadStrategySession,
 } from "../../types.ts";
 import {
-  assertPositiveInteger,
-  MAX_CHUNK_SIZE,
-} from "../../utils/assert-positive-integer.ts";
-import { crossedEveryRows } from "../../utils/crossed-every-rows.ts";
+  openChunkAppenderSession,
+  resolveAppenderOptions,
+} from "../appender-session.ts";
 
 export type ChunkAppenderStrategyOptions = {
   /**
@@ -47,41 +44,17 @@ export class ChunkAppenderStrategy implements LoadStrategy {
   readonly #flushEveryRows: number;
 
   constructor(options?: ChunkAppenderStrategyOptions) {
-    const { chunkSize = MAX_CHUNK_SIZE, flushEveryRows = 204_800 } =
-      options ?? {};
-    assertPositiveInteger(chunkSize, "chunkSize", MAX_CHUNK_SIZE);
-    assertPositiveInteger(flushEveryRows, "flushEveryRows");
+    const { chunkSize, flushEveryRows } = resolveAppenderOptions(options);
     this.chunkSize = chunkSize;
     this.#flushEveryRows = flushEveryRows;
   }
 
-  open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
-    const { conn, table, columnTypes } = context;
-    const appender = await conn.createAppender(
-      table.tableName,
-      table.schemaName,
-      table.databaseName
-    );
-    const flushEveryRows = this.#flushEveryRows;
-    let totalRows = 0;
-    return {
-      appendChunk: (columns) => {
-        const chunk = DuckDBDataChunk.create(columnTypes);
+  open = async (context: LoadStrategyContext): Promise<LoadStrategySession> =>
+    await openChunkAppenderSession({
+      ...context,
+      flushEveryRows: this.#flushEveryRows,
+      fillChunk: (chunk, columns) => {
         chunk.setColumns(columns);
-        appender.appendDataChunk(chunk);
-        const previousRows = totalRows;
-        totalRows += columns[0]?.length ?? 0;
-        if (crossedEveryRows(flushEveryRows, previousRows, totalRows)) {
-          appender.flushSync();
-        }
       },
-      complete: () => {
-        appender.flushSync();
-        appender.closeSync();
-      },
-      abort: () => {
-        appender.closeSync();
-      },
-    };
-  };
+    });
 }
