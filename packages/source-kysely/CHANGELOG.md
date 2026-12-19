@@ -1,5 +1,13 @@
 # @flowblade/source-kysely
 
+## 1.13.4
+
+### Patch Changes
+
+- [#1579](https://github.com/belgattitude/flowblade/pull/1579) [`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73) Thanks [@belgattitude](https://github.com/belgattitude)! - Add TypeScript variance annotations (`in` / `out`) to generic types (`QResult`, transaction interfaces, `KyselyDatasource`, cross-query types). No runtime change.
+- Updated dependencies [[`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73)]:
+  - @flowblade/core@0.11.1
+
 ## 1.13.3
 
 ### Patch Changes
