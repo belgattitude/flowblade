@@ -205,7 +205,7 @@ overrides:
   css-what@>=2.0.0 <8.1.0: 8.1.0
   glob@<14.0.6: 14.0.9
   minimatch@>=7.4.0 <=11.0.9: 11.0.13
-  tar@<8.0.2: 8.0.2
+  tar@<8.0.2: 8.1.9
 
 importers:
 
@@ -13485,10 +13485,6 @@ packages:
   tar-stream@3.3.0:
     resolution: {integrity: sha512-MbvNnOA8hH5KOOSin97LjN0haJYKMmpzorpa7f77MwuTeBUdcytucRdmNeSeRO2+q+4cw4r7I2Qaq4rEzl3NuA==}
 
-  tar@8.0.2:
-    resolution: {integrity: sha512-hNHsdwWWvoY9rgiHT3DLaNbv7sHxYX05tfOjqRggAlekEA1/nbh7OGCVGCjUifFYZtXl7fcSEuIHX057vfAl3w==}
-    engines: {node: '>=22'}
-
   tar@8.1.9:
     resolution: {integrity: sha512-td1Uhida2voV1DE3iWFxrw55ANzOu5SUh5uAh4/m8DKoJAZNVKP1mHAHve0Wh1c4SlRHQgluI9+rCBhfydPWrw==}
     engines: {node: '>=22'}
@@ -16588,7 +16584,7 @@ snapshots:
       node-fetch: 2.7.0
       nopt: 8.1.0
       semver: 7.8.6
-      tar: 8.0.2
+      tar: 8.1.9
     transitivePeerDependencies:
       - '@types/encoding'
       - encoding
@@ -25914,8 +25910,6 @@ snapshots:
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
-
-  tar@8.0.2: {}
 
   tar@8.1.9: {}
 
