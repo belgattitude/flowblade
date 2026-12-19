@@ -137,7 +137,9 @@ try {
     )
   );
 } catch (error) {
-  console.error(`error: ${error instanceof Error ? error.message : error}`);
+  console.error(
+    `error: ${error instanceof Error ? error.message : String(error)}`
+  );
   process.exitCode = 1;
 } finally {
   const total = performance.now() - totalStart;

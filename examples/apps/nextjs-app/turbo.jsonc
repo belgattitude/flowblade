@@ -64,6 +64,6 @@
       // We rely on tsconfig path aliases to ease starting
       // Only exception @flowblade/sqlduck that is used for env
       "dependsOn": ["@flowblade/sqlduck#build", "@flowblade/core#build"],
-    }
+    },
   },
 }
