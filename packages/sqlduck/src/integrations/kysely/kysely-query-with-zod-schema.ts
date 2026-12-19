@@ -9,7 +9,7 @@ import type { ZodObject, ZodType } from "zod";
 // eslint-disable-next-line typescript/no-explicit-any
 export type AnySelectQueryBuilder = SelectQueryBuilder<any, any, any>;
 
-type Params<TQuery extends AnySelectQueryBuilder> = {
+type Params<out TQuery extends AnySelectQueryBuilder> = {
   query: TQuery;
   schema: ZodObject<{
     [K in keyof NoInfer<InferResult<TQuery>[number]>]-?: ZodType<
@@ -18,7 +18,7 @@ type Params<TQuery extends AnySelectQueryBuilder> = {
   }>;
 };
 export class KyselyQueryWithZodSchema<
-  TQuery extends AnySelectQueryBuilder = AnySelectQueryBuilder,
+  out TQuery extends AnySelectQueryBuilder = AnySelectQueryBuilder,
 > {
   readonly #params: Params<TQuery>;
   constructor(params: Params<TQuery>) {

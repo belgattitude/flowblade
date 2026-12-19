@@ -107,7 +107,7 @@ export type CrossQuerySources = Record<string, CrossQuerySource>;
 /** SQL fragment referencing a materialized table, ready for the `sql` tag. */
 export type MaterializedRef = ReturnType<typeof sql.raw>;
 
-export type CrossQueryContext<TSources extends CrossQuerySources> = {
+export type CrossQueryContext<out TSources extends CrossQuerySources> = {
   dsDuck: DuckdbDatasource;
   /** The materialized tables, by source alias. */
   tables: { readonly [K in keyof TSources]: Table };
@@ -120,7 +120,7 @@ export type CrossQueryContext<TSources extends CrossQuerySources> = {
  * The tables of a cross query for Kysely, by source alias, with the row type
  * of each source.
  */
-export type CrossQueryTables<TSources extends CrossQuerySources> = {
+export type CrossQueryTables<out TSources extends CrossQuerySources> = {
   [K in keyof TSources]: TSources[K] extends CrossQuerySource<infer TRow>
     ? TRow
     : never;
@@ -137,13 +137,14 @@ export type CrossQueryRefs<TSources extends CrossQuerySources> = Pick<
 /**
  * Parameters of `cross.withTables()`.
  */
-export type CrossQueryWithTablesParams<TSources extends CrossQuerySources> = {
-  sources: TSources;
-  /** Stops the sources streams, the loads and is given to the callback. */
-  signal?: AbortSignal;
-  /** Cache options of this call, see `CrossQueryCallCacheOptions`. */
-  cache?: CrossQueryCallCacheOptions;
-};
+export type CrossQueryWithTablesParams<out TSources extends CrossQuerySources> =
+  {
+    sources: TSources;
+    /** Stops the sources streams, the loads and is given to the callback. */
+    signal?: AbortSignal;
+    /** Cache options of this call, see `CrossQueryCallCacheOptions`. */
+    cache?: CrossQueryCallCacheOptions;
+  };
 
 /**
  * Result of `statement.compile()`.

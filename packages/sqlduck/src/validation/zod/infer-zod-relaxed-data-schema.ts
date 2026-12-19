@@ -30,6 +30,6 @@ type MapRelaxedZodSchemaField<T extends z.ZodType> =
  * codecs accept both their input and output types.
  */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type InferZodRelaxedDataSchema<T extends z.ZodObject<any>> = {
+export type InferZodRelaxedDataSchema<out T extends z.ZodObject<any>> = {
   [K in keyof T["shape"]]: MapRelaxedZodSchemaField<T["shape"][K]>;
 };

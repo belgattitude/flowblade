@@ -1,10 +1,9 @@
 import type { ValueMapperFn } from "../converter/create-duck-column-converters.ts";
 
 type RowsToColumnsChunksParams<
-  TRow extends object,
-  TTransformers extends Partial<Record<keyof TRow, ValueMapperFn>> = Partial<
-    Record<keyof TRow, ValueMapperFn>
-  >,
+  in out TRow extends object,
+  out TTransformers extends Partial<Record<keyof TRow, ValueMapperFn>> =
+    Partial<Record<keyof TRow, ValueMapperFn>>,
 > = {
   rows: AsyncGenerator<TRow> | Generator<TRow> | AsyncIterableIterator<TRow>;
   chunkSize: number;

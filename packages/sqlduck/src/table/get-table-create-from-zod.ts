@@ -42,7 +42,7 @@ export type TableCreateFromZodResult<TSchema extends TableSchemaZod> = {
   >;
 };
 
-export type GetTableCreateFromZodParams<TSchema extends TableSchemaZod> = {
+export type GetTableCreateFromZodParams<out TSchema extends TableSchemaZod> = {
   table: Table;
   schema: TSchema;
   options?: TableCreateOptions;
