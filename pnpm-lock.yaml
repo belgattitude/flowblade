@@ -249,8 +249,8 @@ importers:
         specifier: 1.10.1
         version: 1.10.1
       turbo:
-        specifier: 2.11.15
-        version: 2.11.15
+        specifier: 2.11.17
+        version: 2.11.17
       typescript:
         specifier: 7.1.1-rc
         version: 7.1.1-rc
@@ -7351,33 +7351,33 @@ packages:
   '@ts-morph/common@0.29.1':
     resolution: {integrity: sha512-Kla53FFDWgkMHYgPvTlJiZ6s7bKDHEAr6D35+M6Muj9xVy/nVHhLzJdhu2FpJHRCD2SawRGU5lIkLfnzZ9bEVw==}
 
-  '@turbo/darwin-64@2.11.15':
-    resolution: {integrity: sha512-1sfocrwXI9xIZw6A7sOWfeXi/sSn5HjD7Imt6yHBeyi3ADdC/cJcs9m/4xy+Lb0HL0wQpFiOJRpyWZjIJ9USkQ==}
+  '@turbo/darwin-64@2.11.17':
+    resolution: {integrity: sha512-ByWvZjw07g0RH8YvqCCyaCsKdcYpaf2d401PMRiRcB4633UC1Gdc1VeCNNPl8dSAMcNFAUQkw611Lr1bRooPuA==}
     cpu: [x64]
     os: [darwin]
 
-  '@turbo/darwin-arm64@2.11.15':
-    resolution: {integrity: sha512-jamsC2oZRlF0b0atc/aBcqv+tdw+s896ELKeKvTQkAjTj5Ew/aG+KrlPg5M8rDXmqUSwunXFJAmfTTfXRQS7bg==}
+  '@turbo/darwin-arm64@2.11.17':
+    resolution: {integrity: sha512-IUFyiycL5Um0vEBrMGh/tqdx2aCfZ4POez9m7yxsGj6rb9Dhi7AEJod4XW6Ftm9APs0CBzKcSq7sUVLJ2n/hnw==}
     cpu: [arm64]
     os: [darwin]
 
-  '@turbo/linux-64@2.11.15':
-    resolution: {integrity: sha512-d4igm3XkIyMd+AJJxYhqU9KNzD6AZq+L90nxK91kMRkgFlsCljaY0Je1rbrp1Jh/dYVVObVZlEhA8Yn4FK172A==}
+  '@turbo/linux-64@2.11.17':
+    resolution: {integrity: sha512-LzHklwipHC1guNQ+2xWdqr8F6zPtkVljb1+DdxGshnwzOe3h8zKE4eU/Tb/Smd84tX+WznHpa416SQaUxof/LQ==}
     cpu: [x64]
     os: [android, linux]
 
-  '@turbo/linux-arm64@2.11.15':
-    resolution: {integrity: sha512-uDCGwy96rVTSlUu6Q6Hga6MswTdy7X2PihFPy2hGxX+F5wZJIjBXqgGqUMmMfenJ9cfqk74AAuBd0Nm3/DQrWw==}
+  '@turbo/linux-arm64@2.11.17':
+    resolution: {integrity: sha512-SFQlI5ObDusJKdyp3iMd11FqLEKvCtGpxYamMIWvJu3Izd14fyxJodBAR8w0UEp727gy89YBux7vj7AGIGgHMg==}
     cpu: [arm64]
     os: [android, linux]
 
-  '@turbo/windows-64@2.11.15':
-    resolution: {integrity: sha512-9RNSk+IQyi43iB2h6i68T7Dmo3chGjsPmSxEK53nbGUWGi2Jma3xWwZ70UKamrHVagGdIbM7YKmgfS6mNcJuSw==}
+  '@turbo/windows-64@2.11.17':
+    resolution: {integrity: sha512-FyMLf8DMCc+xsHXi95cr82qA+9DMkEN5jb5G36IkPCpaxnvgt3nLq5Gl87Z3iUxC2GLmvSNHyCUWLcd/UXGIZA==}
     cpu: [x64]
     os: [win32]
 
-  '@turbo/windows-arm64@2.11.15':
-    resolution: {integrity: sha512-5/9nmn0WMD2xEDnrd+QxxNuRQnHqAJEJdo8Uf9y+FX3h2YsCJqzggQTt4101OtEd3DBofGj5KXCZ0oSAHy6++g==}
+  '@turbo/windows-arm64@2.11.17':
+    resolution: {integrity: sha512-pGT0HkT6rmamgWDZ/B+YVnYrC3Yzq0IfLWPy9ipMpM+v1q1fPbfz73mgDn7vWdh+1Fd5wYQfULWPrvv2NZCtdw==}
     cpu: [arm64]
     os: [win32]
 
@@ -13695,12 +13695,13 @@ packages:
     engines: {node: '>=18.0.0'}
     hasBin: true
 
-  turbo@2.11.15:
-    resolution: {integrity: sha512-z09tjE9bmVOiLwD/r+OMJK5zmfznbK0s9riEq1k+SArq4B9kPayOlmdlHiN1acMdkeERknVB+0weliaK9Y5OjQ==}
+  turbo@2.11.17:
+    resolution: {integrity: sha512-aA9Web96WycB6b7NQ8lSviCK0hSrFtKOSGd92xZ/wW1kIUfoD5awWLQRV1mtonlmorkuAdFE6vokYHGkmlJEwA==}
     hasBin: true
 
   tw-animate-css@1.4.0:
     resolution: {integrity: sha512-f+ls5vcWSGEGyFW+aLK8y4FfDS/A/sXuXf/KkHzeLzKhyJ5jqU37pn7K7wGfGqHcMVVZaOYY6yp6gqR5XLdxpw==}
+    deprecated: Versions prior to 1.5.0 are no longer maintained. Please update to version 1.5.0+
 
   tweetnacl@0.14.5:
     resolution: {integrity: sha512-mCr1xgK968IHonySRnhLKBhufNIstCqcL4K3lP9X31CZnU92NuTV2zeE83B1EDzpCFtiJuL73FsoNaQzBjjgIg==}
@@ -19086,22 +19087,22 @@ snapshots:
     transitivePeerDependencies:
       - '@types/picomatch'
 
-  '@turbo/darwin-64@2.11.15':
+  '@turbo/darwin-64@2.11.17':
     optional: true
 
-  '@turbo/darwin-arm64@2.11.15':
+  '@turbo/darwin-arm64@2.11.17':
     optional: true
 
-  '@turbo/linux-64@2.11.15':
+  '@turbo/linux-64@2.11.17':
     optional: true
 
-  '@turbo/linux-arm64@2.11.15':
+  '@turbo/linux-arm64@2.11.17':
     optional: true
 
-  '@turbo/windows-64@2.11.15':
+  '@turbo/windows-64@2.11.17':
     optional: true
 
-  '@turbo/windows-arm64@2.11.15':
+  '@turbo/windows-arm64@2.11.17':
     optional: true
 
   '@tybys/wasm-util@0.10.5':
@@ -26152,14 +26153,14 @@ snapshots:
     optionalDependencies:
       fsevents: 2.3.3
 
-  turbo@2.11.15:
+  turbo@2.11.17:
     optionalDependencies:
-      '@turbo/darwin-64': 2.11.15
-      '@turbo/darwin-arm64': 2.11.15
-      '@turbo/linux-64': 2.11.15
-      '@turbo/linux-arm64': 2.11.15
-      '@turbo/windows-64': 2.11.15
-      '@turbo/windows-arm64': 2.11.15
+      '@turbo/darwin-64': 2.11.17
+      '@turbo/darwin-arm64': 2.11.17
+      '@turbo/linux-64': 2.11.17
+      '@turbo/linux-arm64': 2.11.17
+      '@turbo/windows-64': 2.11.17
+      '@turbo/windows-arm64': 2.11.17
 
   tw-animate-css@1.4.0: {}
 
