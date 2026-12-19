@@ -2,7 +2,7 @@ name: flowblade-rustfs
 
 services:
   rustfs:
-    image: rustfs/rustfs:1.0.4
+    image: rustfs/rustfs:1.0.7
     #restart: unless-stopped
     networks:
       - flowblade-net
