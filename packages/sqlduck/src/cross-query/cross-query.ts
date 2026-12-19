@@ -174,6 +174,55 @@ const createFailedResult = (
   );
 };
 
+/**
+ * The `[alias, source]` pairs of the sources.
+ * @throws {Error} If there is no source.
+ * @throws {Error} If a source alias isn't a valid DuckDB identifier.
+ */
+const getSourceEntries = (
+  sources: CrossQuerySources
+): [string, CrossQuerySource][] => {
+  const entries = Object.entries(sources);
+  if (entries.length === 0) {
+    throw new Error("At least one source is required");
+  }
+  for (const [alias] of entries) {
+    if (!isDuckdbValidIdentifier(alias)) {
+      throw new Error(
+        `Invalid source alias '${alias}', only alphanumeric characters and underscores are allowed`
+      );
+    }
+  }
+  return entries;
+};
+
+/**
+ * The `materialization` spans of the items that were loaded (the ones with a
+ * result).
+ */
+const toMaterializationSpans = (
+  items: readonly Item[],
+  results: readonly (LoadResult | undefined)[]
+): QMetaSpan[] =>
+  items.flatMap((item, index) => {
+    const result = results[index];
+    return result === undefined
+      ? []
+      : [
+          createMaterializationSpan({
+            ddl: result.createTableDDL ?? "",
+            timeMs: result.timeMs,
+            affectedRows: result.totalRows,
+            tableName: item.table.getFullName(),
+            alias: item.alias,
+            ...(item.source.sourceDatabase === undefined
+              ? {}
+              : { sourceDatabase: item.source.sourceDatabase }),
+            ...(item.origin === undefined ? {} : { origin: item.origin }),
+          }),
+        ];
+  });
+
 /** Time given to the calls in progress by `close({ graceful: true })`. */
 const DEFAULT_GRACEFUL_CLOSE_TIMEOUT = "2s";
 
@@ -926,17 +975,7 @@ export class CrossQuery implements DatasourceInterface {
   ): Promise<Materialized<TSources>> => {
     const callTtlMs =
       callCache?.ttl === undefined ? undefined : parseDuration(callCache.ttl);
-    const entries = Object.entries(sources);
-    if (entries.length === 0) {
-      throw new Error("At least one source is required");
-    }
-    for (const [alias] of entries) {
-      if (!isDuckdbValidIdentifier(alias)) {
-        throw new Error(
-          `Invalid source alias '${alias}', only alphanumeric characters and underscores are allowed`
-        );
-      }
-    }
+    const entries = getSourceEntries(sources);
     const inTransaction = isInConnectionTransaction(
       this.#dsDuck.getConnection()
     );
@@ -945,37 +984,14 @@ export class CrossQuery implements DatasourceInterface {
       this.#cache.prune();
     }
     const { target, attachMs } = await this.#resolveTarget();
-    // the names are generated from validated aliases
-    const items: Item[] = entries.map(([alias, source]) => {
-      const uncached = source.cache === undefined || inTransaction;
-      const item: Item = {
-        alias,
-        source,
-        table: createRandomTable({
-          prefix: `${uncached ? "_mat" : "_cache"}_${alias}`,
-          ...target,
-        }),
-      };
-      if (source.cache !== undefined && !inTransaction) {
-        // the call wins over the source, which wins over the default
-        const options = normalizeCacheOptions(
-          source.cache,
-          callCache?.ttl ?? source.cache.ttl ?? this.#defaultTtl
-        );
-        const compiled = source.source.getQuery().compile();
-        item.cache = {
-          options,
-          ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
-          key: createCacheKey({
-            namespace: options.namespace,
-            sql: compiled.sql,
-            parameters: compiled.parameters,
-            schema: source.source.getSchema(),
-          }),
-        };
-      }
-      return item;
+    const items = this.#createItems(entries, {
+      target,
+      // a transaction may roll back: nothing is cached in it
+      cacheable: !inTransaction,
+      callCache,
+      callTtlMs,
     });
+    const release = this.#createRelease(items);
     const spans: QMetaSpan[] = [];
     if (attachMs !== undefined) {
       spans.push({
@@ -984,51 +1000,6 @@ export class CrossQuery implements DatasourceInterface {
         affectedRows: 0,
       });
     }
-    const release = async (): Promise<QMetaSpan> => {
-      const start = Date.now();
-      const kept = items.flatMap((item) =>
-        item.entry === undefined ? [] : [item.entry]
-      );
-      // not cached sources: the table of a failed load is dropped as well
-      const dropped = items.filter((item) => item.cache === undefined);
-      for (const entry of kept) {
-        this.#cache.release(entry);
-      }
-      await Promise.all(
-        dropped.map(
-          async (item) => await dropTableQuietly(this.#dsDuck, item.table)
-        )
-      );
-      const timeMs = Date.now() - start;
-      this.#logger.debug(
-        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {kept} cached table(s) released",
-        { timeMs, dropped: dropped.length, kept: kept.length }
-      );
-      return {
-        type: "cross-query:cleanup",
-        timeMs,
-        affectedRows: dropped.length,
-      };
-    };
-    const toSpans = (results: (LoadResult | undefined)[]): QMetaSpan[] =>
-      items.flatMap((item, index) => {
-        const result = results[index];
-        return result === undefined
-          ? []
-          : [
-              createMaterializationSpan({
-                ddl: result.createTableDDL ?? "",
-                timeMs: result.timeMs,
-                affectedRows: result.totalRows,
-                tableName: item.table.getFullName(),
-                alias: item.alias,
-                ...(item.source.sourceDatabase === undefined
-                  ? {}
-                  : { sourceDatabase: item.source.sourceDatabase }),
-                ...(item.origin === undefined ? {} : { origin: item.origin }),
-              }),
-            ];
-      });
 
     this.#logger.debug("Materializing {count} source(s): {aliases}", {
       count: items.length,
@@ -1042,7 +1013,7 @@ export class CrossQuery implements DatasourceInterface {
         `Can't materialize source '${failure.alias}' into table ${failure.table} - ${getErrorMessage(failure.cause)}`,
         {
           cause: failure.cause,
-          spans: [...spans, ...toSpans(results), cleanup],
+          spans: [...spans, ...toMaterializationSpans(items, results), cleanup],
         }
       );
     }
@@ -1067,10 +1038,90 @@ export class CrossQuery implements DatasourceInterface {
     return {
       context,
       signal,
-      spans: [...spans, ...toSpans(results)],
+      spans: [...spans, ...toMaterializationSpans(items, results)],
       release,
     };
   };
+
+  /**
+   * One item per source, with its table (named after the alias) and, when the
+   * source is cached, its cache key and options.
+   * @throws {Error} If the cache options of a source are invalid or have no ttl.
+   * @throws {unknown} If the cache key of a source can't be created.
+   */
+  readonly #createItems = (
+    entries: readonly [string, CrossQuerySource][],
+    params: {
+      target: Target;
+      cacheable: boolean;
+      callCache: CrossQueryCallCacheOptions | undefined;
+      callTtlMs: number | undefined;
+    }
+  ): Item[] => {
+    const { target, cacheable, callCache, callTtlMs } = params;
+    // the names are generated from validated aliases
+    return entries.map(([alias, source]) => {
+      const { cache } = source;
+      const item: Item = {
+        alias,
+        source,
+        table: createRandomTable({
+          prefix: `${cache === undefined || !cacheable ? "_mat" : "_cache"}_${alias}`,
+          ...target,
+        }),
+      };
+      if (cache !== undefined && cacheable) {
+        // the call wins over the source, which wins over the default
+        const options = normalizeCacheOptions(
+          cache,
+          callCache?.ttl ?? cache.ttl ?? this.#defaultTtl
+        );
+        const compiled = source.source.getQuery().compile();
+        item.cache = {
+          options,
+          ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
+          key: createCacheKey({
+            namespace: options.namespace,
+            sql: compiled.sql,
+            parameters: compiled.parameters,
+            schema: source.source.getSchema(),
+          }),
+        };
+      }
+      return item;
+    });
+  };
+
+  /**
+   * The function giving back the cached tables of the items and dropping the
+   * others (the table of a failed load is dropped as well).
+   */
+  readonly #createRelease =
+    (items: readonly Item[]) => async (): Promise<QMetaSpan> => {
+      const start = Date.now();
+      const kept = items.flatMap((item) =>
+        item.entry === undefined ? [] : [item.entry]
+      );
+      const dropped = items.filter((item) => item.cache === undefined);
+      for (const entry of kept) {
+        this.#cache.release(entry);
+      }
+      await Promise.all(
+        dropped.map(
+          async (item) => await dropTableQuietly(this.#dsDuck, item.table)
+        )
+      );
+      const timeMs = Date.now() - start;
+      this.#logger.debug(
+        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {kept} cached table(s) released",
+        { timeMs, dropped: dropped.length, kept: kept.length }
+      );
+      return {
+        type: "cross-query:cleanup",
+        timeMs,
+        affectedRows: dropped.length,
+      };
+    };
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the
