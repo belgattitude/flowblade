@@ -195,7 +195,7 @@ overrides:
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
   glob@>=9.0.0 <=14.0.1: 14.0.9
   mysql2@<=3.23.0: 3.27.0
-  path-to-regexp@>=4.0.0 <6.3.0: 9.0.0
+  path-to-regexp@>=4.0.0 <6.3.0: 9.0.1
   postcss-selector-parser@<7.1.6: 7.1.7
   seroval@<=1.6.2: 1.7.7
   zod@<4.6.7: 4.6.7
@@ -12209,8 +12209,8 @@ packages:
   path-to-regexp@8.4.2:
     resolution: {integrity: sha512-id36uYGU2tnIXOxrjZLtLm/fhHUopfRPNzo7eRPTouHcnRcdM5lYVpRKidbXlC1IBdnFEaMBO4PcWZ4izR1gQg==}
 
-  path-to-regexp@9.0.0:
-    resolution: {integrity: sha512-dWKUKT5LspLU/XgzxZbuSCX2CPKMEgfqoIXRi5WR2t+MPaWU0xRE1In5bKrvLxB009WBQYqw6UIEFAgbDHKWRw==}
+  path-to-regexp@9.0.1:
+    resolution: {integrity: sha512-swB/x7tSgRSW5qNKKxuF402s87X6MriAMc+VU0Gv3QyuABM4mUDrJvVkpqIImizP9ItHHhDgaTXtPRv6+UOBww==}
 
   pathe@2.0.3:
     resolution: {integrity: sha512-OpA1xeg6LV/vZeE9sdWDFWYg+9YsbUYsHJdCJxVZYEpqMF1U5SzQHF1Dw55MWf/f9qImDGz6n/9eVBtwcPKihw==}
@@ -19532,7 +19532,7 @@ snapshots:
 
   '@vercel/routing-utils@6.6.4':
     dependencies:
-      path-to-regexp: 9.0.0
+      path-to-regexp: 9.0.1
       path-to-regexp-updated: path-to-regexp@6.3.0
     optionalDependencies:
       ajv: 6.15.0
@@ -24411,7 +24411,7 @@ snapshots:
 
   path-to-regexp@8.4.2: {}
 
-  path-to-regexp@9.0.0: {}
+  path-to-regexp@9.0.1: {}
 
   pathe@2.0.3: {}
 
