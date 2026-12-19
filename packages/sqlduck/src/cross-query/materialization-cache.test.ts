@@ -80,6 +80,22 @@ describe("createCacheKey", () => {
     expect(keys.size).toBe(5);
   });
 
+  it("depends on the structure of the schema, not on its instance", () => {
+    const first = z.object({ id: z.int32(), name: z.string() });
+    const same = z.object({ id: z.int32(), name: z.string() });
+    const other = z.object({ id: z.int32(), name: z.string().nullable() });
+    // the second call of an instance reads the memoized digest
+    expect(createCacheKey({ ...base, schema: first })).toBe(
+      createCacheKey({ ...base, schema: first })
+    );
+    expect(createCacheKey({ ...base, schema: first })).toBe(
+      createCacheKey({ ...base, schema: same })
+    );
+    expect(createCacheKey({ ...base, schema: first })).not.toBe(
+      createCacheKey({ ...base, schema: other })
+    );
+  });
+
   it("supports bigint parameters and non json schemas", () => {
     expect(() =>
       createCacheKey({

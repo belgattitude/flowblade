@@ -209,6 +209,26 @@ export const normalizeCacheOptions = (
   };
 };
 
+const schemaDigests = new WeakMap<z.ZodType, string>();
+
+/**
+ * Digest of the structure of a schema, computed once per schema instance
+ * (converting to JSON Schema is the costly part of a cache key, and zod
+ * schemas are immutable).
+ *
+ * @throws {unknown} If the schema cannot be converted to JSON Schema.
+ */
+const getSchemaDigest = (schema: z.ZodType): string => {
+  let digest = schemaDigests.get(schema);
+  if (digest === undefined) {
+    digest = createHash("sha256")
+      .update(serialize(z.toJSONSchema(schema, { unrepresentable: "any" })))
+      .digest("hex");
+    schemaDigests.set(schema, digest);
+  }
+  return digest;
+};
+
 /**
  * Key of a cached source: the namespace, the compiled query with its
  * parameters, and the schema of the table.
@@ -225,14 +245,7 @@ export const createCacheKey = (params: {
   const { namespace, sql, parameters, schema } = params;
   assertCacheKeyParameters(parameters);
   return createHash("sha256")
-    .update(
-      serialize([
-        namespace,
-        sql,
-        parameters,
-        z.toJSONSchema(schema, { unrepresentable: "any" }),
-      ])
-    )
+    .update(serialize([namespace, sql, parameters, getSchemaDigest(schema)]))
     .digest("hex")
     .slice(0, 32);
 };
