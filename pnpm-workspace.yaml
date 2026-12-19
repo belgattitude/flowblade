@@ -102,7 +102,7 @@ overrides:
   glob@>=9.0.0 <=14.0.1: 15.0.5
   mysql2@<=3.23.0: 3.27.0
   path-to-regexp@>=4.0.0 <6.3.0: 9.0.1
-  postcss-selector-parser@<7.1.6: 7.1.7
+  postcss-selector-parser@<7.1.6: 7.2.1
   seroval@<=1.6.2: 1.9.4
   zod@<4.6.7: 4.6.7
   "@astrojs/node@<=11.1.11": 11.2.1
