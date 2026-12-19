@@ -17,9 +17,8 @@ import { getTableCreateFromZod } from "../table/get-table-create-from-zod.ts";
 import type { TableCreateOptions } from "../table/get-table-create-from-zod.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { rowsToConvertedColumnsChunks } from "../utils/rows-to-converted-columns-chunks.ts";
-import type { ChunkYieldRequest } from "../utils/rows-to-converted-columns-chunks.ts";
 import type { TableSchemaZod } from "../validation/zod/index.ts";
-import { createProgressCollector } from "./progress/progress-collector.ts";
+import { createProgressReporter } from "./progress/progress-reporter.ts";
 import { ChunkAppenderStrategy } from "./strategies/chunk-appender/chunk-appender-strategy.ts";
 import type {
   LoadMode,
@@ -68,8 +67,6 @@ export type DuckTableLoaderParams = {
    */
   defaultCheckpoint?: LoadCheckpointOptions;
 };
-
-const DEFAULT_PROGRESS_INTERVAL_MS = 1000;
 
 const modeToCreateOption = {
   create: "CREATE",
@@ -235,30 +232,7 @@ export class DuckTableLoader {
       Object.fromEntries(columnTypes) as Record<string, DuckDBType>
     );
 
-    // Time based progress. Chunks can take long to fill with a slow source,
-    // so a timer asks the chunker to yield the rows read so far once the
-    // interval is due: progress doesn't depend on the chunk size. Not needed
-    // with intervalMs 0 (every chunk) or everyRows.
-    const progressIntervalMs =
-      progress === undefined || progress.everyRows !== undefined
-        ? undefined
-        : (progress.intervalMs ?? DEFAULT_PROGRESS_INTERVAL_MS);
-    const yieldRequest: ChunkYieldRequest = { requested: false };
-    let progressTimer: ReturnType<typeof setTimeout> | undefined;
-    let progressTimerFired = false;
-    const armProgressTimer = (): void => {
-      clearTimeout(progressTimer);
-      progressTimerFired = false;
-      yieldRequest.requested = false;
-      if (progressIntervalMs !== undefined && progressIntervalMs > 0) {
-        progressTimer = setTimeout(() => {
-          progressTimerFired = true;
-          yieldRequest.requested = true;
-        }, progressIntervalMs);
-        // Never keeps the process alive
-        progressTimer.unref();
-      }
-    };
+    const progressReporter = createProgressReporter(progress);
 
     // Rows are typed by the schema, the columns come from the same schema
     const columnStream = rowsToConvertedColumnsChunks<Record<string, unknown>>({
@@ -267,41 +241,10 @@ export class DuckTableLoader {
       columns: columnNames,
       converters,
       signal,
-      yieldRequest,
+      yieldRequest: progressReporter.yieldRequest,
     });
 
     let totalRows = 0;
-    let reportedRows = 0;
-    let lastProgressTime = timeStart;
-    const collectProgress = createProgressCollector();
-    const isProgressDue = (previousRows: number): boolean => {
-      if (progress === undefined) {
-        return false;
-      }
-      if (progress.everyRows !== undefined) {
-        return crossedEveryRows(progress.everyRows, previousRows, totalRows);
-      }
-      return (
-        // Timers can fire a bit early, the timer is the reference
-        progressTimerFired ||
-        performance.now() - lastProgressTime >= (progressIntervalMs ?? 0)
-      );
-    };
-    const reportProgress = async (): Promise<void> => {
-      reportedRows = totalRows;
-      // Await any returned promise (async functions, but also regular
-      // functions returning a promise) for backpressure and errors
-      const returned = progress?.onProgress(
-        collectProgress(totalRows)
-      ) as unknown;
-      if (returned instanceof Promise) {
-        await returned;
-      }
-      // The next interval starts once the callback is done: a callback
-      // slower than intervalMs must not make the next chunks tiny
-      lastProgressTime = performance.now();
-      armProgressTimer();
-    };
 
     let session: LoadStrategySession | undefined;
     try {
@@ -313,10 +256,7 @@ export class DuckTableLoader {
         logger: this.#logger,
       });
 
-      if (progress !== undefined) {
-        lastProgressTime = performance.now();
-        armProgressTimer();
-      }
+      progressReporter.start();
       for await (const dataChunk of columnStream) {
         const columns = dataChunk as DuckDBValue[][];
 
@@ -327,8 +267,8 @@ export class DuckTableLoader {
         const previousRows = totalRows;
         totalRows += columns[0]?.length ?? 0;
 
-        if (isProgressDue(previousRows)) {
-          await reportProgress();
+        if (progressReporter.isDue(previousRows, totalRows)) {
+          await progressReporter.report(totalRows);
         }
 
         if (
@@ -360,9 +300,9 @@ export class DuckTableLoader {
       // Progress always ends with the total. The rows are committed: a
       // failing callback is logged, it must not report a failed load (a
       // retry would load the rows twice).
-      if (progress !== undefined && reportedRows !== totalRows) {
+      if (progressReporter.hasUnreportedRows(totalRows)) {
         try {
-          await reportProgress();
+          await progressReporter.report(totalRows);
         } catch (error) {
           this.#logger.warning(
             "onProgress failed after loading {totalRows} rows into table '{table}' - {errorMessage}",
@@ -433,7 +373,7 @@ export class DuckTableLoader {
         }
       );
     } finally {
-      clearTimeout(progressTimer);
+      progressReporter.stop();
     }
   };
 
