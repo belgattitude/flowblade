@@ -28,6 +28,16 @@ export type NativeChunkAppenderStrategyOptions = {
    * @default 204_800 (100 chunks of 2048 rows)
    */
   flushEveryRows?: number;
+  /**
+   * Write `VARCHAR` columns without one native call per string: strings of up
+   * to 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the
+   * DuckDB vector, the others (ie: ean13 barcodes, uuids) point in one heap
+   * string assigned once per chunk. Up to ~10x faster on short strings and 2-3x
+   * on long ones. It relies on the `duckdb_string_t` memory layout: set to
+   * `false` to assign each string with its own native call.
+   * @default true
+   */
+  fastStrings?: boolean;
 };
 
 /**
@@ -58,14 +68,19 @@ export class NativeChunkAppenderStrategy implements LoadStrategy {
   readonly name = "nativeChunkAppender";
   readonly chunkSize: number;
   readonly #flushEveryRows: number;
+  readonly #fastStrings: boolean;
 
   constructor(options?: NativeChunkAppenderStrategyOptions) {
-    const { chunkSize = MAX_CHUNK_SIZE, flushEveryRows = 204_800 } =
-      options ?? {};
+    const {
+      chunkSize = MAX_CHUNK_SIZE,
+      flushEveryRows = 204_800,
+      fastStrings = true,
+    } = options ?? {};
     assertPositiveInteger(chunkSize, "chunkSize", MAX_CHUNK_SIZE);
     assertPositiveInteger(flushEveryRows, "flushEveryRows");
     this.chunkSize = chunkSize;
     this.#flushEveryRows = flushEveryRows;
+    this.#fastStrings = fastStrings;
   }
 
   open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
@@ -75,7 +90,10 @@ export class NativeChunkAppenderStrategy implements LoadStrategy {
       table.schemaName,
       table.databaseName
     );
-    const writeChunk = createDataChunkWriter(columnTypes, { columnNames });
+    const writeChunk = createDataChunkWriter(columnTypes, {
+      columnNames,
+      fastStrings: this.#fastStrings,
+    });
     const nativeColumns = getNativeWriterColumns(columnTypes);
     logger.debug(
       "Native chunk writer for table '{table}': {nativeCount}/{total} columns written natively, node-api for: {fallback}",

@@ -30,6 +30,12 @@ export type DuckChunkBindings = {
     index: number,
     str: string
   ) => void;
+  vector_assign_string_element_len: (
+    vector: RawVector,
+    index: number,
+    data: Uint8Array
+  ) => void;
+  vector_get_data: (vector: RawVector, byteCount: number) => Uint8Array;
   list_vector_get_child: (vector: RawVector) => RawVector;
   list_vector_set_size: (vector: RawVector, size: number) => void;
   list_vector_reserve: (vector: RawVector, capacity: number) => void;
@@ -53,6 +59,8 @@ const requiredBindingFns = [
   "data_chunk_get_vector",
   "vector_ensure_validity_writable",
   "vector_assign_string_element",
+  "vector_assign_string_element_len",
+  "vector_get_data",
   "list_vector_get_child",
   "list_vector_set_size",
   "list_vector_reserve",
@@ -438,7 +446,24 @@ const createUBigIntWriter =
     copyItems(b, vector, items, validity);
   };
 
-const createVarcharWriter =
+/**
+ * Max byte length of a duckdb_string_t stored inline (4 bytes length + 12
+ * bytes of data, 16 bytes in total, public layout of duckdb_string_t).
+ */
+const INLINE_STRING_MAX = 12;
+
+/**
+ * Not inlined duckdb_string_t: u32 length, 4 bytes prefix, u64 pointer.
+ * Longer than the inline limit, so the heap string can't be inlined itself.
+ */
+const HEAP_PADDING = "x".repeat(INLINE_STRING_MAX + 1);
+
+const TWO_POW_32 = 4_294_967_296;
+
+/**
+ * VARCHAR writer assigning every string with its own native call.
+ */
+const createPlainVarcharWriter =
   (b: DuckChunkBindings): VectorWriter =>
   (vector, values, n) => {
     const validity = new Validity(n);
@@ -448,6 +473,186 @@ const createVarcharWriter =
         validity.setNull(i);
       } else {
         b.vector_assign_string_element(vector, i, v as string);
+      }
+    }
+    validity.flush(b, vector);
+  };
+
+/**
+ * UTF-8 byte length of a string, -1 when it isn't well formed UTF-16 (lone
+ * surrogate), faster than `isWellFormed` + `Buffer.byteLength` on short strings.
+ */
+const utf8Length = (str: string): number => {
+  let total = 0;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.codePointAt(i) ?? 0;
+    if (c < 0x80) {
+      total += 1;
+    } else if (c < 0x8_00) {
+      total += 2;
+    } else if (c < 0x1_00_00) {
+      if (c >= 0xd8_00 && c <= 0xdf_ff) {
+        // Lone surrogate, a valid pair is read as one code point above
+        return -1;
+      }
+      total += 3;
+    } else {
+      total += 4;
+      // Second UTF-16 unit of the pair
+      i++;
+    }
+  }
+  return total;
+};
+
+/**
+ * Points the entries (16 bytes duckdb_string_t) of the rows holding the
+ * strings to a single heap string, assigned natively once for all of them.
+ *
+ * The strings are concatenated and assigned to the first row, DuckDB copies
+ * them in its string heap as a contiguous block that lives as long as the
+ * vector. The block address is read from the entry it wrote, then each row
+ * gets `{ length, 4 bytes prefix, address + offset }`.
+ *
+ * @returns false when the entries can't be built (a string isn't well formed
+ * UTF-16, which would encode differently once concatenated), nothing is
+ * assigned then
+ */
+const writeHeapStrings = (
+  b: DuckChunkBindings,
+  vector: RawVector,
+  strings: readonly string[],
+  rows: readonly number[],
+  bytes: Uint8Array,
+  words: Uint32Array
+): boolean => {
+  const joined = strings.join("") + HEAP_PADDING;
+  const ascii = Buffer.byteLength(joined) === joined.length;
+  // Non ASCII: encoded once, the byte lengths and prefixes come from it
+  let encoded: Buffer | null = null;
+  let lengths: number[] | null = null;
+  if (!ascii) {
+    lengths = [];
+    for (const str of strings) {
+      const length = utf8Length(str);
+      if (length < 0) {
+        return false;
+      }
+      lengths.push(length);
+    }
+    encoded = Buffer.from(joined);
+  }
+  const first = rows[0] ?? 0;
+  if (encoded === null) {
+    b.vector_assign_string_element(vector, first, joined);
+  } else {
+    b.vector_assign_string_element_len(vector, first, encoded);
+  }
+  const view = b.vector_get_data(vector, (first + 1) * 16);
+  const data = new DataView(view.buffer, view.byteOffset, view.byteLength);
+  const base =
+    data.getUint32(first * 16 + 8, true) +
+    data.getUint32(first * 16 + 12, true) * TWO_POW_32;
+  let offset = 0;
+  for (const [j, str] of strings.entries()) {
+    const row = rows[j] ?? 0;
+    const entry = row * 16;
+    const length = lengths === null ? str.length : (lengths[j] ?? 0);
+    if (length <= INLINE_STRING_MAX) {
+      // Non ASCII string of 12 bytes or less, which can't use a pointer
+      for (let k = 0; k < length; k++) {
+        bytes[entry + 4 + k] = encoded?.[offset + k] ?? 0;
+      }
+    } else {
+      for (let k = 0; k < 4; k++) {
+        bytes[entry + 4 + k] =
+          encoded === null
+            ? (str.codePointAt(k) ?? 0)
+            : (encoded[offset + k] ?? 0);
+      }
+      const address = base + offset;
+      words[row * 4 + 2] = address % TWO_POW_32;
+      words[row * 4 + 3] = Math.floor(address / TWO_POW_32);
+    }
+    words[row * 4] = length;
+    offset += length;
+  }
+  return true;
+};
+
+/**
+ * Fast VARCHAR writer, which avoids one native call per string:
+ * - strings of 12 UTF-8 bytes or less (ASCII and 2 bytes characters) are written
+ *   inline in their 16 bytes duckdb_string_t, in a JS buffer copied in the
+ *   vector with one native call (~10x faster on these),
+ * - the other strings are concatenated, assigned natively once, and their
+ *   entries point in that single heap string (see `writeHeapStrings`).
+ *
+ * Null rows stay zeroed in the buffer, with a validity mask.
+ */
+const createFastVarcharWriter =
+  (b: DuckChunkBindings): VectorWriter =>
+  (vector, values, n) => {
+    const validity = new Validity(n);
+    // Zeroed: null rows and the padding of inline strings must be 0
+    const buffer = new ArrayBuffer(n * 16);
+    const bytes = new Uint8Array(buffer);
+    const words = new Uint32Array(buffer);
+    let heapStrings: string[] | null = null;
+    let heapRows: number[] | null = null;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      const str = v as string;
+      const len = str.length;
+      if (len <= INLINE_STRING_MAX) {
+        const offset = i * 16 + 4;
+        // UTF-8 bytes written, ASCII (1 byte) and U+0080..U+07FF (2 bytes)
+        // only, anything else (3+ bytes, surrogates) goes in the heap string
+        let j = 0;
+        let k = 0;
+        for (; k < len; k++) {
+          const c = str.codePointAt(k) ?? 0x80_00;
+          if (c < 0x80) {
+            if (j >= INLINE_STRING_MAX) {
+              break;
+            }
+            bytes[offset + j++] = c;
+          } else if (c < 0x8_00 && j + 2 <= INLINE_STRING_MAX) {
+            // eslint-disable-next-line no-bitwise
+            bytes[offset + j++] = 0xc0 | (c >> 6);
+            // eslint-disable-next-line no-bitwise
+            bytes[offset + j++] = 0x80 | (c & 0x3f);
+          } else {
+            break;
+          }
+        }
+        if (k === len) {
+          words[i * 4] = j;
+          continue;
+        }
+        // Not inlinable: clear the partial write
+        bytes.fill(0, offset, offset + j);
+      }
+      (heapStrings ??= []).push(str);
+      (heapRows ??= []).push(i);
+    }
+    let unwritten: number[] | null = null;
+    if (
+      heapStrings !== null &&
+      heapRows !== null &&
+      !writeHeapStrings(b, vector, heapStrings, heapRows, bytes, words)
+    ) {
+      unwritten = heapRows;
+    }
+    b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
+    if (unwritten !== null) {
+      // After the bulk copy, which would overwrite them
+      for (const i of unwritten) {
+        b.vector_assign_string_element(vector, i, values[i] as string);
       }
     }
     validity.flush(b, vector);
@@ -509,7 +714,8 @@ const createListWriter =
  */
 const createVectorWriter = (
   b: DuckChunkBindings,
-  type: DuckDBType
+  type: DuckDBType,
+  fastStrings = true
 ): VectorWriter | null => {
   switch (type.typeId) {
     case DuckDBTypeId.BOOLEAN: {
@@ -582,13 +788,15 @@ const createVectorWriter = (
       return null;
     }
     case DuckDBTypeId.VARCHAR: {
-      return createVarcharWriter(b);
+      return fastStrings
+        ? createFastVarcharWriter(b)
+        : createPlainVarcharWriter(b);
     }
     case DuckDBTypeId.LIST: {
       if (!(type instanceof DuckDBListType)) {
         return null;
       }
-      const childWriter = createVectorWriter(b, type.valueType);
+      const childWriter = createVectorWriter(b, type.valueType, fastStrings);
       return childWriter === null ? null : createListWriter(b, childWriter);
     }
     // Not written natively, listed explicitly so a new DuckDB type id is caught
@@ -648,6 +856,15 @@ export type DataChunkWriterOptions = {
    * invalid value (ie: `Column 'age' - number out of int32 range`).
    */
   columnNames?: readonly string[];
+  /**
+   * Write VARCHAR columns without one native call per string: strings of up to
+   * 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the
+   * vector, the others point in one heap string assigned once per chunk. Up to
+   * ~10x faster on short strings, 2-3x on long ones (ie: barcodes). Relies on
+   * the `duckdb_string_t` memory layout.
+   * @default true
+   */
+  fastStrings?: boolean;
 };
 
 /**
@@ -710,9 +927,13 @@ export const createDataChunkWriter = (
   types: readonly DuckDBType[],
   options?: DataChunkWriterOptions
 ): DataChunkWriter => {
-  const { bindings = getDefaultBindings(), columnNames } = options ?? {};
+  const {
+    bindings = getDefaultBindings(),
+    columnNames,
+    fastStrings = true,
+  } = options ?? {};
   const writers = types.map((t) =>
-    bindings === null ? null : createVectorWriter(bindings, t)
+    bindings === null ? null : createVectorWriter(bindings, t, fastStrings)
   );
   const numColumns = types.length;
   return (chunk, columns) => {
