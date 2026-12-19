@@ -6,6 +6,7 @@ Multi-stage builds (`turbo prune` → install + build → non-root runner) serve
 | --- | --- | --- | --- |
 | [`Dockerfile.nodejs`](./Dockerfile.nodejs) | `docker-compose-nodejs.yml` | `app-nodejs` | `flowblade-nextjs-app-nodejs:latest` |
 | [`Dockerfile.bun`](./Dockerfile.bun) | `docker-compose-bun.yml` | `app-bun` | `flowblade-nextjs-app-bun:latest` |
+| [`Dockerfile.bun-aot`](./Dockerfile.bun-aot) | `docker-compose-bun-aot.yml` | `app-bun-aot` | `flowblade-nextjs-app-bun-aot:latest` |
 
 Requires docker compose v2 with BuildKit (default in recent Docker). Optional: [dive](https://github.com/wagoodman/dive) to debug layer sizes.
 
@@ -41,10 +42,11 @@ With BuildKit, `<Dockerfile name>.dockerignore` next to the Dockerfile is used (
 | --- | --- |
 | `docker/Dockerfile.nodejs` | [`docker/Dockerfile.nodejs.dockerignore`](./Dockerfile.nodejs.dockerignore) |
 | `docker/Dockerfile.bun` | [`docker/Dockerfile.bun.dockerignore`](./Dockerfile.bun.dockerignore) (symlink to the one above) |
+| `docker/Dockerfile.bun-aot` | [`docker/Dockerfile.bun-aot.dockerignore`](./Dockerfile.bun-aot.dockerignore) (symlink to the one above) |
 
 > [!IMPORTANT]
 >
-> - The two Dockerfiles share the same rules (symlink).
+> - The Dockerfiles share the same rules (symlink).
 > - `docker/.dockerignore` is **never read** (wrong name for this context).
 > - The legacy builder (`DOCKER_BUILDKIT=0`) ignores these files and only reads a root `.dockerignore`, which doesn't exist: the whole monorepo would be sent as build context.
 
