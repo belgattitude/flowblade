@@ -27,6 +27,8 @@
 **/data/local/duckdb
 # nextjs-app local data (duckdb extensions + manifest)
 **/apps/nextjs-app/data
+# open food facts datasets (tens of GB of parquet/zip files)
+**/duckb-openfoodfact/data
 
 # turbo (comment if you want to copy the turbo cache into the image)
 **/.turbo
@@ -53,7 +55,7 @@
 # documentation
 docs
 **/apps/*/docs
-**/packages²²/*/docs
+**/packages/*/docs
 *.md
 
 # Misc

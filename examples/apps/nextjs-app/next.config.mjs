@@ -49,6 +49,7 @@ const nextConfig = {
     "@duckdb/node-api",
     "@duckdb/node-bindings",
     "@duckdb/node-bindings-linux-x64",
+    "@duckdb/node-bindings-darwin-arm64",
     "tedious",
     "mssql",
     "tarn",

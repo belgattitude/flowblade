@@ -88,7 +88,7 @@
     "type-fest": "6.0.3",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
-    "typescript": "7.1.1-rc",
+    "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
   "engines": {
