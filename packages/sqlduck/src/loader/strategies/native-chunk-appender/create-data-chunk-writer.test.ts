@@ -7,6 +7,7 @@ import {
   DuckDBDataChunk,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBListValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBUUIDValue,
@@ -136,6 +137,129 @@ describe("createDataChunkWriter", () => {
         noNulls
       ).getColumns()
     );
+  });
+
+  describe("VARCHAR fast strings", () => {
+    const writeVarchar = (
+      values: (string | null | undefined)[],
+      options?: { fastStrings?: boolean; bindings?: null }
+    ) => {
+      const chunk = DuckDBDataChunk.create([VARCHAR]);
+      createDataChunkWriter([VARCHAR], options)(chunk, [values]);
+      return chunk.getColumns()[0];
+    };
+
+    const ean = (i: number) =>
+      String(5_400_000_000_000 + i * 7919).padStart(13, "0");
+
+    it.each([
+      ["ean13 barcodes", Array.from({ length: 300 }, (_, i) => ean(i))],
+      [
+        "long strings with nulls",
+        Array.from({ length: 300 }, (_, i) =>
+          i % 7 === 0 ? null : `${i}-`.padEnd(13 + (i % 50), "y")
+        ),
+      ],
+      [
+        "inline, 12/13 bytes, long, accented, CJK and emoji",
+        [
+          "",
+          "a",
+          "123456789012",
+          "1234567890123",
+          "é",
+          "123456é",
+          "éééééé", // 12 bytes
+          "ééééééa", // 13 bytes
+          "ééééé1234567", // 17 bytes, 12 chars
+          "ߟ޿", // U+07DF, U+07BF
+          "ࠀ", // U+0800, 3 bytes
+          "日", // 3 bytes, only in the heap
+          "日本語日", // 12 bytes, only in the heap
+          "日本語日本", // 15 bytes
+          "😀",
+          null,
+          "x".repeat(100),
+          "ab",
+          undefined,
+          "tab\0nul", // NUL inside an inline string
+          "tab\0nul and more than 12 bytes",
+        ],
+      ],
+      ["only one short non ASCII string", ["日"]],
+      ["only nulls", [null, undefined]],
+      ["one long string", ["x".repeat(30)]],
+    ])("writes %s like the node-api column", (_name, values) => {
+      // Lone surrogates excluded: native assignment replaces them with U+FFFD
+      expect(writeVarchar(values)).toStrictEqual(
+        writeVarchar(values, { bindings: null })
+      );
+    });
+
+    it("writes a mixed chunk of 2048 rows like the node-api column", () => {
+      const values = Array.from({ length: 2048 }, (_, i) => {
+        switch (i % 6) {
+          case 0: {
+            return null;
+          }
+          case 1: {
+            return `s${i % 100}`;
+          }
+          case 2: {
+            return ean(i);
+          }
+          case 3: {
+            return `é${i}日本${i}`;
+          }
+          case 4: {
+            return `${i}-`.padEnd(13 + (i % 40), "z");
+          }
+          default: {
+            return `日${i}`;
+          }
+        }
+      });
+      expect(writeVarchar(values)).toStrictEqual(
+        writeVarchar(values, { bindings: null })
+      );
+    });
+
+    it("writes lone surrogates, including split across strings, like fastStrings false", () => {
+      // Concatenated, the halves would form a valid pair and shift the offsets
+      const values = [
+        `${"a".repeat(12)}\uD83D`,
+        `\uDE00${"b".repeat(12)}`,
+        ean(1),
+        "\uD800",
+        "a\uD800b",
+      ];
+      expect(writeVarchar(values)).toStrictEqual(
+        writeVarchar(values, { fastStrings: false })
+      );
+    });
+
+    it("writes the same VARCHAR column with fastStrings false", () => {
+      const values = ["", "a", "é", "x".repeat(40), null, "ab", "日本", ean(3)];
+      const reference = writeVarchar(values, { fastStrings: false });
+      expect(reference).toStrictEqual(values);
+      expect(writeVarchar(values)).toStrictEqual(reference);
+    });
+
+    it("writes the VARCHAR items of a LIST", () => {
+      const lt = [LIST(VARCHAR)];
+      const lists = [
+        new DuckDBListValue([ean(1), "a", "日"]),
+        null,
+        new DuckDBListValue([]),
+        new DuckDBListValue([ean(2), "x".repeat(20)]),
+      ];
+      const write = (options?: { bindings?: null }) => {
+        const chunk = DuckDBDataChunk.create(lt);
+        createDataChunkWriter(lt, options)(chunk, [lists]);
+        return chunk.getColumns();
+      };
+      expect(write()).toStrictEqual(write({ bindings: null }));
+    });
   });
 
   it("uses node-api for every column when bindings are not available", () => {

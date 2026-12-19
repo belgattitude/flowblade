@@ -15,11 +15,11 @@ Source: `bench/appender.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| duckdb appender memory, count: 100000, chunk size 2048 | 56.35 ms | 43.56 ms | +29.38% | 17.75 ops/s | 22.96 ops/s | +29.36% |
-| duckdb appender, count: 100000, chunk size 1024 | 56.62 ms | 44.56 ms | +27.06% | 17.66 ops/s | 22.45 ops/s | +27.09% |
-| duckdb appender file no wal, count: 100000, chunk size 2048 | 59.58 ms | 46.76 ms | +27.4% | 16.79 ops/s | 21.38 ops/s | +27.38% |
-| duckdb appender file no wal, count: 100000, chunk size 1024 | 59.64 ms | 48.54 ms | +22.86% | 16.77 ops/s | 20.61 ops/s | +22.91% |
-| duckdb appender file, count: 100000, chunk size 2048 | 65.86 ms | 51.71 ms | +27.37% | 15.35 ops/s | 19.4 ops/s | +26.39% |
+| duckdb appender, count: 100000, chunk size 1024 | 55.42 ms | 45.81 ms | +20.98% | 18.05 ops/s | 21.85 ops/s | +21.09% |
+| duckdb appender memory, count: 100000, chunk size 2048 | 55.85 ms | 44.68 ms | +24.98% | 17.91 ops/s | 22.4 ops/s | +25.04% |
+| duckdb appender file no wal, count: 100000, chunk size 1024 | 58.47 ms | 48.96 ms | +19.42% | 17.1 ops/s | 20.43 ops/s | +19.44% |
+| duckdb appender file no wal, count: 100000, chunk size 2048 | 58.63 ms | 47.91 ms | +22.38% | 17.06 ops/s | 20.9 ops/s | +22.48% |
+| duckdb appender file, count: 100000, chunk size 2048 | 61.64 ms | 49.58 ms | +24.31% | 16.23 ops/s | 20.17 ops/s | +24.28% |
 
 ## DuckValueConverter.toTimestampMs, count: 100000
 
@@ -27,12 +27,12 @@ Source: `bench/duck-value-converter.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| from bigint | 3.58 ms | 1.25 ms | +186.96% | 279.39 ops/s | 802.17 ops/s | +187.12% |
-| from number | 4.38 ms | 2.08 ms | +110.41% | 228.21 ops/s | 480.48 ops/s | +110.54% |
-| from Date | 4.43 ms | 2.06 ms | +115.61% | 225.83 ops/s | 486.97 ops/s | +115.64% |
-| from date string | 6.55 ms | 5.38 ms | +21.71% | 152.76 ops/s | 185.95 ops/s | +21.73% |
-| from ISO string | 8.11 ms | 7.13 ms | +13.71% | 123.33 ops/s | 140.28 ops/s | +13.75% |
-| from SQL string | 8.72 ms | 6.75 ms | +29.13% | 114.75 ops/s | 148.2 ops/s | +29.15% |
+| from bigint | 3.41 ms | 1.25 ms | +172.06% | 293.29 ops/s | 798.52 ops/s | +172.26% |
+| from number | 4.22 ms | 2.03 ms | +107.67% | 236.81 ops/s | 492.19 ops/s | +107.85% |
+| from Date | 4.23 ms | 2.03 ms | +107.98% | 236.7 ops/s | 492.27 ops/s | +107.97% |
+| from date string | 6.3 ms | 5.12 ms | +23.06% | 158.9 ops/s | 195.45 ops/s | +23% |
+| from ISO string | 7.77 ms | 6.95 ms | +11.75% | 128.73 ops/s | 143.82 ops/s | +11.73% |
+| from SQL string | 8.32 ms | 6.75 ms | +23.26% | 120.24 ops/s | 148.25 ops/s | +23.29% |
 
 ## DuckValueConverter.toTimestamp, count: 100000
 
@@ -40,9 +40,9 @@ Source: `bench/duck-value-converter.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| from number | 4.77 ms | 2.9 ms | +64.77% | 209.64 ops/s | 345.46 ops/s | +64.79% |
-| from Date | 4.86 ms | 2.93 ms | +65.91% | 205.91 ops/s | 341.93 ops/s | +66.06% |
-| from ISO string | 8.54 ms | 8.33 ms | +2.63% | 117.06 ops/s | 120.4 ops/s | +2.86% |
+| from number | 4.81 ms | 3.25 ms | +48.09% | 207.98 ops/s | 317.06 ops/s | +52.45% |
+| from Date | 4.96 ms | 2.94 ms | +68.6% | 201.79 ops/s | 340.36 ops/s | +68.67% |
+| from ISO string | 8.62 ms | 8.41 ms | +2.56% | 116.01 ops/s | 119.19 ops/s | +2.73% |
 
 ## DuckValueConverter.toDate, count: 100000
 
@@ -50,9 +50,9 @@ Source: `bench/duck-value-converter.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| from Date | 3.73 ms | 1.63 ms | +128.67% | 268.37 ops/s | 613.86 ops/s | +128.74% |
-| from date string | 5.82 ms | 4.06 ms | +43.32% | 171.89 ops/s | 246.42 ops/s | +43.36% |
-| from ISO string | 5.84 ms | 4.02 ms | +45.16% | 171.39 ops/s | 248.84 ops/s | +45.19% |
+| from Date | 3.98 ms | 1.66 ms | +140.68% | 251.65 ops/s | 604.8 ops/s | +140.33% |
+| from ISO string | 6.03 ms | 3.98 ms | +51.47% | 165.76 ops/s | 251.35 ops/s | +51.64% |
+| from date string | 6.05 ms | 3.97 ms | +52.46% | 165.53 ops/s | 252.29 ops/s | +52.41% |
 
 ## DuckValueConverter.toBigInt, count: 100000
 
@@ -60,9 +60,9 @@ Source: `bench/duck-value-converter.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| from bigint | 524.19 us | 230.99 us | +126.94% | 1,911.17 ops/s | 4,334.16 ops/s | +126.78% |
-| from number | 1.34 ms | 1 ms | +34.1% | 745.27 ops/s | 1,002.91 ops/s | +34.57% |
-| from string | 3.16 ms | 3.07 ms | +2.72% | 317.15 ops/s | 326.33 ops/s | +2.89% |
+| from bigint | 525.35 us | 239.65 us | +119.21% | 1,907.58 ops/s | 4,188.76 ops/s | +119.58% |
+| from number | 1.34 ms | 974.76 us | +37.59% | 746.32 ops/s | 1,030.08 ops/s | +38.02% |
+| from string | 3.11 ms | 2.8 ms | +11.13% | 321.97 ops/s | 358.19 ops/s | +11.25% |
 
 ## DuckValueConverter misc, count: 100000
 
@@ -70,9 +70,9 @@ Source: `bench/duck-value-converter.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| toStringEnum from string | 561.49 us | 250.92 us | +123.77% | 1,785.01 ops/s | 3,990.86 ops/s | +123.58% |
-| toDecimal(18,3) from number | 4.49 ms | 2.21 ms | +103.53% | 222.55 ops/s | 453.43 ops/s | +103.75% |
-| toUUID from string | 12.59 ms | 10.35 ms | +21.68% | 79.43 ops/s | 96.73 ops/s | +21.78% |
+| toStringEnum from string | 551.36 us | 229.96 us | +139.76% | 1,817.3 ops/s | 4,356.36 ops/s | +139.72% |
+| toDecimal(18,3) from number | 4.73 ms | 2.17 ms | +118.01% | 211.68 ops/s | 461.61 ops/s | +118.07% |
+| toUUID from string | 12.83 ms | 10.23 ms | +25.44% | 77.98 ops/s | 97.85 ops/s | +25.49% |
 
 ## loader profile: memory (count: 1000000)
 
@@ -80,8 +80,8 @@ Source: `bench/loader-profiles.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| memory: recommended (optimistic write off, no checkpoint) | 387.18 ms | 401.86 ms | -3.65% | 2.58 ops/s | 2.49 ops/s | -3.57% |
-| memory: defaults | 396.77 ms | 393.77 ms | +0.76% | 2.52 ops/s | 2.54 ops/s | +0.77% |
+| memory: recommended (optimistic write off, no checkpoint) | 386 ms | 391.21 ms | -1.33% | 2.59 ops/s | 2.56 ops/s | -1.31% |
+| memory: defaults | 386.7 ms | 384.7 ms | +0.52% | 2.59 ops/s | 2.6 ops/s | +0.51% |
 
 ## loader profile: local disk (count: 1000000)
 
@@ -89,10 +89,10 @@ Source: `bench/loader-profiles.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| disk: optimistic write off | 429.77 ms | 436.78 ms | -1.6% | 2.33 ops/s | 2.29 ops/s | -1.59% |
-| disk: defaults (recommended) | 433.18 ms | 437.98 ms | -1.1% | 2.31 ops/s | 2.28 ops/s | -1.09% |
-| disk: periodic checkpoint (everyRows 204_800) | 440.47 ms | 439.78 ms | +0.16% | 2.27 ops/s | 2.27 ops/s | +0.16% |
-| disk: small flushes (flushEveryRows 20_480, WAL path) | 472.53 ms | 479.83 ms | -1.52% | 2.12 ops/s | 2.08 ops/s | -1.52% |
+| disk: optimistic write off | 432.52 ms | 440.24 ms | -1.75% | 2.31 ops/s | 2.27 ops/s | -1.74% |
+| disk: periodic checkpoint (everyRows 204_800) | 433.09 ms | 452.51 ms | -4.29% | 2.31 ops/s | 2.21 ops/s | -4.25% |
+| disk: defaults (recommended) | 433.46 ms | 440.62 ms | -1.63% | 2.31 ops/s | 2.27 ops/s | -1.62% |
+| disk: small flushes (flushEveryRows 20_480, WAL path) | 474.33 ms | 490.2 ms | -3.24% | 2.11 ops/s | 2.04 ops/s | -3.18% |
 
 ## loader strategies: 5 columns, memory (count: 100000)
 
@@ -100,10 +100,10 @@ Source: `bench/loader-strategies.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| NativeChunkAppenderStrategy | 28.76 ms | 31.88 ms | -9.77% | 34.78 ops/s | 31.4 ops/s | -9.71% |
-| ChunkAppenderStrategy | 33.35 ms | 40.17 ms | -16.97% | 30.05 ops/s | 24.94 ops/s | -16.99% |
-| PreparedInsertStrategy | 167.41 ms | 144.53 ms | +15.83% | 6.05 ops/s | 6.95 ops/s | +14.82% |
-| RowAppenderStrategy | 183.53 ms | 134.37 ms | +36.58% | 5.73 ops/s | 7.47 ops/s | +30.22% |
+| NativeChunkAppenderStrategy | 22.25 ms | 22.71 ms | -2.03% | 45.04 ops/s | 44.07 ops/s | -2.15% |
+| ChunkAppenderStrategy | 33.61 ms | 37.37 ms | -10.06% | 29.81 ops/s | 26.8 ops/s | -10.12% |
+| RowAppenderStrategy | 170.08 ms | 134.67 ms | +26.29% | 6.03 ops/s | 7.45 ops/s | +23.48% |
+| PreparedInsertStrategy | 175.63 ms | 153 ms | +14.79% | 5.86 ops/s | 6.61 ops/s | +12.84% |
 
 ## loader strategies: full supported schema, memory (count: 20000)
 
@@ -111,10 +111,10 @@ Source: `bench/loader-strategies.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| NativeChunkAppenderStrategy | 193 ms | 125.57 ms | +53.7% | 5.18 ops/s | 7.96 ops/s | +53.68% |
-| ChunkAppenderStrategy | 210.23 ms | 149.28 ms | +40.83% | 4.77 ops/s | 6.71 ops/s | +40.67% |
-| PreparedInsertStrategy | 759.02 ms | 646.03 ms | +17.49% | 1.34 ops/s | 1.56 ops/s | +16.33% |
-| RowAppenderStrategy | 882.54 ms | 566.9 ms | +55.68% | 1.16 ops/s | 1.77 ops/s | +53.13% |
+| NativeChunkAppenderStrategy | 189.63 ms | 120.33 ms | +57.59% | 5.28 ops/s | 8.32 ops/s | +57.65% |
+| ChunkAppenderStrategy | 201.27 ms | 152.12 ms | +32.3% | 4.99 ops/s | 6.6 ops/s | +32.15% |
+| PreparedInsertStrategy | 753.8 ms | 647.55 ms | +16.41% | 1.35 ops/s | 1.55 ops/s | +14.7% |
+| RowAppenderStrategy | 928.82 ms | 566.49 ms | +63.96% | 1.11 ops/s | 1.77 ops/s | +59.75% |
 
 ## Bench rowsToColumnsChunks
 
@@ -122,9 +122,9 @@ Source: `bench/stream.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| rowToColumnsChunk with chunkSize 2048 (count: 100000) | 24.51 ms | 11.64 ms | +110.65% | 40.81 ops/s | 86.06 ops/s | +110.86% |
-| rowToColumnsChunk with transformer with chunkSize 2048 (count: 100000) | 25.98 ms | 13.05 ms | +99.11% | 38.53 ops/s | 76.71 ops/s | +99.09% |
-| mapFakeRowStream with chunkSize 2048 (count: 100000) | 35.25 ms | 15.61 ms | +125.8% | 28.65 ops/s | 64.07 ops/s | +123.61% |
+| rowToColumnsChunk with chunkSize 2048 (count: 100000) | 24.88 ms | 11.54 ms | +115.54% | 40.29 ops/s | 86.71 ops/s | +115.19% |
+| rowToColumnsChunk with transformer with chunkSize 2048 (count: 100000) | 25.42 ms | 12.9 ms | +97.07% | 39.36 ops/s | 77.58 ops/s | +97.12% |
+| mapFakeRowStream with chunkSize 2048 (count: 100000) | 33.24 ms | 15.5 ms | +114.38% | 30.1 ops/s | 64.51 ops/s | +114.36% |
 
 ## Bench rowsToColumnsChunks with full supported-columns schema
 
@@ -132,10 +132,10 @@ Source: `bench/stream.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| full schema, no transformers, chunkSize 2048 (count: 100000) | 106.41 ms | 70.46 ms | +51.03% | 9.4 ops/s | 14.2 ops/s | +51.08% |
-| full schema, rowsToConvertedColumnsChunks compiled, chunkSize 2048 (count: 100000) | 176.2 ms | 111.36 ms | +58.23% | 5.68 ops/s | 8.99 ops/s | +58.34% |
-| full schema, rowsToConvertedColumnsChunks, chunkSize 2048 (count: 100000) | 192.76 ms | 107.04 ms | +80.08% | 5.19 ops/s | 9.34 ops/s | +79.95% |
-| full schema, with all column converters, chunkSize 2048 (count: 100000) | 210.27 ms | 139.7 ms | +50.51% | 4.76 ops/s | 7.2 ops/s | +51.45% |
+| full schema, no transformers, chunkSize 2048 (count: 100000) | 105.53 ms | 69.45 ms | +51.96% | 9.49 ops/s | 14.4 ops/s | +51.82% |
+| full schema, rowsToConvertedColumnsChunks compiled, chunkSize 2048 (count: 100000) | 168.31 ms | 113.29 ms | +48.56% | 5.94 ops/s | 8.84 ops/s | +48.74% |
+| full schema, rowsToConvertedColumnsChunks, chunkSize 2048 (count: 100000) | 181.31 ms | 107.78 ms | +68.22% | 5.52 ops/s | 9.28 ops/s | +68.3% |
+| full schema, with all column converters, chunkSize 2048 (count: 100000) | 205.49 ms | 133.77 ms | +53.62% | 4.87 ops/s | 7.48 ops/s | +53.61% |
 
 ## Bench rowsToColumnsChunks with pre-generated rows
 
@@ -143,8 +143,8 @@ Source: `bench/stream.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| 26 columns, sync generator, chunkSize 2048 (count: 100000) | 35.26 ms | 16.84 ms | +109.39% | 28.38 ops/s | 59.41 ops/s | +109.36% |
-| 26 columns, async generator, chunkSize 2048 (count: 100000) | 36.44 ms | 15.16 ms | +140.4% | 27.46 ops/s | 66 ops/s | +140.4% |
+| 26 columns, sync generator, chunkSize 2048 (count: 100000) | 36.52 ms | 17.49 ms | +108.8% | 27.39 ops/s | 57.21 ops/s | +108.88% |
+| 26 columns, async generator, chunkSize 2048 (count: 100000) | 36.56 ms | 15.67 ms | +133.24% | 27.36 ops/s | 63.84 ops/s | +133.32% |
 
 ## Bench getTableCreateFromZod
 
@@ -152,4 +152,4 @@ Source: `bench/table-create.bench.ts`
 
 | Benchmark | Node mean latency | Bun mean latency | Bun latency difference | Node throughput | Bun throughput | Bun throughput difference |
 | --- | --: | --: | --: | --: | --: | --: |
-| getTableCreateFromZod | 15.03 us | 7.43 us | +102.43% | 67,242.55 ops/s | 143,768.35 ops/s | +113.81% |
+| getTableCreateFromZod | 14.76 us | 7.6 us | +94.11% | 68,511.08 ops/s | 141,585.53 ops/s | +106.66% |

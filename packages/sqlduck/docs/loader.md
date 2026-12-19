@@ -314,10 +314,18 @@ of the full supported schema, where value conversion weighs more
 (`bench/loader-strategies.bench.ts`).
 
 ```typescript
-new NativeChunkAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
+new NativeChunkAppenderStrategy({
+  chunkSize: 2048,
+  flushEveryRows: 204_800,
+  fastStrings: true,
+});
 ```
 
-It takes the same options as `ChunkAppenderStrategy`.
+It takes the same options as `ChunkAppenderStrategy`, plus:
+
+| Option               | Default | Description                                                                                                                                                                                                                                   |
+| -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `fastStrings` | `true` | Write `VARCHAR` columns without one native call per string: strings of up to 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the vector, the others (ie: ean13 barcodes, uuids) point in one heap string assigned once per chunk. About 4-10x faster on short strings, 2-4x on long ones. Relies on the `duckdb_string_t` memory layout, `false` assigns each string natively. |
 
 - Columns of a type that isn't handled natively (ie: `HUGEINT`, `BIGNUM`,
   `DECIMAL` widths other than 10 to 18) are written by node-api. So is every
