@@ -186,7 +186,7 @@ export type KyselyTransactionDatasource<TDatabase> = Omit<
   TransactionScopeInterface &
   TransactionSavepointInterface<KyselyTransactionDatasource<TDatabase>>;
 
-export class KyselyDatasource<TDatabase>
+export class KyselyDatasource<in out TDatabase>
   implements
     DatasourceInterface,
     TransactionalDatasourceInterface<KyselyTransactionDatasource<TDatabase>>
@@ -956,7 +956,7 @@ let savepointCounter = 0;
 const releaseSavepointNotSupportedMessage =
   "The `releaseSavepoint` method is not supported by this driver";
 
-class KyselyTransactionDatasourceImpl<TDatabase>
+class KyselyTransactionDatasourceImpl<in out TDatabase>
   extends KyselyDatasource<TDatabase>
   implements
     TransactionScopeInterface,

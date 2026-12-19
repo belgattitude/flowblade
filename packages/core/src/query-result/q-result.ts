@@ -51,13 +51,16 @@ type QResultMappedData<TData, TMappedRow> = TData extends readonly unknown[]
     ? TData
     : TMappedRow;
 
-export type QResultJsonifiable<TData, TError extends QError | undefined> = {
+export type QResultJsonifiable<
+  out TData,
+  out TError extends QError | undefined,
+> = {
   data?: TData;
   error?: QErrorJsonifiable<TError>;
   meta: QMetaJsonifiable;
 };
 
-class QResultImpl<TData, TError extends QError | undefined> {
+class QResultImpl<out TData, out TError extends QError | undefined> {
   /**
    * Utility getter to infer the value type of the result.
    * Note: this getter does not hold any value, it's only used for type inference.
@@ -461,12 +464,12 @@ class QResultImpl<TData, TError extends QError | undefined> {
   };
 }
 
-type QResultOk<TData> = {
+type QResultOk<out TData> = {
   readonly data: TData;
   readonly error: undefined;
 };
 
-type QResultErr<TError> = {
+type QResultErr<out TError> = {
   readonly data: undefined;
   readonly error: TError;
 };

@@ -1,37 +1,38 @@
 import type { ValueMapperFn } from "../converter/create-duck-column-converters.ts";
 
-type RowsToConvertedColumnsChunksParams<TRow extends Record<string, unknown>> =
-  {
-    rows: Iterable<TRow> | AsyncIterable<TRow>;
-    chunkSize: number;
-    /**
-     * Columns to extract from each row, in the order they are yielded.
-     */
-    columns: readonly (keyof TRow)[];
-    /**
-     * Value converters by column, columns without a converter are copied as is.
-     */
-    converters: Partial<Record<keyof TRow, ValueMapperFn>>;
-    /**
-     * Compile a specialized row filler with `new Function` (unrolled columns,
-     * static property access). Falls back to the generic loops when
-     * compilation fails (ie: CSP forbidding eval) or columns aren't strings.
-     * @default true
-     */
-    compile?: boolean;
-    /**
-     * Aborts the iteration: checked before each row, the generator then throws
-     * `signal.reason` and closes `rows`. An abort while waiting for the next row
-     * is only seen once that row arrives.
-     */
-    signal?: AbortSignal;
-    /**
-     * Set `requested` to `true` (ie: from a timer) to yield the current chunk
-     * after the next row, even when it is not full. It is reset once the
-     * chunk is yielded. Checked after each row, a single property read.
-     */
-    yieldRequest?: ChunkYieldRequest;
-  };
+type RowsToConvertedColumnsChunksParams<
+  in out TRow extends Record<string, unknown>,
+> = {
+  rows: Iterable<TRow> | AsyncIterable<TRow>;
+  chunkSize: number;
+  /**
+   * Columns to extract from each row, in the order they are yielded.
+   */
+  columns: readonly (keyof TRow)[];
+  /**
+   * Value converters by column, columns without a converter are copied as is.
+   */
+  converters: Partial<Record<keyof TRow, ValueMapperFn>>;
+  /**
+   * Compile a specialized row filler with `new Function` (unrolled columns,
+   * static property access). Falls back to the generic loops when
+   * compilation fails (ie: CSP forbidding eval) or columns aren't strings.
+   * @default true
+   */
+  compile?: boolean;
+  /**
+   * Aborts the iteration: checked before each row, the generator then throws
+   * `signal.reason` and closes `rows`. An abort while waiting for the next row
+   * is only seen once that row arrives.
+   */
+  signal?: AbortSignal;
+  /**
+   * Set `requested` to `true` (ie: from a timer) to yield the current chunk
+   * after the next row, even when it is not full. It is reset once the
+   * chunk is yielded. Checked after each row, a single property read.
+   */
+  yieldRequest?: ChunkYieldRequest;
+};
 
 /**
  * Asks `rowsToConvertedColumnsChunks` to yield the current chunk early.

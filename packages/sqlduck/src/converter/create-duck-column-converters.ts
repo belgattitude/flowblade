@@ -4,7 +4,7 @@ import type { DuckDBType } from "@duckdb/node-api";
 import { DuckValueConverter } from "./duck-value-converter.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type ValueMapperFn<TIn = any, TOut = any> = (v: TIn) => TOut;
+export type ValueMapperFn<in TIn = any, out TOut = any> = (v: TIn) => TOut;
 
 /**
  * Return the converter for a duck type, or false when values can be passed as is.

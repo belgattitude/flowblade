@@ -162,7 +162,7 @@ export type LoadProgressOptions = {
     }
 );
 
-export type LoadParams<TSchema extends TableSchemaZod> = {
+export type LoadParams<out TSchema extends TableSchemaZod> = {
   /**
    * The target table.
    */

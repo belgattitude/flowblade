@@ -96,7 +96,7 @@ export type CrossQueryKyselyContext<TSources extends CrossQuerySources> =
 /**
  * Sources of a cross query, waiting for their `sql()` or `kysely()`.
  */
-export type CrossQueryWithSources<TSources extends CrossQuerySources> = {
+export type CrossQueryWithSources<in out TSources extends CrossQuerySources> = {
   readonly sources: TSources;
   /**
    * A copy with the cache options of the runs of the statement.

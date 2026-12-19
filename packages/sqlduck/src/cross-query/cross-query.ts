@@ -113,7 +113,7 @@ class MaterializeError extends Error {
   }
 }
 
-type Materialized<TSources extends CrossQuerySources> = {
+type Materialized<out TSources extends CrossQuerySources> = {
   context: CrossQueryContext<TSources>;
   /** Includes both the caller's signal and the `CrossQuery` shutdown signal. */
   signal: AbortSignal;

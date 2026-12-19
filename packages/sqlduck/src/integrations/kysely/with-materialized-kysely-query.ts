@@ -16,7 +16,7 @@ import {
   loadKyselyQueryIntoTable,
 } from "./materialize-kysely-query.ts";
 
-type Params<TData extends unknown[]> = {
+type Params<out TData extends unknown[]> = {
   duckConn: DuckdbDatasource | DuckDBConnection;
   table: KyselyQueryWithZodSchema;
   /**

@@ -6,7 +6,7 @@ import {
   PostgresQueryCompiler,
 } from "kysely";
 
-type KyselyQueryBuilder<TDatabase> = Pick<
+type KyselyQueryBuilder<in out TDatabase> = Pick<
   Kysely<TDatabase>,
   | "mergeInto"
   | "selectFrom"
