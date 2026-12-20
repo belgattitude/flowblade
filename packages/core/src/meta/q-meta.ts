@@ -22,10 +22,19 @@ export interface QMetaSqlColumn {
    */
   name: string;
   /**
-   * SQL type of the column, as reported by the database
-   * (ie: "INTEGER", "VARCHAR", "DECIMAL(10,2)").
+   * SQL type of the column, as reported by the datasource
+   * (ie: "INTEGER", "VARCHAR", "DECIMAL(10,2)"). A string, never a driver
+   * object, so the meta stays serializable. Nested types keep their
+   * structure, DuckDB always quotes their field names (ie: `STRUCT("x" INTEGER)`).
    */
   type: string;
+  /**
+   * Numeric id of the type, specific to the datasource driver, to branch on
+   * the type without parsing `type` (ie: DuckDB: `DuckDBTypeId` of
+   * `@duckdb/node-api`, 4 for INTEGER, 17 for VARCHAR). Undefined when the
+   * datasource has no such id.
+   */
+  typeId?: number;
 }
 
 export interface QMetaSqlSpan {

@@ -7,11 +7,14 @@ describe(getResultColumns, () => {
     expect(
       getResultColumns({
         deduplicatedColumnNames: () => ["a", "a:1"],
-        columnTypes: () => ["INTEGER", "VARCHAR"],
+        columnTypes: () => [
+          { typeId: 4, toString: () => "INTEGER" },
+          { typeId: 17, toString: () => "VARCHAR" },
+        ],
       })
     ).toStrictEqual([
-      { name: "a", type: "INTEGER" },
-      { name: "a:1", type: "VARCHAR" },
+      { name: "a", type: "INTEGER", typeId: 4 },
+      { name: "a:1", type: "VARCHAR", typeId: 17 },
     ]);
   });
 

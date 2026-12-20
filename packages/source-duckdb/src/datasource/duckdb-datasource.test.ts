@@ -1,5 +1,6 @@
 // Tests the deprecated QResult.getOrThrow(), kept until removal
 /* oxlint-disable typescript/no-deprecated */
+import { DuckDBTypeId } from "@duckdb/node-api";
 import type { QErrorFactory, QMeta } from "@flowblade/core";
 import {
   configure,
@@ -87,10 +88,10 @@ describe(DuckdbDatasource, () => {
         sql`SELECT 1::INTEGER AS id, 'a' AS name, 1.5::DECIMAL(10,2) AS price, [1, 2]::INTEGER[] AS tags`
       );
       expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
-        { name: "id", type: "INTEGER" },
-        { name: "name", type: "VARCHAR" },
-        { name: "price", type: "DECIMAL(10,2)" },
-        { name: "tags", type: "INTEGER[]" },
+        { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
+        { name: "name", type: "VARCHAR", typeId: DuckDBTypeId.VARCHAR },
+        { name: "price", type: "DECIMAL(10,2)", typeId: DuckDBTypeId.DECIMAL },
+        { name: "tags", type: "INTEGER[]", typeId: DuckDBTypeId.LIST },
       ]);
     });
 
@@ -100,7 +101,7 @@ describe(DuckdbDatasource, () => {
       );
       expect(data).toStrictEqual([]);
       expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
-        { name: "id", type: "BIGINT" },
+        { name: "id", type: "BIGINT", typeId: DuckDBTypeId.BIGINT },
       ]);
     });
 
@@ -116,6 +117,104 @@ describe(DuckdbDatasource, () => {
     it("should not report columns for a failed query", async ({ ds }) => {
       const { meta } = await ds.query(sql`SELECT * FROM nope`);
       expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
+    });
+
+    it("should report the columns of a table with all kinds of types, as DESCRIBE does", async ({
+      ds,
+    }) => {
+      const schema = [
+        ["c_boolean", "BOOLEAN"],
+        ["c_tinyint", "TINYINT"],
+        ["c_smallint", "SMALLINT"],
+        ["c_integer", "INTEGER"],
+        ["c_bigint", "BIGINT"],
+        ["c_hugeint", "HUGEINT"],
+        ["c_utinyint", "UTINYINT"],
+        ["c_ubigint", "UBIGINT"],
+        ["c_float", "FLOAT"],
+        ["c_double", "DOUBLE"],
+        ["c_decimal", "DECIMAL(18,3)"],
+        ["c_varchar", "VARCHAR"],
+        ["c_blob", "BLOB"],
+        ["c_date", "DATE"],
+        ["c_time", "TIME"],
+        ["c_timestamp", "TIMESTAMP"],
+        ["c_timestamptz", "TIMESTAMP WITH TIME ZONE"],
+        ["c_interval", "INTERVAL"],
+        ["c_uuid", "UUID"],
+        ["c_enum", "ENUM('a', 'b')"],
+        ["c_list", "INTEGER[]"],
+        ["c_array", "INTEGER[3]"],
+        ["c_struct", "STRUCT(x INTEGER, y VARCHAR)"],
+        ["c_map", "MAP(VARCHAR, INTEGER)"],
+        ["c_union", "UNION(num INTEGER, str VARCHAR)"],
+        ["c_nested", "STRUCT(items STRUCT(id INTEGER)[])[]"],
+      ] as const;
+      const connection = ds.getConnection();
+      await connection.run(
+        `CREATE TABLE all_types (${schema.map(([name, type]) => `${name} ${type}`).join(", ")})`
+      );
+
+      const result = await ds.query(sql`SELECT * FROM all_types`);
+      const { data, error, meta } = result;
+      expect(error).toBeUndefined();
+      expect(data).toStrictEqual([]);
+
+      const columns = meta.getSpansByType("sql")[0]?.columns ?? [];
+      // same names, in order
+      expect(columns.map((c) => c.name)).toStrictEqual(
+        schema.map(([name]) => name)
+      );
+      // same types as the ones DuckDB describes: the driver always quotes the
+      // field names of the nested types (STRUCT("x" INTEGER)), DESCRIBE only
+      // when needed (STRUCT(x INTEGER)), both are equivalent
+      const unquote = (type: string) => type.replaceAll(/"(\w+)"/g, "$1");
+      const described = await connection.runAndReadAll("DESCRIBE all_types");
+      expect(
+        columns.map((c) => {
+          return { name: c.name, type: unquote(c.type) };
+        })
+      ).toStrictEqual(
+        described.getRowObjectsJson().map((row) => {
+          return {
+            name: row.column_name,
+            type: row.column_type,
+          };
+        })
+      );
+      // and the nested ones keep their structure
+      expect(columns.find((c) => c.name === "c_struct")?.type).toBe(
+        'STRUCT("x" INTEGER, "y" VARCHAR)'
+      );
+      // the DuckDB type id of the column
+      const typeIds = Object.fromEntries(
+        columns.map((c) => [c.name, c.typeId])
+      );
+      expect(typeIds).toMatchObject({
+        c_boolean: DuckDBTypeId.BOOLEAN,
+        c_integer: DuckDBTypeId.INTEGER,
+        c_bigint: DuckDBTypeId.BIGINT,
+        c_hugeint: DuckDBTypeId.HUGEINT,
+        c_decimal: DuckDBTypeId.DECIMAL,
+        c_varchar: DuckDBTypeId.VARCHAR,
+        c_timestamptz: DuckDBTypeId.TIMESTAMP_TZ,
+        c_uuid: DuckDBTypeId.UUID,
+        c_enum: DuckDBTypeId.ENUM,
+        c_list: DuckDBTypeId.LIST,
+        c_array: DuckDBTypeId.ARRAY,
+        c_struct: DuckDBTypeId.STRUCT,
+        c_map: DuckDBTypeId.MAP,
+        c_union: DuckDBTypeId.UNION,
+      });
+      expect(columns.every((c) => Number.isInteger(c.typeId))).toBe(true);
+      // the meta stays serializable
+      const jsonifiable = result.toJsonifiable();
+      expect(structuredClone(jsonifiable)).toStrictEqual(jsonifiable);
+      // the JSON round trip is the point, not a deep clone
+      // oxlint-disable-next-line unicorn/prefer-structured-clone
+      expect(JSON.parse(JSON.stringify(jsonifiable))).toStrictEqual(
+        jsonifiable
+      );
     });
 
     describe("includeColumns", () => {
@@ -149,7 +248,7 @@ describe(DuckdbDatasource, () => {
           includeColumns: true,
         });
         expect(columns(byOption.meta)).toStrictEqual([
-          { name: "id", type: "INTEGER" },
+          { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
         ]);
         // and the datasource of a transaction inherits the default
         const { meta } = await noColumnsDs.transactionOrThrow(async (tx) => {
@@ -178,7 +277,7 @@ describe(DuckdbDatasource, () => {
         await Array.fromAsync(tx.stream(sql`SELECT 1::INTEGER AS id`));
       });
       expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
-        { name: "id", type: "INTEGER" },
+        { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
       ]);
     });
   });

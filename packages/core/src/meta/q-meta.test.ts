@@ -93,7 +93,7 @@ describe("QMeta", () => {
         (stored.columns as unknown[]).push({ name: "x", type: "VARCHAR" });
       }).toThrow(TypeError);
       expect(() => {
-        (stored.columns as { type: string }[])[0]!.type = "BIGINT";
+        (stored.columns as unknown as { type: string }[])[0]!.type = "BIGINT";
       }).toThrow(TypeError);
       // the caller's columns are untouched
       expect(Object.isFrozen(columns)).toBe(false);
