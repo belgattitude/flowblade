@@ -523,13 +523,17 @@ export class DuckdbDatasource
     meta: QMeta;
   }> => {
     const result = await this.queryOne<TData>(rawQuery, options);
+    const data = getOneRowOrThrow(
+      result,
+      options,
+      this.defaultOptions.queryOneOrThrow
+    );
     return {
-      data: getOneRowOrThrow(
-        result,
-        options,
-        this.defaultOptions.queryOneOrThrow
-      ),
-      meta: result.meta,
+      data,
+      meta:
+        result.data === null
+          ? result.meta.withColumnModel(undefined)
+          : result.meta,
     };
   };
 

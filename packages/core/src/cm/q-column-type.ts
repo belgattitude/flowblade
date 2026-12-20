@@ -178,7 +178,8 @@ export type QColumnKind = QColumnType["kind"];
  * - "array": an array (items, or a map represented as `{ key, value }` items)
  * - "object": an object (ie: a struct, an interval, a union `{ tag, value }`,
  *   a `Map`)
- * - "unknown": anything (ie: parsed json)
+ * - "unknown": mixed or otherwise unknown values (ie: parsed json or numbers
+ *   that can also be delivered as non-finite strings)
  *
  * Any column can also be null, see `QColumn.nullable`.
  */
@@ -238,6 +239,9 @@ const jsTypeByRepresentation = {
  * ```
  */
 export const getColumnJsType = (type: QColumnType): QColumnJsType => {
+  if (type.kind === "number" && type.nonFinite === "string") {
+    return "unknown";
+  }
   if ("as" in type && type.as !== undefined) {
     // json parsed is any value
     return type.kind === "json" && type.as === "object"
@@ -287,42 +291,60 @@ export const withRepresentations = (
   type: QColumnType,
   representations: QRepresentations
 ): QColumnType => {
+  const seen = new WeakMap<object, QColumnType>();
   const apply = (current: QColumnType): QColumnType => {
+    const previous = seen.get(current);
+    if (previous !== undefined) {
+      return previous;
+    }
     switch (current.kind) {
       case "array": {
-        return { ...current, item: apply(current.item) };
+        const result: Extract<QColumnType, { kind: "array" }> = {
+          ...current,
+        };
+        seen.set(current, result);
+        result.item = apply(current.item);
+        return result;
       }
       case "object": {
-        return {
+        const result: Extract<QColumnType, { kind: "object" }> = {
           ...current,
-          fields: Object.fromEntries(
-            Object.entries(current.fields).map(([name, field]) => [
-              name,
-              apply(field),
-            ])
-          ),
+          fields: {},
         };
+        seen.set(current, result);
+        result.fields = Object.fromEntries(
+          Object.entries(current.fields).map(([name, field]) => [
+            name,
+            apply(field),
+          ])
+        );
+        return result;
       }
       case "union": {
-        return {
+        const result: Extract<QColumnType, { kind: "union" }> = {
           ...current,
-          variants: Object.fromEntries(
-            Object.entries(current.variants).map(([tag, variant]) => [
-              tag,
-              apply(variant),
-            ])
-          ),
+          variants: {},
         };
+        seen.set(current, result);
+        result.variants = Object.fromEntries(
+          Object.entries(current.variants).map(([tag, variant]) => [
+            tag,
+            apply(variant),
+          ])
+        );
+        return result;
       }
       case "map": {
-        return {
+        const result: Extract<QColumnType, { kind: "map" }> = {
           ...current,
-          key: apply(current.key),
-          value: apply(current.value),
           ...(representations.map === undefined
             ? {}
             : { as: representations.map }),
         };
+        seen.set(current, result);
+        result.key = apply(current.key);
+        result.value = apply(current.value);
+        return result;
       }
       case "date":
       case "time":

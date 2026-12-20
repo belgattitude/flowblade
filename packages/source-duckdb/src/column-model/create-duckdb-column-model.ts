@@ -48,7 +48,7 @@ export const createDuckdbColumnModel = ({
       id,
       type: duckdbTypeToColumnType(type),
       ...(nullable?.[index] === undefined ? {} : { nullable: nullable[index] }),
-      source: { sqlType: String(type), typeId: type.typeId },
+      source: { sqlType: type.alias ?? String(type), typeId: type.typeId },
     });
   }
   return new QColumnModel({ columns: [...columnsById.values()] });

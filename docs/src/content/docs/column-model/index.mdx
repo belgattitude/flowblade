@@ -71,6 +71,8 @@ Use the model on the result when you are already fetching rows. Use `getColumnMo
 
 `query()`, `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` attach a `QColumnModel` to successful buffered DuckDB results by default, including empty results. It is built from the executed result's names and types, without an extra `DESCRIBE`; its `nullable` values are therefore unknown. Set `includeColumns: false` per query or in `defaultOptions.query` to omit the model. Failed `query()` results have no result model, while the `OrThrow` methods throw instead of returning a failed result.
 
+When `queryOneOrThrow()` returns a `defaultValue` because no row matched, its metadata has no `columnModel`: the query's model would not necessarily describe the fallback value.
+
 ```typescript
 const result = await ds.query(sql`SELECT id, name FROM product`);
 if (result.error) {
@@ -164,6 +166,8 @@ namesOnly.getColumn("id")?.nullable; // undefined
 | `unknown` |  | anything else (ie: VARIANT, GEOMETRY) |
 
 `nonFinite: "string"` is set on FLOAT and DOUBLE: NaN and the infinities can't be JSON numbers, DuckDB delivers them as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
+
+Because those values can be either numbers or strings, `getColumnJsType({ kind: "number", nonFinite: "string" })` returns `"unknown"` rather than claiming one JavaScript type.
 
 Nested DuckDB types are mapped recursively (continuing with `ds` from the discovery example):
 
@@ -319,7 +323,7 @@ Plain objects and arrays in a column (including nested `type`, `source`, and `me
 
 `getColumn()` returns `null` when the id is missing. `pick()`, `omit()` and `with()` throw `Unknown column id: x` for unknown ids; the constructor and `QColumnModel.from()` throw when ids are duplicated.
 
-DuckDB names duplicate columns differently depending on how the model is made. `getColumnModel()` creates unique suffixes (for example, `a`, `a:1`, `a:2`). A buffered result uses DuckDB's actual row-object keys; if a generated suffix collides with an existing name, the later value overwrites the earlier one, and the model reflects the surviving key and type. Prefer unique SQL aliases to avoid this ambiguity.
+DuckDB names duplicate columns differently depending on how the model is made. `getColumnModel()` creates unique suffixes (for example, `a`, `a:1`, `a:2`). A buffered result uses DuckDB's actual row-object keys; if a generated suffix collides with an existing name, the later value overwrites the earlier one, and the model reflects the surviving key and type. A result column named `__proto__` is omitted from the buffered model because DuckDB's plain-object conversion does not create it as an own row property. Prefer unique SQL aliases to avoid these edge cases.
 
 ## Map DuckDB types
 

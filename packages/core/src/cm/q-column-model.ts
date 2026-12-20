@@ -90,7 +90,11 @@ export type QColumnDefinition = Omit<QColumn, "type"> & {
   type: QColumnType | QColumnTypeShorthand;
 };
 
-const snapshot = <T>(value: T, seen = new WeakMap<object, object>()): T => {
+const snapshot = <T>(
+  value: T,
+  seen = new WeakMap<object, object>(),
+  copyInstances = false
+): T => {
   if (value === null || typeof value !== "object") {
     return value;
   }
@@ -104,21 +108,48 @@ const snapshot = <T>(value: T, seen = new WeakMap<object, object>()): T => {
     const copy: unknown[] = [];
     seen.set(value, copy);
     for (const item of value) {
-      copy.push(snapshot(item, seen));
+      copy.push(snapshot(item, seen, copyInstances));
     }
     return Object.freeze(copy) as T;
   }
 
   const prototype = Reflect.getPrototypeOf(value);
-  if (prototype !== Object.prototype && prototype !== null) {
+  if (!copyInstances && prototype !== Object.prototype && prototype !== null) {
     return value;
   }
 
-  const copy = Object.create(prototype) as Record<string, unknown>;
+  const copy = Object.create(
+    prototype === Object.prototype || prototype === null
+      ? prototype
+      : Object.prototype
+  ) as Record<PropertyKey, unknown>;
   seen.set(value, copy);
-  for (const [key, nested] of Object.entries(value)) {
+  const properties = new Map<PropertyKey, unknown>();
+  for (const key of Reflect.ownKeys(value)) {
+    const descriptor = Reflect.getOwnPropertyDescriptor(value, key);
+    if (descriptor?.enumerable === true || copyInstances) {
+      properties.set(key, Reflect.get(value, key));
+    }
+  }
+  if (copyInstances) {
+    let parent = prototype;
+    while (parent !== null && parent !== Object.prototype) {
+      for (const key of Reflect.ownKeys(parent)) {
+        const descriptor = Reflect.getOwnPropertyDescriptor(parent, key);
+        if (
+          key !== "constructor" &&
+          !properties.has(key) &&
+          (descriptor?.get !== undefined || descriptor?.set !== undefined)
+        ) {
+          properties.set(key, Reflect.get(value, key));
+        }
+      }
+      parent = Reflect.getPrototypeOf(parent);
+    }
+  }
+  for (const [key, nested] of properties) {
     Object.defineProperty(copy, key, {
-      value: snapshot(nested, seen),
+      value: snapshot(nested, seen, copyInstances),
       enumerable: true,
       configurable: true,
       writable: true,
@@ -132,9 +163,10 @@ const snapshot = <T>(value: T, seen = new WeakMap<object, object>()): T => {
  * getters too, so a class instance is a valid column.
  */
 const copyColumn = (column: QColumn): QColumn => {
-  const { id, type, nullable, display, source, meta } = column;
+  const { id, name, type, nullable, display, source, meta } = column;
   return {
     id,
+    ...(name === undefined ? {} : { name }),
     type,
     ...(nullable === undefined ? {} : { nullable }),
     ...(display === undefined ? {} : { display }),
@@ -200,7 +232,9 @@ export class QColumnModel {
       if (byId.has(column.id)) {
         throw new Error(`Duplicate column id: ${column.id}`);
       }
-      byId.set(column.id, snapshot<QReadonlyColumn>(copyColumn(column)));
+      const copied = copyColumn(column);
+      const type = snapshot(copied.type, new WeakMap(), true);
+      byId.set(column.id, snapshot<QReadonlyColumn>({ ...copied, type }));
     }
     this.#byId = byId;
     this.#columns = Object.freeze([...byId.values()]);
@@ -224,10 +258,16 @@ export class QColumnModel {
    */
   static from = (columns: readonly QColumnDefinition[]): QColumnModel =>
     new QColumnModel({
-      columns: columns.map(({ type, ...column }) => {
+      columns: columns.map((column) => {
+        const { id, name, type, nullable, display, source, meta } = column;
         return {
-          ...column,
+          id,
+          ...(name === undefined ? {} : { name }),
           type: typeof type === "string" ? { kind: type } : type,
+          ...(nullable === undefined ? {} : { nullable }),
+          ...(display === undefined ? {} : { display }),
+          ...(source === undefined ? {} : { source }),
+          ...(meta === undefined ? {} : { meta }),
         };
       }),
     });

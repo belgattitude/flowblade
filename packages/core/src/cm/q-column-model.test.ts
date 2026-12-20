@@ -34,6 +34,17 @@ describe(QColumnModel, () => {
     ]);
   });
 
+  it("should preserve a column name through creation and updates", () => {
+    const cm = QColumnModel.from([
+      { id: "alias", name: "original", type: "string" },
+    ]);
+
+    expect(cm.getColumn("alias")?.name).toBe("original");
+    expect(
+      cm.with({ alias: { name: "updated" } }).getColumn("alias")?.name
+    ).toBe("updated");
+  });
+
   it("should expose the columns in order", () => {
     const cm = new QColumnModel({ columns });
     expect(cm.columns).toStrictEqual(columns);
@@ -128,6 +139,47 @@ describe(QColumnModel, () => {
     });
   });
 
+  it("should snapshot class-based type objects", () => {
+    class StringType {
+      readonly kind = "string" as const;
+      maxLength = 10;
+    }
+    const type = new StringType();
+    const cm = QColumnModel.from([{ id: "name", type }]);
+
+    type.maxLength = 20;
+
+    expect(cm.getColumn("name")?.type).toStrictEqual({
+      kind: "string",
+      maxLength: 10,
+    });
+    const column = cm.getColumn("name");
+    expect(column).not.toBeNull();
+    expect(() => {
+      (column!.type as { maxLength: number }).maxLength = 30;
+    }).toThrow(TypeError);
+  });
+
+  it("should preserve symbol-keyed plain metadata", () => {
+    const { iterator } = Symbol;
+    const cm = QColumnModel.from([
+      {
+        id: "value",
+        type: "string",
+        meta: {
+          *[iterator]() {
+            yield 1;
+          },
+        },
+      },
+    ]);
+
+    const meta = cm.getColumn("value")!.meta as unknown as {
+      [iterator]: () => Iterable<number>;
+    };
+    expect([...(meta[iterator]?.() ?? [])]).toStrictEqual([1]);
+  });
+
   describe("pick() and omit()", () => {
     it("should pick the columns, in the order asked", () => {
       const cm = new QColumnModel({ columns }).pick(["price", "id"]);
@@ -217,6 +269,7 @@ describe(getColumnJsType, () => {
   it.for([
     [{ kind: "string" }, "string"],
     [{ kind: "number" }, "number"],
+    [{ kind: "number", nonFinite: "string" }, "unknown"],
     [{ kind: "boolean" }, "boolean"],
     [{ kind: "bigint" }, "string"],
     [{ kind: "decimal", precision: 10, scale: 2 }, "string"],
@@ -293,6 +346,25 @@ describe("column getters", () => {
     ]);
     expect(model.ids()).toStrictEqual(["a"]);
   });
+
+  it("should copy getter-backed definitions in from()", () => {
+    class Column {
+      readonly #columnId = "a";
+      readonly #columnType = "string" as const;
+
+      get id() {
+        return this.#columnId;
+      }
+      get type() {
+        return this.#columnType;
+      }
+    }
+
+    const model = QColumnModel.from([new Column()]);
+
+    expect(model.ids()).toStrictEqual(["a"]);
+    expect(model.getColumn("a")?.type).toStrictEqual({ kind: "string" });
+  });
 });
 
 describe("with() identity", () => {
@@ -325,6 +397,23 @@ describe("withRepresentations", () => {
       },
       { id: "name", type: { kind: "string" } },
     ],
+  });
+
+  it("should preserve recursive type graphs", () => {
+    const fields: Record<string, QColumnType> = {};
+    const recursiveType: QColumnType = { kind: "object", fields };
+    fields.self = recursiveType;
+    const recursiveModel = QColumnModel.from([
+      { id: "recursive", type: recursiveType },
+    ]);
+
+    const next = recursiveModel.withRepresentations({});
+
+    expect(next.getColumn("recursive")?.type.kind).toBe("object");
+    const transformedType = next.getColumn("recursive")!.type;
+    expect(
+      (transformedType as Extract<QColumnType, { kind: "object" }>).fields.self
+    ).toBe(transformedType);
   });
 
   it("should default to the string representations", () => {

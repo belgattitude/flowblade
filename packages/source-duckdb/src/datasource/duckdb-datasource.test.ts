@@ -136,6 +136,39 @@ describe(DuckdbDatasource, () => {
       });
     });
 
+    it("should omit the __proto__ key that row conversion does not create", async ({
+      ds,
+    }) => {
+      const { data, meta } = await ds.query(
+        sql`SELECT 1::INTEGER AS "__proto__", 2::INTEGER AS id`
+      );
+
+      expect(Object.keys(data?.[0] ?? {})).toStrictEqual(["id"]);
+      expect(meta.columnModel?.ids()).toStrictEqual(["id"]);
+    });
+
+    it("should preserve DuckDB type aliases in source metadata", async ({
+      ds,
+    }) => {
+      const { meta } = await ds.query(sql`SELECT '{"id": 1}'::JSON AS payload`);
+
+      expect(meta.columnModel?.getColumn("payload")).toMatchObject({
+        type: { kind: "json" },
+        source: { sqlType: "JSON" },
+      });
+    });
+
+    it("should omit __proto__ from the model of an empty result", async ({
+      ds,
+    }) => {
+      const { data, meta } = await ds.query(
+        sql`SELECT 1::INTEGER AS "__proto__" WHERE false`
+      );
+
+      expect(data).toStrictEqual([]);
+      expect(meta.columnModel?.ids()).toStrictEqual([]);
+    });
+
     it("should not provide a column model for a failed query", async ({
       ds,
     }) => {
@@ -850,14 +883,18 @@ describe(DuckdbDatasource, () => {
       });
       expect(data).toBe(defaultRow);
       expect(meta.getSpans()).toHaveLength(1);
+      expect(meta.columnModel).toBeUndefined();
       expectTypeOf(data).toEqualTypeOf<
         Row | { id: number; isDefault: boolean }
       >();
     });
 
     it("should accept null as default value", async ({ ds }) => {
-      const { data } = await ds.queryOneOrThrow(noRow, { defaultValue: null });
+      const { data, meta } = await ds.queryOneOrThrow(noRow, {
+        defaultValue: null,
+      });
       expect(data).toBeNull();
+      expect(meta.columnModel).toBeUndefined();
       expectTypeOf(data).toEqualTypeOf<Row | null>();
     });
 
