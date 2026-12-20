@@ -12,12 +12,34 @@ export interface QMetaMapSpan {
   timeMs: number;
 }
 
+/**
+ * A column of the result of a query, see `QMetaSqlSpan.columns`.
+ */
+export interface QMetaSqlColumn {
+  /**
+   * Name of the column, as returned by the database (duplicates are
+   * deduplicated by the datasource when the driver does, ie: "a", "a:1").
+   */
+  name: string;
+  /**
+   * SQL type of the column, as reported by the database
+   * (ie: "INTEGER", "VARCHAR", "DECIMAL(10,2)").
+   */
+  type: string;
+}
+
 export interface QMetaSqlSpan {
   type: "sql";
   sql: string;
   params: readonly unknown[];
   timeMs: number;
   affectedRows: number;
+  /**
+   * Columns (name and SQL type) of the result, in order, also set when the
+   * query returns no row. Only set by the datasources able to report them
+   * (ie: DuckDB), otherwise undefined.
+   */
+  columns?: readonly QMetaSqlColumn[];
 }
 
 export interface QMetaCustomSpan<T extends string> {
@@ -133,19 +155,30 @@ const hasParams = (
 ): span is QMetaSpan & { params: readonly unknown[] } =>
   "params" in span && Array.isArray(span.params);
 
+const hasColumns = (
+  span: QMetaSpan
+): span is QMetaSpan & { columns: readonly QMetaSqlColumn[] } =>
+  "columns" in span && Array.isArray(span.columns);
+
 /**
  * Store an immutable snapshot of the span: the caller's object is left untouched
- * and the stored span (and its `params`, if any) can't be modified afterwards.
+ * and the stored span (and its `params` and `columns`, if any) can't be modified afterwards.
  * The freeze is shallow on purpose, spans may hold class instances or functions.
  */
 const freezeSpan = <T extends QMetaSpan>(span: T): T => {
   if (Object.isFrozen(span)) {
     return span;
   }
-  const copy = hasParams(span)
-    ? { ...span, params: Object.freeze([...span.params]) }
-    : { ...span };
-  return Object.freeze(copy);
+  const copy: Record<string, unknown> = { ...span };
+  if (hasParams(span)) {
+    copy.params = Object.freeze([...span.params]);
+  }
+  if (hasColumns(span)) {
+    copy.columns = Object.freeze(
+      span.columns.map((c) => Object.freeze({ ...c }))
+    );
+  }
+  return Object.freeze(copy) as T;
 };
 
 type ConstructorParams = {

@@ -18,11 +18,13 @@ export const createSqlSpan = ({
   params,
   timeMs,
   affectedRows,
+  columns,
 }: {
   sql: QMetaSqlSpan["sql"];
   params: QMetaSqlSpan["params"];
   timeMs?: number;
   affectedRows?: number;
+  columns?: QMetaSqlSpan["columns"];
 }): QMetaSqlSpan => {
   return {
     type: "sql",
@@ -30,6 +32,7 @@ export const createSqlSpan = ({
     params,
     timeMs: timeMs ?? 0,
     affectedRows: affectedRows ?? 0,
+    ...(columns === undefined ? {} : { columns }),
   };
 };
 

@@ -83,6 +83,22 @@ describe("QMeta", () => {
       }).toThrow(TypeError);
     });
 
+    it("should freeze a copy of the columns of a sql span", () => {
+      const columns = [{ name: "id", type: "INTEGER" }];
+      const meta = new QMeta({ spans: { ...sqlSpan, columns } });
+      const stored = meta.getSpans()[0] as unknown as QMetaSqlSpan;
+      expect(stored.columns).toStrictEqual(columns);
+      expect(stored.columns).not.toBe(columns);
+      expect(() => {
+        (stored.columns as unknown[]).push({ name: "x", type: "VARCHAR" });
+      }).toThrow(TypeError);
+      expect(() => {
+        (stored.columns as { type: string }[])[0]!.type = "BIGINT";
+      }).toThrow(TypeError);
+      // the caller's columns are untouched
+      expect(Object.isFrozen(columns)).toBe(false);
+    });
+
     it("should freeze spans added with addSpan() and withSpan()", () => {
       const meta = createMeta();
       meta.addSpan({ type: "map", timeMs: 1 });

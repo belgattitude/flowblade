@@ -79,6 +79,57 @@ describe(DuckdbDatasource, () => {
     });
   });
 
+  describe("columns", () => {
+    it("should report the name and SQL type of the columns in the sql span", async ({
+      ds,
+    }) => {
+      const { meta } = await ds.query(
+        sql`SELECT 1::INTEGER AS id, 'a' AS name, 1.5::DECIMAL(10,2) AS price, [1, 2]::INTEGER[] AS tags`
+      );
+      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
+        { name: "id", type: "INTEGER" },
+        { name: "name", type: "VARCHAR" },
+        { name: "price", type: "DECIMAL(10,2)" },
+        { name: "tags", type: "INTEGER[]" },
+      ]);
+    });
+
+    it("should report the columns of a query without rows", async ({ ds }) => {
+      const { data, meta } = await ds.query(
+        sql`SELECT 1::BIGINT AS id WHERE false`
+      );
+      expect(data).toStrictEqual([]);
+      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
+        { name: "id", type: "BIGINT" },
+      ]);
+    });
+
+    it("should use the names of the row objects for duplicate columns", async ({
+      ds,
+    }) => {
+      const { data, meta } = await ds.query(sql`SELECT 1 AS a, 2 AS a`);
+      const names = meta.getSpansByType("sql")[0]?.columns?.map((c) => c.name);
+      expect(names).toStrictEqual(["a", "a:1"]);
+      expect(Object.keys(data?.[0] ?? {})).toStrictEqual(names);
+    });
+
+    it("should not report columns for a failed query", async ({ ds }) => {
+      const { meta } = await ds.query(sql`SELECT * FROM nope`);
+      expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
+    });
+
+    it("should report the columns of a streamed query in the transaction meta", async ({
+      ds,
+    }) => {
+      const { meta } = await ds.transactionOrThrow(async (tx) => {
+        await Array.fromAsync(tx.stream(sql`SELECT 1::INTEGER AS id`));
+      });
+      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
+        { name: "id", type: "INTEGER" },
+      ]);
+    });
+  });
+
   describe("queryOrThrow", () => {
     it("should not throw when the query is ok", async ({ ds }) => {
       const rawSql = sql<{ ok: number }>`SELECT 1 as ok`;

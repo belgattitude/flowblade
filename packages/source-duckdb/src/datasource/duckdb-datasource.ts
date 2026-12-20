@@ -47,6 +47,7 @@ import {
   runWithHold,
   type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
+import { getResultColumns } from "../internal/get-result-columns.ts";
 import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-conflict.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
 
@@ -201,7 +202,9 @@ export class DuckdbDatasource
    * even after destructuring.
    *
    * Rows are converted to JSON compatible values (DuckDB `getRowObjectsJson()`,
-   * ie: timestamps as strings). When aborted with `signal`, the query is
+   * ie: timestamps as strings).
+   * The sql span of `meta` holds the `columns` of the result (name and SQL
+   * type, ie: `{ name: "id", type: "INTEGER" }`), also when there is no row. When aborted with `signal`, the query is
    * interrupted and the error (`code` "ABORTED") holds the abort reason as `cause`.
    *
    * Use `queryOrThrow()` to get the rows directly and throw on error instead.
@@ -292,6 +295,7 @@ export class DuckdbDatasource
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
+      span.columns = getResultColumns(rows);
       span.timeMs = Date.now() - start;
 
       this.logger.info(
@@ -554,6 +558,7 @@ export class DuckdbDatasource
       }
       signal?.addEventListener("abort", onAbort, { once: true });
       result = await this.db.stream(sql, params as DuckDBValue[]);
+      span.columns = getResultColumns(result);
       for await (const rows of result.yieldRowObjectJson()) {
         // Also stops between chunks, when the interrupt didn't hit a fetch
         signal?.throwIfAborted();

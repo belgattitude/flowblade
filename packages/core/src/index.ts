@@ -41,6 +41,7 @@ export {
   type QMetaKnownSpan,
   type QMetaMaterializationSpan,
   type QMetaCustomSpan,
+  type QMetaSqlColumn,
   type QMetaSqlSpan,
   type QMetaTransactionSpan,
   type QMetaSavepointSpan,

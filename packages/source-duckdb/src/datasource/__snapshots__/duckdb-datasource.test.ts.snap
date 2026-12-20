@@ -459,6 +459,20 @@ exports[`DuckdbDatasource > query > should return expected meta 1`] = `
 [
   {
     "affectedRows": 90,
+    "columns": [
+      {
+        "name": "productId",
+        "type": "INTEGER",
+      },
+      {
+        "name": "name",
+        "type": "VARCHAR",
+      },
+      {
+        "name": "createdAt",
+        "type": "TIMESTAMP WITH TIME ZONE",
+      },
+    ],
     "params": [
       "test",
       10,
