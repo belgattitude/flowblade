@@ -35,6 +35,7 @@ trustPolicyExclude:
   - "undici-types@6.21.0"
   - "prisma"
   - "reselect"
+  - "jose@4.15.9"
 
 verifyDepsBeforeRun: install
 
