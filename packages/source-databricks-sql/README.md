@@ -2,7 +2,7 @@
 
 [Databricks SQL](https://docs.databricks.com/en/dev-tools/nodejs-sql-driver.html) datasource for Flowblade, built on [`@databricks/sql`](https://github.com/databricks/databricks-sql-nodejs): run parameterized statements on a SQL warehouse (or a cluster) and get a `QResult` (rows, error and metadata) instead of exceptions, stream rows, and cancel running statements. Same contracts as [`@flowblade/source-kysely`](https://github.com/belgattitude/flowblade/tree/main/packages/source-kysely#readme) and `@flowblade/source-duckdb`.
 
-> **Status**: new package (0.x). Covered by unit tests on a fake session. The e2e tests (`pnpm test-e2e`) need a Databricks SQL warehouse and are skipped without `DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH` and `DATABRICKS_TOKEN`. Transactions aren't supported (the driver has none).
+> **Status**: new package (0.x). Covered by unit tests on a fake session, and e2e tests (`pnpm test-e2e`, including abort and value conversions) verified against a Databricks Free Edition warehouse. They need a Databricks SQL warehouse and are skipped without `DATABRICKS_HOST`, `DATABRICKS_HTTP_PATH` and `DATABRICKS_TOKEN`. Transactions aren't supported (the driver has none).
 
 ## Install
 
@@ -70,7 +70,7 @@ Values interpolated in the `sql` tag are sent as positional parameters (`?`), ne
 
 ## Good to know
 
-- Rows are the driver's objects, keyed by column name: columns sharing a name overwrite each other, alias them. Values follow the driver conversions (`DECIMAL` and `BIGINT` as `number`, complex types parsed from JSON...).
+- Rows are the driver's objects, keyed by column name: columns sharing a name overwrite each other, alias them. Values follow the driver conversions: `DATE` and `TIMESTAMP` as `Date` objects, `DECIMAL` and `BIGINT` as `number` (a `BIGINT` above 2^53 loses precision, cast it to `STRING`), complex types parsed from JSON.
 - Aborting a statement is best effort: `cancel()` is sent to Databricks, and the result is never returned as complete once the signal is aborted.
 - `meta.columnModel` isn't available yet.
 

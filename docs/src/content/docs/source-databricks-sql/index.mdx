@@ -123,8 +123,10 @@ const ds = new DatabricksDatasource({
 
 - Rows are the driver's objects keyed by column name. Columns sharing a name
   overwrite each other (the driver logs a warning): alias them.
-- Values follow the driver conversions: `DECIMAL` and `BIGINT` as `number`
-  (precision above 2^53 is lost, cast to `STRING` when it matters), complex
-  types (`ARRAY`, `MAP`, `STRUCT`) parsed from JSON.
+- Values follow the driver conversions (checked against a real warehouse):
+  `DATE` and `TIMESTAMP` come back as `Date` objects (not JSON strings),
+  `DECIMAL` and `BIGINT` as `number`, and complex types (`ARRAY`, `MAP`,
+  `STRUCT`) are parsed from JSON. A `BIGINT` above 2^53 loses precision: cast
+  it to `STRING` when it matters.
 - `meta.columnModel` isn't provided yet (see the [column model](/docs/column-model)).
 - Logs use [logtape](https://logtape.org), category `["flowblade", "databricks"]`.
