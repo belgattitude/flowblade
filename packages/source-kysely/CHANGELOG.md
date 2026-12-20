@@ -1,5 +1,12 @@
 # @flowblade/source-kysely
 
+## 1.13.6
+
+### Patch Changes
+
+- Updated dependencies [[`f203cc5`](https://github.com/belgattitude/flowblade/commit/f203cc529dc5569d259df6e120c5dc89ce4f069d)]:
+  - @flowblade/core@0.13.0
+
 ## 1.13.5
 
 ### Patch Changes
