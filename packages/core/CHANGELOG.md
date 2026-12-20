@@ -1,5 +1,11 @@
 # @flowblade/core
 
+## 0.12.1
+
+### Patch Changes
+
+- [#1595](https://github.com/belgattitude/flowblade/pull/1595) [`02d7caf`](https://github.com/belgattitude/flowblade/commit/02d7cafd65baf1d658621d43f1cd18b8d21e29bf) Thanks [@belgattitude](https://github.com/belgattitude)! - Update the `@httpx/*` dependencies (peer ranges raised to the latest patch versions).
+
 ## 0.12.0
 
 ### Minor Changes
