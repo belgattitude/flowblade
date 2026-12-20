@@ -66,9 +66,9 @@
   "dependencies": {
     "@flowblade/core": "workspace:^",
     "@flowblade/sql-tag": "workspace:^",
-    "@httpx/assert": "^0.18.0",
-    "@httpx/dsn-parser": "^1.11.0",
-    "@httpx/plain-object": "^2.4.0",
+    "@httpx/assert": "^0.18.1",
+    "@httpx/dsn-parser": "^1.11.1",
+    "@httpx/plain-object": "^2.4.1",
     "@logtape/logtape": "^2.4.3",
     "type-fest": "^6.0.3",
     "valibot": "^1.6.0"
