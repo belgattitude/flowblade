@@ -2,6 +2,7 @@ import type { DuckDBType } from "@duckdb/node-api";
 import type { QColumnModel } from "@flowblade/core";
 
 import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
+import { rowsOmitProtoKey } from "./rows-omit-proto-key.ts";
 
 type ColumnsSource = {
   deduplicatedColumnNames: () => string[];
@@ -11,7 +12,8 @@ type ColumnsSource = {
 /**
  * Build the column model for a DuckDB result, including results with no rows.
  * The names match the row objects: DuckDB deduplicates duplicate names (eg:
- * "a", "a:1"). Result nullability is unknown.
+ * "a", "a:1"). A `__proto__` column is left out when the runtime doesn't
+ * create it in the rows (Node, Bun). Result nullability is unknown.
  *
  * @internal
  */
@@ -26,7 +28,7 @@ export const getResultColumnModel = (result: ColumnsSource): QColumnModel => {
   const resultNames: string[] = [];
   const resultTypes: DuckDBType[] = [];
   for (const [index, name] of names.entries()) {
-    if (name === "__proto__") {
+    if (rowsOmitProtoKey && name === "__proto__") {
       continue;
     }
     const type = types[index];
