@@ -315,7 +315,7 @@ for (const column of model) {
 }
 ```
 
-Plain objects and arrays in a column (including nested `type`, `source`, and `meta` values) are copied and frozen. Opaque values in `meta` are retained by reference and should be treated as immutable. The JSON representation is safe only when metadata contains JSON-safe values: cycles and values such as `BigInt` or opaque class instances may not serialize.
+Plain objects and arrays in a column (including nested `type`, `source`, and `meta` values) are copied and frozen, and the columns are exposed as `QReadonlyColumn` (deeply readonly types), so modifying one doesn't compile. Opaque values in `meta` are retained by reference and should be treated as immutable. The JSON representation is safe only when metadata contains JSON-safe values: cycles and values such as `BigInt` or opaque class instances may not serialize.
 
 `getColumn()` returns `null` when the id is missing. `pick()`, `omit()` and `with()` throw `Unknown column id: x` for unknown ids; the constructor and `QColumnModel.from()` throw when ids are duplicated.
 

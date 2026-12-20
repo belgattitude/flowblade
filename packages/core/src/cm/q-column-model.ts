@@ -61,6 +61,23 @@ export interface QColumn {
 }
 
 /**
+ * A type with all its properties readonly, recursively (functions are kept).
+ */
+export type QDeepReadonly<T> = T extends (...args: never[]) => unknown
+  ? T
+  : T extends readonly (infer U)[]
+    ? readonly QDeepReadonly<U>[]
+    : T extends object
+      ? { readonly [K in keyof T]: QDeepReadonly<T[K]> }
+      : T;
+
+/**
+ * A column as exposed by a `QColumnModel`: deeply readonly, as it is frozen at
+ * runtime (its `type`, `source` and `display` can't be modified either).
+ */
+export type QReadonlyColumn = QDeepReadonly<QColumn>;
+
+/**
  * Shorthand type names for column kinds without required type-specific data.
  */
 export type QColumnTypeShorthand = Exclude<
@@ -170,20 +187,20 @@ export type QColumnPatch = Partial<Omit<QColumn, "id" | "display">> & {
  * ```
  */
 export class QColumnModel {
-  readonly #columns: readonly Readonly<QColumn>[];
-  readonly #byId: ReadonlyMap<string, Readonly<QColumn>>;
+  readonly #columns: readonly QReadonlyColumn[];
+  readonly #byId: ReadonlyMap<string, QReadonlyColumn>;
 
   /**
    * @throws {Error} when a column id is duplicated
    */
   constructor(params?: { columns?: readonly QColumn[] }) {
     const { columns = [] } = params ?? {};
-    const byId = new Map<string, Readonly<QColumn>>();
+    const byId = new Map<string, QReadonlyColumn>();
     for (const column of columns) {
       if (byId.has(column.id)) {
         throw new Error(`Duplicate column id: ${column.id}`);
       }
-      byId.set(column.id, snapshot(copyColumn(column)));
+      byId.set(column.id, snapshot<QReadonlyColumn>(copyColumn(column)));
     }
     this.#byId = byId;
     this.#columns = Object.freeze([...byId.values()]);
@@ -222,7 +239,7 @@ export class QColumnModel {
    * `meta`) are copied and frozen. Opaque values in `meta` are retained by
    * reference and should be treated as immutable.
    */
-  get columns(): readonly Readonly<QColumn>[] {
+  get columns(): readonly QReadonlyColumn[] {
     return this.#columns;
   }
 
@@ -243,7 +260,7 @@ export class QColumnModel {
   /**
    * The column, or null when there is none with this id.
    */
-  getColumn = (id: string): Readonly<QColumn> | null =>
+  getColumn = (id: string): QReadonlyColumn | null =>
     this.#byId.get(id) ?? null;
 
   /**
@@ -355,7 +372,7 @@ export class QColumnModel {
       }),
     });
 
-  *[Symbol.iterator](): IterableIterator<Readonly<QColumn>> {
+  *[Symbol.iterator](): IterableIterator<QReadonlyColumn> {
     yield* this.#columns;
   }
 
@@ -363,9 +380,9 @@ export class QColumnModel {
    * The list of columns. It is JSON serializable when all metadata values are
    * JSON-safe (no cycles, `BigInt`, or unsupported opaque values).
    */
-  toJSON = (): readonly Readonly<QColumn>[] => this.#columns;
+  toJSON = (): readonly QReadonlyColumn[] => this.#columns;
 
-  #getOrThrow(id: string): Readonly<QColumn> {
+  #getOrThrow(id: string): QReadonlyColumn {
     const column = this.#byId.get(id);
     if (column === undefined) {
       throw new Error(`Unknown column id: ${id}`);

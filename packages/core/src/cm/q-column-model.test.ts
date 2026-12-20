@@ -120,7 +120,8 @@ describe(QColumnModel, () => {
       ).colors[0] = "green";
     }).toThrow(TypeError);
     expect(() => {
-      cm.getColumn("profile")!.display!.width = 300;
+      // not allowed by the types, frozen at runtime too
+      (cm.getColumn("profile")!.display as { width: number }).width = 300;
     }).toThrow(TypeError);
     expect(cm.getColumn("profile")?.meta).toStrictEqual({
       grid: { colors: ["red"] },
@@ -249,6 +250,22 @@ describe("column copy", () => {
     expect(model.ids()).toStrictEqual(["a"]);
     expect(model.getColumn("a")?.id).toBe("a");
     expect(model.getColumn("b")).toBeNull();
+  });
+});
+
+describe("deep readonly types", () => {
+  it("should not allow to modify an exposed column", () => {
+    const cm = QColumnModel.from([{ id: "a", type: "string" }]);
+    const column = cm.getColumn("a")!;
+    expect(() => {
+      // @ts-expect-error -- the type of a column is readonly
+      column.type.kind = "number";
+    }).toThrow(TypeError);
+    expect(() => {
+      // @ts-expect-error -- the id is readonly
+      column.id = "b";
+    }).toThrow(TypeError);
+    expect(cm.getColumn("a")?.type).toStrictEqual({ kind: "string" });
   });
 });
 

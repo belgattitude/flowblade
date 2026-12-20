@@ -54,6 +54,8 @@ export {
   type QColumnDisplay,
   QColumnModel,
   type QColumnPatch,
+  type QDeepReadonly,
+  type QReadonlyColumn,
   type QColumnTypeShorthand,
 } from "./cm/q-column-model";
 export {
