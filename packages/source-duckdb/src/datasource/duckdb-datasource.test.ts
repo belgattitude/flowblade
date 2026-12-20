@@ -3,7 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBTypeId } from "@duckdb/node-api";
-import type { QErrorFactory, QMeta } from "@flowblade/core";
+import type { QColumnModel, QErrorFactory, QMeta } from "@flowblade/core";
 import {
   configure,
   getConsoleSink,
@@ -302,8 +302,108 @@ describe(DuckdbDatasource, () => {
         kind: "array",
         item: { kind: "number" },
       });
-      // nullability isn't reported for a query
-      expect(model.getColumn("id")?.nullable).toBeUndefined();
+      // an expression is nullable
+      expect(model.columns.map((c) => c.nullable)).toStrictEqual([
+        true,
+        true,
+        true,
+      ]);
+    });
+
+    describe("nullable", () => {
+      const createTables = async (ds: DuckdbDatasource) => {
+        await ds
+          .getConnection()
+          .run(
+            "CREATE TABLE product (id BIGINT NOT NULL, name VARCHAR NOT NULL, note VARCHAR)"
+          );
+      };
+      const nullableOf = (model: QColumnModel) =>
+        Object.fromEntries(model.columns.map((c) => [c.id, c.nullable]));
+
+      it("should report the NOT NULL columns", async ({ ds }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`SELECT id, name, note, id + 1 AS next FROM product`
+        );
+        expect(nullableOf(model)).toStrictEqual({
+          id: false,
+          name: false,
+          note: true,
+          next: true,
+        });
+      });
+
+      it("should use the values bound by the query", async ({ ds }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`SELECT id, note FROM product WHERE id = ${1}::BIGINT`
+        );
+        expect(nullableOf(model)).toStrictEqual({ id: false, note: true });
+      });
+
+      it("should match the columns by position for duplicate names", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`SELECT id AS a, note AS a FROM product`
+        );
+        expect(model.columns.map((c) => [c.id, c.nullable])).toStrictEqual([
+          ["a", false],
+          ["a:1", true],
+        ]);
+      });
+
+      it("should report every column nullable with an outer join", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        // DESCRIBE reports b.name as NOT NULL, but the left join makes it null
+        const model = await ds.getColumnModel(
+          sql`SELECT a.id, b.name FROM product a LEFT JOIN product b ON a.id = b.id + 1`
+        );
+        expect(nullableOf(model)).toStrictEqual({ id: true, name: true });
+        // an inner join keeps the NOT NULL columns
+        const inner = await ds.getColumnModel(
+          sql`SELECT a.id, b.name FROM product a JOIN product b ON a.id = b.id + 1`
+        );
+        expect(nullableOf(inner)).toStrictEqual({ id: false, name: false });
+      });
+
+      it("should leave nullable unset with includeNullable: false", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(sql`SELECT id FROM product`, {
+          includeNullable: false,
+        });
+        expect(model.getColumn("id")?.nullable).toBeUndefined();
+      });
+
+      it("should leave nullable unset when the statement isn't a query", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`INSERT INTO product VALUES (1, 'a', NULL) RETURNING id`
+        );
+        expect(model.ids()).toStrictEqual(["id"]);
+        expect(model.getColumn("id")?.nullable).toBeUndefined();
+        // not executed
+        const count = await ds.queryOneOrThrow(
+          sql<{ n: number }>`SELECT count(*)::INTEGER AS n FROM product`
+        );
+        expect(count.data.n).toBe(0);
+      });
+
+      it("should report the nullability in a transaction", async ({ ds }) => {
+        await createTables(ds);
+        const { data } = await ds.transactionOrThrow((tx) =>
+          tx.getColumnModel(sql`SELECT id, note FROM product`)
+        );
+        expect(nullableOf(data)).toStrictEqual({ id: false, note: true });
+      });
     });
 
     it("should not run the query", async ({ ds }) => {

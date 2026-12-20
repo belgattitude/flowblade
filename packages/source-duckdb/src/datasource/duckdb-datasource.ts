@@ -1,8 +1,9 @@
-import type {
-  DuckDBConnection,
-  DuckDBType,
-  DuckDBResult,
-  DuckDBValue,
+import {
+  type DuckDBConnection,
+  type DuckDBResult,
+  type DuckDBType,
+  type DuckDBValue,
+  StatementType,
 } from "@duckdb/node-api";
 import {
   type AsyncQResult,
@@ -41,6 +42,8 @@ import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
+import { deduplicateColumnNames } from "../column-model/deduplicate-column-names.ts";
+import { hasOuterJoin } from "../column-model/has-outer-join.ts";
 import {
   type ConnectionHold,
   type DuckdbTransactionContext,
@@ -661,14 +664,22 @@ export class DuckdbDatasource
   }
 
   /**
-   * Describe the columns of a query as a `QColumnModel`, without running it:
-   * the query is only prepared, DuckDB reports the name and type of its
-   * columns. Use it ie: to build the headers of a data grid before (or
-   * without) loading the rows.
+   * Describe the columns of a query as a `QColumnModel`, with the name, type
+   * and nullability of each column, without running the query (it is only
+   * prepared and described). Use it ie: to build the headers of a data grid
+   * before (or without) loading the rows.
    *
-   * The model holds the structural information (`type`, `source`);
-   * `nullable` isn't reported by DuckDB for a query and is left unset.
-   * Add what is specific to your presentation with `QColumnModel.with()`.
+   * The model holds the structural information (`type`, `nullable`,
+   * `source`), add what is specific to your presentation with
+   * `QColumnModel.with()`.
+   *
+   * `nullable` comes from DuckDB `DESCRIBE`, one more statement than preparing
+   * the query (set `includeNullable: false` to skip it, `nullable` is then
+   * unset). `false` means the column comes from a NOT NULL column, any
+   * expression is nullable. The values bound by the query are used, but
+   * `DESCRIBE` can't tell the nullable side of an outer join: all the columns
+   * of a query with a LEFT, RIGHT or FULL join are reported nullable. It is
+   * also unset for a statement that isn't a query (ie: INSERT ... RETURNING).
    *
    * Like `stream()`, it throws: a `QErrors.QueryFailed` (the DuckDB error as
    * cause, ie: a syntax error or an unknown table), or a `QErrors.Aborted`
@@ -683,6 +694,7 @@ export class DuckdbDatasource
    *   sql<{ id: number; name: string }>`SELECT id, name FROM product`
    * );
    * model.getColumn("name")?.type; // { kind: "string" }
+   * model.getColumn("id")?.nullable; // false when product.id is NOT NULL
    *
    * const columns = model.with({ name: { label: "Product name" } });
    * ```
@@ -692,8 +704,17 @@ export class DuckdbDatasource
    */
   getColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: Pick<QueryOptions, "signal">
+    options?: Pick<QueryOptions, "signal"> & {
+      /**
+       * Whether to report which columns can be null, with one more
+       * statement (`DESCRIBE`).
+       *
+       * @default true
+       */
+      includeNullable?: boolean;
+    }
   ): Promise<QColumnModel> => {
+    const { text: sql, values: params } = rawQuery;
     // the transaction datasource, or a datasource used in a transaction callback
     const { txContext, lock } = this.resolveLockState();
     const signal = this.getSignal(options?.signal, txContext);
@@ -702,7 +723,7 @@ export class DuckdbDatasource
       signal?.throwIfAborted();
       txContext?.assertActive();
       releaseLock = await lock?.acquireShared(signal);
-      const prepared = await this.db.prepare(rawQuery.text);
+      const prepared = await this.db.prepare(sql);
       try {
         const names: string[] = [];
         const types: DuckDBType[] = [];
@@ -710,7 +731,16 @@ export class DuckdbDatasource
           names.push(prepared.columnName(index));
           types.push(prepared.columnType(index));
         }
-        return createDuckdbColumnModel({ names, types });
+        const nullable =
+          options?.includeNullable !== false &&
+          prepared.statementType === StatementType.SELECT
+            ? await this.describeNullable(sql, params, types.length)
+            : undefined;
+        return createDuckdbColumnModel({
+          names: deduplicateColumnNames(names),
+          types,
+          nullable,
+        });
       } finally {
         prepared.destroySync();
       }
@@ -720,6 +750,34 @@ export class DuckdbDatasource
     } finally {
       releaseLock?.();
     }
+  };
+
+  /**
+   * Whether each column of a query can be null, from `DESCRIBE`: undefined
+   * when it can't be described (ie: not a query, a different number of
+   * columns). Every column is nullable for a query with an outer join, that
+   * `DESCRIBE` reports as NOT NULL.
+   */
+  private readonly describeNullable = async (
+    sql: string,
+    params: unknown[],
+    columnCount: number
+  ): Promise<boolean[] | undefined> => {
+    let rows: Record<string, unknown>[];
+    try {
+      const described = await this.db.runAndReadAll(
+        `DESCRIBE ${sql}`,
+        params as DuckDBValue[]
+      );
+      rows = described.getRowObjectsJson();
+    } catch {
+      return undefined;
+    }
+    if (rows.length !== columnCount) {
+      return undefined;
+    }
+    const outerJoin = hasOuterJoin(sql);
+    return rows.map((row) => outerJoin || row.null !== "NO");
   };
 
   /**

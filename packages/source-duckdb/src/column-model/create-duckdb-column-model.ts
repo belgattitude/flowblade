@@ -6,7 +6,9 @@ import { duckdbTypeToColumnType } from "./duckdb-column-type.ts";
 /**
  * Create a `QColumnModel` from the names and types of the columns of a
  * DuckDB result or prepared statement, in order. Each column keeps what
- * DuckDB reported in its `source` (SQL type and type id).
+ * DuckDB reported in its `source` (SQL type and type id). DuckDB doesn't
+ * report whether a column can be null for a result or a prepared statement:
+ * pass `nullable` when you know it.
  *
  * @example
  * ```typescript
@@ -21,15 +23,22 @@ import { duckdbTypeToColumnType } from "./duckdb-column-type.ts";
 export const createDuckdbColumnModel = ({
   names,
   types,
+  nullable,
 }: {
   names: readonly string[];
   types: readonly DuckDBType[];
+  /**
+   * Whether each column can be null, in order, when known (see
+   * `DuckdbDatasource.getColumnModel()`): `nullable` is left unset otherwise.
+   */
+  nullable?: readonly boolean[] | undefined;
 }): QColumnModel => {
   const columns: QColumn[] = [];
   for (const [index, type] of types.entries()) {
     columns.push({
       id: names[index] ?? `column_${index}`,
       type: duckdbTypeToColumnType(type),
+      ...(nullable?.[index] === undefined ? {} : { nullable: nullable[index] }),
       source: { sqlType: String(type), typeId: type.typeId },
     });
   }
