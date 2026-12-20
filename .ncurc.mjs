@@ -24,8 +24,8 @@ export default {
     //'prisma',
     //'@prisma/client',
 
-    'hono',
-    'openapi-types',
+    "hono",
+    "openapi-types",
     // Depending on v1/v2 support you might want to disable these updates
     /*
     '@opentelemetry/api',
