@@ -118,8 +118,8 @@ type IsAny<T> = 0 extends 1 & T ? true : false;
 /**
  * Rows returned by a Knex query: the resolved array, the single row of
  * `first()` (wrapped in an array), or nothing for a write returning an
- * affected rows count. The `first()` row is typed `[] | [Row]` (no match). A raw query (untyped) gives `unknown[]`, pass `TData`
- * to type it.
+ * affected rows count. The `first()` row is typed `[] | [Row]` (no match).
+ * A raw query (untyped) gives `unknown[]`, pass `TData` to type it.
  */
 export type KnexInferRows<T extends KnexQuery> =
   IsAny<Awaited<T>> extends true
@@ -347,7 +347,8 @@ export class KnexDatasource
 
     try {
       const { sql, bindings, method } = query.toSQL() as CompiledKnexQuery;
-      span = createSqlSpan({ sql, params: [...bindings] });
+      // QMeta takes its own frozen copy of the params
+      span = createSqlSpan({ sql, params: bindings });
 
       this.logger.debug(
         'Executing query "{queryName}"',
@@ -539,7 +540,8 @@ export class KnexDatasource
     const name = options?.name ?? "anonymous";
 
     const { sql, bindings } = query.toSQL() as CompiledKnexQuery;
-    const span = createSqlSpan({ sql, params: [...bindings] });
+    // QMeta takes its own frozen copy of the params
+    const span = createSqlSpan({ sql, params: bindings });
     const start = Date.now();
 
     this.logger.debug(
@@ -719,6 +721,10 @@ export class KnexDatasource
   /**
    * Same as `transaction()` but returns the callback result and meta, and
    * throws when the transaction fails.
+   *
+   * Throws the error thrown by the callback as is, or a
+   * `QErrors.TransactionConflict`, `QErrors.TransactionFailed` or
+   * `QErrors.Aborted`. To throw your own error, pass an `onError` factory.
    */
   transactionOrThrow = async <TData>(
     fn: (tx: KnexTransactionDatasource) => Promise<TData>,
@@ -814,8 +820,14 @@ export class KnexDatasource
   };
 }
 
+/**
+ * SQL names of the savepoints, unique in the process.
+ */
 let savepointCounter = 0;
 
+/**
+ * Datasource received by the transaction callbacks, see `KnexTransactionDatasource`.
+ */
 class KnexTransactionDatasourceImpl
   extends KnexDatasource
   implements
@@ -919,6 +931,15 @@ class KnexTransactionDatasourceImpl
     });
   };
 
+  /**
+   * Like `savepoint()`, but return the value returned by the callback or
+   * throw: the error thrown by the callback as is, a
+   * `QErrors.TransactionFailed` or a `QErrors.TransactionConflict`. To throw
+   * your own error, pass an `onError` factory.
+   *
+   * The savepoint is rolled back before throwing, but the error ends the
+   * transaction callback too unless caught.
+   */
   savepointOrThrow = async <TData>(
     fn: (tx: KnexTransactionDatasource) => Promise<TData>,
     options?: SavepointOrThrowOptions

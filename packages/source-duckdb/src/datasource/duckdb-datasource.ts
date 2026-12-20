@@ -41,6 +41,7 @@ import {
   getContextHold,
   type ReleaseLock,
   runWithHold,
+  type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
 import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-conflict.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
@@ -140,6 +141,14 @@ export type DuckdbTransactionDatasource = Omit<
 > &
   TransactionScopeInterface;
 
+/**
+ * Connection lock state of a query, see `DuckdbDatasource.resolveLockState()`.
+ */
+type LockState = {
+  txContext: DuckdbTransactionContext | undefined;
+  lock: SharedExclusiveLock | undefined;
+};
+
 export class DuckdbDatasource
   implements
     DatasourceInterface,
@@ -223,9 +232,10 @@ export class DuckdbDatasource
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const result = this.runQuery<TData>(rawQuery, options);
+    const lockState = this.resolveLockState();
+    const result = this.runQuery<TData>(rawQuery, options, lockState);
     // in a transaction: it waits for the query, even when not awaited
-    return await (this.getTransactionContext()?.trackQuery(result) ?? result);
+    return await (lockState.txContext?.trackQuery(result) ?? result);
   };
 
   /**
@@ -233,11 +243,10 @@ export class DuckdbDatasource
    */
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options: QueryOptions | undefined,
+    { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    // the transaction datasource, or a datasource used in a transaction callback
-    const txContext = this.getTransactionContext();
     const signal = this.getSignal(options?.signal, txContext);
     const { text: sql, values: params } = rawQuery;
     const span = createSqlSpan({ sql, params });
@@ -258,8 +267,8 @@ export class DuckdbDatasource
       // Waits for a running transaction, before listening to the abort:
       // the interrupt would hit the transaction query
       const lockWaitStart = Date.now();
-      const waitsForLock = this.isLockBusy();
-      releaseLock = await this.acquireSharedLock(signal);
+      const waitsForLock = lock?.isSharedBusy() === true;
+      releaseLock = await lock?.acquireShared(signal);
       if (waitsForLock) {
         const lockWaitMs = Date.now() - lockWaitStart;
         start = Date.now();
@@ -510,8 +519,8 @@ export class DuckdbDatasource
     options?: QueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
-    // the transaction datasource, or a datasource used in a transaction callback
-    const txContext = this.getTransactionContext();
+    // resolved once: the transaction the query runs in, and the lock to take
+    const { txContext, lock } = this.resolveLockState();
     const signal = this.getSignal(options?.signal, txContext);
     const { text: sql, values: params } = rawQuery;
     const span = createSqlSpan({ sql, params });
@@ -537,8 +546,8 @@ export class DuckdbDatasource
       txContext?.assertActive();
       // Held until the stream ends: a transaction waits for it
       const lockWaitStart = Date.now();
-      const waitsForLock = this.isLockBusy();
-      releaseLock = await this.acquireSharedLock(signal);
+      const waitsForLock = lock?.isSharedBusy() === true;
+      releaseLock = await lock?.acquireShared(signal);
       if (waitsForLock) {
         const lockWaitMs = Date.now() - lockWaitStart;
         start = Date.now();
@@ -837,41 +846,26 @@ export class DuckdbDatasource
   };
 
   /**
-   * The transaction the queries run in: of the transaction datasource, or of
-   * the transaction callback the query is run in (the connection is shared).
+   * Resolve in one pass the connection lock state of a query (the lock
+   * lookup and the async context hold are not free, and used on every query):
+   * - `txContext`: the transaction the query runs in, of the transaction
+   *   datasource or of the transaction callback the query is run in (the
+   *   connection is shared),
+   * - `lock`: the lock to take in shared mode, to wait for a running
+   *   transaction. Undefined when the connection is already held: by the
+   *   transaction datasource, or by the current async context (a transaction
+   *   or `withConnectionLock()` callback).
    */
-  private readonly getTransactionContext = ():
-    | DuckdbTransactionContext
-    | undefined =>
-    this.transactionContext ??
-    getContextHold(getConnectionLock(this.db))?.transaction;
-
-  /**
-   * Whether a query must wait for the lock (ie: for a running transaction).
-   */
-  private readonly isLockBusy = (): boolean => {
+  private readonly resolveLockState = (): LockState => {
     if (this.transactionContext !== undefined) {
-      return false;
+      return { txContext: this.transactionContext, lock: undefined };
     }
     const lock = getConnectionLock(this.db);
-    return getContextHold(lock) === undefined && lock.isSharedBusy();
-  };
-
-  /**
-   * Wait for a running transaction on the connection, unless the connection
-   * is already held: by the transaction datasource, or by the current async
-   * context (a transaction or `withConnectionLock()` callback).
-   */
-  private readonly acquireSharedLock = async (
-    signal: AbortSignal | undefined
-  ): Promise<ReleaseLock | undefined> => {
-    if (this.transactionContext !== undefined) {
-      return undefined;
-    }
-    const lock = getConnectionLock(this.db);
-    return getContextHold(lock) === undefined
-      ? await lock.acquireShared(signal)
-      : undefined;
+    const hold = getContextHold(lock);
+    return {
+      txContext: hold?.transaction,
+      lock: hold === undefined ? lock : undefined,
+    };
   };
 
   /**

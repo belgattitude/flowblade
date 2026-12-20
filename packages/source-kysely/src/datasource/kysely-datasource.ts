@@ -698,11 +698,6 @@ export class KyselyDatasource<in out TDatabase>
   }
 
   /**
-   * Log the `queryOne()` row count when it isn't one: more than one row as
-   * a warning (missing condition or broken data integrity), no row at debug
-   * level as it's often an expected outcome (ie: not found).
-   */
-  /**
    * Run a callback in a transaction and return a QResult holding the value
    * returned by the callback.
    *
@@ -905,6 +900,11 @@ export class KyselyDatasource<in out TDatabase>
     return AbortSignal.any([signal, transactionSignal]);
   };
 
+  /**
+   * Log the `queryOne()` row count when it isn't one: more than one row as
+   * a warning (missing condition or broken data integrity), no row at debug
+   * level as it's often an expected outcome (ie: not found).
+   */
   private readonly logRowCount = (meta: QMeta, rowCount: number): void => {
     const [span] = meta.getSpansByType("sql");
     if (rowCount === 1 || span === undefined) {
@@ -943,9 +943,6 @@ export class KyselyDatasource<in out TDatabase>
 }
 
 /**
- * Datasource received by the transaction callbacks, see `KyselyTransactionDatasource`.
- */
-/**
  * SQL names of the savepoints, unique in the process.
  */
 let savepointCounter = 0;
@@ -956,6 +953,9 @@ let savepointCounter = 0;
 const releaseSavepointNotSupportedMessage =
   "The `releaseSavepoint` method is not supported by this driver";
 
+/**
+ * Datasource received by the transaction callbacks, see `KyselyTransactionDatasource`.
+ */
 class KyselyTransactionDatasourceImpl<in out TDatabase>
   extends KyselyDatasource<TDatabase>
   implements
