@@ -1,17 +1,116 @@
 ---
 title: "@flowblade/core"
-description: Shared result, error, metadata, datasource and transaction contracts used by Flowblade adapters.
+description: What @flowblade/core provides (results, errors, metadata, column model, transactions) and how the source adapters build on it.
 sidebar:
     label: "core"
 ---
 
-`@flowblade/core` defines the contracts shared by Flowblade datasources. It is
-normally installed automatically as an adapter dependency; install it directly
-when implementing a datasource or writing code against the common interfaces.
+`@flowblade/core` is the shared foundation of Flowblade. It contains no database driver and no query builder: it defines **how a datasource behaves** (the methods, the result, the errors, the metadata, the transactions) and the building blocks to implement one. Each adapter (`source-kysely`, `source-knex`, `source-duckdb`) wraps a driver and implements this contract, so the code that consumes a result looks the same whatever the database.
 
 ```bash
 npm install @flowblade/core
 ```
+
+You normally get it as a dependency of an adapter. Install it directly to write code against the common types (`QResult`, `QErrors`, `DatasourceInterface`...) or to implement your own datasource.
+
+## What core provides
+
+| Area | What it gives you | Main exports |
+| --- | --- | --- |
+| Datasource contract | The methods every datasource exposes: `query`, `queryOne`, their `OrThrow` variants, `stream`, `getConnection`. | `DatasourceInterface`, `QueryOptions` |
+| Results | A result that holds either `data` or `error`, never throws, and always carries `meta`. | `QResult`, `AsyncQResult` |
+| Errors | Typed error codes and exception classes with suggested HTTP statuses. | `QError`, `QErrors` |
+| Metadata | Timing, SQL text, parameters and affected rows of each query, and the columns of the result. | `QMeta`, `QMetaSqlSpan` |
+| Column model | An immutable description of the columns of a query (name, type, nullability, display hints), driver independent. See [Column model](/docs/column-model). | `QColumnModel`, `QColumnType` |
+| Transactions | Transaction, savepoint, retry and domain rollback contracts. | `TransactionalDatasourceInterface`, `QErrors.DomainRollback` |
+| Implementation helpers | What an adapter needs to build results, spans, transactions and savepoints. | `@flowblade/core/datasource` |
+
+Two entry points:
+
+| Import | For |
+| --- | --- |
+| `@flowblade/core` | Application code: types, `QResult`, `QErrors`, `QMeta`, `QColumnModel`. |
+| `@flowblade/core/datasource` | Datasource authors: result and span factories, `runTransaction()`, `runSavepoint()`, abort and error helpers. |
+
+## Core and the adapters
+
+```text
+ your application
+        │  ds.query(...)  ds.transaction(...)  ds.stream(...)
+        ▼
+ ┌──────────────────────────────────────────────────────────┐
+ │ @flowblade/core                                          │
+ │ DatasourceInterface · QResult · QErrors · QMeta          │
+ │ QColumnModel · transaction and savepoint contracts       │
+ └──────────────────────────────────────────────────────────┘
+        ▲ implemented by                 ▲ used by
+ ┌──────────────┬──────────────┬─────────────────┐   ┌──────────────┐
+ │ source-kysely│ source-knex  │ source-duckdb   │◀──│ sqlduck      │
+ │ Kysely       │ Knex         │ @duckdb/node-api│   │ load, export,│
+ └──────────────┴──────────────┴─────────────────┘   │ CrossQuery   │
+        ▼               ▼               ▼              └──────────────┘
+   your database   your database   DuckDB
+```
+
+**What core decides** (identical for every adapter):
+- the shape of the result: `{ data, error, meta }`, and what `queryOne()` does with zero or several rows
+- the error codes (`QUERY_FAILED`, `ABORTED`, `TOO_MANY_RESULTS`, `TRANSACTION_CONFLICT`...) and their classes
+- what the metadata records, and the transaction semantics (commit, rollback, retry, domain rollback)
+
+**What an adapter decides** (and documents in its own page):
+- the type of the query it accepts: a Kysely query builder, a Knex builder, or an `sql` template tag for DuckDB
+- how rows are typed and read from the driver, how streaming and cancellation are done
+- which transaction features the database supports (isolation levels, savepoints)
+- extras that only make sense for its database, like `getColumnModel()` for DuckDB
+
+| Adapter | Wraps | Query input | `stream()` | Transactions | Savepoints | Column model |
+| --- | --- | --- | --- | --- | --- | --- |
+| [`source-kysely`](/docs/source-kysely) | a Kysely instance | Kysely builders or raw | yes | yes, isolation level and access mode | yes | not yet |
+| [`source-knex`](/docs/source-knex) | a Knex instance | Knex builders or raw | yes | yes, isolation level and access mode | yes | not yet |
+| [`source-duckdb`](/docs/source-duckdb) | a DuckDB connection | `sql` tag from `@flowblade/sql-tag` | yes | yes, access mode only (no isolation level) | no | `meta.columnModel` and `getColumnModel()` |
+
+[`sqlduck`](/docs/sqlduck) is built on top: it loads rows into DuckDB with `source-duckdb` and its `CrossQuery` uses any core datasource as a source of rows.
+
+### Same results, different databases
+
+Because every adapter returns a core `QResult`, the code reading a result doesn't change when the database does:
+
+```typescript
+import { KyselyDatasource } from "@flowblade/source-kysely";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/sql-tag";
+
+const pg = new KyselyDatasource({ connection: kysely });
+const duck = new DuckdbDatasource({ connection });
+
+// The query differs: it is the adapter's own input type, fully typed
+const fromPg = await pg.query(kysely.selectFrom("product").select(["id", "name"]));
+const fromDuck = await duck.query(sql<{ id: number; name: string }>`select id, name from product`);
+
+// The result handling doesn't
+for (const { data, error, meta } of [fromPg, fromDuck]) {
+  if (error) {
+    console.error(error.code, error.message); // QUERY_FAILED, ABORTED...
+  } else {
+    console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
+  }
+}
+```
+
+Code that only needs the behaviour can depend on the interface, and be given any adapter (or a test double):
+
+```typescript
+import type { DatasourceInterface } from "@flowblade/core";
+
+export const countRows = async (ds: DatasourceInterface, query: unknown) => {
+  const { data } = await ds.queryOrThrow(query);
+  return data.length;
+};
+```
+
+:::note
+`DatasourceInterface` is deliberately loose about the query and row types (they are `any`): the precise, inferred types come from the adapter you construct. Depend on the interface for generic plumbing (logging, HTTP mapping, retries), and on the adapter class where you want typed rows.
+:::
 
 ## Datasource contract
 
@@ -96,6 +195,19 @@ their status and timing; transaction metadata also includes isolation/access
 mode and retry count where applicable. Metadata is useful for logging and
 diagnostics. Adapter loggers can omit parameter values, while parameters remain
 available in metadata.
+
+`meta.columnModel` holds the columns of the result as a
+[`QColumnModel`](/docs/column-model) when the datasource can report them
+(DuckDB does for `query()`; the other adapters leave it `undefined`). It is a
+real model instance, so you can `pick()`, `omit()` or `with()` display hints
+on it, and `QResult.map()` clears it because the mapped rows may have another
+shape.
+
+```typescript
+const { data, meta } = await duck.query(sql`select id, name from product`);
+meta.getSpans(); // sql text, params, timing, affected rows
+meta.columnModel?.ids(); // ["id", "name"]
+```
 
 ## Transactions
 
@@ -224,8 +336,24 @@ if (error?.code === "DOMAIN_ROLLBACK") {
 
 `@flowblade/core/datasource` exports helpers for datasource implementations:
 `createQResultSuccess()`, `createQResultError()`, `createSqlSpan()`,
-`toOneRowQResult()`, `getOneRowOrThrow()`, `runTransaction()` and
-`runSavepoint()`.
+`toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`,
+`runTransaction()` and `runSavepoint()`, plus the abort and error helpers
+(`combineSignals()`, `createQueryFailure()`, `createStreamError()`,
+`createSpanLogger()`, `createSavepointName()`,
+`isDriverTransactionConflict()`).
+
+A datasource implements `DatasourceInterface`. What you write, and what core
+already does for you:
+
+| You write (driver specific) | Core provides |
+| --- | --- |
+| Compile the query and call the driver. | Result and error factories: `createQResultSuccess()`, `createQResultError()`. |
+| Time the call and describe it. | `createSqlSpan()`, `QMeta`, the span logger. |
+| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`, `combineSignals()`. |
+| `queryOne()`, `queryOneOrThrow()`, `queryOrThrow()`. | `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`, the `QErrors` classes. |
+| Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. |
+| Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. |
+| Optionally describe the result columns. | `QColumnModel` and `QMeta.columnModel`. |
 
 ```typescript
 import { QMeta } from "@flowblade/core";
@@ -247,8 +375,14 @@ try {
 }
 ```
 
+Keep the behaviour of the existing adapters so that applications can switch
+between them: `query()` never throws, the `OrThrow` variants throw `QErrors`,
+`stream()` throws `QueryFailed` or `Aborted`, and a transaction callback
+receives a datasource whose queries are tracked by the transaction.
+
 See the adapter guides for concrete implementations and adapter-specific
-behavior: [Kysely](/docs/source-kysely) and [DuckDB](/docs/source-duckdb). The
+behavior: [Kysely](/docs/source-kysely), [Knex](/docs/source-knex) and
+[DuckDB](/docs/source-duckdb). The
 [core package README](https://github.com/belgattitude/flowblade/blob/main/packages/core/README.md)
 and [API reference](https://github.com/belgattitude/flowblade/tree/main/packages/core/docs/api)
 provide further details.
