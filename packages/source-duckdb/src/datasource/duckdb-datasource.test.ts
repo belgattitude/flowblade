@@ -651,10 +651,14 @@ describe(DuckdbDatasource, () => {
         await sleep(50);
         events.push("transaction ended");
       });
-      const outside = ds.getColumnModel(sql`SELECT 2 AS other`);
+      // recorded when it resolves, so an early resolution is seen
+      const outside = (async () => {
+        const described = await ds.getColumnModel(sql`SELECT 2 AS other`);
+        events.push("outside described");
+        return described;
+      })();
       await transaction;
       const model = await outside;
-      events.push("outside described");
       expect(model.ids()).toStrictEqual(["other"]);
       expect(events).toStrictEqual(["transaction ended", "outside described"]);
     });
