@@ -1,5 +1,22 @@
 # @flowblade/sqlduck
 
+## 0.52.0
+
+### Minor Changes
+
+- [#1583](https://github.com/belgattitude/flowblade/pull/1583) [`a080543`](https://github.com/belgattitude/flowblade/commit/a080543ace7f00869a0f009acff0993ca6dd4005) Thanks [@belgattitude](https://github.com/belgattitude)! - Faster VARCHAR column writing in `NativeChunkAppenderStrategy`, without one native call per string: strings of up to 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the DuckDB vector, and the others (ean13 barcodes, uuids, long text) point in one heap string assigned once per chunk. About 4-10x faster on columns of short strings and 2-4x on long ones. Falls back to a native call per string for strings that aren't well formed UTF-16. New option `fastStrings` (default `true`) to disable it.
+
+### Patch Changes
+
+- [#1579](https://github.com/belgattitude/flowblade/pull/1579) [`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73) Thanks [@belgattitude](https://github.com/belgattitude)! - Add TypeScript variance annotations (`in` / `out`) to generic types (`QResult`, transaction interfaces, `KyselyDatasource`, cross-query types). No runtime change.
+
+- [#1580](https://github.com/belgattitude/flowblade/pull/1580) [`774f774`](https://github.com/belgattitude/flowblade/commit/774f774691bc140213ced86b8d27a5ffc3b0edaa) Thanks [@belgattitude](https://github.com/belgattitude)! - Faster UUID column writing in `NativeChunkAppenderStrategy` (about 40% on the UUID writer, 7% on a mixed 10-column chunk with bun): the int128 range check compares against constants instead of allocating BigInts.
+
+- [#1589](https://github.com/belgattitude/flowblade/pull/1589) [`4ecdf83`](https://github.com/belgattitude/flowblade/commit/4ecdf8391ce91ca2720b4fe57acb320be5835e50) Thanks [@belgattitude](https://github.com/belgattitude)! - Internal cleanup, no API change: the appender strategies (`ChunkAppenderStrategy`, `NativeChunkAppenderStrategy`, `RowAppenderStrategy`) share their option validation and appender session, `DuckTableLoader` progress reporting and `CrossQuery` materialization are split into smaller units, duplicated helpers of the materialization cache are merged, and the unused `rowsToColumns` helper is removed. Computing the key of a cached `CrossQuery` source is about 6x faster, the JSON Schema of a source schema is now converted once per schema instance.
+- Updated dependencies [[`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03)]:
+  - @flowblade/core@0.12.0
+  - @flowblade/source-duckdb@0.36.3
+
 ## 0.51.0
 
 ### Minor Changes
