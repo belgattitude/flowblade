@@ -1,5 +1,7 @@
 // Tests the deprecated QResult.getOrThrow(), kept until removal
 /* oxlint-disable typescript/no-deprecated */
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { DuckDBTypeId } from "@duckdb/node-api";
 import type { QErrorFactory, QMeta } from "@flowblade/core";
 import {
@@ -279,6 +281,103 @@ describe(DuckdbDatasource, () => {
       expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
         { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
       ]);
+    });
+  });
+
+  describe("getColumnModel", () => {
+    it("should describe the columns of a query", async ({ ds }) => {
+      const model = await ds.getColumnModel(
+        sql`SELECT 1::INTEGER AS id, 'a' AS name, [1.5]::DOUBLE[] AS scores`
+      );
+      expect(model.ids()).toStrictEqual(["id", "name", "scores"]);
+      expect(model.getColumn("id")?.type).toStrictEqual({
+        kind: "number",
+        integer: true,
+      });
+      expect(model.getColumn("name")?.source).toStrictEqual({
+        sqlType: "VARCHAR",
+        typeId: DuckDBTypeId.VARCHAR,
+      });
+      expect(model.getColumn("scores")?.type).toStrictEqual({
+        kind: "array",
+        item: { kind: "number" },
+      });
+      // nullability isn't reported for a query
+      expect(model.getColumn("id")?.nullable).toBeUndefined();
+    });
+
+    it("should not run the query", async ({ ds }) => {
+      // fails when executed, only prepared here
+      const query = sql`SELECT error('boom')::VARCHAR AS c`;
+      const executed = await ds.query(query);
+      expect(executed.error?.code).toBe("QUERY_FAILED");
+      const model = await ds.getColumnModel(query);
+      expect(model.ids()).toStrictEqual(["c"]);
+    });
+
+    it("should describe the columns of a table query", async ({ ds }) => {
+      await ds
+        .getConnection()
+        .run("CREATE TABLE product (id BIGINT NOT NULL, name VARCHAR)");
+      const model = await ds.getColumnModel(
+        sql`SELECT id, name FROM product WHERE id = ${1}::BIGINT`
+      );
+      expect(model.columns.map((c) => [c.id, c.type.kind])).toStrictEqual([
+        ["id", "bigint"],
+        ["name", "string"],
+      ]);
+    });
+
+    it("should be refined with the model overrides", async ({ ds }) => {
+      const described = await ds.getColumnModel(sql`SELECT 1 AS id`);
+      const model = described.with({
+        id: { label: "Identifier", hidden: true },
+      });
+      expect(model.getColumn("id")).toMatchObject({
+        label: "Identifier",
+        hidden: true,
+      });
+    });
+
+    it("should throw a QueryFailed error when the query is invalid", async ({
+      ds,
+    }) => {
+      const error = await ds
+        .getColumnModel(sql`SELECT * FROM nope`)
+        .catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(QErrors.QueryFailed);
+      expect((error as Error).message).toContain("nope");
+    });
+
+    it("should throw an Aborted error when the signal is aborted", async ({
+      ds,
+    }) => {
+      const reason = new Error("stop");
+      const error = await ds
+        .getColumnModel(sql`SELECT 1 AS id`, {
+          signal: AbortSignal.abort(reason),
+        })
+        .catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(QErrors.Aborted);
+      expect((error as Error).cause).toBe(reason);
+    });
+
+    it("should wait for a running transaction, and work in one", async ({
+      ds,
+    }) => {
+      const events: string[] = [];
+      const transaction = ds.transactionOrThrow(async (tx) => {
+        const inside = await tx.getColumnModel(sql`SELECT 1 AS id`);
+        expect(inside.ids()).toStrictEqual(["id"]);
+        await sleep(50);
+        events.push("transaction ended");
+      });
+      const outside = ds.getColumnModel(sql`SELECT 2 AS other`);
+      await transaction;
+      const model = await outside;
+      events.push("outside described");
+      expect(model.ids()).toStrictEqual(["other"]);
+      expect(events).toStrictEqual(["transaction ended", "outside described"]);
     });
   });
 

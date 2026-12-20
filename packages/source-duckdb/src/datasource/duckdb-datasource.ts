@@ -1,5 +1,6 @@
 import type {
   DuckDBConnection,
+  DuckDBType,
   DuckDBResult,
   DuckDBValue,
 } from "@duckdb/node-api";
@@ -14,6 +15,7 @@ import {
   type QueryOrThrowOptions,
   type QueryOneQError,
   type QueryQError,
+  type QColumnModel,
   type QueryStreamOptions,
   type TransactionalDatasourceInterface,
   type TransactionOptions,
@@ -38,6 +40,7 @@ import {
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
+import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
 import {
   type ConnectionHold,
   type DuckdbTransactionContext,
@@ -656,6 +659,68 @@ export class DuckdbDatasource
       txContext?.addSpan(span);
     }
   }
+
+  /**
+   * Describe the columns of a query as a `QColumnModel`, without running it:
+   * the query is only prepared, DuckDB reports the name and type of its
+   * columns. Use it ie: to build the headers of a data grid before (or
+   * without) loading the rows.
+   *
+   * The model holds the structural information (`type`, `source`);
+   * `nullable` isn't reported by DuckDB for a query and is left unset.
+   * Add what is specific to your presentation with `QColumnModel.with()`.
+   *
+   * Like `stream()`, it throws: a `QErrors.QueryFailed` (the DuckDB error as
+   * cause, ie: a syntax error or an unknown table), or a `QErrors.Aborted`
+   * when aborted with `signal`. It waits for a running transaction like the
+   * queries do.
+   *
+   * @example
+   * ```typescript
+   * const ds = new DuckdbDatasource({ connection: duckdb });
+   *
+   * const model = await ds.getColumnModel(
+   *   sql<{ id: number; name: string }>`SELECT id, name FROM product`
+   * );
+   * model.getColumn("name")?.type; // { kind: "string" }
+   *
+   * const columns = model.with({ name: { label: "Product name" } });
+   * ```
+   *
+   * @throws {QErrors.QueryFailed} when the query can't be prepared
+   * @throws {QErrors.Aborted} when aborted with `signal`
+   */
+  getColumnModel = async <TData extends unknown[]>(
+    rawQuery: SqlTag<TData> | SqlTagInformation,
+    options?: Pick<QueryOptions, "signal">
+  ): Promise<QColumnModel> => {
+    // the transaction datasource, or a datasource used in a transaction callback
+    const { txContext, lock } = this.resolveLockState();
+    const signal = this.getSignal(options?.signal, txContext);
+    let releaseLock: ReleaseLock | undefined;
+    try {
+      signal?.throwIfAborted();
+      txContext?.assertActive();
+      releaseLock = await lock?.acquireShared(signal);
+      const prepared = await this.db.prepare(rawQuery.text);
+      try {
+        const names: string[] = [];
+        const types: DuckDBType[] = [];
+        for (let index = 0; index < prepared.columnCount; index++) {
+          names.push(prepared.columnName(index));
+          types.push(prepared.columnType(index));
+        }
+        return createDuckdbColumnModel({ names, types });
+      } finally {
+        prepared.destroySync();
+      }
+    } catch (error) {
+      txContext?.onQueryFailed(error);
+      throw createStreamError(error, getErrorMessage(error), signal);
+    } finally {
+      releaseLock?.();
+    }
+  };
 
   /**
    * Run a callback in a transaction and return a QResult holding the value

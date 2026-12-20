@@ -46,6 +46,17 @@ export {
   type QMetaTransactionSpan,
   type QMetaSavepointSpan,
 } from "./meta/q-meta";
+export {
+  type QColumn,
+  QColumnModel,
+  type QColumnPatch,
+} from "./cm/q-column-model";
+export {
+  getColumnJsType,
+  type QColumnJsType,
+  type QColumnKind,
+  type QColumnType,
+} from "./cm/q-column-type";
 export type { InferQResult } from "./query-result/infer-q-result";
 export type { QResultJsonifiable, QResultShape } from "./query-result/q-result";
 export { QResult } from "./query-result/q-result";
