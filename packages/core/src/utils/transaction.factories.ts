@@ -177,6 +177,125 @@ const findInCauses = (
   return undefined;
 };
 
+/**
+ * A function telling whether an error (or one of its causes) is a conflict
+ * with a concurrent transaction, always false without `isConflictError`.
+ */
+const createConflictMatcher =
+  (
+    isConflictError: ((error: unknown) => boolean) | undefined
+  ): ((error: unknown) => boolean) =>
+  (error) =>
+    isConflictError !== undefined &&
+    findInCauses(error, isConflictError) !== undefined;
+
+const abortedError = (message: string, cause: unknown): QAbortedError =>
+  withTransactionErrorMessage(new QAbortedError(message, { cause }), message);
+
+const conflictError = (
+  message: string,
+  cause: unknown
+): QTransactionConflictError =>
+  withTransactionErrorMessage(
+    new QTransactionConflictError(message, { cause }),
+    message
+  );
+
+const failedError = (
+  message: string,
+  cause?: unknown
+): QTransactionFailedError =>
+  withTransactionErrorMessage(
+    new QTransactionFailedError(message, { cause }),
+    message
+  );
+
+const rolledBackError = (message: string, cause: unknown): QRolledBackError =>
+  withTransactionErrorMessage(
+    new QRolledBackError(message, { cause }),
+    message
+  );
+
+/**
+ * Bookkeeping shared by a transaction attempt and a savepoint: the spans
+ * and time spent, the failed query that prevents the commit, and the queries
+ * still running that the end of the transaction (or savepoint) waits for.
+ */
+const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
+  const spans: QMetaSpan[] = [];
+  let timeMs = 0;
+  let queryError: { error: unknown } | undefined;
+  let ended = false;
+  const pendingQueries = new Set<Promise<unknown>>();
+
+  return {
+    spans,
+    getTimeMs: (): number => timeMs,
+    /**
+     * Add the time of an operation (begin, commit, rollback...) to the time spent.
+     */
+    timed: async <T>(operation: () => Promise<T>): Promise<T> => {
+      const start = Date.now();
+      try {
+        return await operation();
+      } finally {
+        timeMs += Date.now() - start;
+      }
+    },
+    /**
+     * The query failure to report: the first one, a conflict (to retry)
+     * wins over an earlier failure (ie: a query aborted before the driver
+     * reported the deadlock).
+     */
+    getQueryError: (): { error: unknown } | undefined => queryError,
+    recordQueryFailure: (error: unknown): void => {
+      if (
+        queryError === undefined ||
+        (!isConflict(queryError.error) && isConflict(error))
+      ) {
+        queryError = { error };
+      }
+    },
+    /**
+     * Track a query: the end waits for it, even when not awaited.
+     */
+    track: <T>(query: Promise<T>): Promise<T> => {
+      pendingQueries.add(query);
+      const untrack = async () => {
+        await Promise.allSettled([query]);
+        pendingQueries.delete(query);
+      };
+      void untrack();
+      return query;
+    },
+    /**
+     * @throws {Error} when the transaction (or savepoint) has already ended
+     */
+    assertNotEnded: (): void => {
+      if (ended) {
+        throw new Error(transactionEndedMessage);
+      }
+    },
+    /**
+     * New queries are rejected, without waiting for the running ones.
+     */
+    markEnded: (): void => {
+      ended = true;
+    },
+    /**
+     * Reject the new queries and wait for the running ones (not awaited by
+     * the callback): never end before them.
+     */
+    settle: async (): Promise<void> => {
+      ended = true;
+      while (pendingQueries.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- until all settled
+        await Promise.allSettled(pendingQueries);
+      }
+    },
+  };
+};
+
 const isValidRetry = (retry: TransactionRetryOptions | undefined): boolean =>
   retry === undefined ||
   (Number.isInteger(retry.maxRetries) && retry.maxRetries >= 0);
@@ -322,24 +441,16 @@ const runAttempt = async <TTx, TData>(
     onFailedQuery = "rollback",
   } = options;
 
-  const spans: QMetaSpan[] = [];
-  let timeMs = 0;
-  let queryError: { error: unknown } | undefined;
-  const getQueryError = (): unknown => queryError?.error;
-  let ended = false;
-  const pendingQueries = new Set<Promise<unknown>>();
-
-  const timed = async <T>(operation: () => Promise<T>): Promise<T> => {
-    const start = Date.now();
-    try {
-      return await operation();
-    } finally {
-      timeMs += Date.now() - start;
-    }
-  };
+  const isConflict = createConflictMatcher(isConflictError);
+  const tracker = createQueryTracker(isConflict);
+  const { timed } = tracker;
 
   const createMeta = (status: QMetaTransactionSpan["status"]): QMeta => {
-    const span: QMetaTransactionSpan = { type: "transaction", status, timeMs };
+    const span: QMetaTransactionSpan = {
+      type: "transaction",
+      status,
+      timeMs: tracker.getTimeMs(),
+    };
     if (isolationLevel !== undefined) {
       span.isolationLevel = isolationLevel;
     }
@@ -349,7 +460,7 @@ const runAttempt = async <TTx, TData>(
     if (retries > 0) {
       span.retries = retries;
     }
-    return new QMeta({ name, spans: [span, ...spans] });
+    return new QMeta({ name, spans: [span, ...tracker.spans] });
   };
 
   const failure = (
@@ -360,23 +471,13 @@ const runAttempt = async <TTx, TData>(
 
   const aborted = (status: QMetaTransactionSpan["status"]) => {
     const message = getErrorMessage(signal?.reason);
-    return failure(
-      status,
-      withTransactionErrorMessage(
-        new QAbortedError(message, { cause: signal?.reason }),
-        message
-      )
-    );
+    return failure(status, abortedError(message, signal?.reason));
   };
 
   /**
    * A "TRANSACTION_CONFLICT" failure when the error (or a cause) is a
    * conflict, with the message of the conflict error.
    */
-  const isConflict = (error: unknown): boolean =>
-    isConflictError !== undefined &&
-    findInCauses(error, isConflictError) !== undefined;
-
   const conflict = (
     status: QMetaTransactionSpan["status"],
     error: unknown
@@ -384,30 +485,18 @@ const runAttempt = async <TTx, TData>(
     if (isConflictError === undefined) {
       return undefined;
     }
-    const conflictError = findInCauses(error, isConflictError);
-    if (conflictError === undefined) {
+    const conflictFound = findInCauses(error, isConflictError);
+    if (conflictFound === undefined) {
       return undefined;
     }
-    const message = getErrorMessage(conflictError);
     return failure(
       status,
-      withTransactionErrorMessage(
-        new QTransactionConflictError(message, { cause: error }),
-        message
-      )
+      conflictError(getErrorMessage(conflictFound), error)
     );
   };
 
-  const transactionFailed = (error: unknown, message?: string) => {
-    const errorMessage = message ?? getErrorMessage(error);
-    return failure(
-      "failed",
-      withTransactionErrorMessage(
-        new QTransactionFailedError(errorMessage, { cause: error }),
-        errorMessage
-      )
-    );
-  };
+  const transactionFailed = (error: unknown, message?: string) =>
+    failure("failed", failedError(message ?? getErrorMessage(error), error));
 
   // a function: TS would keep the narrowing of a first `signal.aborted` check
   const isAborted = (): boolean => signal?.aborted === true;
@@ -422,43 +511,17 @@ const runAttempt = async <TTx, TData>(
     // begun after the abort is rolled back, the callback never runs
     const beginning = begin({
       addSpan: (span) => {
-        spans.push(span);
+        tracker.spans.push(span);
       },
-      onQueryFailed: (error) => {
-        // a conflict (to retry) wins over an earlier failure: ie: a query
-        // aborted before the driver reported the deadlock
-        if (
-          queryError === undefined ||
-          (!isConflict(queryError.error) && isConflict(error))
-        ) {
-          queryError = { error };
-        }
-      },
-      /**
-       * @throws {Error} when the transaction has already ended
-       */
-      assertActive: () => {
-        if (ended) {
-          throw new Error(transactionEndedMessage);
-        }
-      },
+      onQueryFailed: tracker.recordQueryFailure,
+      assertActive: tracker.assertNotEnded,
       onFailedQuery,
-      isConflict: (error) =>
-        isConflictError !== undefined &&
-        findInCauses(error, isConflictError) !== undefined,
-      trackQuery: (query) => {
-        pendingQueries.add(query);
-        const untrack = async () => {
-          await Promise.allSettled([query]);
-          pendingQueries.delete(query);
-        };
-        void untrack();
-        return query;
-      },
+      isConflict,
+      trackQuery: tracker.track,
     });
     tx = await timed(() =>
       raceAbort(beginning, signal, (lateTx) => {
-        ended = true;
+        tracker.markEnded();
         rollback(lateTx).catch(() => undefined);
       })
     );
@@ -468,7 +531,7 @@ const runAttempt = async <TTx, TData>(
   }
   if (isAborted()) {
     // aborted when begin resolved: never run the callback
-    ended = true;
+    tracker.markEnded();
     await rollback(tx).catch(() => undefined);
     return aborted("rolled back");
   }
@@ -496,13 +559,9 @@ const runAttempt = async <TTx, TData>(
     try {
       data = await fn(tx);
     } finally {
-      ended = true;
       // queries not awaited by the callback: never end before them, new
       // queries are rejected (assertActive)
-      while (pendingQueries.size > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- until all settled
-        await Promise.allSettled(pendingQueries);
-      }
+      await tracker.settle();
     }
     // Never commit an aborted transaction
     signal?.throwIfAborted();
@@ -530,43 +589,29 @@ const runAttempt = async <TTx, TData>(
         failure("rolled back", domainRollbackError)
       );
     }
-    const message = getErrorMessage(error);
     return (
       conflict("rolled back", error) ??
-      failure(
-        "rolled back",
-        withTransactionErrorMessage(
-          new QRolledBackError(message, { cause: error }),
-          message
-        )
-      )
+      failure("rolled back", rolledBackError(getErrorMessage(error), error))
     );
   }
 
   // Never commit after a failed query, handled by the callback or not, unless
   // allowed by onFailedQuery (never for a conflict: rolled back by the database)
+  const failedQuery = tracker.getQueryError();
   if (
-    queryError !== undefined &&
-    (onFailedQuery !== "commit" ||
-      (isConflictError !== undefined &&
-        findInCauses(queryError.error, isConflictError) !== undefined))
+    failedQuery !== undefined &&
+    (onFailedQuery !== "commit" || isConflict(failedQuery.error))
   ) {
-    const rollbackFailure = await rollbackOrFail(queryError.error);
+    const rollbackFailure = await rollbackOrFail(failedQuery.error);
     // the rollback waits for the queries still running: one of them may have
     // reported a conflict meanwhile
-    const error = getQueryError() ?? queryError.error;
+    const { error } = tracker.getQueryError() ?? failedQuery;
     const message = `A query failed in the transaction, it can't be committed: ${getErrorMessage(error)}`;
     return (
       // the database rolls back on conflict, the rollback might then fail
       conflict("rolled back", error) ??
       rollbackFailure ??
-      failure(
-        "rolled back",
-        withTransactionErrorMessage(
-          new QTransactionFailedError(message, { cause: error }),
-          message
-        )
-      )
+      failure("rolled back", failedError(message, error))
     );
   }
 
@@ -660,10 +705,7 @@ export const runTransaction = async <TTx, TData>(
     return logResult(
       new QResult<TData, TransactionQError>({
         meta: new QMeta({ name }),
-        error: withTransactionErrorMessage(
-          new QTransactionFailedError(message),
-          message
-        ),
+        error: failedError(message),
       }),
       log?.logger,
       logProps
@@ -768,21 +810,8 @@ export const runSavepoint = async <TSp, TData>(
   } = params;
   const name = params.options?.name ?? params.name;
 
-  const spans: QMetaSpan[] = [];
-  let timeMs = 0;
-  let queryError: { error: unknown } | undefined;
-  const getQueryError = (): unknown => queryError?.error;
-  let ended = false;
-  const pendingQueries = new Set<Promise<unknown>>();
-
-  const timed = async <T>(operation: () => Promise<T>): Promise<T> => {
-    const start = Date.now();
-    try {
-      return await operation();
-    } finally {
-      timeMs += Date.now() - start;
-    }
-  };
+  const tracker = createQueryTracker(parent.isConflict);
+  const { timed } = tracker;
 
   const failure = (
     status: QMetaSavepointSpan["status"],
@@ -792,12 +821,12 @@ export const runSavepoint = async <TSp, TData>(
       type: "savepoint",
       name,
       status,
-      timeMs,
+      timeMs: tracker.getTimeMs(),
     };
     // reported to the transaction too, after the savepoint queries
     parent.addSpan(span);
     return new QResult<TData, QError>({
-      meta: new QMeta({ name, spans: [span, ...spans] }),
+      meta: new QMeta({ name, spans: [span, ...tracker.spans] }),
       error,
     });
   };
@@ -807,27 +836,16 @@ export const runSavepoint = async <TSp, TData>(
    */
   const savepointFailed = (error: unknown, message?: string) => {
     parent.onQueryFailed(error);
-    const errorMessage = message ?? getErrorMessage(error);
     return failure(
       "failed",
-      withTransactionErrorMessage(
-        new QTransactionFailedError(errorMessage, { cause: error }),
-        errorMessage
-      )
+      failedError(message ?? getErrorMessage(error), error)
     );
   };
 
   try {
     parent.assertActive();
   } catch (error) {
-    const message = getErrorMessage(error);
-    return failure(
-      "failed",
-      withTransactionErrorMessage(
-        new QTransactionFailedError(message, { cause: error }),
-        message
-      )
-    );
+    return failure("failed", failedError(getErrorMessage(error), error));
   }
 
   let sp: TSp;
@@ -835,17 +853,11 @@ export const runSavepoint = async <TSp, TData>(
     sp = await timed(() =>
       begin({
         addSpan: (span) => {
-          spans.push(span);
+          tracker.spans.push(span);
           parent.addSpan(span);
         },
         onQueryFailed: (error) => {
-          // a conflict (to retry) wins over an earlier failure
-          if (
-            queryError === undefined ||
-            (!parent.isConflict(queryError.error) && parent.isConflict(error))
-          ) {
-            queryError = { error };
-          }
+          tracker.recordQueryFailure(error);
           // a conflict fails the whole transaction (to be retried)
           if (parent.isConflict(error)) {
             parent.onQueryFailed(error);
@@ -856,19 +868,9 @@ export const runSavepoint = async <TSp, TData>(
          */
         assertActive: () => {
           parent.assertActive();
-          if (ended) {
-            throw new Error(transactionEndedMessage);
-          }
+          tracker.assertNotEnded();
         },
-        trackQuery: (query) => {
-          pendingQueries.add(query);
-          const untrack = async () => {
-            await Promise.allSettled([query]);
-            pendingQueries.delete(query);
-          };
-          void untrack();
-          return parent.trackQuery(query);
-        },
+        trackQuery: (query) => parent.trackQuery(tracker.track(query)),
         onFailedQuery: parent.onFailedQuery,
         isConflict: parent.isConflict,
       })
@@ -900,14 +902,7 @@ export const runSavepoint = async <TSp, TData>(
       return undefined;
     }
     parent.onQueryFailed(error);
-    const message = getErrorMessage(error);
-    return failure(
-      "rolled back",
-      withTransactionErrorMessage(
-        new QTransactionConflictError(message, { cause: error }),
-        message
-      )
-    );
+    return failure("rolled back", conflictError(getErrorMessage(error), error));
   };
 
   let data: TData;
@@ -915,50 +910,34 @@ export const runSavepoint = async <TSp, TData>(
     try {
       data = await fn(sp);
     } finally {
-      ended = true;
-      while (pendingQueries.size > 0) {
-        // oxlint-disable-next-line no-await-in-loop -- until all settled
-        await Promise.allSettled(pendingQueries);
-      }
+      await tracker.settle();
     }
   } catch (error) {
-    const message = getErrorMessage(error);
     return (
       (await rollbackOrFail(error)) ??
       conflict(error) ??
-      failure(
-        "rolled back",
-        withTransactionErrorMessage(
-          new QRolledBackError(message, { cause: error }),
-          message
-        )
-      )
+      failure("rolled back", rolledBackError(getErrorMessage(error), error))
     );
   }
 
+  const failedQuery = tracker.getQueryError();
   if (
-    queryError !== undefined &&
-    (parent.onFailedQuery !== "commit" || parent.isConflict(queryError.error))
+    failedQuery !== undefined &&
+    (parent.onFailedQuery !== "commit" || parent.isConflict(failedQuery.error))
   ) {
-    const rollbackFailure = await rollbackOrFail(queryError.error);
+    const rollbackFailure = await rollbackOrFail(failedQuery.error);
     if (rollbackFailure !== undefined) {
       return rollbackFailure;
     }
     // the rollback waits for the queries still running: one of them may have
     // reported a conflict meanwhile
-    const error = getQueryError() ?? queryError.error;
+    const { error } = tracker.getQueryError() ?? failedQuery;
     const conflictFailure = conflict(error);
     if (conflictFailure !== undefined) {
       return conflictFailure;
     }
     const message = `A query failed in the savepoint, it was rolled back: ${getErrorMessage(error)}`;
-    return failure(
-      "rolled back",
-      withTransactionErrorMessage(
-        new QTransactionFailedError(message, { cause: error }),
-        message
-      )
-    );
+    return failure("rolled back", failedError(message, error));
   }
 
   try {
@@ -971,11 +950,11 @@ export const runSavepoint = async <TSp, TData>(
     type: "savepoint",
     name,
     status: "released",
-    timeMs,
+    timeMs: tracker.getTimeMs(),
   };
   parent.addSpan(span);
   return new QResult<TData, TransactionQError>({
-    meta: new QMeta({ name, spans: [span, ...spans] }),
+    meta: new QMeta({ name, spans: [span, ...tracker.spans] }),
     data,
     shape: Array.isArray(data) ? "many" : "one",
   });
