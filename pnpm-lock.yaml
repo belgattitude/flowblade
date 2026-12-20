@@ -206,6 +206,7 @@ overrides:
   glob@<14.0.6: 15.0.9
   minimatch@>=7.4.0 <=11.0.9: 11.0.13
   tar@<8.0.2: 8.1.9
+  basic-ftp@<6.2.4: 6.2.6
 
 importers:
 
@@ -8865,8 +8866,8 @@ packages:
     engines: {node: '>=6.0.0'}
     hasBin: true
 
-  basic-ftp@5.3.1:
-    resolution: {integrity: sha512-x2gMag6uC9F4TJZJk2cirw6/oeqL9FCiD3ahS2H9SqclU4UcDSno1jaK1dkWK7oQptTGB6ArzH3SnBSbDCDOIw==}
+  basic-ftp@6.2.6:
+    resolution: {integrity: sha512-bAkxTtNOHNbYbD0WN2ikpJBx2JzS2a3D4S4ZUpXWgkRLOhk0rbIaaLZPh/v8/9fkjSzIYvbdD5Dqej9ydUw5QQ==}
     engines: {node: '>=10.0.0'}
 
   bcrypt-pbkdf@1.0.2:
@@ -20934,7 +20935,7 @@ snapshots:
 
   baseline-browser-mapping@2.11.44: {}
 
-  basic-ftp@5.3.1: {}
+  basic-ftp@6.2.6: {}
 
   bcrypt-pbkdf@1.0.2:
     dependencies:
@@ -22863,7 +22864,7 @@ snapshots:
 
   get-uri@6.0.5(supports-color@7.2.0):
     dependencies:
-      basic-ftp: 5.3.1
+      basic-ftp: 6.2.6
       data-uri-to-buffer: 6.0.2
       debug: 4.4.3(supports-color@7.2.0)
     transitivePeerDependencies:

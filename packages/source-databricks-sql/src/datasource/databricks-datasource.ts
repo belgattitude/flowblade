@@ -18,7 +18,6 @@ import {
   createSqlSpan,
   createStreamError,
   getDataOrThrow,
-  getErrorMessage,
   getOneRowOrThrow,
   type SpanLogger,
   toOneRowQResult,
@@ -26,6 +25,7 @@ import {
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
+import { getDatabricksErrorMessage } from "../internal/get-databricks-error-message.ts";
 import { databricksDefaultLogtapeLogger } from "../logger/databricks-default-logtape-logger.ts";
 
 /**
@@ -261,6 +261,10 @@ export class DatabricksDatasource implements DatasourceInterface {
       // The abort happened while submitting: nothing could be cancelled yet
       signal?.throwIfAborted();
       const rows = (await operation.fetchAll()) as TData;
+      // Released before the last abort check: an abort during the cleanup
+      // must not return the rows as complete
+      await this.close(operation);
+      operation = undefined;
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.length;
@@ -273,7 +277,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       return createQResultSuccess(rows, new QMeta({ name, spans: span }));
     } catch (error) {
       span.timeMs = Date.now() - start;
-      const message = getErrorMessage(error);
+      const message = getDatabricksErrorMessage(error);
       this.logger.error('Query "{queryName}" failed: {errorMessage}', {
         ...this.spanLogger.props(name, span, "query"),
         errorMessage: message,
@@ -454,13 +458,16 @@ export class DatabricksDatasource implements DatasourceInterface {
         rowCount++;
         yield row as TData[number];
       }
+      // Released before the last abort check, see query()
+      await this.close(operation);
+      operation = undefined;
       // A cancelled stream can end without error, never report it as complete
       signal?.throwIfAborted();
     } catch (error) {
       failed = true;
       span.timeMs = Date.now() - start;
       span.affectedRows = rowCount;
-      const message = getErrorMessage(error);
+      const message = getDatabricksErrorMessage(error);
       this.logger.error(
         'Streaming query "{queryName}" failed: {errorMessage}',
         {
@@ -517,7 +524,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       await operation?.cancel();
     } catch (error) {
       this.logger.debug("Could not cancel the statement: {errorMessage}", {
-        errorMessage: getErrorMessage(error),
+        errorMessage: getDatabricksErrorMessage(error),
       });
     }
   };
@@ -533,7 +540,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       await operation?.close();
     } catch (error) {
       this.logger.debug("Could not close the statement: {errorMessage}", {
-        errorMessage: getErrorMessage(error),
+        errorMessage: getDatabricksErrorMessage(error),
       });
     }
   };

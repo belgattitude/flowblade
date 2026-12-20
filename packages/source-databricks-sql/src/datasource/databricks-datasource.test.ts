@@ -114,6 +114,14 @@ describe("DatabricksDatasource", () => {
       expect(meta.getSpansByType("sql")).toHaveLength(1);
     });
 
+    it("should keep the message of a driver StatusError, which isn't an Error", async () => {
+      const cause = { name: "Status Error", message: "[PARSE_SYNTAX_ERROR] x" };
+      const { ds } = createDs(undefined, cause);
+      const { error } = await ds.query(sql`SELEC 1`);
+      expect(error?.message).toContain("[PARSE_SYNTAX_ERROR] x");
+      expect(error?.cause).toBe(cause);
+    });
+
     it("should return a QUERY_FAILED error when the statement can't be submitted", async () => {
       const cause = new Error("connection closed");
       const { ds } = createDs(undefined, cause);
@@ -132,6 +140,21 @@ describe("DatabricksDatasource", () => {
     });
 
     describe("abort", () => {
+      it("should return ABORTED when aborted while the statement is closed", async () => {
+        const controller = new AbortController();
+        const operation = createFakeOperation({ rows });
+        operation.close.mockImplementationOnce(async () => {
+          controller.abort(new Error("late"));
+          return {};
+        });
+        const { ds } = createDs(operation);
+        const { data, error } = await ds.query(sql`SELECT 1`, {
+          signal: controller.signal,
+        });
+        expect(data).toBeUndefined();
+        expect(error?.code).toBe("ABORTED");
+      });
+
       it("should return ABORTED without running when already aborted", async () => {
         const { ds, executeStatement } = createDs();
         const reason = new Error("stop");
@@ -383,6 +406,20 @@ describe("DatabricksDatasource", () => {
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
       expect(executeStatement).not.toHaveBeenCalled();
+    });
+
+    it("should throw an Aborted error when aborted while the statement is closed", async () => {
+      const controller = new AbortController();
+      const operation = createFakeOperation({ rows });
+      operation.close.mockImplementationOnce(async () => {
+        controller.abort(new Error("late"));
+        return {};
+      });
+      const { ds } = createDs(operation);
+      const error = await Array.fromAsync(
+        ds.stream(sql`SELECT 1`, { signal: controller.signal })
+      ).catch((error_: unknown) => error_);
+      expect(error).toBeInstanceOf(QErrors.Aborted);
     });
 
     it("should stop and throw an Aborted error when aborted between rows", async () => {
