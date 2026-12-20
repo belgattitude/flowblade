@@ -14,9 +14,17 @@ describe(deduplicateColumnNames, () => {
     expect(deduplicateColumnNames([])).toStrictEqual([]);
   });
 
-  it("should preserve a collision with an existing generated suffix", () => {
-    const names = ["a", "a", "a:1"];
-    expect(deduplicateColumnNames(names)).toStrictEqual(["a", "a:1", "a:1"]);
+  it("should not generate a name of another column", () => {
+    expect(deduplicateColumnNames(["a", "a:1", "a"])).toStrictEqual([
+      "a",
+      "a:1",
+      "a:2",
+    ]);
+    expect(deduplicateColumnNames(["a", "a", "a:1"])).toStrictEqual([
+      "a",
+      "a:2",
+      "a:1",
+    ]);
   });
 
   it("should give the same names as DuckDB", async ({ ds }) => {
@@ -32,7 +40,7 @@ describe(deduplicateColumnNames, () => {
     );
   });
 
-  it("should match DuckDB when a generated suffix collides with a name", async ({
+  it("should stay unique where DuckDB has a generated suffix colliding with a name", async ({
     ds,
   }) => {
     const result = await ds
@@ -42,8 +50,10 @@ describe(deduplicateColumnNames, () => {
     for (let index = 0; index < result.columnCount; index++) {
       names.push(result.columnName(index));
     }
-    expect(deduplicateColumnNames(names)).toStrictEqual(
-      result.deduplicatedColumnNames()
-    );
+    // DuckDB reports "a:1" twice (the row object keeps the last one)
+    expect(result.deduplicatedColumnNames()).toStrictEqual(["a", "a:1", "a:1"]);
+    const unique = deduplicateColumnNames(names);
+    expect(unique).toStrictEqual(["a", "a:2", "a:1"]);
+    expect(new Set(unique).size).toBe(unique.length);
   });
 });

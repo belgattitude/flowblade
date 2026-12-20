@@ -132,6 +132,7 @@ describe(DuckdbDatasource, () => {
       expect(row?.["a:1"]).toBe(3.5);
       expect(meta.columnModel?.getColumn("a:1")?.type).toStrictEqual({
         kind: "number",
+        nonFinite: "string",
       });
     });
 
@@ -348,7 +349,7 @@ describe(DuckdbDatasource, () => {
       });
       expect(model.getColumn("scores")?.type).toStrictEqual({
         kind: "array",
-        item: { kind: "number" },
+        item: { kind: "number", nonFinite: "string" },
       });
       // an expression is nullable
       expect(model.columns.map((c) => c.nullable)).toStrictEqual([
@@ -532,6 +533,37 @@ describe(DuckdbDatasource, () => {
       });
     });
 
+    it("should resolve the type of a bound parameter used as a column", async ({
+      ds,
+    }) => {
+      // the prepared statement can't tell the type before the binding
+      const model = await ds.getColumnModel(
+        sql`SELECT ${42} AS id, ${"a"} AS name;`
+      );
+      expect(model.columns.map((c) => [c.id, c.type.kind])).toStrictEqual([
+        ["id", "number"],
+        ["name", "string"],
+      ]);
+      expect(model.getColumn("id")?.nullable).toBe(true);
+    });
+
+    it("should not commit a transaction when a column model not awaited fails", async ({
+      ds,
+    }) => {
+      await ds.getConnection().run("CREATE TABLE t (id INTEGER)");
+      const result = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`INSERT INTO t VALUES (1)`);
+        // not awaited
+        tx.getColumnModel(sql`SELECT * FROM nope`).catch(() => undefined);
+        return "done";
+      });
+      expect(result.error?.code).toBe("TRANSACTION_FAILED");
+      const count = await ds.queryOneOrThrow(
+        sql<{ n: number }>`SELECT count(*)::INTEGER AS n FROM t`
+      );
+      expect(count.data.n).toBe(0);
+    });
+
     it("should not run the query", async ({ ds }) => {
       // fails when executed, only prepared here
       const query = sql`SELECT error('boom')::VARCHAR AS c`;
@@ -573,6 +605,28 @@ describe(DuckdbDatasource, () => {
       expect(error).toBeInstanceOf(QErrors.QueryFailed);
       expect((error as Error).message).toContain("nope");
     });
+
+    it("should not return a model with a column named as a generated one", async ({
+      ds,
+    }) => {
+      const model = await ds.getColumnModel(
+        sql`SELECT 1 AS a, 2 AS "a:1", 3 AS a`
+      );
+      expect(model.ids()).toStrictEqual(["a", "a:1", "a:2"]);
+    });
+
+    it.for([true, false])(
+      "should throw Aborted when aborted while describing (includeNullable: %s)",
+      async (includeNullable, { ds }) => {
+        const controller = new AbortController();
+        const pending = ds.getColumnModel(sql`SELECT 1 AS id`, {
+          signal: controller.signal,
+          includeNullable,
+        });
+        controller.abort(new Error("stop"));
+        await expect(pending).rejects.toBeInstanceOf(QErrors.Aborted);
+      }
+    );
 
     it("should throw an Aborted error when the signal is aborted", async ({
       ds,

@@ -69,6 +69,12 @@ export type QColumnType =
        * Whether the value is always an integer (ie: INTEGER, SMALLINT).
        */
       integer?: boolean;
+      /**
+       * Set when the datasource delivers NaN and the infinities as strings
+       * ("NaN", "Infinity", "-Infinity"), because JSON can't hold them: the
+       * values are then numbers, or one of these strings.
+       */
+      nonFinite?: "string";
     }
   | { kind: "boolean" }
   /**

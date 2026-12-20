@@ -35,7 +35,8 @@ export const duckdbTypeToColumnType = (type: DuckDBType): QColumnType => {
     }
     case DuckDBTypeId.FLOAT:
     case DuckDBTypeId.DOUBLE: {
-      return { kind: "number" };
+      // NaN and the infinities are delivered as strings
+      return { kind: "number", nonFinite: "string" };
     }
     case DuckDBTypeId.BIGINT:
     case DuckDBTypeId.UBIGINT:
@@ -99,6 +100,10 @@ export const duckdbTypeToColumnType = (type: DuckDBType): QColumnType => {
       };
     }
     case DuckDBTypeId.STRUCT: {
+      if (type.isTuple) {
+        // unnamed members, delivered as an array: no equivalent yet
+        return { kind: "unknown" };
+      }
       return {
         kind: "object",
         fields: Object.fromEntries(

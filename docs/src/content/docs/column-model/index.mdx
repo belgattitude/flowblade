@@ -40,7 +40,9 @@ model.getColumn("tags")?.type;
 // { kind: "array", item: { kind: "string" } }
 ```
 
-Like `stream()`, it throws a `QErrors.QueryFailed` when the query can't be prepared (syntax error, unknown table). An aborted `signal` throws `QErrors.Aborted` when checked before work or while waiting for the connection lock. It does not interrupt an in-progress DuckDB prepare or `DESCRIBE`, which may still complete. It waits for a running transaction like the queries do and can be used inside one.
+Like `stream()`, it throws a `QErrors.QueryFailed` when the query can't be prepared (syntax error, unknown table). An aborted `signal` throws `QErrors.Aborted` when checked before work or while waiting for the connection lock. It does not interrupt an in-progress DuckDB prepare or `DESCRIBE`, which may still complete. It waits for a running transaction like the queries do. Inside a transaction it is tracked like a query: the commit waits for it (even when not awaited), and a failure ends the transaction with `TRANSACTION_FAILED`.
+
+A bound parameter used as a column (`SELECT ${42} AS id`) has no type before it is bound: the query is then resolved with its values and `LIMIT 0`, without reading a row.
 
 ### Nullability
 
@@ -75,7 +77,7 @@ Measured on an in-memory database, the default is about 1 to 1.7 times the cost 
 | Kind | Extra properties | DuckDB types |
 | --- | --- | --- |
 | `string` | `maxLength?` | VARCHAR, BIT |
-| `number` | `integer?` | TINYINT..INTEGER, UTINYINT..UINTEGER, FLOAT, DOUBLE |
+| `number` | `integer?`, `nonFinite?` | TINYINT..INTEGER, UTINYINT..UINTEGER, FLOAT, DOUBLE |
 | `boolean` |  | BOOLEAN |
 | `bigint` | `as?` | BIGINT, UBIGINT, HUGEINT, UHUGEINT, BIGNUM |
 | `decimal` | `precision`, `scale`, `as?` | DECIMAL |
@@ -88,10 +90,12 @@ Measured on an in-memory database, the default is about 1 to 1.7 times the cost 
 | `json` | `as?` | JSON |
 | `enum` | `values` | ENUM |
 | `array` | `item`, `length?` | LIST, ARRAY |
-| `object` | `fields` | STRUCT |
+| `object` | `fields` | STRUCT (a tuple, `row(1, 'x')`, is `unknown`) |
 | `map` | `key`, `value`, `as?` | MAP |
 | `union` | `variants` | UNION |
 | `unknown` |  | anything else (ie: VARIANT, GEOMETRY) |
+
+`nonFinite: "string"` is set on FLOAT and DOUBLE: NaN and the infinities can't be JSON numbers, DuckDB delivers them as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 
 Nested types are mapped recursively:
 
@@ -233,7 +237,7 @@ JSON.stringify(model); // the list of columns
 
 Plain objects and arrays in a column (including nested `type`, `source`, and `meta` values) are copied and frozen. Opaque values in `meta` are retained by reference and should be treated as immutable. The JSON representation is safe only when metadata contains JSON-safe values: cycles and values such as `BigInt` or opaque class instances may not serialize.
 
-`pick()`, `omit()` and `with()` throw `Unknown column id: x` for a column that doesn't exist. The constructor throws on a duplicate id. Columns that share a name in a DuckDB result are deduplicated like the row objects are (`a`, then `a:1`).
+`pick()`, `omit()` and `with()` throw `Unknown column id: x` for a column that doesn't exist. The constructor throws on a duplicate id. Columns that share a name in a DuckDB result are deduplicated like the row objects are (`a`, then `a:1`). `getColumnModel()` never generates a name that is already a column (`a`, `"a:1"`, `a` gives `a`, `a:1`, `a:2`), unlike the row objects of DuckDB, where the later column overwrites the earlier one.
 
 Prefer unique result aliases: when a generated suffix collides with an existing name, DuckDB's row object overwrites the earlier value, and the model keeps the type and nullability of the surviving column.
 

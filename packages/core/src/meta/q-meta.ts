@@ -181,7 +181,11 @@ const hasColumns = (
  * The freeze is shallow on purpose, spans may hold class instances or functions.
  */
 const freezeSpan = <T extends QMetaSpan>(span: T): T => {
-  if (Object.isFrozen(span)) {
+  if (
+    Object.isFrozen(span) &&
+    (!hasColumns(span) ||
+      (Object.isFrozen(span.columns) && span.columns.every(Object.isFrozen)))
+  ) {
     return span;
   }
   const copy: Record<string, unknown> = { ...span };

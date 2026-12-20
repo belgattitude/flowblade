@@ -1,5 +1,6 @@
 import {
   type DuckDBConnection,
+  type DuckDBPreparedStatement,
   type DuckDBResult,
   type DuckDBType,
   type DuckDBValue,
@@ -737,9 +738,21 @@ export class DuckdbDatasource
       includeNullable?: boolean;
     }
   ): Promise<QColumnModel> => {
+    const lockState = this.resolveLockState();
+    const described = this.describeColumnModel(rawQuery, options, lockState);
+    // in a transaction: it waits for the description, even when not awaited,
+    // and a failure is not committed
+    return await (lockState.txContext?.trackQuery(described) ?? described);
+  };
+
+  private readonly describeColumnModel = async <TData extends unknown[]>(
+    rawQuery: SqlTag<TData> | SqlTagInformation,
+    options:
+      | (Pick<QueryOptions, "signal"> & { includeNullable?: boolean })
+      | undefined,
+    { txContext, lock }: ReturnType<typeof this.resolveLockState>
+  ): Promise<QColumnModel> => {
     const { text: sql, values: params } = rawQuery;
-    // the transaction datasource, or a datasource used in a transaction callback
-    const { txContext, lock } = this.resolveLockState();
     const signal = this.getSignal(options?.signal, txContext);
     let releaseLock: ReleaseLock | undefined;
     try {
@@ -748,17 +761,15 @@ export class DuckdbDatasource
       releaseLock = await lock?.acquireShared(signal);
       const prepared = await this.db.prepare(sql);
       try {
-        const names: string[] = [];
-        const types: DuckDBType[] = [];
-        for (let index = 0; index < prepared.columnCount; index++) {
-          names.push(prepared.columnName(index));
-          types.push(prepared.columnType(index));
-        }
+        const { names, types } = await this.readColumns(prepared, sql, params);
+        signal?.throwIfAborted();
         const nullable =
           options?.includeNullable !== false &&
           prepared.statementType === StatementType.SELECT
             ? await this.describeNullable(sql, params, types.length)
             : undefined;
+        // Never return the model of an aborted call
+        signal?.throwIfAborted();
         return createDuckdbColumnModel({
           names: deduplicateColumnNames(names),
           types,
@@ -773,6 +784,43 @@ export class DuckdbDatasource
     } finally {
       releaseLock?.();
     }
+  };
+
+  /**
+   * The names and types of the columns of a prepared statement. DuckDB can't
+   * resolve the type of a bound parameter used as a column (ie:
+   * `SELECT ${42} AS id`) before it is bound, reading it throws: a `SELECT`
+   * is then resolved with the values bound, without reading a row
+   * (`LIMIT 0`).
+   */
+  private readonly readColumns = async (
+    prepared: DuckDBPreparedStatement,
+    sql: string,
+    params: unknown[]
+  ): Promise<{ names: string[]; types: DuckDBType[] }> => {
+    try {
+      const names: string[] = [];
+      const types: DuckDBType[] = [];
+      for (let index = 0; index < prepared.columnCount; index++) {
+        names.push(prepared.columnName(index));
+        types.push(prepared.columnType(index));
+      }
+      return { names, types };
+    } catch (error) {
+      if (prepared.statementType !== StatementType.SELECT) {
+        throw error;
+      }
+    }
+    const inner = sql.replace(/[\s;]+$/, "");
+    const result = await this.db.runAndReadAll(
+      `SELECT * FROM (${inner}) LIMIT 0`,
+      params as DuckDBValue[]
+    );
+    const names: string[] = [];
+    for (let index = 0; index < result.columnCount; index++) {
+      names.push(result.columnName(index));
+    }
+    return { names, types: result.columnTypes() };
   };
 
   /**

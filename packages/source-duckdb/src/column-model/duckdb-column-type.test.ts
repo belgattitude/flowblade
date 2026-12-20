@@ -12,8 +12,8 @@ describe(duckdbTypeToColumnType, () => {
     ["INTEGER", { kind: "number", integer: true }],
     ["UTINYINT", { kind: "number", integer: true }],
     ["UINTEGER", { kind: "number", integer: true }],
-    ["FLOAT", { kind: "number" }],
-    ["DOUBLE", { kind: "number" }],
+    ["FLOAT", { kind: "number", nonFinite: "string" }],
+    ["DOUBLE", { kind: "number", nonFinite: "string" }],
     ["BIGINT", { kind: "bigint" }],
     ["UBIGINT", { kind: "bigint" }],
     ["HUGEINT", { kind: "bigint" }],
@@ -48,7 +48,11 @@ describe(duckdbTypeToColumnType, () => {
     ],
     [
       "MAP(VARCHAR, DOUBLE)",
-      { kind: "map", key: { kind: "string" }, value: { kind: "number" } },
+      {
+        kind: "map",
+        key: { kind: "string" },
+        value: { kind: "number", nonFinite: "string" },
+      },
     ],
     [
       "UNION(num INTEGER, str VARCHAR)",
@@ -86,6 +90,15 @@ describe(duckdbTypeToColumnType, () => {
       );
     }
   );
+
+  it("should map a tuple to unknown", async ({ ds }) => {
+    const result = await ds
+      .getConnection()
+      .runAndReadAll("SELECT row(1, 'x') AS c");
+    expect(duckdbTypeToColumnType(result.columnTypes()[0]!)).toStrictEqual({
+      kind: "unknown",
+    });
+  });
 
   it("should map the types without equivalent to unknown", async ({ ds }) => {
     const result = await ds.getConnection().runAndReadAll("SELECT NULL AS c");

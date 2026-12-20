@@ -134,6 +134,28 @@ describe("QMeta", () => {
     });
   });
 
+  describe("frozen span with mutable columns", () => {
+    it("should snapshot the columns of a frozen span wrapper", () => {
+      const columns = [{ name: "id", type: "INTEGER" }];
+      const span = Object.freeze({
+        type: "sql" as const,
+        sql: "select 1",
+        params: [],
+        timeMs: 0,
+        affectedRows: 0,
+        columns,
+      });
+      const meta = new QMeta({ spans: span });
+      columns[0]!.type = "VARCHAR";
+      columns.push({ name: "more", type: "INTEGER" });
+      const stored = meta.getSpans()[0] as unknown as {
+        columns: { name: string; type: string }[];
+      };
+      expect(stored.columns).toStrictEqual([{ name: "id", type: "INTEGER" }]);
+      expect(Object.isFrozen(stored.columns)).toBe(true);
+    });
+  });
+
   describe("columnModel", () => {
     it("should replace or clear the model immutably", () => {
       const originalModel = QColumnModel.from([{ id: "id", type: "number" }]);

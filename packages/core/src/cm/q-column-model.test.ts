@@ -237,6 +237,16 @@ describe(getColumnJsType, () => {
   });
 });
 
+describe("with() identity", () => {
+  it("should not rename a column with a loosely typed patch", () => {
+    const model = new QColumnModel({ columns });
+    const patch = { id: "renamed", display: { label: "X" } };
+    const next = model.with({ name: patch });
+    expect(next.ids()).toStrictEqual(["id", "name", "price"]);
+    expect(next.getColumn("name")?.display?.label).toBe("X");
+  });
+});
+
 describe("withRepresentations", () => {
   const model = new QColumnModel({
     columns: [

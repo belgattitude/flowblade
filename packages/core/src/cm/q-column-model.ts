@@ -302,7 +302,8 @@ export class QColumnModel {
           return column;
         }
         const { display, ...columnPatch } = patch;
-        const nextColumn = { ...column, ...columnPatch };
+        // the id can't change, even for a patch typed loosely
+        const nextColumn = { ...column, ...columnPatch, id: column.id };
         if (Object.hasOwn(patch, "display")) {
           if (display === undefined) {
             delete nextColumn.display;

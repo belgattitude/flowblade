@@ -59,6 +59,9 @@ describe(createDuckdbColumnModel, () => {
 
     expect(names).toStrictEqual(["a", "a:1", "a:1"]);
     expect(model.ids()).toStrictEqual(rowKeys);
-    expect(model.getColumn("a:1")?.type).toStrictEqual({ kind: "number" });
+    expect(model.getColumn("a:1")?.type).toStrictEqual({
+      kind: "number",
+      nonFinite: "string",
+    });
   });
 });
