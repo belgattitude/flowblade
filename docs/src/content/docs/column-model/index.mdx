@@ -15,60 +15,128 @@ It holds three kinds of information per column (`QColumn`):
 | How the values are delivered | `as` and `format` on the `type` |
 | What the application wants to show | `display` (`label`, `description`, `sortable`, `filterable`, `hidden`, `width`, `minWidth`, `maxWidth`, `align`), `meta` |
 
-## Describe a DuckDB query
+## Quick start: query, then build grid columns
 
-`DuckdbDatasource.getColumnModel()` inspects a query without reading rows. It prepares the statement to discover its columns and, for `SELECT`, runs an extra `DESCRIBE` to infer nullability. Other statement types are prepared but not described.
+For a buffered DuckDB query, start with `meta.columnModel`. It describes the columns of the rows you just received, including when the result is empty:
 
 ```typescript
 import { sql } from "@flowblade/sql-tag";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 
+// connection is an existing DuckDBConnection from your application.
+const ds = new DuckdbDatasource({ connection });
+const { data, meta } = await ds.queryOrThrow(
+  sql`SELECT id, name, price FROM product`
+);
+
+const model = meta.columnModel;
+if (model === undefined) {
+  throw new Error("This datasource did not provide a column model");
+}
+
+const displayModel = model.with({
+  name: { display: { label: "Product name" } },
+  price: { display: { label: "Price (EUR)", align: "right" } },
+});
+const columnDefs = displayModel.columns.map((column) => ({
+  field: column.id,
+  headerName: column.display?.label ?? column.id,
+  hide: column.display?.hidden,
+  width: column.display?.width,
+}));
+// Pass data and columnDefs to your grid.
+```
+
+`meta.columnModel` is optional, so check it before use. The model is ordered and iterable, and `with()` returns a new model; adapt it to the column-definition shape your grid expects rather than coupling the shared model to a renderer.
+
+## Create a model by hand
+
+For a fixed schema or a datasource that doesn't provide a model, define an ordered array. Use a string for common type kinds, and a full type object when a kind needs extra details:
+
+```typescript
+import { QColumnModel } from "@flowblade/core";
+
+const model = QColumnModel.from([
+  { id: "id", type: { kind: "number", integer: true }, nullable: false },
+  { id: "name", type: "string", display: { label: "Name" } },
+  { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+]);
+```
+
+## Choose how to get a model
+
+Use the model on the result when you are already fetching rows. Use `getColumnModel()` when you need the query's columns before (or without) fetching rows.
+
+### From a query result
+
+`query()`, `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` attach a `QColumnModel` to successful buffered DuckDB results by default, including empty results. It is built from the executed result's names and types, without an extra `DESCRIBE`; its `nullable` values are therefore unknown. Set `includeColumns: false` per query or in `defaultOptions.query` to omit the model. Failed `query()` results have no result model, while the `OrThrow` methods throw instead of returning a failed result.
+
+```typescript
+const result = await ds.query(sql`SELECT id, name FROM product`);
+if (result.error) {
+  console.error(result.error);
+} else {
+  const model = result.meta.columnModel;
+  if (model !== undefined) {
+    model.getColumn("name")?.type; // { kind: "string" }
+  }
+}
+```
+
+Streaming queries do not return `QMeta`, and transaction metadata records execution spans only; neither implies one model for all streamed or transactional statements.
+
+### Before loading rows: `getColumnModel()`
+
+`DuckdbDatasource.getColumnModel()` prepares the statement to discover its columns without returning rows. For `SELECT`, it also runs a separate `DESCRIBE` to infer nullability; other statement types are prepared but not described. Use this when building a view before querying its data, or when the extra nullability information is useful. This is a separate call from `query()`; it does not reuse metadata from a later or earlier execution.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+
+// connection is an existing DuckDBConnection from your application.
 const ds = new DuckdbDatasource({ connection });
 
-const model = await ds.getColumnModel(
+const describedModel = await ds.getColumnModel(
   sql`SELECT id, name, price, created_at, tags FROM product`
 );
 
-model.ids(); // ["id", "name", "price", "created_at", "tags"]
-model.getColumn("id");
+describedModel.ids(); // ["id", "name", "price", "created_at", "tags"]
+describedModel.getColumn("id");
 // {
 //   id: "id",
 //   type: { kind: "bigint" },
 //   source: { sqlType: "BIGINT", typeId: 14 },
 // }
-model.getColumn("tags")?.type;
+describedModel.getColumn("tags")?.type;
 // { kind: "array", item: { kind: "string" } }
 ```
 
-Like `stream()`, it throws a `QErrors.QueryFailed` when the query can't be prepared (syntax error, unknown table). An aborted `signal` throws `QErrors.Aborted` when checked before work or while waiting for the connection lock. It does not interrupt an in-progress DuckDB prepare or `DESCRIBE`, which may still complete. It waits for a running transaction like the queries do. Inside a transaction it is tracked like a query: the commit waits for it (even when not awaited), and a failure ends the transaction with `TRANSACTION_FAILED`.
+Like `stream()`, it throws a `QErrors.QueryFailed` when the query can't be prepared (syntax error, unknown table). An aborted `signal` throws `QErrors.Aborted` when checked before work, while waiting for the connection lock, or after a prepare or `DESCRIBE` finishes. It does not interrupt an in-progress DuckDB operation. It waits for a running transaction like the queries do. Inside a transaction it is tracked like a query: the commit waits for it (even when not awaited), and a failure ends the transaction with `TRANSACTION_FAILED`.
 
 A bound parameter used as a column (`SELECT ${42} AS id`) has no type before it is bound: the query is then resolved with its values and `LIMIT 0`, without reading a row.
 
 ### Nullability
 
-`nullable` can be `true`, `false` or `undefined` (unknown). Hand-authored models can set `false` when known; models returned by `getColumnModel()` do not assert `false`. For `SELECT`, Flowblade issues one extra DuckDB `DESCRIBE` statement and passes the query's bound parameter values to it. DuckDB's raw `DESCRIBE` can report `NOT NULL` for columns on the nullable side of an outer join; Flowblade leaves that result `undefined` because a view can hide such a join. A nullable result is retained as `true`.
+`nullable` has three states: `true`, `false`, or `undefined` (unknown). Hand-authored models can use `false` when it is known. A model from a buffered query has unknown nullability. `getColumnModel()` can report `true`, but deliberately does not assert `false`: a view can hide an outer join that makes a column nullable. For `SELECT`, Flowblade passes bound values to the extra `DESCRIBE` statement.
 
 ```typescript
 // product.id is NOT NULL, product.note isn't
-const model = await ds.getColumnModel(
+const nullableModel = await ds.getColumnModel(
   sql`SELECT id, note, id + 1 AS next FROM product`
 );
-model.columns.map((c) => [c.id, c.nullable]);
+nullableModel.columns.map((c) => [c.id, c.nullable]);
 // [["id", undefined], ["note", true], ["next", true]]
 
-// skip the extra statement, nullable is then undefined
-await ds.getColumnModel(query, { includeNullable: false });
+// Skip DESCRIBE when nullable information is not needed.
+const namesOnly = await ds.getColumnModel(sql`SELECT id, name FROM product`, {
+  includeNullable: false,
+});
+namesOnly.getColumn("id")?.nullable; // undefined
 ```
 
-:::note
-When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, `RIGHT`, `FULL` and `ASOF LEFT/RIGHT/FULL` outer joins, and marks every result column `true` when one is detected. Comments and quoted text are ignored, but this is not a full SQL parser, and a view can hide an outer join.
+:::note When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, `RIGHT`, `FULL` and `ASOF LEFT/RIGHT/FULL` outer joins, and marks every result column `true` when one is detected. Comments and quoted text are ignored, but this is not a full SQL parser, and a view can hide an outer join.
 
-`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null.
-:::
-
-### Cost
-
-Measured on an in-memory database, the default is about 1 to 1.7 times the cost of running the query (`includeNullable: false` is about half). The model describes the shape of a query, so build it once and cache it.
+`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null. :::
 
 ## Column types
 
@@ -97,13 +165,13 @@ Measured on an in-memory database, the default is about 1 to 1.7 times the cost 
 
 `nonFinite: "string"` is set on FLOAT and DOUBLE: NaN and the infinities can't be JSON numbers, DuckDB delivers them as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 
-Nested types are mapped recursively:
+Nested DuckDB types are mapped recursively (continuing with `ds` from the discovery example):
 
 ```typescript
-const model = await ds.getColumnModel(
+const nestedModel = await ds.getColumnModel(
   sql`SELECT [{'id': 1::BIGINT, 'tags': ['a']}] AS lines`
 );
-model.getColumn("lines")?.type;
+nestedModel.getColumn("lines")?.type;
 // {
 //   kind: "array",
 //   item: {
@@ -129,10 +197,13 @@ The kind says what the values are, `as` says how they are represented once deliv
 | `json` | `"string"` (default), `"object"` |  |
 | `map` | `"array"` (default, `[{ key, value }]`), `"map"`, `"object"` |  |
 
-`DuckdbDatasource` delivers JSON compatible values, so a BIGINT or a DECIMAL is a numeric string, and a date, time or timestamp a string in the DuckDB layout (ie: `2025-01-02 10:11:12+00`, not ISO 8601). `getColumnModel()` reports it:
+`DuckdbDatasource` delivers JSON-compatible values, so a BIGINT or DECIMAL is a numeric string, and a date, time or timestamp is a string in DuckDB's layout (for example, `2025-01-02 10:11:12+00`, not ISO 8601). A discovered model reports that delivered representation:
 
 ```typescript
-model.getColumn("created_at")?.type;
+const typeModel = await ds.getColumnModel(
+  sql`SELECT TIMESTAMP '2025-01-02 10:11:12' AS created_at`
+);
+typeModel.getColumn("created_at")?.type;
 // { kind: "datetime", as: "string", format: "duckdb" }
 ```
 
@@ -157,28 +228,39 @@ It returns one of `"string"`, `"number"`, `"boolean"`, `"bigint"`, `"date"`, `"b
 A mapper, another driver or an API layer often changes the shape of the values. Tell the model with `withRepresentations()`, which rewrites the types of the whole model, nested ones included:
 
 ```typescript
-const result = await ds.queryOrThrow(sql`SELECT id, created_at FROM product`);
-const rows = result.data.map((row) => ({
-  id: BigInt(row.id),
-  created_at: new Date(row.created_at),
-}));
+const result = await ds.query(
+  sql<{ id: string; created_at: string }>`
+    SELECT 1::BIGINT AS id, TIMESTAMP '2025-01-02 10:11:12' AS created_at
+  `
+);
+if (result.error) throw result.error;
 
-const mapped = model.withRepresentations({
+const model = result.meta.columnModel;
+if (model === undefined) throw new Error("Column model unavailable");
+
+const mappedModel = model.withRepresentations({
   datetime: "date",
   bigint: "bigint",
 });
+const mapped = result.map(
+  (row) => ({
+    id: BigInt(row.id),
+    created_at: new Date(row.created_at),
+  }),
+  mappedModel
+);
 
-mapped.getJsType("created_at"); // "date"
-mapped.getJsType("id"); // "bigint"
-mapped.getColumn("created_at")?.type; // { kind: "datetime", as: "date" }
+mapped.meta.columnModel === mappedModel; // true
+mapped.meta.columnModel?.getJsType("created_at"); // "date"
+mapped.meta.columnModel?.getJsType("id"); // "bigint"
 ```
 
-`withRepresentations()` only updates the model; it does not convert query values. Apply the corresponding conversion to the rows yourself, as above.
+`withRepresentations()` only describes the values; it does not convert them. Here `QResult.map()` performs the row conversion and receives the replacement model as its second argument. Without a replacement, `map()` clears the model because the row shape may have changed.
 
-The `format` is replaced as well, and removed when you don't give one. To set both, or for a single kind:
+Continuing with `typeModel` from the discovered type example, the `format` is replaced as well, and removed when you don't give one. To set both, or for a single kind:
 
 ```typescript
-model.withRepresentations({
+typeModel.withRepresentations({
   datetime: { as: "number", format: "epoch-ms" },
 });
 ```
@@ -186,30 +268,30 @@ model.withRepresentations({
 To change one column only, use `with()`:
 
 ```typescript
-model.with({
+typeModel.with({
   created_at: { type: { kind: "datetime", as: "number", format: "epoch-ms" } },
 });
 ```
 
 ## Presentation properties
 
-The datasource doesn't know how a column is shown. Add it with `with()`, which returns a new model and throws on an unknown id:
+The datasource doesn't know how a column is shown. Continuing with `model` from the hand-authored example, add presentation hints with `with()`, which returns a new model and throws on an unknown id:
 
 ```typescript
-const columns = model.with({
+const displayModel = model.with({
+  id: { display: { hidden: true } },
   name: {
     display: { label: "Product name", sortable: true, filterable: true },
   },
   price: { display: { label: "Price (EUR)", align: "right", width: 120 } },
-  internal_ref: { display: { hidden: true } },
 });
 ```
 
-Presentation hints are grouped under `display` rather than stored alongside structural column properties. This changes the `QColumn` shape: read `column.display?.label` (and other hints) instead of `column.label`. A display patch merges with existing hints; use `display: undefined` to clear them. Width values are pixel hints and are separate from string type constraints such as `type.maxLength`.
+Presentation hints are grouped under `display` rather than stored alongside structural column properties: read `column.display?.label` instead of `column.label`. Display patches merge with existing hints; use `display: undefined` to clear them. Width values are pixel hints, separate from string type constraints such as `type.maxLength`.
 
 ## Working with the model
 
-The model is immutable, every method returns a new model.
+Models are immutable; operations return new models. The examples below use `model` from the hand-authored example or a query result.
 
 ```typescript
 model.size; // number of columns
@@ -219,7 +301,7 @@ model.getColumn("id"); // QColumn, or null when missing
 model.getJsType("id"); // "string" | "number" | ... | null when missing
 
 model.pick(["id", "name"]); // only these columns, in this order
-model.omit(["internal_ref"]); // without these columns
+model.omit(["id"]); // without this column
 
 const columnDefs = model.columns.map((column) => ({
   field: column.id,
@@ -231,29 +313,13 @@ const columnDefs = model.columns.map((column) => ({
 for (const column of model) {
   console.log(column.id, column.type.kind);
 }
-
-JSON.stringify(model); // the list of columns
 ```
 
 Plain objects and arrays in a column (including nested `type`, `source`, and `meta` values) are copied and frozen. Opaque values in `meta` are retained by reference and should be treated as immutable. The JSON representation is safe only when metadata contains JSON-safe values: cycles and values such as `BigInt` or opaque class instances may not serialize.
 
-`pick()`, `omit()` and `with()` throw `Unknown column id: x` for a column that doesn't exist. The constructor throws on a duplicate id. Columns that share a name in a DuckDB result are deduplicated like the row objects are (`a`, then `a:1`). `getColumnModel()` never generates a name that is already a column (`a`, `"a:1"`, `a` gives `a`, `a:1`, `a:2`), unlike the row objects of DuckDB, where the later column overwrites the earlier one.
+`getColumn()` returns `null` when the id is missing. `pick()`, `omit()` and `with()` throw `Unknown column id: x` for unknown ids; the constructor and `QColumnModel.from()` throw when ids are duplicated.
 
-Prefer unique result aliases: when a generated suffix collides with an existing name, DuckDB's row object overwrites the earlier value, and the model keeps the type and nullability of the surviving column.
-
-## Build a model by hand
-
-Without DuckDB (a Kysely or Knex query, a fixed schema), create the model from an ordered array. Use a string for common type kinds, or a full `QColumnType` when the type has extra details:
-
-```typescript
-import { QColumnModel } from "@flowblade/core";
-
-const model = QColumnModel.from([
-  { id: "id", type: { kind: "number", integer: true }, nullable: false },
-  { id: "name", type: "string", display: { label: "Name" } },
-  { id: "created_at", type: { kind: "datetime", as: "date" } },
-]);
-```
+DuckDB names duplicate columns differently depending on how the model is made. `getColumnModel()` creates unique suffixes (for example, `a`, `a:1`, `a:2`). A buffered result uses DuckDB's actual row-object keys; if a generated suffix collides with an existing name, the later value overwrites the earlier one, and the model reflects the surviving key and type. Prefer unique SQL aliases to avoid this ambiguity.
 
 ## Map DuckDB types
 
@@ -265,6 +331,7 @@ import {
   duckdbTypeToColumnType,
 } from "@flowblade/source-duckdb";
 
+// connection is an existing DuckDBConnection from your application.
 const result = await connection.runAndReadAll(
   "SELECT 1.5::DECIMAL(10,2) AS price"
 );
@@ -279,35 +346,23 @@ createDuckdbColumnModel({
 });
 ```
 
-## The result model in query metadata
+## Serialize and restore a model
 
-A successful buffered DuckDB query exposes its result columns directly on `QMeta` as a `QColumnModel`. It is built from the executed result's names and types (including empty results), without an extra `DESCRIBE`; result nullability is therefore unknown. Use `getColumnModel()` when you need the model before loading rows or want its separate nullability discovery behavior.
-
-```typescript
-const { data, meta } = await ds.query(sql`SELECT 1::INTEGER AS id`);
-const model = meta.columnModel;
-
-model?.getColumn("id")?.source; // { sqlType: "INTEGER", typeId: 4 }
-for (const column of model ?? []) {
-  console.log(column.id, column.type.kind);
-}
-model?.pick(["id"]).ids(); // ["id"]
-```
-
-`meta.columnModel` is the actual iterable `QColumnModel` instance, so it retains methods such as `getColumn()`, `pick()`, and `with()`. On failure, when `includeColumns: false` is set, or when a datasource cannot provide a model, it is `undefined`. Disable it with `includeColumns: false`, per query or with `defaultOptions.query`, when the metadata work is not needed. Streaming queries do not return `QMeta`, and transaction metadata records execution spans only; neither implies a single result model for all the statements involved.
-
-`QResult.map()` clears the model because the new row shape may differ. Supply a replacement as its second argument when you know the mapped shape:
+`JSON.stringify(model)` produces the ordered column array, not a live `QColumnModel`; its methods and iterator are not serialized. `QMeta` serializes its `columnModel` as that same array. Continuing with `meta` from the quick start, restore the methods after parsing trusted JSON by constructing a new model:
 
 ```typescript
-import { QColumnModel } from "@flowblade/core";
+import { QColumnModel, type QColumnDefinition } from "@flowblade/core";
 
-const mappedModel = QColumnModel.from([{ id: "key", type: "string" }]);
-const result = await ds.query(sql`SELECT id FROM product`);
-const mapped = result.map((row) => ({ key: String(row.id) }), mappedModel);
-mapped.meta.columnModel === mappedModel; // true
+const payload = JSON.parse(JSON.stringify(meta)) as {
+  columnModel?: QColumnDefinition[];
+};
+const restoredModel =
+  payload.columnModel === undefined
+    ? undefined
+    : QColumnModel.from(payload.columnModel);
 ```
 
-When `QMeta` is serialized, `columnModel` becomes its plain ordered column array; JSON cannot preserve the class methods or iterator. Hydrating that JSON back to an instance requires constructing a `QColumnModel` from the columns. The legacy `columns` field on SQL spans remains accepted for compatibility but is deprecated and is no longer populated by DuckDB.
+This example trusts the payload's shape; `QColumnModel.from()` creates the model but is not a validator for untrusted JSON. Plain objects and arrays in columns are copied and frozen. Opaque values in `meta` are retained by reference, and JSON serialization requires JSON-safe metadata (no cycles, `BigInt`, or unsupported opaque values). The legacy `columns` field on SQL spans is still accepted for compatibility but deprecated and no longer populated by DuckDB.
 
 ## Comparison with other vocabularies
 
