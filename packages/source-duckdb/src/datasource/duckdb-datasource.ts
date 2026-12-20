@@ -69,8 +69,10 @@ export type DuckdbDatasourceParams = {
    */
   logParams?: boolean;
   /**
-   * Default options, keyed by method name: only the named method uses them,
-   * and the options passed per query win. `transaction` is used by
+   * Default options, keyed by method name, the options passed per query win.
+   * `query` is used by `query()` and the methods running it (`queryOrThrow()`,
+   * `queryOne()`, `queryOneOrThrow()`) and by `stream()`; `queryOrThrow` and
+   * `queryOneOrThrow` (error factories) only by the named method. `transaction` is used by
    * `transaction()` and `transactionOrThrow()`, the `retry` fields passed per
    * transaction win.
    *
@@ -80,6 +82,10 @@ export type DuckdbDatasourceParams = {
    * import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
    *
    * defaultOptions: {
+   *   query: {
+   *     // Skip the `columns` of the sql span (default: true)
+   *     includeColumns: false,
+   *   },
    *   // Used by queryOrThrow() only, query() never throws
    *   queryOrThrow: {
    *     onError: ({ error }) => new HttpInternalServerError({ cause: error }),
@@ -109,12 +115,46 @@ export type DuckdbDatasourceParams = {
    * }
    * ```
    */
-  defaultOptions?: DatasourceDefaultOptions;
+  defaultOptions?: DuckdbDatasourceDefaultOptions;
 };
 
 type SqlTagInformation = {
   text: string;
   values: unknown[];
+};
+
+/**
+ * Options of `query()` (and of the methods running it), on top of the core
+ * ones.
+ */
+export type DuckdbQueryOptions = QueryOptions & {
+  /**
+   * Whether the sql span of the result meta holds the `columns` of the
+   * result (name and SQL type). Disable it on very hot paths with small
+   * results, where reading them is measurable (a few microseconds per query).
+   *
+   * Defaults to the datasource `defaultOptions.query.includeColumns`, then
+   * to `true`.
+   */
+  includeColumns?: boolean;
+};
+
+/**
+ * Options of `stream()`, on top of the core ones, see `DuckdbQueryOptions`.
+ */
+export type DuckdbQueryStreamOptions = QueryStreamOptions &
+  Pick<DuckdbQueryOptions, "includeColumns">;
+
+/**
+ * Datasource default options of the `DuckdbDatasource`: the core defaults
+ * plus the `query()` options.
+ */
+export type DuckdbDatasourceDefaultOptions = DatasourceDefaultOptions & {
+  /**
+   * Default options of `query()`, also used by the methods running it
+   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`) and by `stream()`.
+   */
+  query?: Pick<DuckdbQueryOptions, "includeColumns">;
 };
 
 /**
@@ -163,7 +203,7 @@ export class DuckdbDatasource
   private readonly logger: Logger;
   private readonly logParams: boolean;
   private readonly spanLogger: SpanLogger;
-  private readonly defaultOptions: DatasourceDefaultOptions;
+  private readonly defaultOptions: DuckdbDatasourceDefaultOptions;
   /**
    * Transaction datasource only: reports its queries to `runTransaction()`
    * (spans, failed queries prevent the commit).
@@ -204,7 +244,9 @@ export class DuckdbDatasource
    * Rows are converted to JSON compatible values (DuckDB `getRowObjectsJson()`,
    * ie: timestamps as strings).
    * The sql span of `meta` holds the `columns` of the result (name and SQL
-   * type, ie: `{ name: "id", type: "INTEGER" }`), also when there is no row. When aborted with `signal`, the query is
+   * type, ie: `{ name: "id", type: "INTEGER" }`), also when there is no row.
+   * Set `includeColumns: false` (per query, or for the datasource with
+   * `defaultOptions.query.includeColumns`) to skip them. When aborted with `signal`, the query is
    * interrupted and the error (`code` "ABORTED") holds the abort reason as `cause`.
    *
    * Use `queryOrThrow()` to get the rows directly and throw on error instead.
@@ -243,7 +285,7 @@ export class DuckdbDatasource
    */
   query = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options?: DuckdbQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const lockState = this.resolveLockState();
     const result = this.runQuery<TData>(rawQuery, options, lockState);
@@ -256,7 +298,7 @@ export class DuckdbDatasource
    */
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options: QueryOptions | undefined,
+    options: DuckdbQueryOptions | undefined,
     { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
@@ -295,7 +337,9 @@ export class DuckdbDatasource
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
-      span.columns = getResultColumns(rows);
+      if (this.shouldIncludeColumns(options)) {
+        span.columns = getResultColumns(rows);
+      }
       span.timeMs = Date.now() - start;
 
       this.logger.info(
@@ -359,7 +403,7 @@ export class DuckdbDatasource
    */
   queryOrThrow = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOrThrowOptions
+    options?: DuckdbQueryOptions & QueryOrThrowOptions
   ): Promise<{
     data: TData;
     meta: QMeta;
@@ -410,7 +454,7 @@ export class DuckdbDatasource
    */
   queryOne = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options?: DuckdbQueryOptions
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TData>(rawQuery, options);
     if (result.error === undefined) {
@@ -467,7 +511,7 @@ export class DuckdbDatasource
    */
   queryOneOrThrow = async <TData extends unknown[], TDefault = never>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOneOrThrowOptions<TDefault>
+    options?: DuckdbQueryOptions & QueryOneOrThrowOptions<TDefault>
   ): Promise<{
     data: TData[number] | TDefault;
     meta: QMeta;
@@ -516,7 +560,7 @@ export class DuckdbDatasource
    */
   async *stream<TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryStreamOptions
+    options?: DuckdbQueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
     // resolved once: the transaction the query runs in, and the lock to take
@@ -558,7 +602,9 @@ export class DuckdbDatasource
       }
       signal?.addEventListener("abort", onAbort, { once: true });
       result = await this.db.stream(sql, params as DuckDBValue[]);
-      span.columns = getResultColumns(result);
+      if (this.shouldIncludeColumns(options)) {
+        span.columns = getResultColumns(result);
+      }
       for await (const rows of result.yieldRowObjectJson()) {
         // Also stops between chunks, when the interrupt didn't hit a fetch
         signal?.throwIfAborted();
@@ -827,6 +873,17 @@ export class DuckdbDatasource
       meta: result.meta,
     };
   };
+
+  /**
+   * Whether to report the columns: the query option, then the datasource
+   * default, then true.
+   */
+  private readonly shouldIncludeColumns = (
+    options: Pick<DuckdbQueryOptions, "includeColumns"> | undefined
+  ): boolean =>
+    options?.includeColumns ??
+    this.defaultOptions.query?.includeColumns ??
+    true;
 
   /**
    * Combine the query signal with the transaction one, if any.

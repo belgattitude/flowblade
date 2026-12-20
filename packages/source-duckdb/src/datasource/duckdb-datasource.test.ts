@@ -1,6 +1,6 @@
 // Tests the deprecated QResult.getOrThrow(), kept until removal
 /* oxlint-disable typescript/no-deprecated */
-import type { QErrorFactory } from "@flowblade/core";
+import type { QErrorFactory, QMeta } from "@flowblade/core";
 import {
   configure,
   getConsoleSink,
@@ -116,6 +116,59 @@ describe(DuckdbDatasource, () => {
     it("should not report columns for a failed query", async ({ ds }) => {
       const { meta } = await ds.query(sql`SELECT * FROM nope`);
       expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
+    });
+
+    describe("includeColumns", () => {
+      const query = sql`SELECT 1::INTEGER AS id`;
+      const columns = (meta: QMeta) => meta.getSpansByType("sql")[0]?.columns;
+
+      it("should skip the columns when disabled per query", async ({ ds }) => {
+        const { meta } = await ds.query(query, { includeColumns: false });
+        expect(columns(meta)).toBeUndefined();
+        const { meta: metaOrThrow } = await ds.queryOrThrow(query, {
+          includeColumns: false,
+        });
+        expect(columns(metaOrThrow)).toBeUndefined();
+        const { meta: metaOne } = await ds.queryOne(query, {
+          includeColumns: false,
+        });
+        expect(columns(metaOne)).toBeUndefined();
+      });
+
+      it("should skip the columns when disabled in the default options", async ({
+        ds,
+      }) => {
+        const noColumnsDs = new DuckdbDatasource({
+          connection: ds.getConnection(),
+          defaultOptions: { query: { includeColumns: false } },
+        });
+        const byDefault = await noColumnsDs.query(query);
+        expect(columns(byDefault.meta)).toBeUndefined();
+        // the query option wins over the default
+        const byOption = await noColumnsDs.query(query, {
+          includeColumns: true,
+        });
+        expect(columns(byOption.meta)).toStrictEqual([
+          { name: "id", type: "INTEGER" },
+        ]);
+        // and the datasource of a transaction inherits the default
+        const { meta } = await noColumnsDs.transactionOrThrow(async (tx) => {
+          await tx.queryOrThrow(query);
+          await Array.fromAsync(tx.stream(query));
+        });
+        expect(
+          meta.getSpansByType("sql").map((span) => span.columns)
+        ).toStrictEqual([undefined, undefined]);
+      });
+
+      it("should skip the columns of a stream when disabled", async ({
+        ds,
+      }) => {
+        const { meta } = await ds.transactionOrThrow(async (tx) => {
+          await Array.fromAsync(tx.stream(query, { includeColumns: false }));
+        });
+        expect(columns(meta)).toBeUndefined();
+      });
     });
 
     it("should report the columns of a streamed query in the transaction meta", async ({

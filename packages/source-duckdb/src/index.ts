@@ -1,6 +1,9 @@
 export { flowbladeLogtapeDuckdbConfig } from "./config/flowblade-logtape-duckdb.config.ts";
 export type {
+  DuckdbDatasourceDefaultOptions,
   DuckdbDatasourceParams,
+  DuckdbQueryOptions,
+  DuckdbQueryStreamOptions,
   DuckdbTransactionDatasource,
   DuckdbTransactionOptions,
   DuckdbTransactionOrThrowOptions,
