@@ -1,5 +1,17 @@
 # @flowblade/source-kysely
 
+## 1.13.4
+
+### Patch Changes
+
+- [#1579](https://github.com/belgattitude/flowblade/pull/1579) [`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73) Thanks [@belgattitude](https://github.com/belgattitude)! - Add TypeScript variance annotations (`in` / `out`) to generic types (`QResult`, transaction interfaces, `KyselyDatasource`, cross-query types). No runtime change.
+
+- [#1591](https://github.com/belgattitude/flowblade/pull/1591) [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03) Thanks [@belgattitude](https://github.com/belgattitude)! - `@flowblade/core/datasource` exports helpers to implement a datasource: `getErrorMessage`, `combineSignals`, `createQueryFailure`, `createStreamError`, `createSpanLogger`, `createSavepointName` and `isDriverTransactionConflict`. The Kysely, Knex and DuckDB datasources use them instead of their own copies, no behavior change except that a thrown string is now kept as the error message by Knex and Kysely (it was "Unknown error").
+
+- [#1591](https://github.com/belgattitude/flowblade/pull/1591) [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03) Thanks [@belgattitude](https://github.com/belgattitude)! - JSDoc fixes (misplaced and missing docs in the adapters and `QMeta`). `source-knex` no longer copies the query bindings twice per query. `source-duckdb` resolves the connection lock state once per query instead of three times.
+- Updated dependencies [[`4f03e26`](https://github.com/belgattitude/flowblade/commit/4f03e267ea965264eefbd29a3c4a86a290efde73), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03), [`2bc140e`](https://github.com/belgattitude/flowblade/commit/2bc140e150ab1658c8437ae662b98b185e6afc03)]:
+  - @flowblade/core@0.12.0
+
 ## 1.13.3
 
 ### Patch Changes
