@@ -56,6 +56,9 @@ export {
   type QColumnJsType,
   type QColumnKind,
   type QColumnType,
+  type QRepresentations,
+  type QTemporalRepresentation,
+  withRepresentations,
 } from "./cm/q-column-type";
 export type { InferQResult } from "./query-result/infer-q-result";
 export type { QResultJsonifiable, QResultShape } from "./query-result/q-result";

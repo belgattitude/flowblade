@@ -55,24 +55,29 @@ export const duckdbTypeToColumnType = (type: DuckDBType): QColumnType => {
       return { kind: "binary" };
     }
     case DuckDBTypeId.DATE: {
-      return { kind: "date" };
+      return { kind: "date", as: "string", format: "duckdb" };
     }
     case DuckDBTypeId.TIME:
     case DuckDBTypeId.TIME_NS: {
-      return { kind: "time" };
+      return { kind: "time", as: "string", format: "duckdb" };
     }
     case DuckDBTypeId.TIME_TZ: {
-      return { kind: "time", timezone: true };
+      return { kind: "time", timezone: true, as: "string", format: "duckdb" };
     }
     case DuckDBTypeId.TIMESTAMP:
     case DuckDBTypeId.TIMESTAMP_S:
     case DuckDBTypeId.TIMESTAMP_MS:
     case DuckDBTypeId.TIMESTAMP_NS: {
-      return { kind: "datetime" };
+      return { kind: "datetime", as: "string", format: "duckdb" };
     }
     case DuckDBTypeId.TIMESTAMP_TZ:
     case DuckDBTypeId.TIMESTAMP_TZ_NS: {
-      return { kind: "datetime", timezone: true };
+      return {
+        kind: "datetime",
+        timezone: true,
+        as: "string",
+        format: "duckdb",
+      };
     }
     case DuckDBTypeId.INTERVAL: {
       return { kind: "interval" };

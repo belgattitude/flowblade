@@ -129,3 +129,82 @@ describe(getColumnJsType, () => {
     expect(getColumnJsType(type)).toBe(expected);
   });
 });
+
+describe("withRepresentations", () => {
+  const model = new QColumnModel({
+    columns: [
+      { id: "id", type: { kind: "bigint" } },
+      {
+        id: "at",
+        type: { kind: "datetime", as: "string", format: "duckdb" },
+      },
+      {
+        id: "tags",
+        type: {
+          kind: "array",
+          item: {
+            kind: "object",
+            fields: { when: { kind: "datetime" } },
+          },
+        },
+      },
+      { id: "name", type: { kind: "string" } },
+    ],
+  });
+
+  it("should default to the string representations", () => {
+    expect(model.getJsType("id")).toBe("string");
+    expect(model.getJsType("at")).toBe("string");
+  });
+
+  it("should replace the representations, nested ones included", () => {
+    const mapped = model.withRepresentations({
+      datetime: "date",
+      bigint: "bigint",
+    });
+    expect(mapped.getJsType("id")).toBe("bigint");
+    // the string format is dropped with the string representation
+    expect(mapped.getColumn("at")?.type).toStrictEqual({
+      kind: "datetime",
+      as: "date",
+    });
+    expect(mapped.getColumn("tags")?.type).toStrictEqual({
+      kind: "array",
+      item: {
+        kind: "object",
+        fields: { when: { kind: "datetime", as: "date" } },
+      },
+    });
+    expect(mapped.getJsType("name")).toBe("string");
+  });
+
+  it("should set a format and not change the original model", () => {
+    const mapped = model.withRepresentations({
+      datetime: { as: "number", format: "epoch-ms" },
+    });
+    expect(mapped.getColumn("at")?.type).toStrictEqual({
+      kind: "datetime",
+      as: "number",
+      format: "epoch-ms",
+    });
+    expect(mapped.getJsType("at")).toBe("number");
+    expect(model.getColumn("at")?.type).toStrictEqual({
+      kind: "datetime",
+      as: "string",
+      format: "duckdb",
+    });
+  });
+
+  it("should give the js type of the representations", () => {
+    expect(getColumnJsType({ kind: "binary", as: "bytes" })).toBe("bytes");
+    expect(getColumnJsType({ kind: "json", as: "object" })).toBe("unknown");
+    expect(
+      getColumnJsType({
+        kind: "map",
+        key: { kind: "string" },
+        value: { kind: "string" },
+        as: "map",
+      })
+    ).toBe("object");
+  });
+});

@@ -406,6 +406,40 @@ describe(DuckdbDatasource, () => {
       });
     });
 
+    it("should report how the dates and bigints are delivered", async ({
+      ds,
+    }) => {
+      const query = sql`SELECT 1::BIGINT AS id, TIMESTAMP '2025-01-02 10:11:12' AS at, [DATE '2025-01-02'] AS days`;
+      const model = await ds.getColumnModel(query);
+      expect(model.getColumn("at")?.type).toStrictEqual({
+        kind: "datetime",
+        as: "string",
+        format: "duckdb",
+      });
+      expect(model.getJsType("id")).toBe("string");
+      // what is delivered matches the model
+      const row = await ds.queryOneOrThrow(
+        sql<{
+          id: unknown;
+          at: unknown;
+        }>`SELECT 1::BIGINT AS id, TIMESTAMP '2025-01-02 10:11:12' AS at`
+      );
+      expect(row.data.at).toBeTypeOf("string");
+      expect(row.data.id).toBeTypeOf("string");
+      // after a mapping of the values
+      const mapped = model.withRepresentations({
+        datetime: "date",
+        date: "date",
+        bigint: "bigint",
+      });
+      expect(mapped.getJsType("at")).toBe("date");
+      expect(mapped.getJsType("id")).toBe("bigint");
+      expect(mapped.getColumn("days")?.type).toStrictEqual({
+        kind: "array",
+        item: { kind: "date", as: "date" },
+      });
+    });
+
     it("should not run the query", async ({ ds }) => {
       // fails when executed, only prepared here
       const query = sql`SELECT error('boom')::VARCHAR AS c`;

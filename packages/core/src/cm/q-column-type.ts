@@ -1,6 +1,46 @@
+/* oxlint-disable unicorn/no-useless-switch-case -- the kinds without representation are listed, to keep the switch exhaustive */
 /**
- * Logical type of a column, as the values are delivered by the datasources
- * (JSON compatible): a bigint or a decimal is a string, a date a string...
+ * How the values of a date, time or datetime column are represented: a
+ * string (see `format`), a `Date` instance or a number (see `format`).
+ */
+export type QTemporalRepresentation = "string" | "date" | "number";
+
+/**
+ * How the values of a bigint column are represented: a numeric string, a
+ * bigint or a number (when they are known to be safe integers).
+ */
+export type QBigintRepresentation = "string" | "bigint" | "number";
+
+/**
+ * How the values of a decimal column are represented: a string (ie: "1.50"),
+ * a number or an object (ie: a decimal library instance).
+ */
+export type QDecimalRepresentation = "string" | "number" | "object";
+
+/**
+ * How the values of a binary column are represented: an encoded string
+ * (ie: base64, hex) or bytes (`Uint8Array`, `Buffer`).
+ */
+export type QBinaryRepresentation = "string" | "bytes";
+
+/**
+ * How the values of a json column are represented: the JSON text or the
+ * parsed value.
+ */
+export type QJsonRepresentation = "string" | "object";
+
+/**
+ * How the values of a map column are represented: an array of
+ * `{ key, value }`, a `Map` or a plain object.
+ */
+export type QMapRepresentation = "array" | "map" | "object";
+
+/**
+ * Logical type of a column. The kind says what the values are (a datetime, a
+ * bigint...), `as` how they are represented once delivered (a string, a
+ * `Date`...): the datasources and the mappers don't always agree, set it
+ * with `QColumnModel.withRepresentations()`. When `as` is unset, the first
+ * representation of its type is used (ie: a string for a datetime).
  * See `getColumnJsType()` for the matching JavaScript type.
  *
  * The kinds cover what the SQL databases can return, a datasource maps its
@@ -32,21 +72,39 @@ export type QColumnType =
     }
   | { kind: "boolean" }
   /**
-   * 64 bits and bigger integers, delivered as numeric strings: they don't
-   * fit in a JavaScript number.
+   * 64 bits and bigger integers: they don't fit in a JavaScript number, so
+   * they are numeric strings by default.
    */
-  | { kind: "bigint" }
+  | { kind: "bigint"; as?: QBigintRepresentation }
   /**
-   * Exact numeric, delivered as a string (ie: "1.50") to keep the precision.
+   * Exact numeric, a string by default (ie: "1.50") to keep the precision.
    */
-  | { kind: "decimal"; precision: number; scale: number }
-  | { kind: "date" }
+  | {
+      kind: "decimal";
+      precision: number;
+      scale: number;
+      as?: QDecimalRepresentation;
+    }
+  | {
+      kind: "date";
+      as?: QTemporalRepresentation;
+      /**
+       * Layout of the string or unit of the number, ie: "iso8601",
+       * "epoch-ms", "duckdb" (ie: `2025-01-02`).
+       */
+      format?: string;
+    }
   | {
       kind: "time";
       /**
        * Whether the value has a time zone offset.
        */
       timezone?: boolean;
+      as?: QTemporalRepresentation;
+      /**
+       * Layout of the string or unit of the number.
+       */
+      format?: string;
     }
   | {
       kind: "datetime";
@@ -54,11 +112,17 @@ export type QColumnType =
        * Whether the value has a time zone offset.
        */
       timezone?: boolean;
+      as?: QTemporalRepresentation;
+      /**
+       * Layout of the string or unit of the number, ie: "iso8601",
+       * "epoch-ms", "duckdb" (ie: `2025-01-02 10:11:12+00`).
+       */
+      format?: string;
     }
   | { kind: "interval" }
   | { kind: "uuid" }
-  | { kind: "binary" }
-  | { kind: "json" }
+  | { kind: "binary"; as?: QBinaryRepresentation }
+  | { kind: "json"; as?: QJsonRepresentation }
   | { kind: "enum"; values: readonly string[] }
   | {
       kind: "array";
@@ -75,7 +139,12 @@ export type QColumnType =
        */
       fields: Readonly<Record<string, QColumnType>>;
     }
-  | { kind: "map"; key: QColumnType; value: QColumnType }
+  | {
+      kind: "map";
+      key: QColumnType;
+      value: QColumnType;
+      as?: QMapRepresentation;
+    }
   | {
       kind: "union";
       /**
@@ -95,13 +164,15 @@ export type QColumnKind = QColumnType["kind"];
 
 /**
  * The JavaScript type of the values of a column, once delivered:
- * - "string": string, bigint and decimal (strings), dates and times, uuid,
- *   binary, enum, json (text)
- * - "number", "boolean"
- * - "array": an array of items (arrays and maps, a map being an array of
- *   `{ key, value }`)
- * - "object": an object (ie: a struct, an interval, a union `{ tag, value }`)
- * - "unknown"
+ * - "string": string, and the dates, times, bigints, decimals, binaries and
+ *   json represented as a string, uuid, enum
+ * - "number", "boolean", "bigint"
+ * - "date": a `Date` instance
+ * - "bytes": a `Uint8Array` (or `Buffer`)
+ * - "array": an array (items, or a map represented as `{ key, value }` items)
+ * - "object": an object (ie: a struct, an interval, a union `{ tag, value }`,
+ *   a `Map`)
+ * - "unknown": anything (ie: parsed json)
  *
  * Any column can also be null, see `QColumn.nullable`.
  */
@@ -109,6 +180,9 @@ export type QColumnJsType =
   | "string"
   | "number"
   | "boolean"
+  | "bigint"
+  | "date"
+  | "bytes"
   | "array"
   | "object"
   | "unknown";
@@ -134,14 +208,144 @@ const jsTypeByKind: Readonly<Record<QColumnKind, QColumnJsType>> = {
   unknown: "unknown",
 };
 
+const jsTypeByRepresentation = {
+  string: "string",
+  number: "number",
+  bigint: "bigint",
+  date: "date",
+  bytes: "bytes",
+  array: "array",
+  map: "object",
+  object: "object",
+} as const satisfies Record<string, QColumnJsType>;
+
 /**
- * The JavaScript type of the values of a column type.
+ * The JavaScript type of the values of a column type, according to its kind
+ * and its representation (`as`).
  *
  * @example
  * ```typescript
  * getColumnJsType({ kind: "bigint" }); // "string"
+ * getColumnJsType({ kind: "bigint", as: "bigint" }); // "bigint"
+ * getColumnJsType({ kind: "datetime", as: "date" }); // "date"
  * getColumnJsType({ kind: "map", key, value }); // "array"
  * ```
  */
-export const getColumnJsType = (type: QColumnType): QColumnJsType =>
-  jsTypeByKind[type.kind];
+export const getColumnJsType = (type: QColumnType): QColumnJsType => {
+  if ("as" in type && type.as !== undefined) {
+    // json parsed is any value
+    return type.kind === "json" ? "unknown" : jsTypeByRepresentation[type.as];
+  }
+  return jsTypeByKind[type.kind];
+};
+
+/**
+ * The representation to set on the kinds having several, see
+ * `withRepresentations()`: `as`, or `as` with the `format` for the dates and
+ * times.
+ */
+export type QRepresentations = {
+  date?:
+    | QTemporalRepresentation
+    | { as: QTemporalRepresentation; format?: string };
+  time?:
+    | QTemporalRepresentation
+    | { as: QTemporalRepresentation; format?: string };
+  datetime?:
+    | QTemporalRepresentation
+    | { as: QTemporalRepresentation; format?: string };
+  bigint?: QBigintRepresentation;
+  decimal?: QDecimalRepresentation;
+  binary?: QBinaryRepresentation;
+  json?: QJsonRepresentation;
+  map?: QMapRepresentation;
+};
+
+/**
+ * A column type with the representation of its kinds replaced, recursively
+ * (ie: the dates of an array of structs). The `format` of a date, time or
+ * datetime is replaced too, and removed when not set.
+ *
+ * @example
+ * ```typescript
+ * withRepresentations(
+ *   { kind: "array", item: { kind: "datetime", as: "string", format: "duckdb" } },
+ *   { datetime: "date" }
+ * );
+ * // { kind: "array", item: { kind: "datetime", as: "date" } }
+ * ```
+ */
+export const withRepresentations = (
+  type: QColumnType,
+  representations: QRepresentations
+): QColumnType => {
+  const apply = (current: QColumnType): QColumnType => {
+    switch (current.kind) {
+      case "array": {
+        return { ...current, item: apply(current.item) };
+      }
+      case "object": {
+        return {
+          ...current,
+          fields: Object.fromEntries(
+            Object.entries(current.fields).map(([name, field]) => [
+              name,
+              apply(field),
+            ])
+          ),
+        };
+      }
+      case "union": {
+        return {
+          ...current,
+          variants: Object.fromEntries(
+            Object.entries(current.variants).map(([tag, variant]) => [
+              tag,
+              apply(variant),
+            ])
+          ),
+        };
+      }
+      case "map": {
+        return {
+          ...current,
+          key: apply(current.key),
+          value: apply(current.value),
+          ...(representations.map === undefined
+            ? {}
+            : { as: representations.map }),
+        };
+      }
+      case "date":
+      case "time":
+      case "datetime": {
+        const override = representations[current.kind];
+        if (override === undefined) {
+          return current;
+        }
+        const { as, format } =
+          typeof override === "string" ? { as: override } : override;
+        const { format: _previous, ...rest } = current;
+        return { ...rest, as, ...(format === undefined ? {} : { format }) };
+      }
+      case "bigint":
+      case "decimal":
+      case "binary":
+      case "json": {
+        const as = representations[current.kind];
+        return as === undefined ? current : ({ ...current, as } as QColumnType);
+      }
+      case "boolean":
+      case "enum":
+      case "interval":
+      case "number":
+      case "string":
+      case "unknown":
+      case "uuid":
+      default: {
+        return current;
+      }
+    }
+  };
+  return apply(type);
+};

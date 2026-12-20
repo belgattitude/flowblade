@@ -1,7 +1,9 @@
 import {
   type QColumnJsType,
   type QColumnType,
+  type QRepresentations,
   getColumnJsType,
+  withRepresentations,
 } from "./q-column-type";
 
 /**
@@ -192,6 +194,27 @@ export class QColumnModel {
       }),
     });
   };
+
+  /**
+   * A model where the representation of the values (`as`, `format`) of the
+   * columns is replaced, nested types included: use it when the values are
+   * not delivered as the datasource does (ie: after mapping the datetime
+   * strings to `Date`).
+   *
+   * @example
+   * ```typescript
+   * model.withRepresentations({ datetime: "date", bigint: "bigint" });
+   * ```
+   */
+  withRepresentations = (representations: QRepresentations): QColumnModel =>
+    new QColumnModel({
+      columns: this.#columns.map((column) => {
+        return {
+          ...column,
+          type: withRepresentations(column.type, representations),
+        };
+      }),
+    });
 
   *[Symbol.iterator](): IterableIterator<Readonly<QColumn>> {
     yield* this.#columns;
