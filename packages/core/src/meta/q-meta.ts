@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- support legacy SQL spans and constructor input */
 import type { QColumnModel } from "../cm/q-column-model";
 import type {
   TransactionAccessMode,
@@ -12,12 +13,48 @@ export interface QMetaMapSpan {
   timeMs: number;
 }
 
+/**
+ * A column of the result of a query, see `QMetaSqlSpan.columns`.
+ *
+ * @deprecated Use `QMeta.columnModel`.
+ */
+export interface QMetaSqlColumn {
+  /**
+   * Name of the column, as returned by the database (duplicates are
+   * deduplicated by the datasource when the driver does, ie: "a", "a:1").
+   */
+  name: string;
+  /**
+   * SQL type of the column, as reported by the datasource
+   * (ie: "INTEGER", "VARCHAR", "DECIMAL(10,2)"). A string, never a driver
+   * object, so the meta stays serializable. Nested types keep their
+   * structure, DuckDB always quotes their field names (ie: `STRUCT("x" INTEGER)`).
+   */
+  type: string;
+  /**
+   * Numeric id of the type, specific to the datasource driver, to branch on
+   * the type without parsing `type` (ie: DuckDB: `DuckDBTypeId` of
+   * `@duckdb/node-api`, 4 for INTEGER, 17 for VARCHAR). Undefined when the
+   * datasource has no such id.
+   */
+  typeId?: number;
+}
+
 export interface QMetaSqlSpan {
   type: "sql";
   sql: string;
   params: readonly unknown[];
   timeMs: number;
   affectedRows: number;
+  /**
+   * Columns (name and SQL type) of the result, in order, also set when the
+   * query returns no row. Only set by the datasources able to report them
+   * (ie: DuckDB), otherwise undefined.
+   *
+   * @deprecated Use `QMeta.columnModel`; columns are retained only for
+   * compatibility with callers supplying legacy spans.
+   */
+  columns?: readonly QMetaSqlColumn[];
 }
 
 export interface QMetaCustomSpan<T extends string> {
@@ -133,22 +170,42 @@ const hasParams = (
 ): span is QMetaSpan & { params: readonly unknown[] } =>
   "params" in span && Array.isArray(span.params);
 
+const hasColumns = (
+  span: QMetaSpan
+): span is QMetaSpan & { columns: readonly QMetaSqlColumn[] } =>
+  "columns" in span && Array.isArray(span.columns);
+
 /**
  * Store an immutable snapshot of the span: the caller's object is left untouched
- * and the stored span (and its `params`, if any) can't be modified afterwards.
+ * and the stored span (and its `params` and `columns`, if any) can't be modified afterwards.
  * The freeze is shallow on purpose, spans may hold class instances or functions.
  */
 const freezeSpan = <T extends QMetaSpan>(span: T): T => {
-  if (Object.isFrozen(span)) {
+  if (
+    Object.isFrozen(span) &&
+    (!hasColumns(span) ||
+      (Object.isFrozen(span.columns) && span.columns.every(Object.isFrozen)))
+  ) {
     return span;
   }
-  const copy = hasParams(span)
-    ? { ...span, params: Object.freeze([...span.params]) }
-    : { ...span };
-  return Object.freeze(copy);
+  const copy: Record<string, unknown> = { ...span };
+  if (hasParams(span)) {
+    copy.params = Object.freeze([...span.params]);
+  }
+  if (hasColumns(span)) {
+    copy.columns = Object.freeze(
+      span.columns.map((c) => Object.freeze({ ...c }))
+    );
+  }
+  return Object.freeze(copy) as T;
 };
 
 type ConstructorParams = {
+  /**
+   * The result columns as an iterable `QColumnModel` with its model methods.
+   */
+  columnModel?: QColumnModel;
+  /** @deprecated Use `columnModel`. */
   cm?: QColumnModel;
   spans?: QMetaSpan | QMetaSpan[];
   name?: string;
@@ -157,13 +214,24 @@ type ConstructorParams = {
 export type QMetaJsonifiable = {
   name?: string;
   spans: QMetaSpan[];
+  /** Plain ordered column data; serialization does not preserve model methods. */
+  columnModel?: QColumnModel["columns"];
 };
 
 export class QMeta {
   readonly #name: string | undefined;
+  readonly #columnModel: QColumnModel | undefined;
 
   get name(): string | undefined {
     return this.#name;
+  }
+
+  /**
+   * The result columns as an iterable `QColumnModel`, or `undefined` when the
+   * datasource did not provide a model.
+   */
+  get columnModel(): QColumnModel | undefined {
+    return this.#columnModel;
   }
 
   private readonly spans: QMetaSpan[] = [];
@@ -184,15 +252,31 @@ export class QMeta {
    *   spans: sqlSpan
    * });
    * ```
+   *
+   * A result can also carry a `QColumnModel`, which remains an iterable model
+   * with its methods (rather than a plain array):
+   *
+   * ```typescript
+   * import { QColumnModel } from "@flowblade/core";
+   *
+   * const meta = new QMeta({
+   *   name: "users",
+   *   columnModel: QColumnModel.from([{ id: "name", type: "string" }]),
+   * });
+   * for (const column of meta.columnModel ?? []) {
+   *   console.log(column.id, column.type.kind);
+   * }
+   * ```
    */
   constructor(params: ConstructorParams) {
-    const { spans, name } = params;
+    const { spans, name, columnModel, cm } = params;
     if (Array.isArray(spans)) {
       this.spans.push(...spans.map(freezeSpan));
     } else if (spans !== undefined) {
       this.spans.push(freezeSpan(spans));
     }
     this.#name = name;
+    this.#columnModel = columnModel ?? cm;
   }
   getSpans = (): Readonly<QMetaSpan>[] => this.spans;
 
@@ -273,11 +357,24 @@ export class QMeta {
    */
   withSpan = (span: QMetaSpan): QMeta => {
     const meta = new QMeta({
+      name: this.name,
       spans: this.spans,
+      columnModel: this.columnModel,
     });
     meta.addSpan(span);
     return meta;
   };
+
+  /**
+   * Return a new metadata instance with a replacement column model. Pass
+   * `undefined` to clear the model.
+   */
+  withColumnModel = (columnModel?: QColumnModel): QMeta =>
+    new QMeta({
+      name: this.name,
+      spans: this.spans,
+      columnModel,
+    });
   /**
    * Return the total time of all spans.
    *
@@ -305,6 +402,9 @@ export class QMeta {
     const json: QMetaJsonifiable = { spans: this.spans };
     if (name !== undefined) {
       json.name = name;
+    }
+    if (this.columnModel !== undefined) {
+      json.columnModel = this.columnModel.toJSON();
     }
     return json;
   };

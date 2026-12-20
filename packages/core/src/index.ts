@@ -35,16 +35,43 @@ export type {
 } from "./errors/q-error-factories";
 export {
   QMeta,
+  type QMetaJsonifiable,
   type QMetaMapSpan,
   type QMetaSpan,
   type QMetaSpanOfType,
   type QMetaKnownSpan,
   type QMetaMaterializationSpan,
   type QMetaCustomSpan,
+  // oxlint-disable-next-line typescript/no-deprecated -- retain legacy span type export
+  type QMetaSqlColumn,
   type QMetaSqlSpan,
   type QMetaTransactionSpan,
   type QMetaSavepointSpan,
 } from "./meta/q-meta";
+export {
+  type QColumn,
+  type QColumnDefinition,
+  type QColumnDisplay,
+  QColumnModel,
+  type QColumnPatch,
+  type QDeepReadonly,
+  type QReadonlyColumn,
+  type QColumnTypeShorthand,
+} from "./cm/q-column-model";
+export {
+  getColumnJsType,
+  type QColumnJsType,
+  type QColumnKind,
+  type QBigintRepresentation,
+  type QBinaryRepresentation,
+  type QColumnType,
+  type QDecimalRepresentation,
+  type QJsonRepresentation,
+  type QMapRepresentation,
+  type QRepresentations,
+  type QTemporalRepresentation,
+  withRepresentations,
+} from "./cm/q-column-type";
 export type { InferQResult } from "./query-result/infer-q-result";
 export type { QResultJsonifiable, QResultShape } from "./query-result/q-result";
 export { QResult } from "./query-result/q-result";

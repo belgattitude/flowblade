@@ -1,7 +1,10 @@
-import type {
-  DuckDBConnection,
-  DuckDBResult,
-  DuckDBValue,
+import {
+  type DuckDBConnection,
+  type DuckDBPreparedStatement,
+  type DuckDBResult,
+  type DuckDBType,
+  type DuckDBValue,
+  StatementType,
 } from "@duckdb/node-api";
 import {
   type AsyncQResult,
@@ -14,6 +17,7 @@ import {
   type QueryOrThrowOptions,
   type QueryOneQError,
   type QueryQError,
+  type QColumnModel,
   type QueryStreamOptions,
   type TransactionalDatasourceInterface,
   type TransactionOptions,
@@ -38,6 +42,10 @@ import {
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
+import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
+import { deduplicateColumnNames } from "../column-model/deduplicate-column-names.ts";
+import { hasOuterJoin } from "../column-model/has-outer-join.ts";
+import { stripStatementEnd } from "../column-model/mask-sql.ts";
 import {
   type ConnectionHold,
   type DuckdbTransactionContext,
@@ -47,6 +55,7 @@ import {
   runWithHold,
   type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
+import { getResultColumnModel } from "../internal/get-result-columns.ts";
 import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-conflict.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
 
@@ -68,8 +77,10 @@ export type DuckdbDatasourceParams = {
    */
   logParams?: boolean;
   /**
-   * Default options, keyed by method name: only the named method uses them,
-   * and the options passed per query win. `transaction` is used by
+   * Default options, keyed by method name, the options passed per query win.
+   * `query` is used by `query()` and the methods running it (`queryOrThrow()`,
+   * `queryOne()`, `queryOneOrThrow()`); `queryOrThrow` and
+   * `queryOneOrThrow` (error factories) only by the named method. `transaction` is used by
    * `transaction()` and `transactionOrThrow()`, the `retry` fields passed per
    * transaction win.
    *
@@ -79,6 +90,10 @@ export type DuckdbDatasourceParams = {
    * import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
    *
    * defaultOptions: {
+   *   query: {
+   *     // Skip the result column model (default: true)
+   *     includeColumns: false,
+   *   },
    *   // Used by queryOrThrow() only, query() never throws
    *   queryOrThrow: {
    *     onError: ({ error }) => new HttpInternalServerError({ cause: error }),
@@ -108,12 +123,40 @@ export type DuckdbDatasourceParams = {
    * }
    * ```
    */
-  defaultOptions?: DatasourceDefaultOptions;
+  defaultOptions?: DuckdbDatasourceDefaultOptions;
 };
 
 type SqlTagInformation = {
   text: string;
   values: unknown[];
+};
+
+/**
+ * Options of `query()` (and of the methods running it), on top of the core
+ * ones.
+ */
+export type DuckdbQueryOptions = QueryOptions & {
+  /**
+   * Whether the result metadata contains a `QColumnModel`. Disable it on very
+   * hot paths with small results, where reading the driver types is measurable
+   * (a few microseconds per query).
+   *
+   * Defaults to the datasource `defaultOptions.query.includeColumns`, then
+   * to `true`.
+   */
+  includeColumns?: boolean;
+};
+
+/**
+ * Datasource default options of the `DuckdbDatasource`: the core defaults
+ * plus the `query()` options.
+ */
+export type DuckdbDatasourceDefaultOptions = DatasourceDefaultOptions & {
+  /**
+   * Default options of `query()`, also used by the methods running it
+   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
+   */
+  query?: Pick<DuckdbQueryOptions, "includeColumns">;
 };
 
 /**
@@ -162,7 +205,7 @@ export class DuckdbDatasource
   private readonly logger: Logger;
   private readonly logParams: boolean;
   private readonly spanLogger: SpanLogger;
-  private readonly defaultOptions: DatasourceDefaultOptions;
+  private readonly defaultOptions: DuckdbDatasourceDefaultOptions;
   /**
    * Transaction datasource only: reports its queries to `runTransaction()`
    * (spans, failed queries prevent the commit).
@@ -201,8 +244,13 @@ export class DuckdbDatasource
    * even after destructuring.
    *
    * Rows are converted to JSON compatible values (DuckDB `getRowObjectsJson()`,
-   * ie: timestamps as strings). When aborted with `signal`, the query is
-   * interrupted and the error (`code` "ABORTED") holds the abort reason as `cause`.
+   * ie: timestamps as strings).
+   * `meta.columnModel` holds an iterable `QColumnModel` with each result
+   * column's id, mapped type and raw DuckDB type in `source`, also when there
+   * are no rows. Set `includeColumns: false` (per query, or for the datasource
+   * with `defaultOptions.query.includeColumns`) to skip the model. When aborted
+   * with `signal`, the query is interrupted and the error (`code` "ABORTED")
+   * holds the abort reason as `cause`.
    *
    * Use `queryOrThrow()` to get the rows directly and throw on error instead.
    *
@@ -228,6 +276,9 @@ export class DuckdbDatasource
    * }
    * // data is narrowed to { productId: number }[]
    * console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
+   * for (const column of meta.columnModel ?? []) {
+   *   console.log(column.id, column.type.kind);
+   * }
    *
    * // Optionally: map over the rows (a failing mapper returns an error result)
    * const { data: products } = result.map((row) => {
@@ -240,7 +291,7 @@ export class DuckdbDatasource
    */
   query = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options?: DuckdbQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const lockState = this.resolveLockState();
     const result = this.runQuery<TData>(rawQuery, options, lockState);
@@ -253,7 +304,7 @@ export class DuckdbDatasource
    */
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options: QueryOptions | undefined,
+    options: DuckdbQueryOptions | undefined,
     { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
@@ -292,6 +343,9 @@ export class DuckdbDatasource
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
+      const columnModel = this.shouldIncludeColumns(options)
+        ? getResultColumnModel(rows)
+        : undefined;
       span.timeMs = Date.now() - start;
 
       this.logger.info(
@@ -302,7 +356,7 @@ export class DuckdbDatasource
 
       return createQResultSuccess(
         rows.getRowObjectsJson() as TData,
-        new QMeta({ name, spans: span })
+        new QMeta({ name, spans: span, columnModel })
       );
     } catch (error) {
       span.timeMs = Date.now() - start;
@@ -355,7 +409,7 @@ export class DuckdbDatasource
    */
   queryOrThrow = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOrThrowOptions
+    options?: DuckdbQueryOptions & QueryOrThrowOptions
   ): Promise<{
     data: TData;
     meta: QMeta;
@@ -406,7 +460,7 @@ export class DuckdbDatasource
    */
   queryOne = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options?: DuckdbQueryOptions
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TData>(rawQuery, options);
     if (result.error === undefined) {
@@ -463,19 +517,23 @@ export class DuckdbDatasource
    */
   queryOneOrThrow = async <TData extends unknown[], TDefault = never>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOneOrThrowOptions<TDefault>
+    options?: DuckdbQueryOptions & QueryOneOrThrowOptions<TDefault>
   ): Promise<{
     data: TData[number] | TDefault;
     meta: QMeta;
   }> => {
     const result = await this.queryOne<TData>(rawQuery, options);
+    const data = getOneRowOrThrow(
+      result,
+      options,
+      this.defaultOptions.queryOneOrThrow
+    );
     return {
-      data: getOneRowOrThrow(
-        result,
-        options,
-        this.defaultOptions.queryOneOrThrow
-      ),
-      meta: result.meta,
+      data,
+      meta:
+        result.data === null
+          ? result.meta.withColumnModel(undefined)
+          : result.meta,
     };
   };
 
@@ -605,6 +663,225 @@ export class DuckdbDatasource
       txContext?.addSpan(span);
     }
   }
+
+  /**
+   * Describe the columns of a query as a `QColumnModel`, with the name, type
+   * and (when available) nullability of each column, without reading rows. The
+   * query is prepared; `SELECT` statements are also described with `DESCRIBE`.
+   * Use it ie: to build the headers of a data grid before (or without) loading
+   * the rows.
+   *
+   * The model holds the structural information (`type`, `nullable`,
+   * `source`), add what is specific to your presentation with
+   * `QColumnModel.with()`.
+   *
+   * For `SELECT`, `nullable` is inferred with one extra `DESCRIBE` statement;
+   * bound parameter values are passed to it. `true` is reported when DuckDB
+   * says a column may be null. A `NOT NULL` result is left unknown
+   * (`undefined`), not reported as `false`, because a view can hide an outer
+   * join. When `DESCRIBE` succeeds, a SQL-text heuristic marks every column
+   * nullable when it detects an outer join in the query. Nullability is also
+   * unset when `DESCRIBE` is skipped, unavailable, or returns a different
+   * number of columns, and for a statement that isn't a `SELECT` (ie:
+   * `INSERT ... RETURNING`).
+   *
+   * Like `stream()`, it throws a `QErrors.QueryFailed` (the DuckDB error as
+   * cause, ie: a syntax error or an unknown table). An aborted `signal` throws
+   * `QErrors.Aborted` when checked before work or while waiting for the
+   * connection lock; it doesn't interrupt an in-progress DuckDB prepare or
+   * `DESCRIBE`, which may still complete. It waits for a running transaction
+   * like the queries do.
+   *
+   * @example
+   * ```typescript
+   * const ds = new DuckdbDatasource({ connection: duckdb });
+   *
+   * const model = await ds.getColumnModel(
+   *   sql<{ id: number; name: string }>`SELECT id, name FROM product WHERE id = ${42}`
+   * );
+   * model.getColumn("name")?.type; // { kind: "string" }
+   * // Nullable can be true or unknown; a NOT NULL result is never asserted false.
+   * model.getColumn("id")?.nullable;
+   *
+   * const displayModel = model.with({
+   *   name: { display: { label: "Product name" } },
+   * });
+   * const gridColumns = displayModel.columns.map((column) => ({
+   *   field: column.id,
+   *   headerName: column.display?.label ?? column.id,
+   *   hide: column.display?.hidden,
+   *   width: column.display?.width,
+   * }));
+   *
+   * // Skip the extra DESCRIBE statement when nullability is not needed.
+   * const namesOnly = await ds.getColumnModel(
+   *   sql`SELECT id, name FROM product`,
+   *   { includeNullable: false },
+   * );
+   * ```
+   *
+   * @throws {QErrors.QueryFailed} when the query can't be prepared
+   * @throws {QErrors.Aborted} when an aborted `signal` is observed; in-flight
+   *   DuckDB operations are not interrupted by the signal
+   */
+  getColumnModel = async <TData extends unknown[]>(
+    rawQuery: SqlTag<TData> | SqlTagInformation,
+    options?: Pick<QueryOptions, "signal"> & {
+      /**
+       * Whether to report which columns can be null, with one more
+       * statement (`DESCRIBE`). A query with a bound parameter used as a
+       * column needs that statement for the names anyway, it is run once.
+       *
+       * @default true
+       */
+      includeNullable?: boolean;
+    }
+  ): Promise<QColumnModel> => {
+    const lockState = this.resolveLockState();
+    const described = this.describeColumnModel(rawQuery, options, lockState);
+    // in a transaction: it waits for the description, even when not awaited,
+    // and a failure is not committed
+    return await (lockState.txContext?.trackQuery(described) ?? described);
+  };
+
+  private readonly describeColumnModel = async <TData extends unknown[]>(
+    rawQuery: SqlTag<TData> | SqlTagInformation,
+    options:
+      | (Pick<QueryOptions, "signal"> & { includeNullable?: boolean })
+      | undefined,
+    { txContext, lock }: ReturnType<typeof this.resolveLockState>
+  ): Promise<QColumnModel> => {
+    const { text: sql, values: params } = rawQuery;
+    const signal = this.getSignal(options?.signal, txContext);
+    let releaseLock: ReleaseLock | undefined;
+    try {
+      signal?.throwIfAborted();
+      txContext?.assertActive();
+      releaseLock = await lock?.acquireShared(signal);
+      const prepared = await this.db.prepare(sql);
+      try {
+        const { names, types, described } = await this.readColumns(
+          prepared,
+          sql,
+          params
+        );
+        signal?.throwIfAborted();
+        const nullable =
+          options?.includeNullable !== false &&
+          prepared.statementType === StatementType.SELECT
+            ? await this.describeNullable(sql, params, types.length, described)
+            : undefined;
+        // Never return the model of an aborted call
+        signal?.throwIfAborted();
+        return createDuckdbColumnModel({
+          names: deduplicateColumnNames(names),
+          types,
+          nullable,
+        });
+      } finally {
+        prepared.destroySync();
+      }
+    } catch (error) {
+      txContext?.onQueryFailed(error);
+      throw createStreamError(error, getErrorMessage(error), signal);
+    } finally {
+      releaseLock?.();
+    }
+  };
+
+  /**
+   * The names and types of the columns of a prepared statement. DuckDB can't
+   * resolve the type of a bound parameter used as a column (ie:
+   * `SELECT ${42} AS id`) before it is bound, reading it throws: a `SELECT`
+   * is then resolved with the values bound, without reading a row
+   * (`LIMIT 0`), and the names come from `DESCRIBE` (the prepared statement
+   * doesn't report them, and DuckDB renames the duplicates of a subquery, ie:
+   * "a_1" while the rows have "a:1"). The `DESCRIBE` rows are returned, to be
+   * reused for the nullability.
+   */
+  private readonly readColumns = async (
+    prepared: DuckDBPreparedStatement,
+    sql: string,
+    params: unknown[]
+  ): Promise<{
+    names: string[];
+    types: DuckDBType[];
+    described?: Record<string, unknown>[];
+  }> => {
+    try {
+      const names: string[] = [];
+      const types: DuckDBType[] = [];
+      for (let index = 0; index < prepared.columnCount; index++) {
+        names.push(prepared.columnName(index));
+        types.push(prepared.columnType(index));
+      }
+      return { names, types };
+    } catch (error) {
+      if (prepared.statementType !== StatementType.SELECT) {
+        throw error;
+      }
+    }
+    // A newline before the closing parenthesis: the query may end with a line
+    // comment. A terminator (and what follows it) can't be in a subquery.
+    const inner = stripStatementEnd(sql);
+    const result = await this.db.runAndReadAll(
+      `SELECT * FROM (${inner}\n) LIMIT 0`,
+      params as DuckDBValue[]
+    );
+    const types = result.columnTypes();
+    const describedResult = await this.db.runAndReadAll(
+      `DESCRIBE ${sql}`,
+      params as DuckDBValue[]
+    );
+    const described = describedResult.getRowObjectsJson();
+    if (described.length !== types.length) {
+      throw new Error(
+        `Expected ${types.length} column names, received ${described.length}`
+      );
+    }
+    const names = described.map((row) =>
+      typeof row.column_name === "string" ? row.column_name : ""
+    );
+    return { names, types, described };
+  };
+
+  /**
+   * Whether each column of a query can be null, from `DESCRIBE`: undefined
+   * when it can't be described (ie: not a SELECT, a DESCRIBE failure, or a
+   * different number of columns). Positive nullability is retained, but a
+   * `NOT NULL` result is left unknown because a view can hide an outer join
+   * that changes nullability. The rows of a `DESCRIBE` already run can be
+   * given.
+   */
+  private readonly describeNullable = async (
+    sql: string,
+    params: unknown[],
+    columnCount: number,
+    described?: Record<string, unknown>[]
+  ): Promise<(boolean | undefined)[] | undefined> => {
+    let rows = described;
+    if (rows === undefined) {
+      try {
+        const result = await this.db.runAndReadAll(
+          `DESCRIBE ${sql}`,
+          params as DuckDBValue[]
+        );
+        rows = result.getRowObjectsJson();
+      } catch {
+        return undefined;
+      }
+    }
+    if (rows.length !== columnCount) {
+      return undefined;
+    }
+    const outerJoin = hasOuterJoin(sql);
+    return rows.map((row) => {
+      if (outerJoin || row.null !== "NO") {
+        return true;
+      }
+      return undefined;
+    });
+  };
 
   /**
    * Run a callback in a transaction and return a QResult holding the value
@@ -822,6 +1099,17 @@ export class DuckdbDatasource
       meta: result.meta,
     };
   };
+
+  /**
+   * Whether to report the columns: the query option, then the datasource
+   * default, then true.
+   */
+  private readonly shouldIncludeColumns = (
+    options: Pick<DuckdbQueryOptions, "includeColumns"> | undefined
+  ): boolean =>
+    options?.includeColumns ??
+    this.defaultOptions.query?.includeColumns ??
+    true;
 
   /**
    * Combine the query signal with the transaction one, if any.

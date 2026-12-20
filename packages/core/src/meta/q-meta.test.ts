@@ -1,5 +1,7 @@
+/* oxlint-disable typescript/no-deprecated -- tests legacy span compatibility */
 import { describe, expectTypeOf, expect, it } from "vitest";
 
+import { QColumnModel } from "../cm/q-column-model";
 import {
   QMeta,
   type QMetaJsonifiable,
@@ -83,6 +85,22 @@ describe("QMeta", () => {
       }).toThrow(TypeError);
     });
 
+    it("should freeze a copy of the columns of a sql span", () => {
+      const columns = [{ name: "id", type: "INTEGER" }];
+      const meta = new QMeta({ spans: { ...sqlSpan, columns } });
+      const stored = meta.getSpans()[0] as unknown as QMetaSqlSpan;
+      expect(stored.columns).toStrictEqual(columns);
+      expect(stored.columns).not.toBe(columns);
+      expect(() => {
+        (stored.columns as unknown[]).push({ name: "x", type: "VARCHAR" });
+      }).toThrow(TypeError);
+      expect(() => {
+        (stored.columns as unknown as { type: string }[])[0]!.type = "BIGINT";
+      }).toThrow(TypeError);
+      // the caller's columns are untouched
+      expect(Object.isFrozen(columns)).toBe(false);
+    });
+
     it("should freeze spans added with addSpan() and withSpan()", () => {
       const meta = createMeta();
       meta.addSpan({ type: "map", timeMs: 1 });
@@ -97,6 +115,61 @@ describe("QMeta", () => {
       const meta = createMeta();
       const newMeta = meta.withSpan({ type: "map", timeMs: 2 });
       expect(newMeta.getSpans()[0]).toBe(meta.getSpans()[0]);
+    });
+
+    it("should preserve the name and iterable column model", () => {
+      const columnModel = QColumnModel.from([
+        { id: "id", type: "number" },
+        { id: "name", type: "string" },
+      ]);
+      const meta = new QMeta({ name: "products", columnModel });
+      const newMeta = meta.withSpan({ type: "map", timeMs: 1 });
+
+      expect(newMeta.name).toBe("products");
+      expect(newMeta.columnModel).toBe(columnModel);
+      expect(
+        [...newMeta.columnModel!].map((column) => column.id)
+      ).toStrictEqual(["id", "name"]);
+      expect(newMeta.columnModel?.pick(["name"]).ids()).toStrictEqual(["name"]);
+    });
+  });
+
+  describe("frozen span with mutable columns", () => {
+    it("should snapshot the columns of a frozen span wrapper", () => {
+      const columns = [{ name: "id", type: "INTEGER" }];
+      const span = Object.freeze({
+        type: "sql" as const,
+        sql: "select 1",
+        params: [],
+        timeMs: 0,
+        affectedRows: 0,
+        columns,
+      });
+      const meta = new QMeta({ spans: span });
+      columns[0]!.type = "VARCHAR";
+      columns.push({ name: "more", type: "INTEGER" });
+      const stored = meta.getSpans()[0] as unknown as {
+        columns: { name: string; type: string }[];
+      };
+      expect(stored.columns).toStrictEqual([{ name: "id", type: "INTEGER" }]);
+      expect(Object.isFrozen(stored.columns)).toBe(true);
+    });
+  });
+
+  describe("columnModel", () => {
+    it("should replace or clear the model immutably", () => {
+      const originalModel = QColumnModel.from([{ id: "id", type: "number" }]);
+      const replacementModel = QColumnModel.from([
+        { id: "name", type: "string" },
+      ]);
+      const meta = new QMeta({ name: "products", columnModel: originalModel });
+      const replaced = meta.withColumnModel(replacementModel);
+      const cleared = meta.withColumnModel();
+
+      expect(meta.columnModel).toBe(originalModel);
+      expect(replaced.columnModel).toBe(replacementModel);
+      expect(cleared.columnModel).toBeUndefined();
+      expect(cleared.name).toBe("products");
     });
   });
 
@@ -236,6 +309,7 @@ describe("QMeta", () => {
     const meta = new QMeta({
       name: "test-unit",
       spans: sqlSpan,
+      columnModel: QColumnModel.from([{ id: "id", type: "number" }]),
     });
 
     it("should return a json serializable content", () => {
@@ -243,6 +317,7 @@ describe("QMeta", () => {
       expect(jsonifiable).toStrictEqual({
         name: "test-unit",
         spans: [sqlSpan],
+        columnModel: [{ id: "id", type: { kind: "number" } }],
       });
     });
 

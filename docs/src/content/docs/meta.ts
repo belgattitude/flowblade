@@ -4,6 +4,7 @@ export default defineMeta({
   title: "Packages",
   pages: [
     "core",
+    "column-model",
     "source-kysely",
     "source-knex",
     "source-duckdb",

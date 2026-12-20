@@ -18,11 +18,15 @@ export const createSqlSpan = ({
   params,
   timeMs,
   affectedRows,
+  // oxlint-disable-next-line typescript/no-deprecated -- preserve legacy input shape
+  columns,
 }: {
   sql: QMetaSqlSpan["sql"];
   params: QMetaSqlSpan["params"];
   timeMs?: number;
   affectedRows?: number;
+  /** @deprecated Use `QMeta.columnModel`. */
+  columns?: QMetaSqlSpan["columns"];
 }): QMetaSqlSpan => {
   return {
     type: "sql",
@@ -30,6 +34,8 @@ export const createSqlSpan = ({
     params,
     timeMs: timeMs ?? 0,
     affectedRows: affectedRows ?? 0,
+    // oxlint-disable-next-line typescript/no-deprecated -- retain legacy span columns input
+    ...(columns === undefined ? {} : { columns }),
   };
 };
 

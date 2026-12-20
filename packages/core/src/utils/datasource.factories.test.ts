@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- tests legacy SQL span compatibility */
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import * as QErrors from "../errors/index";
@@ -14,10 +15,30 @@ import type { QError, TooManyResultsQError } from "../query-result/types";
 import {
   createQResultError,
   createQResultSuccess,
+  createSqlSpan,
   getDataOrThrow,
   getOneRowOrThrow,
   toOneRowQResult,
 } from "./datasource.factories";
+
+describe(createSqlSpan, () => {
+  it("should default the time and affected rows, without columns", () => {
+    expect(createSqlSpan({ sql: "select 1", params: [] })).toStrictEqual({
+      type: "sql",
+      sql: "select 1",
+      params: [],
+      timeMs: 0,
+      affectedRows: 0,
+    });
+  });
+
+  it("should keep the columns when set", () => {
+    const columns = [{ name: "id", type: "INTEGER" }];
+    expect(
+      createSqlSpan({ sql: "select 1", params: [], columns }).columns
+    ).toBe(columns);
+  });
+});
 
 describe(toOneRowQResult, () => {
   type Row = { id: number };

@@ -1,6 +1,10 @@
+export { createDuckdbColumnModel } from "./column-model/create-duckdb-column-model.ts";
+export { duckdbTypeToColumnType } from "./column-model/duckdb-column-type.ts";
 export { flowbladeLogtapeDuckdbConfig } from "./config/flowblade-logtape-duckdb.config.ts";
 export type {
+  DuckdbDatasourceDefaultOptions,
   DuckdbDatasourceParams,
+  DuckdbQueryOptions,
   DuckdbTransactionDatasource,
   DuckdbTransactionOptions,
   DuckdbTransactionOrThrowOptions,
