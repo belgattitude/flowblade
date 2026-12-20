@@ -10,7 +10,7 @@ const hasWorkspace = Boolean(
 );
 
 // Needs a Databricks SQL warehouse, see env.test
-describe.skipIf(!hasWorkspace)("source-databricks e2e", () => {
+describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
   const client = new DBSQLClient();
   let ds: DatabricksDatasource;
   let closeSession: () => Promise<unknown>;

@@ -1,6 +1,6 @@
 {
   "entryPoints": ["src/index.ts"],
-  "out": "./docs/api/source-databricks",
+  "out": "./docs/api/source-databricks-sql",
   "excludePrivate": true,
   "excludeProtected": true,
   "excludeExternals": true,

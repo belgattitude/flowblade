@@ -5,7 +5,7 @@ sidebar:
     label: "core"
 ---
 
-`@flowblade/core` is the shared foundation of Flowblade. It contains no database driver and no query builder: it defines **how a datasource behaves** (the methods, the result, the errors, the metadata, the transactions) and the building blocks to implement one. Each adapter (`source-kysely`, `source-knex`, `source-duckdb`, `source-databricks`) wraps a driver and implements this contract, so the code that consumes a result looks the same whatever the database.
+`@flowblade/core` is the shared foundation of Flowblade. It contains no database driver and no query builder: it defines **how a datasource behaves** (the methods, the result, the errors, the metadata, the transactions) and the building blocks to implement one. Each adapter (`source-kysely`, `source-knex`, `source-duckdb`, `source-databricks-sql`) wraps a driver and implements this contract, so the code that consumes a result looks the same whatever the database.
 
 ```bash
 npm install @flowblade/core
@@ -68,7 +68,7 @@ Two entry points:
 | [`source-kysely`](/docs/source-kysely) | a Kysely instance | Kysely builders or raw | yes | yes, isolation level and access mode | yes | not yet |
 | [`source-knex`](/docs/source-knex) | a Knex instance | Knex builders or raw | yes | yes, isolation level and access mode | yes | not yet |
 | [`source-duckdb`](/docs/source-duckdb) | a DuckDB connection | `sql` tag from `@flowblade/sql-tag` | yes | yes, access mode only (no isolation level) | no | `meta.columnModel` and `getColumnModel()` |
-| [`source-databricks`](/docs/source-databricks) | a Databricks SQL session | `sql` tag from `@flowblade/sql-tag` | yes | no (the driver has none) | no | not yet |
+| [`source-databricks-sql`](/docs/source-databricks-sql) | a Databricks SQL session | `sql` tag from `@flowblade/sql-tag` | yes | no (the driver has none) | no | not yet |
 
 [`sqlduck`](/docs/sqlduck) is built on top: it loads rows into DuckDB with `source-duckdb` and its `CrossQuery` uses any core datasource as a source of rows.
 

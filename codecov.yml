@@ -23,7 +23,7 @@ flag_management:
           threshold: 1%
     - name: flowblade-source-databricks-unit
       paths:
-        - packages/source-databricks
+        - packages/source-databricks-sql
       statuses:
         - type: project
           target: 90%

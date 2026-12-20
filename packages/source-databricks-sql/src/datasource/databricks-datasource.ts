@@ -147,7 +147,7 @@ export type DatabricksDatasourceParams = {
  * @example
  * ```typescript
  * import { DBSQLClient } from "@databricks/sql";
- * import { DatabricksDatasource, sql } from "@flowblade/source-databricks";
+ * import { DatabricksDatasource, sql } from "@flowblade/source-databricks-sql";
  *
  * const client = new DBSQLClient();
  * await client.connect({
@@ -212,7 +212,7 @@ export class DatabricksDatasource implements DatasourceInterface {
    *
    * @example
    * ```typescript
-   * import { DatabricksDatasource, sql } from "@flowblade/source-databricks";
+   * import { DatabricksDatasource, sql } from "@flowblade/source-databricks-sql";
    *
    * const ds = new DatabricksDatasource({ connection: session });
    * const result = await ds.query(

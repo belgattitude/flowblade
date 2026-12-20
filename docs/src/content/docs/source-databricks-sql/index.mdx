@@ -1,11 +1,11 @@
 ---
-title: "@flowblade/source-databricks"
+title: "@flowblade/source-databricks-sql"
 description: A Flowblade datasource adapter for Databricks SQL using @databricks/sql.
 sidebar:
-    label: "source-databricks"
+    label: "source-databricks-sql"
 ---
 
-`@flowblade/source-databricks` adapts [Databricks SQL](https://docs.databricks.com/en/dev-tools/nodejs-sql-driver.html)
+`@flowblade/source-databricks-sql` adapts [Databricks SQL](https://docs.databricks.com/en/dev-tools/nodejs-sql-driver.html)
 to Flowblade's query, result, error, metadata and streaming APIs. It uses
 [`@databricks/sql`](https://github.com/databricks/databricks-sql-nodejs) and
 exports the parameterized `sql` template tag.
@@ -16,14 +16,14 @@ the datasource implements the core `DatasourceInterface` only.
 ## Install
 
 ```bash
-npm install @flowblade/source-databricks @databricks/sql
+npm install @flowblade/source-databricks-sql @databricks/sql
 ```
 
 ## Create a session and datasource
 
 ```typescript
 import { DBSQLClient } from "@databricks/sql";
-import { DatabricksDatasource } from "@flowblade/source-databricks";
+import { DatabricksDatasource } from "@flowblade/source-databricks-sql";
 
 const client = new DBSQLClient();
 await client.connect({
@@ -53,7 +53,7 @@ through `ordinalParameters`, never concatenated in the statement. A type
 argument describes the rows; it does not validate what the database returns.
 
 ```typescript
-import { sql } from "@flowblade/source-databricks";
+import { sql } from "@flowblade/source-databricks-sql";
 
 const query = sql<{ id: number; name: string }>`
   SELECT id, name

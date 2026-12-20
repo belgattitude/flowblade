@@ -1,4 +1,4 @@
-# @flowblade/source-databricks
+# @flowblade/source-databricks-sql
 
 [Databricks SQL](https://docs.databricks.com/en/dev-tools/nodejs-sql-driver.html) datasource for Flowblade, built on [`@databricks/sql`](https://github.com/databricks/databricks-sql-nodejs): run parameterized statements on a SQL warehouse (or a cluster) and get a `QResult` (rows, error and metadata) instead of exceptions, stream rows, and cancel running statements. Same contracts as [`@flowblade/source-kysely`](https://github.com/belgattitude/flowblade/tree/main/packages/source-kysely#readme) and `@flowblade/source-duckdb`.
 
@@ -7,7 +7,7 @@
 ## Install
 
 ```bash
-pnpm add @flowblade/source-databricks @databricks/sql
+pnpm add @flowblade/source-databricks-sql @databricks/sql
 ```
 
 Node.js 22.18 or newer (the driver itself requires a recent Node 22/24/26 patch release, see its `engines`).
@@ -16,7 +16,7 @@ Node.js 22.18 or newer (the driver itself requires a recent Node 22/24/26 patch 
 
 ```typescript
 import { DBSQLClient } from "@databricks/sql";
-import { DatabricksDatasource, sql } from "@flowblade/source-databricks";
+import { DatabricksDatasource, sql } from "@flowblade/source-databricks-sql";
 
 const client = new DBSQLClient();
 await client.connect({
