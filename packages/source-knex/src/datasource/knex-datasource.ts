@@ -21,22 +21,26 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
-  createQResultError,
+  combineSignals,
   createQResultSuccess,
+  createQueryFailure,
+  createSavepointName,
+  createSpanLogger,
   createSqlSpan,
   getDataOrThrow,
+  getErrorMessage,
   getOneRowOrThrow,
+  isDriverTransactionConflict,
   runSavepoint,
   runTransaction,
+  type SpanLogger,
   toOneRowQResult,
   type TransactionBeginContext,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
-import { getKnexErrorMessage } from "../internal/get-knex-error-message.ts";
 import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
-import { isKnexTransactionConflict } from "../internal/is-knex-transaction-conflict.ts";
 import {
   type NormalizedKnexResponse,
   normalizeKnexBuilderResponse,
@@ -239,6 +243,7 @@ export class KnexDatasource
   private readonly db: Knex;
   private readonly logger: Logger;
   private readonly logParams: boolean;
+  private readonly spanLogger: SpanLogger;
   private readonly defaultOptions: DatasourceDefaultOptions;
   private readonly isTransactionConflict: (error: unknown) => boolean;
   /**
@@ -272,8 +277,13 @@ export class KnexDatasource
     this.db = params.connection;
     this.logger = params.logger ?? knexDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
+    this.spanLogger = createSpanLogger({
+      logger: this.logger,
+      source: "knex",
+      logParams: this.logParams,
+    });
     this.isTransactionConflict =
-      params.isTransactionConflict ?? isKnexTransactionConflict;
+      params.isTransactionConflict ?? isDriverTransactionConflict;
     this.defaultOptions = params.defaultOptions ?? {};
   }
 
@@ -352,7 +362,7 @@ export class KnexDatasource
 
       this.logger.debug(
         'Executing query "{queryName}"',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
 
@@ -373,7 +383,7 @@ export class KnexDatasource
 
       this.logger.info(
         'Query "{queryName}" executed in {timeMs}ms, affected {affectedRows} row(s)',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.addSpan(span);
 
@@ -389,9 +399,7 @@ export class KnexDatasource
       const message = this.getErrorMessage(error);
 
       this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...(span === undefined
-          ? { queryName: name, source: "knex", method: "query" }
-          : this.getLogFromSpan(name, span, "query")),
+        ...this.spanLogger.props(name, span, "query"),
         errorMessage: message,
       });
       if (span !== undefined) {
@@ -399,20 +407,15 @@ export class KnexDatasource
       }
       this.transactionContext?.onQueryFailed(error);
 
-      // Report an aborted query with the abort reason as cause
-      const aborted = signal?.aborted === true;
-      const cause: unknown = aborted ? signal?.reason : error;
-      return createQResultError(
-        {
-          message,
-          code: aborted ? "ABORTED" : "QUERY_FAILED",
-          cause,
-        },
-        new QMeta({
+      return createQueryFailure({
+        error,
+        message,
+        signal,
+        meta: new QMeta({
           name,
           ...(span === undefined ? {} : { spans: span }),
-        })
-      );
+        }),
+      });
     }
   };
 
@@ -466,7 +469,7 @@ export class KnexDatasource
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TQuery, TData>(query, options);
     if (result.error === undefined) {
-      this.logRowCount(result.meta, result.data.length);
+      this.spanLogger.logRowCount(result.meta, result.data.length);
     }
     return toOneRowQResult(result);
   };
@@ -546,7 +549,7 @@ export class KnexDatasource
 
     this.logger.debug(
       'Streaming query "{queryName}"',
-      this.getLogFromSpan(name, span, "stream")
+      this.spanLogger.props(name, span, "stream")
     );
 
     let rowCount = 0;
@@ -601,7 +604,7 @@ export class KnexDatasource
       this.logger.error(
         'Streaming query "{queryName}" failed: {errorMessage}',
         {
-          ...this.getLogFromSpan(name, span, "stream"),
+          ...this.spanLogger.props(name, span, "stream"),
           errorMessage: message,
         }
       );
@@ -621,7 +624,7 @@ export class KnexDatasource
         span.affectedRows = rowCount;
         this.logger.info(
           'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
-          this.getLogFromSpan(name, span, "stream")
+          this.spanLogger.props(name, span, "stream")
         );
         this.transactionContext?.addSpan(span);
       }
@@ -766,64 +769,16 @@ export class KnexDatasource
    * `cause` of the result).
    */
   protected readonly getErrorMessage = (error: unknown): string =>
-    this.logParams
-      ? getKnexErrorMessage(error)
-      : getSafeKnexErrorMessage(error);
+    this.logParams ? getErrorMessage(error) : getSafeKnexErrorMessage(error);
 
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;
 
   private readonly getSignal = (
     signal: AbortSignal | undefined
-  ): AbortSignal | undefined => {
-    const transactionSignal = this.transactionContext?.signal;
-    if (transactionSignal === undefined || signal === undefined) {
-      return signal ?? transactionSignal;
-    }
-    return AbortSignal.any([signal, transactionSignal]);
-  };
-
-  private readonly logRowCount = (meta: QMeta, rowCount: number): void => {
-    const [span] = meta.getSpansByType("sql");
-    if (rowCount === 1 || span === undefined) {
-      return;
-    }
-    const properties = {
-      ...this.getLogFromSpan(meta.name ?? "anonymous", span, "queryOne"),
-      rowCount,
-    };
-    if (rowCount > 1) {
-      this.logger.warn(
-        'Query "{queryName}" expected one row, received {rowCount}',
-        properties
-      );
-    } else {
-      this.logger.debug('Query "{queryName}" returned no row', properties);
-    }
-  };
-
-  private readonly getLogFromSpan = (
-    queryName: string,
-    span: QMetaSqlSpan,
-    method: "query" | "queryOne" | "stream"
-  ) => {
-    return {
-      queryName,
-      source: "knex",
-      method,
-      type: span.type,
-      sql: span.sql,
-      ...(this.logParams ? { params: span.params } : {}),
-      affectedRows: span.affectedRows,
-      timeMs: span.timeMs,
-    };
-  };
+  ): AbortSignal | undefined =>
+    combineSignals(signal, this.transactionContext?.signal);
 }
-
-/**
- * SQL names of the savepoints, unique in the process.
- */
-let savepointCounter = 0;
 
 /**
  * Datasource received by the transaction callbacks, see `KnexTransactionDatasource`.
@@ -884,8 +839,7 @@ class KnexTransactionDatasourceImpl
     if (context === undefined) {
       throw new Error("A savepoint requires a transaction");
     }
-    savepointCounter++;
-    const name = `flowblade_sp_${savepointCounter}`;
+    const name = createSavepointName();
     const parent = this.getConnection() as Knex.Transaction;
     return await runSavepoint<
       {

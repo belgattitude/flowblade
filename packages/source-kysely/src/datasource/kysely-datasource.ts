@@ -21,13 +21,20 @@ import {
   type TransactionSavepointInterface,
 } from "@flowblade/core";
 import {
-  createQResultError,
+  combineSignals,
   createQResultSuccess,
+  createQueryFailure,
+  createSavepointName,
+  createSpanLogger,
   createSqlSpan,
+  createStreamError,
   getDataOrThrow,
+  getErrorMessage,
   getOneRowOrThrow,
+  isDriverTransactionConflict,
   runSavepoint,
   runTransaction,
+  type SpanLogger,
   toOneRowQResult,
   type TransactionBeginContext,
 } from "@flowblade/core/datasource";
@@ -41,10 +48,8 @@ import type {
   RawBuilder,
 } from "kysely";
 
-import { getKyselyErrorMessage } from "../internal/get-kysely-error-message.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
-import { isKyselyTransactionConflict } from "../internal/is-kysely-transaction-conflict.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
 import { kyselyDefaultLogtapeLogger } from "../logger/kysely-default-logtape-logger.ts";
 
@@ -194,6 +199,7 @@ export class KyselyDatasource<in out TDatabase>
   private readonly db: Kysely<TDatabase>;
   private readonly logger: Logger;
   private readonly logParams: boolean;
+  private readonly spanLogger: SpanLogger;
   private readonly defaultOptions: KyselyDatasourceDefaultOptions;
   private readonly isTransactionConflict: (error: unknown) => boolean;
   /**
@@ -245,8 +251,13 @@ export class KyselyDatasource<in out TDatabase>
     this.db = params.connection;
     this.logger = params.logger ?? kyselyDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
+    this.spanLogger = createSpanLogger({
+      logger: this.logger,
+      source: "kysely",
+      logParams: this.logParams,
+    });
     this.isTransactionConflict =
-      params.isTransactionConflict ?? isKyselyTransactionConflict;
+      params.isTransactionConflict ?? isDriverTransactionConflict;
     // oxlint-disable-next-line typescript/no-deprecated -- still supported as an alias
     const { defaultOptions = {}, inflightQueryAbortStrategy } = params;
     this.defaultOptions = {
@@ -352,7 +363,7 @@ export class KyselyDatasource<in out TDatabase>
 
       this.logger.debug(
         'Executing query "{queryName}"',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
 
@@ -368,7 +379,7 @@ export class KyselyDatasource<in out TDatabase>
 
       this.logger.info(
         'Query "{queryName}" executed in {timeMs}ms, affected {affectedRows} row(s)',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.addSpan(span);
 
@@ -381,16 +392,10 @@ export class KyselyDatasource<in out TDatabase>
         span.timeMs = Date.now() - start;
       }
 
-      const message = getKyselyErrorMessage(error);
+      const message = getErrorMessage(error);
 
       this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...(span === undefined
-          ? {
-              queryName: name,
-              source: "kysely",
-              method: "query",
-            }
-          : this.getLogFromSpan(name, span, "query")),
+        ...this.spanLogger.props(name, span, "query"),
         errorMessage: message,
       });
       if (span !== undefined) {
@@ -398,21 +403,15 @@ export class KyselyDatasource<in out TDatabase>
       }
       this.transactionContext?.onQueryFailed(error);
 
-      // Report an aborted query with the abort reason as cause, whatever
-      // the dialect threw
-      const aborted = signal?.aborted === true;
-      const cause: unknown = aborted ? signal?.reason : error;
-      return createQResultError(
-        {
-          message,
-          code: aborted ? "ABORTED" : "QUERY_FAILED",
-          cause,
-        },
-        new QMeta({
+      return createQueryFailure({
+        error,
+        message,
+        signal,
+        meta: new QMeta({
           name,
           ...(span === undefined ? {} : { spans: span }),
-        })
-      );
+        }),
+      });
     }
   };
 
@@ -506,7 +505,7 @@ export class KyselyDatasource<in out TDatabase>
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TQuery, TData>(query, options);
     if (result.error === undefined) {
-      this.logRowCount(result.meta, result.data.length);
+      this.spanLogger.logRowCount(result.meta, result.data.length);
     }
     return toOneRowQResult(result);
   };
@@ -641,7 +640,7 @@ export class KyselyDatasource<in out TDatabase>
 
     this.logger.debug(
       'Streaming query "{queryName}"',
-      this.getLogFromSpan(name, span, "stream")
+      this.spanLogger.props(name, span, "stream")
     );
 
     let rowCount = 0;
@@ -665,22 +664,18 @@ export class KyselyDatasource<in out TDatabase>
       span.timeMs = Date.now() - start;
       span.affectedRows = rowCount;
 
-      const message = getKyselyErrorMessage(error);
+      const message = getErrorMessage(error);
 
       this.logger.error(
         'Streaming query "{queryName}" failed: {errorMessage}',
         {
-          ...this.getLogFromSpan(name, span, "stream"),
+          ...this.spanLogger.props(name, span, "stream"),
           errorMessage: message,
         }
       );
       this.transactionContext?.onQueryFailed(error);
 
-      if (signal?.aborted === true) {
-        // oxlint-disable-next-line preserve-caught-error -- the abort reason is the intended cause
-        throw new QErrors.Aborted(message, { cause: signal.reason });
-      }
-      throw new QErrors.QueryFailed(message, { cause: error });
+      throw createStreamError(error, message, signal);
     } finally {
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
@@ -690,7 +685,7 @@ export class KyselyDatasource<in out TDatabase>
 
         this.logger.info(
           'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
-          this.getLogFromSpan(name, span, "stream")
+          this.spanLogger.props(name, span, "stream")
         );
       }
       this.transactionContext?.addSpan(span);
@@ -790,7 +785,7 @@ export class KyselyDatasource<in out TDatabase>
     >({
       options,
       defaultRetry: this.defaultOptions.transaction?.retry,
-      getErrorMessage: getKyselyErrorMessage,
+      getErrorMessage,
       isConflictError: this.isTransactionConflict,
       log: { logger: this.logger, source: "kysely" },
       /**
@@ -892,60 +887,9 @@ export class KyselyDatasource<in out TDatabase>
    */
   private readonly getSignal = (
     signal: AbortSignal | undefined
-  ): AbortSignal | undefined => {
-    const transactionSignal = this.transactionContext?.signal;
-    if (transactionSignal === undefined || signal === undefined) {
-      return signal ?? transactionSignal;
-    }
-    return AbortSignal.any([signal, transactionSignal]);
-  };
-
-  /**
-   * Log the `queryOne()` row count when it isn't one: more than one row as
-   * a warning (missing condition or broken data integrity), no row at debug
-   * level as it's often an expected outcome (ie: not found).
-   */
-  private readonly logRowCount = (meta: QMeta, rowCount: number): void => {
-    const [span] = meta.getSpansByType("sql");
-    if (rowCount === 1 || span === undefined) {
-      return;
-    }
-    const properties = {
-      ...this.getLogFromSpan(meta.name ?? "anonymous", span, "queryOne"),
-      rowCount,
-    };
-    if (rowCount > 1) {
-      this.logger.warn(
-        'Query "{queryName}" expected one row, received {rowCount}',
-        properties
-      );
-    } else {
-      this.logger.debug('Query "{queryName}" returned no row', properties);
-    }
-  };
-
-  private readonly getLogFromSpan = (
-    queryName: string,
-    span: QMetaSqlSpan,
-    method: "query" | "queryOne" | "stream"
-  ) => {
-    return {
-      queryName,
-      source: "kysely",
-      method,
-      type: span.type,
-      sql: span.sql,
-      ...(this.logParams ? { params: span.params } : {}),
-      affectedRows: span.affectedRows,
-      timeMs: span.timeMs,
-    };
-  };
+  ): AbortSignal | undefined =>
+    combineSignals(signal, this.transactionContext?.signal);
 }
-
-/**
- * SQL names of the savepoints, unique in the process.
- */
-let savepointCounter = 0;
 
 /**
  * Thrown by kysely when the dialect driver has no `releaseSavepoint()`.
@@ -1030,8 +974,7 @@ class KyselyTransactionDatasourceImpl<in out TDatabase>
     if (context === undefined) {
       throw new Error("A savepoint requires a transaction");
     }
-    savepointCounter++;
-    const name = `flowblade_sp_${savepointCounter}`;
+    const name = createSavepointName();
     // the savepoint names are checked by kysely types, not needed here
     // oxlint-disable-next-line typescript/no-unsafe-class-instance-assignment -- the connection is the Kysely transaction, typed any by the datasource interface
     const trx = this.getConnection() as ControlledTransaction<
@@ -1045,7 +988,7 @@ class KyselyTransactionDatasourceImpl<in out TDatabase>
       context,
       name,
       options,
-      getErrorMessage: getKyselyErrorMessage,
+      getErrorMessage,
       begin: async (spContext) => {
         await trx.savepoint(name).execute();
         return new KyselyTransactionDatasourceImpl<TDatabase>(this.#params, {

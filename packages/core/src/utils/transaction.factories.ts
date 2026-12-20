@@ -22,6 +22,7 @@ import type {
   TransactionQError,
 } from "../query-result/types";
 import { isError } from "./brand";
+import { getErrorMessage as defaultGetErrorMessage } from "./datasource.helpers";
 import { createExponentialBackoff } from "./retry-backoff";
 
 const withTransactionErrorMessage = <TError extends Error>(
@@ -132,16 +133,6 @@ export type RunTransactionParams<in out TTx, out TData> = {
    * failed). The log properties hold `source` (ie: "kysely").
    */
   log?: { logger: TransactionLogger; source: string };
-};
-
-const defaultGetErrorMessage = (error: unknown): string => {
-  if (isError(error)) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  return "Unknown error";
 };
 
 /**

@@ -34,6 +34,17 @@ export {
   toOneRowQResult,
 } from "../utils/datasource.factories";
 export {
+  combineSignals,
+  createQueryFailure,
+  createSavepointName,
+  createSpanLogger,
+  createStreamError,
+  getErrorMessage,
+  isDriverTransactionConflict,
+  type SpanLogger,
+  type SpanLogMethod,
+} from "../utils/datasource.helpers";
+export {
   runSavepoint,
   type RunSavepointParams,
   runTransaction,
