@@ -27,6 +27,7 @@ import {
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
+  createStreamError,
   getDataOrThrow,
   getErrorMessage,
   getOneRowOrThrow,
@@ -516,13 +517,16 @@ export class KnexDatasource
    * `chunkSize` is passed to the stream as its `highWaterMark` (rows
    * buffered) for the clients honoring it. Knex's `better-sqlite3` stream runs
    * `statement.all()` first: the whole result is buffered in memory, whatever
-   * `chunkSize`. Errors are thrown.
+   * `chunkSize`.
+   *
+   * Unlike `query()`, errors are thrown while iterating: a `QErrors.QueryFailed`
+   * (the driver error as cause), or a `QErrors.Aborted` when aborted with
+   * `signal` (the abort reason as cause).
    *
    * @yields The rows of the query, one at a time.
    *
-   * @throws {Error} when the transaction has already ended
-   * @throws {unknown} the abort reason when the `signal` is aborted
-   * @throws {Error} when the streaming query fails, the original error is the cause
+   * @throws {QErrors.QueryFailed} with the driver error as cause when the query fails (or when the transaction has already ended)
+   * @throws {QErrors.Aborted} with the abort reason as cause when aborted
    *
    * @example
    * ```typescript
@@ -610,9 +614,7 @@ export class KnexDatasource
       );
       this.transactionContext?.addSpan(span);
       this.transactionContext?.onQueryFailed(error);
-      throw new Error(`Streaming query "${name}" failed: ${message}`, {
-        cause: error,
-      });
+      throw createStreamError(error, message, signal);
     } finally {
       // leaving the loop early or failing: release the connection
       if (closeStream !== undefined) {
