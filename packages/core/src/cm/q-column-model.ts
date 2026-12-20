@@ -167,7 +167,8 @@ export class QColumnModel {
       if (byId.has(column.id)) {
         throw new Error(`Duplicate column id: ${column.id}`);
       }
-      byId.set(column.id, snapshot(column));
+      // a plain copy of the column, even for a class instance
+      byId.set(column.id, snapshot({ ...column }));
     }
     this.#byId = byId;
     this.#columns = Object.freeze([...byId.values()]);

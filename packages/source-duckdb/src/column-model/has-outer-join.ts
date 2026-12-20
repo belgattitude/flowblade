@@ -34,10 +34,15 @@ const sqlCode = (sql: string): string => {
     }
     if (current === "'" || current === '"' || current === "`") {
       const quote = current;
+      // only the escape strings (E'...') have backslash escapes
+      const backslashEscapes =
+        quote === "'" &&
+        /^e$/i.test(sql[index - 1] ?? "") &&
+        !/[\w$]/.test(sql[index - 2] ?? "");
       code += " ";
       index++;
       while (index < sql.length) {
-        if (sql[index] === "\\") {
+        if (backslashEscapes && sql[index] === "\\") {
           index += 2;
         } else if (sql[index] === quote && sql[index + 1] === quote) {
           index += 2;
@@ -50,7 +55,8 @@ const sqlCode = (sql: string): string => {
       }
       continue;
     }
-    if (current === "$") {
+    // not inside an identifier (ie: x$tag$)
+    if (current === "$" && !/[\w$]/.test(sql[index - 1] ?? "")) {
       const delimiter = /^\$(?:[a-z_][a-z\d_]*)?\$/i.exec(
         sql.slice(index)
       )?.[0];

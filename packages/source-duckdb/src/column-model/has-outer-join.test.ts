@@ -14,6 +14,12 @@ describe(hasOuterJoin, () => {
     "SELECT * FROM a LEFT /* x */ JOIN b ON true",
     "SELECT * FROM a LEFT -- x\n JOIN b ON true",
     "SELECT * FROM a LEFT /* comment */ JOIN b ON true",
+    // a backslash doesn't escape in a plain string or an identifier
+    "SELECT '\\' AS s FROM a LEFT JOIN b ON false",
+    'SELECT "x\\" FROM a LEFT JOIN b ON false',
+    // an identifier containing dollars isn't a dollar-quoted string
+    "SELECT 1 AS x$tag$ FROM a LEFT JOIN b ON false",
+    "SELECT 1 AS x$$ FROM a LEFT JOIN b ON false",
   ])("should detect an outer join: %s", (sql) => {
     expect(hasOuterJoin(sql)).toBe(true);
   });
@@ -27,6 +33,10 @@ describe(hasOuterJoin, () => {
     "SELECT 'LEFT JOIN' AS phrase FROM a",
     "SELECT * FROM a -- LEFT JOIN b\n",
     "SELECT * FROM a /* LEFT JOIN b */",
+    // an escape string has backslash escapes: the quote doesn't close it
+    "SELECT E'\\' LEFT JOIN b' AS s FROM a",
+    "SELECT $$ LEFT JOIN b $$ AS s FROM a",
+    "SELECT $tag$ LEFT JOIN b $tag$ AS s FROM a",
   ])("should not detect an outer join: %s", (sql) => {
     expect(hasOuterJoin(sql)).toBe(false);
   });

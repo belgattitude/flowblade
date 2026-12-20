@@ -237,6 +237,21 @@ describe(getColumnJsType, () => {
   });
 });
 
+describe("column copy", () => {
+  it("should copy a column that is a class instance", () => {
+    class Column {
+      id = "a";
+      type: QColumnType = { kind: "string" };
+    }
+    const column = new Column();
+    const model = new QColumnModel({ columns: [column] });
+    column.id = "b";
+    expect(model.ids()).toStrictEqual(["a"]);
+    expect(model.getColumn("a")?.id).toBe("a");
+    expect(model.getColumn("b")).toBeNull();
+  });
+});
+
 describe("with() identity", () => {
   it("should not rename a column with a loosely typed patch", () => {
     const model = new QColumnModel({ columns });

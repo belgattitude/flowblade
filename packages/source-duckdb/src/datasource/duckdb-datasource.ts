@@ -811,16 +811,30 @@ export class DuckdbDatasource
         throw error;
       }
     }
+    // a newline: the query may end with a line comment
     const inner = sql.replace(/[\s;]+$/, "");
     const result = await this.db.runAndReadAll(
-      `SELECT * FROM (${inner}) LIMIT 0`,
+      `SELECT * FROM (${inner}\n) LIMIT 0`,
       params as DuckDBValue[]
     );
-    const names: string[] = [];
-    for (let index = 0; index < result.columnCount; index++) {
-      names.push(result.columnName(index));
+    const types = result.columnTypes();
+    // The names of the query (DuckDB renames the duplicates of a subquery,
+    // ie: "a_1" while the rows have "a:1")
+    const described = await this.db.runAndReadAll(
+      `DESCRIBE ${sql}`,
+      params as DuckDBValue[]
+    );
+    const names = described
+      .getRowObjectsJson()
+      .map((row) =>
+        typeof row.column_name === "string" ? row.column_name : ""
+      );
+    if (names.length !== types.length) {
+      throw new Error(
+        `Expected ${types.length} column names, received ${names.length}`
+      );
     }
-    return { names, types: result.columnTypes() };
+    return { names, types };
   };
 
   /**

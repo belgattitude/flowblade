@@ -547,6 +547,28 @@ describe(DuckdbDatasource, () => {
       expect(model.getColumn("id")?.nullable).toBe(true);
     });
 
+    it("should resolve a bound parameter in a query ending with a comment", async ({
+      ds,
+    }) => {
+      const model = await ds.getColumnModel({
+        text: "SELECT ? AS id -- a comment",
+        values: [42],
+      });
+      expect(model.ids()).toStrictEqual(["id"]);
+      expect(model.getColumn("id")?.type.kind).toBe("number");
+    });
+
+    it("should keep the names of the query when a bound parameter needs the fallback", async ({
+      ds,
+    }) => {
+      const query = sql<{ a: unknown }>`SELECT ${42} AS a, 'x' AS a`;
+      const model = await ds.getColumnModel(query);
+      const { data } = await ds.queryOneOrThrow(query);
+      // the same names as the row keys, not the "a_1" of a subquery
+      expect(model.ids()).toStrictEqual(Object.keys(data));
+      expect(model.ids()).toStrictEqual(["a", "a:1"]);
+    });
+
     it("should not commit a transaction when a column model not awaited fails", async ({
       ds,
     }) => {
