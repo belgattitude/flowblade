@@ -5,7 +5,6 @@ export type {
   DuckdbDatasourceDefaultOptions,
   DuckdbDatasourceParams,
   DuckdbQueryOptions,
-  DuckdbQueryStreamOptions,
   DuckdbTransactionDatasource,
   DuckdbTransactionOptions,
   DuckdbTransactionOrThrowOptions,

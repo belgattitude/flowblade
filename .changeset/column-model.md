@@ -12,7 +12,7 @@ New `QColumnModel` in `@flowblade/core`: an immutable, ordered description of th
 
 `@flowblade/source-duckdb`:
 
-- `DuckdbDatasource.query()` (and the methods running it) sets `meta.columnModel` from the result, also when there is no row. The new `includeColumns` option (default `true`), per query or in `defaultOptions.query`, skips it. `stream()` doesn't return a `QMeta`, it has no result model. Types `DuckdbQueryOptions`, `DuckdbQueryStreamOptions` and `DuckdbDatasourceDefaultOptions` are exported.
+- `DuckdbDatasource.query()` (and the methods running it) sets `meta.columnModel` from the result, also when there is no row. The new `includeColumns` option (default `true`), per query or in `defaultOptions.query`, skips it. `stream()` doesn't return a `QMeta`, it has no result model. Types `DuckdbQueryOptions` and `DuckdbDatasourceDefaultOptions` are exported.
 - `DuckdbDatasource.getColumnModel(query)` describes the columns of a query without reading rows (the query is prepared, and a `SELECT` is also described to infer `nullable`: `true` when DuckDB says so, or for a query with an outer join, otherwise unknown, `includeNullable: false` skips the extra statement).
 - `getColumnModel()` is tracked in a transaction like a query, resolves the type of a bound parameter used as a column (keeping the names of the query), never generates a duplicate column id and checks the abort signal before returning.
 - `createDuckdbColumnModel()` and `duckdbTypeToColumnType()` map DuckDB types (nested ones included) to `QColumnType`: dates, times and datetimes are strings in the `duckdb` format, FLOAT and DOUBLE are `number` with `nonFinite: "string"`, a tuple is `unknown`.

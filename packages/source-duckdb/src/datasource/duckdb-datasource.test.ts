@@ -297,7 +297,7 @@ describe(DuckdbDatasource, () => {
 
       it("should not create a column model for a stream", async ({ ds }) => {
         const { meta } = await ds.transactionOrThrow(async (tx) => {
-          await Array.fromAsync(tx.stream(query, { includeColumns: false }));
+          await Array.fromAsync(tx.stream(query));
         });
         expect(meta.columnModel).toBeUndefined();
         expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();

@@ -147,13 +147,6 @@ export type DuckdbQueryOptions = QueryOptions & {
 };
 
 /**
- * Options of `stream()`, on top of the core ones. `includeColumns` is accepted
- * for compatibility but does not apply because streams do not return `QMeta`.
- */
-export type DuckdbQueryStreamOptions = QueryStreamOptions &
-  Pick<DuckdbQueryOptions, "includeColumns">;
-
-/**
  * Datasource default options of the `DuckdbDatasource`: the core defaults
  * plus the `query()` options.
  */
@@ -572,7 +565,7 @@ export class DuckdbDatasource
    */
   async *stream<TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: DuckdbQueryStreamOptions
+    options?: QueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
     // resolved once: the transaction the query runs in, and the lock to take
