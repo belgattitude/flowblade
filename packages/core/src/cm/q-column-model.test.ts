@@ -5,11 +5,35 @@ import { type QColumnType, getColumnJsType } from "./q-column-type";
 
 const columns: QColumn[] = [
   { id: "id", type: { kind: "number", integer: true } },
-  { id: "name", type: { kind: "string", maxLength: 50 }, label: "Name" },
+  {
+    id: "name",
+    type: { kind: "string", maxLength: 50 },
+    display: { label: "Name" },
+  },
   { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
 ];
 
 describe(QColumnModel, () => {
+  it("should create an ordered model from column definitions", () => {
+    const cm = QColumnModel.from([
+      { id: "id", type: "number", nullable: false },
+      { id: "name", type: "string", display: { label: "Product name" } },
+      { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+    ]);
+    expect(cm.columns).toStrictEqual([
+      { id: "id", type: { kind: "number" }, nullable: false },
+      {
+        id: "name",
+        type: { kind: "string" },
+        display: { label: "Product name" },
+      },
+      {
+        id: "price",
+        type: { kind: "decimal", precision: 10, scale: 2 },
+      },
+    ]);
+  });
+
   it("should expose the columns in order", () => {
     const cm = new QColumnModel({ columns });
     expect(cm.columns).toStrictEqual(columns);
@@ -23,7 +47,7 @@ describe(QColumnModel, () => {
     const cm = new QColumnModel({ columns });
     expect(cm.hasColumn("name")).toBe(true);
     expect(cm.hasColumn("nope")).toBe(false);
-    expect(cm.getColumn("name")?.label).toBe("Name");
+    expect(cm.getColumn("name")?.display?.label).toBe("Name");
     expect(cm.getColumn("nope")).toBeNull();
     expect(cm.getJsType("price")).toBe("string");
     expect(cm.getJsType("nope")).toBeNull();
@@ -38,16 +62,69 @@ describe(QColumnModel, () => {
   it("should be immutable", () => {
     const input = structuredClone(columns);
     const cm = new QColumnModel({ columns: input });
-    const column = cm.getColumn("id") as { label?: string };
+    const column = cm.getColumn("id") as { display?: { hidden?: boolean } };
     expect(() => {
-      column.label = "x";
+      column.display = { hidden: true };
     }).toThrow(TypeError);
     expect(() => {
       (cm.columns as unknown[]).push({});
     }).toThrow(TypeError);
     // not tied to the input
-    input[0]!.label = "changed";
-    expect(cm.getColumn("id")?.label).toBeUndefined();
+    input[0]!.display = { hidden: true };
+    expect(cm.getColumn("id")?.display).toBeUndefined();
+  });
+
+  it("should snapshot nested type, source, and metadata values", () => {
+    const input: QColumn[] = [
+      {
+        id: "profile",
+        type: {
+          kind: "object",
+          fields: {
+            tags: { kind: "array", item: { kind: "string" } },
+          },
+        },
+        source: { sqlType: "STRUCT(tags VARCHAR[])" },
+        display: { label: "Profile", width: 240 },
+        meta: { grid: { colors: ["red"] } },
+      },
+    ];
+    const cm = new QColumnModel({ columns: input });
+    const mutableType = input[0]!.type as unknown as {
+      fields: { tags: { item: { kind: string } } };
+    };
+    mutableType.fields.tags.item.kind = "number";
+    input[0]!.source!.sqlType = "changed";
+    input[0]!.display!.label = "Changed";
+    (input[0]!.meta!.grid as { colors: string[] }).colors[0] = "blue";
+
+    expect(cm.getColumn("profile")?.type).toStrictEqual({
+      kind: "object",
+      fields: { tags: { kind: "array", item: { kind: "string" } } },
+    });
+    expect(cm.getColumn("profile")?.source?.sqlType).toBe(
+      "STRUCT(tags VARCHAR[])"
+    );
+    expect(cm.getColumn("profile")?.display).toStrictEqual({
+      label: "Profile",
+      width: 240,
+    });
+    expect(cm.getColumn("profile")?.meta).toStrictEqual({
+      grid: { colors: ["red"] },
+    });
+
+    const picked = cm.pick(["profile"]);
+    expect(() => {
+      (
+        picked.getColumn("profile")!.meta!.grid as { colors: string[] }
+      ).colors[0] = "green";
+    }).toThrow(TypeError);
+    expect(() => {
+      cm.getColumn("profile")!.display!.width = 300;
+    }).toThrow(TypeError);
+    expect(cm.getColumn("profile")?.meta).toStrictEqual({
+      grid: { colors: ["red"] },
+    });
   });
 
   describe("pick() and omit()", () => {
@@ -69,28 +146,58 @@ describe(QColumnModel, () => {
   });
 
   describe("with()", () => {
-    it("should override properties without changing the model", () => {
+    it("should merge display properties without changing the model", () => {
       const cm = new QColumnModel({ columns });
       const next = cm.with({
-        name: { label: "Product name", hidden: true },
-        price: { align: "right" },
+        name: { display: { label: "Product name", hidden: true } },
+        price: { display: { align: "right" } },
       });
       expect(next.getColumn("name")).toStrictEqual({
         id: "name",
         type: { kind: "string", maxLength: 50 },
-        label: "Product name",
-        hidden: true,
+        display: { label: "Product name", hidden: true },
       });
-      expect(next.getColumn("price")?.align).toBe("right");
+      expect(next.getColumn("price")?.display?.align).toBe("right");
       expect(next.getColumn("id")).toStrictEqual(columns[0]);
       // the original is untouched
-      expect(cm.getColumn("name")?.label).toBe("Name");
+      expect(cm.getColumn("name")?.display?.label).toBe("Name");
       expect(next.ids()).toStrictEqual(cm.ids());
+    });
+
+    it("should preserve existing display hints when merging a patch", () => {
+      const cm = QColumnModel.from([
+        {
+          id: "name",
+          type: "string",
+          display: { label: "Name", hidden: false, width: 180 },
+        },
+      ]);
+
+      const next = cm.with({ name: { display: { hidden: true } } });
+
+      expect(next.getColumn("name")?.display).toStrictEqual({
+        label: "Name",
+        hidden: true,
+        width: 180,
+      });
+      expect(cm.getColumn("name")?.display?.hidden).toBe(false);
+    });
+
+    it("should clear display hints when explicitly set to undefined", () => {
+      const cm = QColumnModel.from([
+        { id: "name", type: "string", display: { label: "Name" } },
+      ]);
+
+      expect(
+        cm.with({ name: { display: undefined } }).getColumn("name")
+      ).toStrictEqual({ id: "name", type: { kind: "string" } });
     });
 
     it("should throw on an unknown column", () => {
       expect(() =>
-        new QColumnModel({ columns }).with({ nope: { label: "x" } })
+        new QColumnModel({ columns }).with({
+          nope: { display: { label: "x" } },
+        })
       ).toThrow("Unknown column id: nope");
     });
   });
@@ -197,6 +304,7 @@ describe("withRepresentations", () => {
 
   it("should give the js type of the representations", () => {
     expect(getColumnJsType({ kind: "binary", as: "bytes" })).toBe("bytes");
+    expect(getColumnJsType({ kind: "json", as: "string" })).toBe("string");
     expect(getColumnJsType({ kind: "json", as: "object" })).toBe("unknown");
     expect(
       getColumnJsType({

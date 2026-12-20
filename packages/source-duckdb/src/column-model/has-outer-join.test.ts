@@ -11,6 +11,7 @@ describe(hasOuterJoin, () => {
     "SELECT * FROM a FULL JOIN b ON true",
     "SELECT * FROM a ASOF LEFT JOIN b ON a.t >= b.t",
     "SELECT * FROM a LEFT JOIN LATERAL (SELECT 1) ON true",
+    "SELECT * FROM a LEFT /* comment */ JOIN b ON true",
   ])("should detect an outer join: %s", (sql) => {
     expect(hasOuterJoin(sql)).toBe(true);
   });
@@ -21,6 +22,9 @@ describe(hasOuterJoin, () => {
     "SELECT * FROM a CROSS JOIN b",
     "SELECT left(name, 2), right(name, 1) FROM a",
     "SELECT leftover FROM a",
+    "SELECT 'LEFT JOIN' AS phrase FROM a",
+    "SELECT * FROM a -- LEFT JOIN b\n",
+    "SELECT * FROM a /* LEFT JOIN b */",
   ])("should not detect an outer join: %s", (sql) => {
     expect(hasOuterJoin(sql)).toBe(false);
   });

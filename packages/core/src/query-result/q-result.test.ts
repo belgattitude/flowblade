@@ -10,6 +10,7 @@ import {
   it,
 } from "vitest";
 
+import { QColumnModel } from "../cm/q-column-model";
 import * as QErrors from "../errors/index";
 import type {
   QErrorFactory,
@@ -413,16 +414,48 @@ describe(QResult, () => {
           | undefined
         >();
       });
+
+      it("should clear the result model unless a replacement is provided", () => {
+        const originalModel = QColumnModel.from([
+          { id: "name", type: "string" },
+        ]);
+        const replacementModel = QColumnModel.from([
+          { id: "length", type: "number" },
+        ]);
+        const originalMeta = new QMeta({ columnModel: originalModel });
+        const result = new QResult({ data: successData, meta: originalMeta });
+
+        const mapped = result.map((row) => {
+          return { length: row.name.length };
+        });
+        // oxlint-disable-next-line unicorn/no-array-method-this-argument -- the second argument is QResult.map's replacement model
+        const mappedWithModel = result.map((row) => {
+          return { length: row.name.length };
+        }, replacementModel);
+
+        expect(originalMeta.columnModel).toBe(originalModel);
+        expect(mapped.meta.columnModel).toBeUndefined();
+        expect(mappedWithModel.meta.columnModel).toBe(replacementModel);
+        expect(
+          [...mappedWithModel.meta.columnModel!].map(({ id }) => id)
+        ).toStrictEqual(["length"]);
+      });
     });
 
     it("should return an error when the transform function throws", () => {
-      const successResult = createSuccessResult();
+      const originalModel = QColumnModel.from([{ id: "name", type: "string" }]);
+      const successResult = new QResult({
+        data: successData,
+        meta: new QMeta({ spans: initialSqlSpan, columnModel: originalModel }),
+      });
       const thrown = new Error("Hello");
       const mappedResult = successResult.map((_data) => {
         vi.advanceTimersByTime(10);
         throw thrown;
       });
       expect(mappedResult.isError()).toBe(true);
+      expect(mappedResult.meta.columnModel).toBeUndefined();
+      expect(successResult.meta.columnModel).toBe(originalModel);
       expect(mappedResult.error).toStrictEqual({
         message: "Hello",
         code: "MAP_FAILED",

@@ -31,16 +31,25 @@ export const createDuckdbColumnModel = ({
    * Whether each column can be null, in order, when known (see
    * `DuckdbDatasource.getColumnModel()`): `nullable` is left unset otherwise.
    */
-  nullable?: readonly boolean[] | undefined;
+  nullable?: readonly (boolean | undefined)[] | undefined;
 }): QColumnModel => {
-  const columns: QColumn[] = [];
+  if (names.length !== types.length) {
+    throw new Error(
+      `Expected ${types.length} column names, received ${names.length}`
+    );
+  }
+  const columnsById = new Map<string, QColumn>();
   for (const [index, type] of types.entries()) {
-    columns.push({
-      id: names[index] ?? `column_${index}`,
+    const id = names[index];
+    if (id === undefined) {
+      throw new Error(`Missing column name at index ${index}`);
+    }
+    columnsById.set(id, {
+      id,
       type: duckdbTypeToColumnType(type),
       ...(nullable?.[index] === undefined ? {} : { nullable: nullable[index] }),
       source: { sqlType: String(type), typeId: type.typeId },
     });
   }
-  return new QColumnModel({ columns });
+  return new QColumnModel({ columns: [...columnsById.values()] });
 };

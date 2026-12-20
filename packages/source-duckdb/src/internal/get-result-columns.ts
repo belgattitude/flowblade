@@ -1,23 +1,22 @@
-import type { QMetaSqlColumn } from "@flowblade/core";
+import type { DuckDBType } from "@duckdb/node-api";
+import type { QColumnModel } from "@flowblade/core";
+
+import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
 
 type ColumnsSource = {
   deduplicatedColumnNames: () => string[];
-  columnTypes: () => { typeId: number; toString: () => string }[];
+  columnTypes: () => DuckDBType[];
 };
 
 /**
- * The columns (name, SQL type and DuckDB type id) of a DuckDB result, in
- * order, also for a result without rows. The names are the ones of the row
- * objects: duplicates are deduplicated by DuckDB (ie: "a", "a:1"). The type
- * is a string (ie: "DECIMAL(10,2)"), never a driver object: the meta stays
- * serializable.
+ * Build the column model for a DuckDB result, including results with no rows.
+ * The names match the row objects: DuckDB deduplicates duplicate names (eg:
+ * "a", "a:1"). Result nullability is unknown.
  *
  * @internal
  */
-export const getResultColumns = (result: ColumnsSource): QMetaSqlColumn[] => {
-  const types = result.columnTypes();
-  return result.deduplicatedColumnNames().map((name, index) => {
-    const type = types[index];
-    return { name, type: String(type), typeId: type?.typeId };
+export const getResultColumnModel = (result: ColumnsSource): QColumnModel =>
+  createDuckdbColumnModel({
+    names: result.deduplicatedColumnNames(),
+    types: result.columnTypes(),
   });
-};

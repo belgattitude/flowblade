@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- tests legacy SQL span compatibility */
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import * as QErrors from "../errors/index";

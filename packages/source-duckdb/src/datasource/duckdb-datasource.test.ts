@@ -3,7 +3,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBTypeId } from "@duckdb/node-api";
-import type { QColumnModel, QErrorFactory, QMeta } from "@flowblade/core";
+import { QColumnModel, type QErrorFactory, type QMeta } from "@flowblade/core";
 import {
   configure,
   getConsoleSink,
@@ -83,18 +83,28 @@ describe(DuckdbDatasource, () => {
   });
 
   describe("columns", () => {
-    it("should report the name and SQL type of the columns in the sql span", async ({
+    it("should report an iterable column model with the result names and types", async ({
       ds,
     }) => {
       const { meta } = await ds.query(
         sql`SELECT 1::INTEGER AS id, 'a' AS name, 1.5::DECIMAL(10,2) AS price, [1, 2]::INTEGER[] AS tags`
       );
-      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
+      expect(meta.columnModel).toBeInstanceOf(QColumnModel);
+      expect(
+        [...meta.columnModel!].map(({ id, source }) => {
+          return {
+            name: id,
+            type: source?.sqlType,
+            typeId: source?.typeId,
+          };
+        })
+      ).toStrictEqual([
         { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
         { name: "name", type: "VARCHAR", typeId: DuckDBTypeId.VARCHAR },
         { name: "price", type: "DECIMAL(10,2)", typeId: DuckDBTypeId.DECIMAL },
         { name: "tags", type: "INTEGER[]", typeId: DuckDBTypeId.LIST },
       ]);
+      expect(meta.columnModel?.pick(["name"]).ids()).toStrictEqual(["name"]);
     });
 
     it("should report the columns of a query without rows", async ({ ds }) => {
@@ -102,23 +112,34 @@ describe(DuckdbDatasource, () => {
         sql`SELECT 1::BIGINT AS id WHERE false`
       );
       expect(data).toStrictEqual([]);
-      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
-        { name: "id", type: "BIGINT", typeId: DuckDBTypeId.BIGINT },
-      ]);
+      expect(meta.columnModel?.ids()).toStrictEqual(["id"]);
+      expect(meta.columnModel?.getColumn("id")?.source).toStrictEqual({
+        sqlType: "BIGINT",
+        typeId: DuckDBTypeId.BIGINT,
+      });
     });
 
-    it("should use the names of the row objects for duplicate columns", async ({
+    it("should use the surviving row keys and type for colliding columns", async ({
       ds,
     }) => {
-      const { data, meta } = await ds.query(sql`SELECT 1 AS a, 2 AS a`);
-      const names = meta.getSpansByType("sql")[0]?.columns?.map((c) => c.name);
-      expect(names).toStrictEqual(["a", "a:1"]);
+      const { data, meta } = await ds.query(
+        sql`SELECT 1::INTEGER AS a, 'overwritten' AS a, 3.5::DOUBLE AS "a:1"`
+      );
+      const names = meta.columnModel?.ids();
+      const row = data?.[0] as Record<string, unknown> | undefined;
       expect(Object.keys(data?.[0] ?? {})).toStrictEqual(names);
+      expect(names).toStrictEqual(["a", "a:1"]);
+      expect(row?.["a:1"]).toBe(3.5);
+      expect(meta.columnModel?.getColumn("a:1")?.type).toStrictEqual({
+        kind: "number",
+      });
     });
 
-    it("should not report columns for a failed query", async ({ ds }) => {
+    it("should not provide a column model for a failed query", async ({
+      ds,
+    }) => {
       const { meta } = await ds.query(sql`SELECT * FROM nope`);
-      expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
+      expect(meta.columnModel).toBeUndefined();
     });
 
     it("should report the columns of a table with all kinds of types, as DESCRIBE does", async ({
@@ -162,9 +183,9 @@ describe(DuckdbDatasource, () => {
       expect(error).toBeUndefined();
       expect(data).toStrictEqual([]);
 
-      const columns = meta.getSpansByType("sql")[0]?.columns ?? [];
+      const columns = meta.columnModel?.columns ?? [];
       // same names, in order
-      expect(columns.map((c) => c.name)).toStrictEqual(
+      expect(columns.map((c) => c.id)).toStrictEqual(
         schema.map(([name]) => name)
       );
       // same types as the ones DuckDB describes: the driver always quotes the
@@ -174,7 +195,7 @@ describe(DuckdbDatasource, () => {
       const described = await connection.runAndReadAll("DESCRIBE all_types");
       expect(
         columns.map((c) => {
-          return { name: c.name, type: unquote(c.type) };
+          return { name: c.id, type: unquote(c.source?.sqlType ?? "") };
         })
       ).toStrictEqual(
         described.getRowObjectsJson().map((row) => {
@@ -185,12 +206,12 @@ describe(DuckdbDatasource, () => {
         })
       );
       // and the nested ones keep their structure
-      expect(columns.find((c) => c.name === "c_struct")?.type).toBe(
+      expect(columns.find((c) => c.id === "c_struct")?.source?.sqlType).toBe(
         'STRUCT("x" INTEGER, "y" VARCHAR)'
       );
       // the DuckDB type id of the column
       const typeIds = Object.fromEntries(
-        columns.map((c) => [c.name, c.typeId])
+        columns.map((c) => [c.id, c.source?.typeId])
       );
       expect(typeIds).toMatchObject({
         c_boolean: DuckDBTypeId.BOOLEAN,
@@ -208,7 +229,12 @@ describe(DuckdbDatasource, () => {
         c_map: DuckDBTypeId.MAP,
         c_union: DuckDBTypeId.UNION,
       });
-      expect(columns.every((c) => Number.isInteger(c.typeId))).toBe(true);
+      expect(columns.every((c) => Number.isInteger(c.source?.typeId))).toBe(
+        true
+      );
+      expect(columns.every((column) => column.nullable === undefined)).toBe(
+        true
+      );
       // the meta stays serializable
       const jsonifiable = result.toJsonifiable();
       expect(structuredClone(jsonifiable)).toStrictEqual(jsonifiable);
@@ -221,19 +247,21 @@ describe(DuckdbDatasource, () => {
 
     describe("includeColumns", () => {
       const query = sql`SELECT 1::INTEGER AS id`;
-      const columns = (meta: QMeta) => meta.getSpansByType("sql")[0]?.columns;
+      const columnModel = (meta: QMeta) => meta.columnModel;
 
-      it("should skip the columns when disabled per query", async ({ ds }) => {
+      it("should skip the column model when disabled per query", async ({
+        ds,
+      }) => {
         const { meta } = await ds.query(query, { includeColumns: false });
-        expect(columns(meta)).toBeUndefined();
+        expect(columnModel(meta)).toBeUndefined();
         const { meta: metaOrThrow } = await ds.queryOrThrow(query, {
           includeColumns: false,
         });
-        expect(columns(metaOrThrow)).toBeUndefined();
+        expect(columnModel(metaOrThrow)).toBeUndefined();
         const { meta: metaOne } = await ds.queryOne(query, {
           includeColumns: false,
         });
-        expect(columns(metaOne)).toBeUndefined();
+        expect(columnModel(metaOne)).toBeUndefined();
       });
 
       it("should skip the columns when disabled in the default options", async ({
@@ -244,14 +272,17 @@ describe(DuckdbDatasource, () => {
           defaultOptions: { query: { includeColumns: false } },
         });
         const byDefault = await noColumnsDs.query(query);
-        expect(columns(byDefault.meta)).toBeUndefined();
+        expect(columnModel(byDefault.meta)).toBeUndefined();
         // the query option wins over the default
         const byOption = await noColumnsDs.query(query, {
           includeColumns: true,
         });
-        expect(columns(byOption.meta)).toStrictEqual([
-          { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
-        ]);
+        expect(
+          byOption.meta.columnModel?.getColumn("id")?.source
+        ).toStrictEqual({
+          sqlType: "INTEGER",
+          typeId: DuckDBTypeId.INTEGER,
+        });
         // and the datasource of a transaction inherits the default
         const { meta } = await noColumnsDs.transactionOrThrow(async (tx) => {
           await tx.queryOrThrow(query);
@@ -260,27 +291,44 @@ describe(DuckdbDatasource, () => {
         expect(
           meta.getSpansByType("sql").map((span) => span.columns)
         ).toStrictEqual([undefined, undefined]);
+        expect(meta.columnModel).toBeUndefined();
       });
 
-      it("should skip the columns of a stream when disabled", async ({
-        ds,
-      }) => {
+      it("should not create a column model for a stream", async ({ ds }) => {
         const { meta } = await ds.transactionOrThrow(async (tx) => {
           await Array.fromAsync(tx.stream(query, { includeColumns: false }));
         });
-        expect(columns(meta)).toBeUndefined();
+        expect(meta.columnModel).toBeUndefined();
+        expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
       });
-    });
 
-    it("should report the columns of a streamed query in the transaction meta", async ({
-      ds,
-    }) => {
-      const { meta } = await ds.transactionOrThrow(async (tx) => {
-        await Array.fromAsync(tx.stream(sql`SELECT 1::INTEGER AS id`));
+      it("should not infer transaction result columns from a streamed query", async ({
+        ds,
+      }) => {
+        const { data, meta } = await ds.transactionOrThrow(async (tx) => {
+          await Array.fromAsync(tx.stream(sql`SELECT 1::INTEGER AS id`));
+          return "done";
+        });
+        expect(data).toBe("done");
+        expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
+        expect(meta.columnModel).toBeUndefined();
       });
-      expect(meta.getSpansByType("sql")[0]?.columns).toStrictEqual([
-        { name: "id", type: "INTEGER", typeId: DuckDBTypeId.INTEGER },
-      ]);
+
+      it("should keep a query model on its result, not transaction metadata", async ({
+        ds,
+      }) => {
+        const { data, meta } = await ds.transactionOrThrow(async (tx) => {
+          const result = await tx.queryOrThrow(query);
+          return {
+            ids: result.meta.columnModel?.ids(),
+            model: result.meta.columnModel,
+          };
+        });
+
+        expect(data.ids).toStrictEqual(["id"]);
+        expect(data.model).toBeInstanceOf(QColumnModel);
+        expect(meta.columnModel).toBeUndefined();
+      });
     });
   });
 
@@ -321,14 +369,16 @@ describe(DuckdbDatasource, () => {
       const nullableOf = (model: QColumnModel) =>
         Object.fromEntries(model.columns.map((c) => [c.id, c.nullable]));
 
-      it("should report the NOT NULL columns", async ({ ds }) => {
+      it("should keep positive nullability and leave NOT NULL unknown", async ({
+        ds,
+      }) => {
         await createTables(ds);
         const model = await ds.getColumnModel(
           sql`SELECT id, name, note, id + 1 AS next FROM product`
         );
         expect(nullableOf(model)).toStrictEqual({
-          id: false,
-          name: false,
+          id: undefined,
+          name: undefined,
           note: true,
           next: true,
         });
@@ -339,7 +389,10 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id, note FROM product WHERE id = ${1}::BIGINT`
         );
-        expect(nullableOf(model)).toStrictEqual({ id: false, note: true });
+        expect(nullableOf(model)).toStrictEqual({
+          id: undefined,
+          note: true,
+        });
       });
 
       it("should match the columns by position for duplicate names", async ({
@@ -350,7 +403,7 @@ describe(DuckdbDatasource, () => {
           sql`SELECT id AS a, note AS a FROM product`
         );
         expect(model.columns.map((c) => [c.id, c.nullable])).toStrictEqual([
-          ["a", false],
+          ["a", undefined],
           ["a:1", true],
         ]);
       });
@@ -368,7 +421,46 @@ describe(DuckdbDatasource, () => {
         const inner = await ds.getColumnModel(
           sql`SELECT a.id, b.name FROM product a JOIN product b ON a.id = b.id + 1`
         );
-        expect(nullableOf(inner)).toStrictEqual({ id: false, name: false });
+        expect(nullableOf(inner)).toStrictEqual({
+          id: undefined,
+          name: undefined,
+        });
+      });
+
+      it("should detect outer joins separated by comments", async ({ ds }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`SELECT a.id, b.name FROM product a LEFT /* comment */ JOIN product b ON a.id = b.id + 1`
+        );
+        expect(nullableOf(model)).toStrictEqual({ id: true, name: true });
+      });
+
+      it("should not treat join text in a literal as an outer join", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        const model = await ds.getColumnModel(
+          sql`SELECT id, 'LEFT JOIN' AS phrase FROM product`
+        );
+        expect(nullableOf(model)).toStrictEqual({
+          id: undefined,
+          phrase: true,
+        });
+      });
+
+      it("should leave NOT NULL unknown when a view hides an outer join", async ({
+        ds,
+      }) => {
+        await createTables(ds);
+        await ds
+          .getConnection()
+          .run(
+            "CREATE VIEW joined_products AS SELECT a.id, b.name FROM product a LEFT JOIN product b ON a.id = b.id + 1"
+          );
+        const model = await ds.getColumnModel(
+          sql`SELECT id, name FROM joined_products`
+        );
+        expect(Object.values(nullableOf(model))).not.toContain(false);
       });
 
       it("should leave nullable unset with includeNullable: false", async ({
@@ -402,7 +494,7 @@ describe(DuckdbDatasource, () => {
         const { data } = await ds.transactionOrThrow((tx) =>
           tx.getColumnModel(sql`SELECT id, note FROM product`)
         );
-        expect(nullableOf(data)).toStrictEqual({ id: false, note: true });
+        expect(nullableOf(data)).toStrictEqual({ id: undefined, note: true });
       });
     });
 
@@ -465,11 +557,10 @@ describe(DuckdbDatasource, () => {
     it("should be refined with the model overrides", async ({ ds }) => {
       const described = await ds.getColumnModel(sql`SELECT 1 AS id`);
       const model = described.with({
-        id: { label: "Identifier", hidden: true },
+        id: { display: { label: "Identifier", hidden: true } },
       });
       expect(model.getColumn("id")).toMatchObject({
-        label: "Identifier",
-        hidden: true,
+        display: { label: "Identifier", hidden: true },
       });
     });
 

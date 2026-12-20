@@ -1,5 +1,7 @@
+/* oxlint-disable typescript/no-deprecated -- tests legacy span compatibility */
 import { describe, expectTypeOf, expect, it } from "vitest";
 
+import { QColumnModel } from "../cm/q-column-model";
 import {
   QMeta,
   type QMetaJsonifiable,
@@ -113,6 +115,39 @@ describe("QMeta", () => {
       const meta = createMeta();
       const newMeta = meta.withSpan({ type: "map", timeMs: 2 });
       expect(newMeta.getSpans()[0]).toBe(meta.getSpans()[0]);
+    });
+
+    it("should preserve the name and iterable column model", () => {
+      const columnModel = QColumnModel.from([
+        { id: "id", type: "number" },
+        { id: "name", type: "string" },
+      ]);
+      const meta = new QMeta({ name: "products", columnModel });
+      const newMeta = meta.withSpan({ type: "map", timeMs: 1 });
+
+      expect(newMeta.name).toBe("products");
+      expect(newMeta.columnModel).toBe(columnModel);
+      expect(
+        [...newMeta.columnModel!].map((column) => column.id)
+      ).toStrictEqual(["id", "name"]);
+      expect(newMeta.columnModel?.pick(["name"]).ids()).toStrictEqual(["name"]);
+    });
+  });
+
+  describe("columnModel", () => {
+    it("should replace or clear the model immutably", () => {
+      const originalModel = QColumnModel.from([{ id: "id", type: "number" }]);
+      const replacementModel = QColumnModel.from([
+        { id: "name", type: "string" },
+      ]);
+      const meta = new QMeta({ name: "products", columnModel: originalModel });
+      const replaced = meta.withColumnModel(replacementModel);
+      const cleared = meta.withColumnModel();
+
+      expect(meta.columnModel).toBe(originalModel);
+      expect(replaced.columnModel).toBe(replacementModel);
+      expect(cleared.columnModel).toBeUndefined();
+      expect(cleared.name).toBe("products");
     });
   });
 
@@ -252,6 +287,7 @@ describe("QMeta", () => {
     const meta = new QMeta({
       name: "test-unit",
       spans: sqlSpan,
+      columnModel: QColumnModel.from([{ id: "id", type: "number" }]),
     });
 
     it("should return a json serializable content", () => {
@@ -259,6 +295,7 @@ describe("QMeta", () => {
       expect(jsonifiable).toStrictEqual({
         name: "test-unit",
         spans: [sqlSpan],
+        columnModel: [{ id: "id", type: { kind: "number" } }],
       });
     });
 

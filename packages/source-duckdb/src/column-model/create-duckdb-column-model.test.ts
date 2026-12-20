@@ -26,6 +26,9 @@ describe(createDuckdbColumnModel, () => {
         source: { sqlType: "DECIMAL(10,2)", typeId: 19 },
       },
     ]);
+    expect(() =>
+      createDuckdbColumnModel({ names: [], types: result.columnTypes() })
+    ).toThrow("Expected 2 column names, received 0");
   });
 
   it("should use the deduplicated names for duplicate columns", async ({
@@ -39,5 +42,23 @@ describe(createDuckdbColumnModel, () => {
       types: result.columnTypes(),
     });
     expect(model.ids()).toStrictEqual(["a", "a:1"]);
+  });
+
+  it("should keep the last type for colliding row-object keys", async ({
+    ds,
+  }) => {
+    const result = await ds
+      .getConnection()
+      .runAndReadAll(
+        "SELECT 1::INTEGER AS a, 'overwritten' AS a, 3.5::DOUBLE AS \"a:1\""
+      );
+    const names = result.deduplicatedColumnNames();
+    const types = result.columnTypes();
+    const rowKeys = Object.keys(result.getRowObjectsJson()[0]!);
+    const model = createDuckdbColumnModel({ names, types });
+
+    expect(names).toStrictEqual(["a", "a:1", "a:1"]);
+    expect(model.ids()).toStrictEqual(rowKeys);
+    expect(model.getColumn("a:1")?.type).toStrictEqual({ kind: "number" });
   });
 });

@@ -234,7 +234,9 @@ const jsTypeByRepresentation = {
 export const getColumnJsType = (type: QColumnType): QColumnJsType => {
   if ("as" in type && type.as !== undefined) {
     // json parsed is any value
-    return type.kind === "json" ? "unknown" : jsTypeByRepresentation[type.as];
+    return type.kind === "json" && type.as === "object"
+      ? "unknown"
+      : jsTypeByRepresentation[type.as];
   }
   return jsTypeByKind[type.kind];
 };

@@ -1,15 +1,33 @@
 import {
   type QColumnJsType,
+  type QColumnKind,
   type QColumnType,
   type QRepresentations,
   getColumnJsType,
   withRepresentations,
 } from "./q-column-type";
 
+/** Presentation hints for a column, such as a data-grid header or width. */
+export interface QColumnDisplay {
+  /** Human readable name, ie: the header of the column in a grid. */
+  label?: string;
+  description?: string;
+  /** Consumers default to true. */
+  sortable?: boolean;
+  /** Consumers default to true. */
+  filterable?: boolean;
+  /** Whether the column is hidden by default. */
+  hidden?: boolean;
+  /** Width hints in pixels. */
+  width?: number;
+  minWidth?: number;
+  maxWidth?: number;
+  align?: "left" | "right" | "center";
+}
+
 /**
  * A column of a `QColumnModel`: what the datasource knows about it (`type`,
- * `nullable`, `source`) and what the application wants to show of it
- * (`label`, `sortable`, `hidden`...), ie: for a data grid.
+ * `nullable`, `source`) and what the application wants to show of it (`display`).
  */
 export interface QColumn {
   /**
@@ -27,31 +45,10 @@ export interface QColumn {
    */
   nullable?: boolean;
   /**
-   * Human readable name, ie: the header of the column in a grid.
+   * Presentation hints for renderers, kept separate from the column's
+   * structural properties.
    */
-  label?: string;
-  description?: string;
-  /**
-   * Whether the data can be sorted by the column, a presentation hint
-   * (consumers default to true).
-   */
-  sortable?: boolean;
-  /**
-   * Whether the data can be filtered by the column, a presentation hint
-   * (consumers default to true).
-   */
-  filterable?: boolean;
-  /**
-   * Whether the column is hidden by default.
-   */
-  hidden?: boolean;
-  /**
-   * Width hints in pixels.
-   */
-  width?: number;
-  minWidth?: number;
-  maxWidth?: number;
-  align?: "left" | "right" | "center";
+  display?: QColumnDisplay;
   /**
    * What the datasource reported, ie: the SQL type as a string and the
    * driver type id.
@@ -64,9 +61,62 @@ export interface QColumn {
 }
 
 /**
+ * Shorthand type names for column kinds without required type-specific data.
+ */
+export type QColumnTypeShorthand = Exclude<
+  QColumnKind,
+  "array" | "decimal" | "enum" | "map" | "object" | "union"
+>;
+
+/** A column definition accepted by `QColumnModel.from()`. */
+export type QColumnDefinition = Omit<QColumn, "type"> & {
+  type: QColumnType | QColumnTypeShorthand;
+};
+
+const snapshot = <T>(value: T, seen = new WeakMap<object, object>()): T => {
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+
+  const previous = seen.get(value);
+  if (previous !== undefined) {
+    return previous as T;
+  }
+
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    seen.set(value, copy);
+    for (const item of value) {
+      copy.push(snapshot(item, seen));
+    }
+    return Object.freeze(copy) as T;
+  }
+
+  const prototype = Reflect.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    return value;
+  }
+
+  const copy = Object.create(prototype) as Record<string, unknown>;
+  seen.set(value, copy);
+  for (const [key, nested] of Object.entries(value)) {
+    Object.defineProperty(copy, key, {
+      value: snapshot(nested, seen),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+  }
+  return Object.freeze(copy) as T;
+};
+
+/**
  * The properties of a column that can be overridden with `QColumnModel.with()`.
  */
-export type QColumnPatch = Partial<Omit<QColumn, "id">>;
+export type QColumnPatch = Partial<Omit<QColumn, "id" | "display">> & {
+  /** Merge with existing display hints; set to undefined to clear them. */
+  display?: Partial<QColumnDisplay> | undefined;
+};
 
 /**
  * An immutable, ordered list of columns describing the result of a query,
@@ -78,17 +128,29 @@ export type QColumnPatch = Partial<Omit<QColumn, "id">>;
  *
  * @example
  * ```typescript
- * const model = new QColumnModel({
- *   columns: [
- *     { id: "id", type: { kind: "number", integer: true } },
- *     { id: "name", type: { kind: "string", maxLength: 50 } },
- *   ],
- * })
- *   .with({ id: { hidden: true }, name: { label: "Product name" } });
+ * const model = QColumnModel.from([
+ *   { id: "id", type: { kind: "number", integer: true } },
+ *   { id: "name", type: "string" },
+ *   { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+ * ])
+ *   .with({
+ *     id: { display: { hidden: true } },
+ *     name: { display: { label: "Product name" } },
+ *     price: { display: { label: "Price (EUR)", align: "right" } },
+ *   });
  *
- * model.getColumn("name")?.label; // "Product name"
+ * model.getColumn("name")?.display?.label; // "Product name"
  * model.getJsType("id"); // "number"
  * model.pick(["name"]).ids(); // ["name"]
+ * model.omit(["id"]).ids(); // ["name", "price"]
+ *
+ * // Adapt the shared model to the column-definition shape expected by a grid.
+ * const gridColumns = model.columns.map((column) => ({
+ *   field: column.id,
+ *   headerName: column.display?.label ?? column.id,
+ *   hide: column.display?.hidden,
+ *   width: column.display?.width,
+ * }));
  * ```
  */
 export class QColumnModel {
@@ -105,14 +167,44 @@ export class QColumnModel {
       if (byId.has(column.id)) {
         throw new Error(`Duplicate column id: ${column.id}`);
       }
-      byId.set(column.id, Object.freeze({ ...column }));
+      byId.set(column.id, snapshot(column));
     }
     this.#byId = byId;
     this.#columns = Object.freeze([...byId.values()]);
   }
 
   /**
+   * Create a model from an ordered list of column definitions. Use a string
+   * type for common kinds, and a `QColumnType` object when it needs details.
+   *
+   * @throws {Error} when a column id is duplicated
+   *
+   * @example
+   * ```typescript
+   * const model = QColumnModel.from([
+   *   { id: "id", type: "number" },
+   *   { id: "name", type: "string", nullable: true },
+   *   { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
+   * ]);
+   * model.ids(); // ["id", "name", "price"]
+   * ```
+   */
+  static from = (columns: readonly QColumnDefinition[]): QColumnModel =>
+    new QColumnModel({
+      columns: columns.map(({ type, ...column }) => {
+        return {
+          ...column,
+          type: typeof type === "string" ? { kind: type } : type,
+        };
+      }),
+    });
+
+  /**
    * The columns, in order.
+   *
+   * Plain objects and arrays in a column (including `type`, `source`, and
+   * `meta`) are copied and frozen. Opaque values in `meta` are retained by
+   * reference and should be treated as immutable.
    */
   get columns(): readonly Readonly<QColumn>[] {
     return this.#columns;
@@ -151,6 +243,12 @@ export class QColumnModel {
    * A model with only the columns (in the order of `ids`).
    *
    * @throws {Error} when a column doesn't exist
+   *
+   * @example
+   * ```typescript
+   * const visibleModel = model.pick(["name", "price"]);
+   * visibleModel.ids(); // ["name", "price"]
+   * ```
    */
   pick = (ids: readonly string[]): QColumnModel =>
     new QColumnModel({
@@ -161,6 +259,12 @@ export class QColumnModel {
    * A model without the columns.
    *
    * @throws {Error} when a column doesn't exist
+   *
+   * @example
+   * ```typescript
+   * const exportModel = model.omit(["id"]);
+   * exportModel.ids(); // all columns except "id", in their original order
+   * ```
    */
   omit = (ids: readonly string[]): QColumnModel => {
     for (const id of ids) {
@@ -173,14 +277,18 @@ export class QColumnModel {
   };
 
   /**
-   * A model with properties of columns overridden (merged on the column, the
-   * `id` can't change).
+   * A model with properties of columns overridden (the `id` can't change).
+   * Display patches merge with existing display hints; pass `display:
+   * undefined` to clear them.
    *
    * @throws {Error} when a column doesn't exist
    *
    * @example
    * ```typescript
-   * model.with({ price: { label: "Price (EUR)", align: "right" } });
+   * const displayModel = model.with({
+   *   price: { display: { label: "Price (EUR)", align: "right" } },
+   * });
+   * // The original model is unchanged; displayModel contains the override.
    * ```
    */
   with = (patches: Readonly<Record<string, QColumnPatch>>): QColumnModel => {
@@ -190,7 +298,19 @@ export class QColumnModel {
     return new QColumnModel({
       columns: this.#columns.map((column) => {
         const patch = patches[column.id];
-        return patch === undefined ? column : { ...column, ...patch };
+        if (patch === undefined) {
+          return column;
+        }
+        const { display, ...columnPatch } = patch;
+        const nextColumn = { ...column, ...columnPatch };
+        if (Object.hasOwn(patch, "display")) {
+          if (display === undefined) {
+            delete nextColumn.display;
+          } else {
+            nextColumn.display = { ...column.display, ...display };
+          }
+        }
+        return nextColumn;
       }),
     });
   };
@@ -203,7 +323,9 @@ export class QColumnModel {
    *
    * @example
    * ```typescript
-   * model.withRepresentations({ datetime: "date", bigint: "bigint" });
+   * const dateModel = model.withRepresentations({ datetime: "date" });
+   * // Convert the corresponding row values to Date separately; this only
+   * // describes their representation in the model.
    * ```
    */
   withRepresentations = (representations: QRepresentations): QColumnModel =>
@@ -221,7 +343,8 @@ export class QColumnModel {
   }
 
   /**
-   * A JSON serializable representation: the list of columns.
+   * The list of columns. It is JSON serializable when all metadata values are
+   * JSON-safe (no cycles, `BigInt`, or unsupported opaque values).
    */
   toJSON = (): readonly Readonly<QColumn>[] => this.#columns;
 

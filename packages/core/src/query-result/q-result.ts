@@ -1,5 +1,6 @@
 import { type Err, type Ok, Result } from "better-result";
 
+import type { QColumnModel } from "../cm/q-column-model";
 import type { QGetOrThrowErrorFactories } from "../errors/q-error-factories";
 import { qErrorToException } from "../errors/q-error-to-exception";
 import { QMeta, type QMetaJsonifiable } from "../meta/q-meta";
@@ -244,6 +245,16 @@ class QResultImpl<out TData, out TError extends QError | undefined> {
    * is transformed and null is kept as is.
    *
    * The transform function will add a span to the metas to allow access to metrics
+   * and clears `meta.columnModel`, because the mapped rows may have a different
+   * shape. Pass a replacement model as the second argument when it is known.
+   *
+   * @example
+   * ```typescript
+   * import { QColumnModel } from "@flowblade/core";
+   *
+   * const model = QColumnModel.from([{ id: "key", type: "string" }]);
+   * const mapped = result.map((row) => ({ key: String(row.id) }), model);
+   * ```
    *
    * Map transform is never applied on failure results. When the transform
    * throws, an error result is returned with code "MAP_FAILED" and the
@@ -279,7 +290,8 @@ class QResultImpl<out TData, out TError extends QError | undefined> {
    * ```
    */
   map = <TMappedRow extends Record<string, unknown>>(
-    transformFn: (row: QResultRow<TData>) => TMappedRow
+    transformFn: (row: QResultRow<TData>) => TMappedRow,
+    columnModel?: QColumnModel
   ): QResult<
     QResultMappedData<TData, TMappedRow>,
     TError | MapFailedQError
@@ -321,10 +333,9 @@ class QResultImpl<out TData, out TError extends QError | undefined> {
           cause: error,
         };
       }
-      const meta = this.#meta.withSpan({
-        type: "map",
-        timeMs: Date.now() - start,
-      });
+      const meta = this.#meta
+        .withColumnModel(columnModel)
+        .withSpan({ type: "map", timeMs: Date.now() - start });
       if (err === undefined) {
         return new QResultImpl<TMappedData, TMappedError>({
           data: returned as TMappedData,

@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- support legacy SQL spans and constructor input */
 import type { QColumnModel } from "../cm/q-column-model";
 import type {
   TransactionAccessMode,
@@ -14,6 +15,8 @@ export interface QMetaMapSpan {
 
 /**
  * A column of the result of a query, see `QMetaSqlSpan.columns`.
+ *
+ * @deprecated Use `QMeta.columnModel`.
  */
 export interface QMetaSqlColumn {
   /**
@@ -47,6 +50,9 @@ export interface QMetaSqlSpan {
    * Columns (name and SQL type) of the result, in order, also set when the
    * query returns no row. Only set by the datasources able to report them
    * (ie: DuckDB), otherwise undefined.
+   *
+   * @deprecated Use `QMeta.columnModel`; columns are retained only for
+   * compatibility with callers supplying legacy spans.
    */
   columns?: readonly QMetaSqlColumn[];
 }
@@ -191,6 +197,11 @@ const freezeSpan = <T extends QMetaSpan>(span: T): T => {
 };
 
 type ConstructorParams = {
+  /**
+   * The result columns as an iterable `QColumnModel` with its model methods.
+   */
+  columnModel?: QColumnModel;
+  /** @deprecated Use `columnModel`. */
   cm?: QColumnModel;
   spans?: QMetaSpan | QMetaSpan[];
   name?: string;
@@ -199,13 +210,24 @@ type ConstructorParams = {
 export type QMetaJsonifiable = {
   name?: string;
   spans: QMetaSpan[];
+  /** Plain ordered column data; serialization does not preserve model methods. */
+  columnModel?: QColumnModel["columns"];
 };
 
 export class QMeta {
   readonly #name: string | undefined;
+  readonly #columnModel: QColumnModel | undefined;
 
   get name(): string | undefined {
     return this.#name;
+  }
+
+  /**
+   * The result columns as an iterable `QColumnModel`, or `undefined` when the
+   * datasource did not provide a model.
+   */
+  get columnModel(): QColumnModel | undefined {
+    return this.#columnModel;
   }
 
   private readonly spans: QMetaSpan[] = [];
@@ -226,15 +248,31 @@ export class QMeta {
    *   spans: sqlSpan
    * });
    * ```
+   *
+   * A result can also carry a `QColumnModel`, which remains an iterable model
+   * with its methods (rather than a plain array):
+   *
+   * ```typescript
+   * import { QColumnModel } from "@flowblade/core";
+   *
+   * const meta = new QMeta({
+   *   name: "users",
+   *   columnModel: QColumnModel.from([{ id: "name", type: "string" }]),
+   * });
+   * for (const column of meta.columnModel ?? []) {
+   *   console.log(column.id, column.type.kind);
+   * }
+   * ```
    */
   constructor(params: ConstructorParams) {
-    const { spans, name } = params;
+    const { spans, name, columnModel, cm } = params;
     if (Array.isArray(spans)) {
       this.spans.push(...spans.map(freezeSpan));
     } else if (spans !== undefined) {
       this.spans.push(freezeSpan(spans));
     }
     this.#name = name;
+    this.#columnModel = columnModel ?? cm;
   }
   getSpans = (): Readonly<QMetaSpan>[] => this.spans;
 
@@ -315,11 +353,24 @@ export class QMeta {
    */
   withSpan = (span: QMetaSpan): QMeta => {
     const meta = new QMeta({
+      name: this.name,
       spans: this.spans,
+      columnModel: this.columnModel,
     });
     meta.addSpan(span);
     return meta;
   };
+
+  /**
+   * Return a new metadata instance with a replacement column model. Pass
+   * `undefined` to clear the model.
+   */
+  withColumnModel = (columnModel?: QColumnModel): QMeta =>
+    new QMeta({
+      name: this.name,
+      spans: this.spans,
+      columnModel,
+    });
   /**
    * Return the total time of all spans.
    *
@@ -347,6 +398,9 @@ export class QMeta {
     const json: QMetaJsonifiable = { spans: this.spans };
     if (name !== undefined) {
       json.name = name;
+    }
+    if (this.columnModel !== undefined) {
+      json.columnModel = this.columnModel.toJSON();
     }
     return json;
   };

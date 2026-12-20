@@ -35,12 +35,14 @@ export type {
 } from "./errors/q-error-factories";
 export {
   QMeta,
+  type QMetaJsonifiable,
   type QMetaMapSpan,
   type QMetaSpan,
   type QMetaSpanOfType,
   type QMetaKnownSpan,
   type QMetaMaterializationSpan,
   type QMetaCustomSpan,
+  // oxlint-disable-next-line typescript/no-deprecated -- retain legacy span type export
   type QMetaSqlColumn,
   type QMetaSqlSpan,
   type QMetaTransactionSpan,
@@ -48,8 +50,11 @@ export {
 } from "./meta/q-meta";
 export {
   type QColumn,
+  type QColumnDefinition,
+  type QColumnDisplay,
   QColumnModel,
   type QColumnPatch,
+  type QColumnTypeShorthand,
 } from "./cm/q-column-model";
 export {
   getColumnJsType,

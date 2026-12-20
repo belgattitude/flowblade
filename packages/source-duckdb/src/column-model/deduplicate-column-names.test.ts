@@ -14,6 +14,11 @@ describe(deduplicateColumnNames, () => {
     expect(deduplicateColumnNames([])).toStrictEqual([]);
   });
 
+  it("should preserve a collision with an existing generated suffix", () => {
+    const names = ["a", "a", "a:1"];
+    expect(deduplicateColumnNames(names)).toStrictEqual(["a", "a:1", "a:1"]);
+  });
+
   it("should give the same names as DuckDB", async ({ ds }) => {
     const result = await ds
       .getConnection()
@@ -21,6 +26,21 @@ describe(deduplicateColumnNames, () => {
     const names: string[] = [];
     for (let i = 0; i < result.columnCount; i++) {
       names.push(result.columnName(i));
+    }
+    expect(deduplicateColumnNames(names)).toStrictEqual(
+      result.deduplicatedColumnNames()
+    );
+  });
+
+  it("should match DuckDB when a generated suffix collides with a name", async ({
+    ds,
+  }) => {
+    const result = await ds
+      .getConnection()
+      .runAndReadAll('SELECT 1 AS a, 2 AS a, 3 AS "a:1"');
+    const names: string[] = [];
+    for (let index = 0; index < result.columnCount; index++) {
+      names.push(result.columnName(index));
     }
     expect(deduplicateColumnNames(names)).toStrictEqual(
       result.deduplicatedColumnNames()
