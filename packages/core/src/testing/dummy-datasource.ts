@@ -47,9 +47,9 @@ export class DummyDatasource implements DatasourceInterface {
   }
 
   /**
-   * Return underlying duckdb connection.
+   * Return the underlying driver connection.
    *
-   * Warning: using the underling driver connection isn't recommended
+   * Warning: using the underlying driver connection isn't recommended
    *          and not covered by api stability. Use at your own risks.
    */
   getConnection = (): VoluntaryAny => this.db;

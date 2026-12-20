@@ -128,16 +128,16 @@ export type QMetaSpanOfType<TType extends string> =
     ? Extract<QMetaKnownSpan, { type: TType }>
     : QMetaCustomSpan<TType>;
 
-/**
- * Store an immutable snapshot of the span: the caller's object is left untouched
- * and the stored span (and its `params`, if any) can't be modified afterwards.
- * The freeze is shallow on purpose, spans may hold class instances or functions.
- */
 const hasParams = (
   span: QMetaSpan
 ): span is QMetaSpan & { params: readonly unknown[] } =>
   "params" in span && Array.isArray(span.params);
 
+/**
+ * Store an immutable snapshot of the span: the caller's object is left untouched
+ * and the stored span (and its `params`, if any) can't be modified afterwards.
+ * The freeze is shallow on purpose, spans may hold class instances or functions.
+ */
 const freezeSpan = <T extends QMetaSpan>(span: T): T => {
   if (Object.isFrozen(span)) {
     return span;

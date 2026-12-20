@@ -262,6 +262,7 @@ describe("KnexDatasource", () => {
         }
       };
       await expect(consume()).rejects.toThrow(/no such table: nope/);
+      await expect(consume()).rejects.toBeInstanceOf(QErrors.QueryFailed);
     });
 
     it("should throw when the signal is already aborted", async () => {
@@ -276,6 +277,25 @@ describe("KnexDatasource", () => {
         }
       };
       await expect(consume()).rejects.toThrow(/stop/);
+      await expect(consume()).rejects.toBeInstanceOf(QErrors.Aborted);
+    });
+
+    it("should throw an Aborted error with the reason as cause when aborted while streaming", async () => {
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      let error: unknown;
+      try {
+        for await (const _row of ds.stream(
+          ds.queryBuilder("brand").select("*"),
+          { signal: controller.signal }
+        )) {
+          controller.abort(reason);
+        }
+      } catch (error_) {
+        error = error_;
+      }
+      expect(error).toBeInstanceOf(QErrors.Aborted);
+      expect((error as Error).cause).toBe(reason);
     });
   });
 

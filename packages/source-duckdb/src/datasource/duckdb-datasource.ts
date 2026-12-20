@@ -8,7 +8,6 @@ import {
   type DatasourceInterface,
   QErrors,
   QMeta,
-  type QMetaSqlSpan,
   type DatasourceDefaultOptions,
   type QueryOneOrThrowOptions,
   type QueryOptions,
@@ -23,12 +22,17 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
-  createQResultError,
+  combineSignals,
   createQResultSuccess,
+  createQueryFailure,
+  createSpanLogger,
   createSqlSpan,
+  createStreamError,
   getDataOrThrow,
+  getErrorMessage,
   getOneRowOrThrow,
   runTransaction,
+  type SpanLogger,
   toOneRowQResult,
 } from "@flowblade/core/datasource";
 import type { SqlTag } from "@flowblade/sql-tag";
@@ -41,6 +45,7 @@ import {
   getContextHold,
   type ReleaseLock,
   runWithHold,
+  type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
 import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-conflict.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
@@ -140,6 +145,14 @@ export type DuckdbTransactionDatasource = Omit<
 > &
   TransactionScopeInterface;
 
+/**
+ * Connection lock state of a query, see `DuckdbDatasource.resolveLockState()`.
+ */
+type LockState = {
+  txContext: DuckdbTransactionContext | undefined;
+  lock: SharedExclusiveLock | undefined;
+};
+
 export class DuckdbDatasource
   implements
     DatasourceInterface,
@@ -148,6 +161,7 @@ export class DuckdbDatasource
   private readonly db: DuckDBConnection;
   private readonly logger: Logger;
   private readonly logParams: boolean;
+  private readonly spanLogger: SpanLogger;
   private readonly defaultOptions: DatasourceDefaultOptions;
   /**
    * Transaction datasource only: reports its queries to `runTransaction()`
@@ -159,6 +173,11 @@ export class DuckdbDatasource
     this.db = params.connection;
     this.logger = params.logger ?? duckdbDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
+    this.spanLogger = createSpanLogger({
+      logger: this.logger,
+      source: "duckdb",
+      logParams: this.logParams,
+    });
     this.defaultOptions = params.defaultOptions ?? {};
   }
 
@@ -223,9 +242,10 @@ export class DuckdbDatasource
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const result = this.runQuery<TData>(rawQuery, options);
+    const lockState = this.resolveLockState();
+    const result = this.runQuery<TData>(rawQuery, options, lockState);
     // in a transaction: it waits for the query, even when not awaited
-    return await (this.getTransactionContext()?.trackQuery(result) ?? result);
+    return await (lockState.txContext?.trackQuery(result) ?? result);
   };
 
   /**
@@ -233,11 +253,10 @@ export class DuckdbDatasource
    */
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryOptions
+    options: QueryOptions | undefined,
+    { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    // the transaction datasource, or a datasource used in a transaction callback
-    const txContext = this.getTransactionContext();
     const signal = this.getSignal(options?.signal, txContext);
     const { text: sql, values: params } = rawQuery;
     const span = createSqlSpan({ sql, params });
@@ -251,21 +270,21 @@ export class DuckdbDatasource
     try {
       this.logger.debug(
         'Executing query "{queryName}"',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       signal?.throwIfAborted();
       txContext?.assertActive();
       // Waits for a running transaction, before listening to the abort:
       // the interrupt would hit the transaction query
       const lockWaitStart = Date.now();
-      const waitsForLock = this.isLockBusy();
-      releaseLock = await this.acquireSharedLock(signal);
+      const waitsForLock = lock?.isSharedBusy() === true;
+      releaseLock = await lock?.acquireShared(signal);
       if (waitsForLock) {
         const lockWaitMs = Date.now() - lockWaitStart;
         start = Date.now();
         this.logger.debug(
           'Query "{queryName}" waited {lockWaitMs}ms for a transaction',
-          { ...this.getLogFromSpan(name, span, "query"), lockWaitMs }
+          { ...this.spanLogger.props(name, span, "query"), lockWaitMs }
         );
       }
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -277,7 +296,7 @@ export class DuckdbDatasource
 
       this.logger.info(
         'Query "{queryName}" executed in {timeMs}ms, affected {affectedRows} row(s)',
-        this.getLogFromSpan(name, span, "query")
+        this.spanLogger.props(name, span, "query")
       );
       txContext?.addSpan(span);
 
@@ -287,16 +306,9 @@ export class DuckdbDatasource
       );
     } catch (error) {
       span.timeMs = Date.now() - start;
-      let message: string;
-      if (error instanceof Error) {
-        ({ message } = error);
-      } else if (typeof error === "string") {
-        message = error;
-      } else {
-        message = "Unknown error";
-      }
+      const message = getErrorMessage(error);
       this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...this.getLogFromSpan(name, span, "query"),
+        ...this.spanLogger.props(name, span, "query"),
         errorMessage: message,
       });
       txContext?.addSpan(span);
@@ -304,19 +316,12 @@ export class DuckdbDatasource
 
       // The interrupt can make DuckDB fail before the abort check,
       // always report an aborted query with the abort reason as cause
-      const aborted = signal?.aborted === true;
-      const cause: unknown = aborted ? signal?.reason : error;
-      return createQResultError(
-        {
-          message,
-          code: aborted ? "ABORTED" : "QUERY_FAILED",
-          cause,
-        },
-        new QMeta({
-          name,
-          spans: span,
-        })
-      );
+      return createQueryFailure({
+        error,
+        message,
+        signal,
+        meta: new QMeta({ name, spans: span }),
+      });
     } finally {
       signal?.removeEventListener("abort", onAbort);
       releaseLock?.();
@@ -405,7 +410,7 @@ export class DuckdbDatasource
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TData>(rawQuery, options);
     if (result.error === undefined) {
-      this.logRowCount(result.meta, result.data.length);
+      this.spanLogger.logRowCount(result.meta, result.data.length);
     }
     return toOneRowQResult(result);
   };
@@ -510,8 +515,8 @@ export class DuckdbDatasource
     options?: QueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
-    // the transaction datasource, or a datasource used in a transaction callback
-    const txContext = this.getTransactionContext();
+    // resolved once: the transaction the query runs in, and the lock to take
+    const { txContext, lock } = this.resolveLockState();
     const signal = this.getSignal(options?.signal, txContext);
     const { text: sql, values: params } = rawQuery;
     const span = createSqlSpan({ sql, params });
@@ -524,7 +529,7 @@ export class DuckdbDatasource
 
     this.logger.debug(
       'Streaming query "{queryName}"',
-      this.getLogFromSpan(name, span, "stream")
+      this.spanLogger.props(name, span, "stream")
     );
 
     let rowCount = 0;
@@ -537,14 +542,14 @@ export class DuckdbDatasource
       txContext?.assertActive();
       // Held until the stream ends: a transaction waits for it
       const lockWaitStart = Date.now();
-      const waitsForLock = this.isLockBusy();
-      releaseLock = await this.acquireSharedLock(signal);
+      const waitsForLock = lock?.isSharedBusy() === true;
+      releaseLock = await lock?.acquireShared(signal);
       if (waitsForLock) {
         const lockWaitMs = Date.now() - lockWaitStart;
         start = Date.now();
         this.logger.debug(
           'Streaming query "{queryName}" waited {lockWaitMs}ms for a transaction',
-          { ...this.getLogFromSpan(name, span, "stream"), lockWaitMs }
+          { ...this.spanLogger.props(name, span, "stream"), lockWaitMs }
         );
       }
       signal?.addEventListener("abort", onAbort, { once: true });
@@ -563,12 +568,12 @@ export class DuckdbDatasource
       failed = true;
       span.timeMs = Date.now() - start;
       span.affectedRows = rowCount;
-      const message = error instanceof Error ? error.message : "Unknown error";
+      const message = getErrorMessage(error);
 
       this.logger.error(
         'Streaming query "{queryName}" failed: {errorMessage}',
         {
-          ...this.getLogFromSpan(name, span, "stream"),
+          ...this.spanLogger.props(name, span, "stream"),
           errorMessage: message,
         }
       );
@@ -576,11 +581,7 @@ export class DuckdbDatasource
 
       // The interrupt can hit the next chunk fetch before the between-chunks check,
       // always report an aborted stream with the abort reason as cause
-      if (signal?.aborted === true) {
-        // oxlint-disable-next-line preserve-caught-error -- the abort reason is the intended cause
-        throw new QErrors.Aborted(message, { cause: signal.reason });
-      }
-      throw new QErrors.QueryFailed(message, { cause: error });
+      throw createStreamError(error, message, signal);
     } finally {
       signal?.removeEventListener("abort", onAbort);
       // Since DuckDB 2.0, a stream not read to the end (break / return / failure)
@@ -598,7 +599,7 @@ export class DuckdbDatasource
 
         this.logger.info(
           'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
-          this.getLogFromSpan(name, span, "stream")
+          this.spanLogger.props(name, span, "stream")
         );
       }
       txContext?.addSpan(span);
@@ -828,90 +829,28 @@ export class DuckdbDatasource
   private readonly getSignal = (
     signal: AbortSignal | undefined,
     txContext: DuckdbTransactionContext | undefined
-  ): AbortSignal | undefined => {
-    const transactionSignal = txContext?.signal;
-    if (transactionSignal === undefined || signal === undefined) {
-      return signal ?? transactionSignal;
-    }
-    return AbortSignal.any([signal, transactionSignal]);
-  };
+  ): AbortSignal | undefined => combineSignals(signal, txContext?.signal);
 
   /**
-   * The transaction the queries run in: of the transaction datasource, or of
-   * the transaction callback the query is run in (the connection is shared).
+   * Resolve in one pass the connection lock state of a query (the lock
+   * lookup and the async context hold are not free, and used on every query):
+   * - `txContext`: the transaction the query runs in, of the transaction
+   *   datasource or of the transaction callback the query is run in (the
+   *   connection is shared),
+   * - `lock`: the lock to take in shared mode, to wait for a running
+   *   transaction. Undefined when the connection is already held: by the
+   *   transaction datasource, or by the current async context (a transaction
+   *   or `withConnectionLock()` callback).
    */
-  private readonly getTransactionContext = ():
-    | DuckdbTransactionContext
-    | undefined =>
-    this.transactionContext ??
-    getContextHold(getConnectionLock(this.db))?.transaction;
-
-  /**
-   * Whether a query must wait for the lock (ie: for a running transaction).
-   */
-  private readonly isLockBusy = (): boolean => {
+  private readonly resolveLockState = (): LockState => {
     if (this.transactionContext !== undefined) {
-      return false;
+      return { txContext: this.transactionContext, lock: undefined };
     }
     const lock = getConnectionLock(this.db);
-    return getContextHold(lock) === undefined && lock.isSharedBusy();
-  };
-
-  /**
-   * Wait for a running transaction on the connection, unless the connection
-   * is already held: by the transaction datasource, or by the current async
-   * context (a transaction or `withConnectionLock()` callback).
-   */
-  private readonly acquireSharedLock = async (
-    signal: AbortSignal | undefined
-  ): Promise<ReleaseLock | undefined> => {
-    if (this.transactionContext !== undefined) {
-      return undefined;
-    }
-    const lock = getConnectionLock(this.db);
-    return getContextHold(lock) === undefined
-      ? await lock.acquireShared(signal)
-      : undefined;
-  };
-
-  /**
-   * Log the `queryOne()` row count when it isn't one: more than one row as
-   * a warning (missing condition or broken data integrity), no row at debug
-   * level as it's often an expected outcome (ie: not found).
-   */
-  private readonly logRowCount = (meta: QMeta, rowCount: number): void => {
-    const [span] = meta.getSpansByType("sql");
-    if (rowCount === 1 || span === undefined) {
-      return;
-    }
-    const properties = {
-      ...this.getLogFromSpan(meta.name ?? "anonymous", span, "queryOne"),
-      rowCount,
-    };
-    if (rowCount > 1) {
-      this.logger.warn(
-        'Query "{queryName}" expected one row, received {rowCount}',
-        properties
-      );
-    } else {
-      this.logger.debug('Query "{queryName}" returned no row', properties);
-    }
-  };
-
-  private readonly getLogFromSpan = (
-    queryName: string,
-    span: QMetaSqlSpan,
-    method: "query" | "queryOne" | "stream"
-  ) => {
+    const hold = getContextHold(lock);
     return {
-      queryName,
-      source: "duckdb",
-      method,
-      type: span.type,
-      sql: span.sql,
-      ...(this.logParams ? { params: span.params } : {}),
-      affectedRows: span.affectedRows,
-      timeMs: span.timeMs,
+      txContext: hold?.transaction,
+      lock: hold === undefined ? lock : undefined,
     };
   };
 }

@@ -1,4 +1,4 @@
-import { getKnexErrorMessage } from "./get-knex-error-message.ts";
+import { getErrorMessage } from "@flowblade/core/datasource";
 
 const DRIVER_ERROR_MARKERS = [
   "code",
@@ -25,7 +25,7 @@ const getCode = (error: unknown): string => {
 };
 
 /**
- * Same as `getKnexErrorMessage()` but without anything that could contain a
+ * Same as `getErrorMessage()` but without anything that could contain a
  * bound value, to use when `logParams` is false.
  *
  * Knex prefixes the driver errors with the query formatted with its bindings
@@ -45,5 +45,5 @@ export const getSafeKnexErrorMessage = (error: unknown): string => {
   if (isDriverError(error)) {
     return `Query failed${getCode(error)}`;
   }
-  return getKnexErrorMessage(error);
+  return getErrorMessage(error);
 };
