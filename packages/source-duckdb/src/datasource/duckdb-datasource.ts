@@ -45,6 +45,7 @@ import type { Logger } from "@logtape/logtape";
 import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
 import { deduplicateColumnNames } from "../column-model/deduplicate-column-names.ts";
 import { hasOuterJoin } from "../column-model/has-outer-join.ts";
+import { stripStatementEnd } from "../column-model/mask-sql.ts";
 import {
   type ConnectionHold,
   type DuckdbTransactionContext,
@@ -724,7 +725,8 @@ export class DuckdbDatasource
     options?: Pick<QueryOptions, "signal"> & {
       /**
        * Whether to report which columns can be null, with one more
-       * statement (`DESCRIBE`).
+       * statement (`DESCRIBE`). A query with a bound parameter used as a
+       * column needs that statement for the names anyway, it is run once.
        *
        * @default true
        */
@@ -754,12 +756,16 @@ export class DuckdbDatasource
       releaseLock = await lock?.acquireShared(signal);
       const prepared = await this.db.prepare(sql);
       try {
-        const { names, types } = await this.readColumns(prepared, sql, params);
+        const { names, types, described } = await this.readColumns(
+          prepared,
+          sql,
+          params
+        );
         signal?.throwIfAborted();
         const nullable =
           options?.includeNullable !== false &&
           prepared.statementType === StatementType.SELECT
-            ? await this.describeNullable(sql, params, types.length)
+            ? await this.describeNullable(sql, params, types.length, described)
             : undefined;
         // Never return the model of an aborted call
         signal?.throwIfAborted();
@@ -784,13 +790,20 @@ export class DuckdbDatasource
    * resolve the type of a bound parameter used as a column (ie:
    * `SELECT ${42} AS id`) before it is bound, reading it throws: a `SELECT`
    * is then resolved with the values bound, without reading a row
-   * (`LIMIT 0`).
+   * (`LIMIT 0`), and the names come from `DESCRIBE` (the prepared statement
+   * doesn't report them, and DuckDB renames the duplicates of a subquery, ie:
+   * "a_1" while the rows have "a:1"). The `DESCRIBE` rows are returned, to be
+   * reused for the nullability.
    */
   private readonly readColumns = async (
     prepared: DuckDBPreparedStatement,
     sql: string,
     params: unknown[]
-  ): Promise<{ names: string[]; types: DuckDBType[] }> => {
+  ): Promise<{
+    names: string[];
+    types: DuckDBType[];
+    described?: Record<string, unknown>[];
+  }> => {
     try {
       const names: string[] = [];
       const types: DuckDBType[] = [];
@@ -804,30 +817,28 @@ export class DuckdbDatasource
         throw error;
       }
     }
-    // a newline: the query may end with a line comment
-    const inner = sql.replace(/[\s;]+$/, "");
+    // A newline before the closing parenthesis: the query may end with a line
+    // comment. A terminator (and what follows it) can't be in a subquery.
+    const inner = stripStatementEnd(sql);
     const result = await this.db.runAndReadAll(
       `SELECT * FROM (${inner}\n) LIMIT 0`,
       params as DuckDBValue[]
     );
     const types = result.columnTypes();
-    // The names of the query (DuckDB renames the duplicates of a subquery,
-    // ie: "a_1" while the rows have "a:1")
-    const described = await this.db.runAndReadAll(
+    const describedResult = await this.db.runAndReadAll(
       `DESCRIBE ${sql}`,
       params as DuckDBValue[]
     );
-    const names = described
-      .getRowObjectsJson()
-      .map((row) =>
-        typeof row.column_name === "string" ? row.column_name : ""
-      );
-    if (names.length !== types.length) {
+    const described = describedResult.getRowObjectsJson();
+    if (described.length !== types.length) {
       throw new Error(
-        `Expected ${types.length} column names, received ${names.length}`
+        `Expected ${types.length} column names, received ${described.length}`
       );
     }
-    return { names, types };
+    const names = described.map((row) =>
+      typeof row.column_name === "string" ? row.column_name : ""
+    );
+    return { names, types, described };
   };
 
   /**
@@ -835,22 +846,26 @@ export class DuckdbDatasource
    * when it can't be described (ie: not a SELECT, a DESCRIBE failure, or a
    * different number of columns). Positive nullability is retained, but a
    * `NOT NULL` result is left unknown because a view can hide an outer join
-   * that changes nullability.
+   * that changes nullability. The rows of a `DESCRIBE` already run can be
+   * given.
    */
   private readonly describeNullable = async (
     sql: string,
     params: unknown[],
-    columnCount: number
+    columnCount: number,
+    described?: Record<string, unknown>[]
   ): Promise<(boolean | undefined)[] | undefined> => {
-    let rows: Record<string, unknown>[];
-    try {
-      const described = await this.db.runAndReadAll(
-        `DESCRIBE ${sql}`,
-        params as DuckDBValue[]
-      );
-      rows = described.getRowObjectsJson();
-    } catch {
-      return undefined;
+    let rows = described;
+    if (rows === undefined) {
+      try {
+        const result = await this.db.runAndReadAll(
+          `DESCRIBE ${sql}`,
+          params as DuckDBValue[]
+        );
+        rows = result.getRowObjectsJson();
+      } catch {
+        return undefined;
+      }
     }
     if (rows.length !== columnCount) {
       return undefined;

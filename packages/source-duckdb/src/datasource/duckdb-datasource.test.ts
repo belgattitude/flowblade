@@ -558,6 +558,35 @@ describe(DuckdbDatasource, () => {
       expect(model.getColumn("id")?.type.kind).toBe("number");
     });
 
+    it("should resolve a bound parameter in a query with a terminator before a comment", async ({
+      ds,
+    }) => {
+      const model = await ds.getColumnModel({
+        text: "SELECT ? AS id; -- a comment",
+        values: [42],
+      });
+      expect(model.ids()).toStrictEqual(["id"]);
+    });
+
+    it.for([true, false])(
+      "should run DESCRIBE once in the fallback (includeNullable: %s)",
+      async (includeNullable, { ds }) => {
+        const connection = ds.getConnection();
+        const run = vi.spyOn(connection, "runAndReadAll");
+        const model = await ds.getColumnModel(sql`SELECT ${42} AS id`, {
+          includeNullable,
+        });
+        const describes = run.mock.calls.filter(([text]) =>
+          text.startsWith("DESCRIBE")
+        );
+        // the names come from it: never a second one for the nullability
+        expect(describes).toHaveLength(1);
+        expect(model.getColumn("id")?.nullable).toBe(
+          includeNullable ? true : undefined
+        );
+      }
+    );
+
     it("should keep the names of the query when a bound parameter needs the fallback", async ({
       ds,
     }) => {

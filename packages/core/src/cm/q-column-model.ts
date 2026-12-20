@@ -111,6 +111,22 @@ const snapshot = <T>(value: T, seen = new WeakMap<object, object>()): T => {
 };
 
 /**
+ * A plain copy of the declared properties of a column, read through the
+ * getters too, so a class instance is a valid column.
+ */
+const copyColumn = (column: QColumn): QColumn => {
+  const { id, type, nullable, display, source, meta } = column;
+  return {
+    id,
+    type,
+    ...(nullable === undefined ? {} : { nullable }),
+    ...(display === undefined ? {} : { display }),
+    ...(source === undefined ? {} : { source }),
+    ...(meta === undefined ? {} : { meta }),
+  };
+};
+
+/**
  * The properties of a column that can be overridden with `QColumnModel.with()`.
  */
 export type QColumnPatch = Partial<Omit<QColumn, "id" | "display">> & {
@@ -167,8 +183,7 @@ export class QColumnModel {
       if (byId.has(column.id)) {
         throw new Error(`Duplicate column id: ${column.id}`);
       }
-      // a plain copy of the column, even for a class instance
-      byId.set(column.id, snapshot({ ...column }));
+      byId.set(column.id, snapshot(copyColumn(column)));
     }
     this.#byId = byId;
     this.#columns = Object.freeze([...byId.values()]);

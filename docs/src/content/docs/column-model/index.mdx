@@ -113,7 +113,7 @@ describedModel.getColumn("tags")?.type;
 
 Like `stream()`, it throws a `QErrors.QueryFailed` when the query can't be prepared (syntax error, unknown table). An aborted `signal` throws `QErrors.Aborted` when checked before work, while waiting for the connection lock, or after a prepare or `DESCRIBE` finishes. It does not interrupt an in-progress DuckDB operation. It waits for a running transaction like the queries do. Inside a transaction it is tracked like a query: the commit waits for it (even when not awaited), and a failure ends the transaction with `TRANSACTION_FAILED`.
 
-A bound parameter used as a column (`SELECT ${42} AS id`) has no type before it is bound: the query is then resolved with its values and `LIMIT 0`, without reading a row.
+A bound parameter used as a column (`SELECT ${42} AS id`) has no type before it is bound: the query is then resolved with its values and `LIMIT 0`, without reading a row (a trailing `;` and what follows it are removed before wrapping it), and the column names come from one `DESCRIBE`, also used for `nullable`. In that case `includeNullable: false` doesn't save the `DESCRIBE`, and it can't be atomic: another query on the connection can run between the statements (a transaction can't, `getColumnModel()` waits for it).
 
 ### Nullability
 

@@ -252,6 +252,32 @@ describe("column copy", () => {
   });
 });
 
+describe("column getters", () => {
+  it("should copy the properties exposed by getters", () => {
+    class Column {
+      readonly #values = {
+        id: "a",
+        nullable: true,
+        type: { kind: "string" } as QColumnType,
+      };
+      get id() {
+        return this.#values.id;
+      }
+      get type(): QColumnType {
+        return this.#values.type;
+      }
+      get nullable() {
+        return this.#values.nullable;
+      }
+    }
+    const model = new QColumnModel({ columns: [new Column()] });
+    expect(model.columns).toStrictEqual([
+      { id: "a", type: { kind: "string" }, nullable: true },
+    ]);
+    expect(model.ids()).toStrictEqual(["a"]);
+  });
+});
+
 describe("with() identity", () => {
   it("should not rename a column with a loosely typed patch", () => {
     const model = new QColumnModel({ columns });
