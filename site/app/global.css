@@ -1,0 +1,127 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+
+/* Flowblade: neutral greys and one accent (an electric cyan, the edge of the blade).
+   Inspired by the quiet, drafting-plate look of reylo.dev. */
+
+@theme {
+  --font-sans: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-mono), ui-monospace, "SF Mono", Menlo, monospace;
+}
+
+:root {
+  --fb-accent: hsl(190, 95%, 38%);
+  --fb-accent-fill: hsl(190, 95%, 46%);
+  --fb-plate: hsl(0 0% 97.5%);
+  --fb-plate-bar: hsl(0 0% 94.5%);
+
+  --color-fd-background: hsl(0, 0%, 100%);
+  --color-fd-foreground: hsl(0, 0%, 16%);
+  --color-fd-muted: hsl(0, 0%, 96%);
+  --color-fd-muted-foreground: hsl(0, 0%, 40%);
+  --color-fd-card: hsl(0, 0%, 98%);
+  --color-fd-border: hsl(0, 0%, 89%);
+  --color-fd-primary: var(--fb-accent);
+  --color-fd-primary-foreground: hsl(0, 0%, 100%);
+  --color-fd-accent: hsl(0, 0%, 94%);
+  --color-fd-ring: var(--fb-accent-fill);
+}
+
+.dark {
+  --fb-accent: hsl(190, 95%, 55%);
+  --fb-accent-fill: hsl(190, 95%, 55%);
+  --fb-plate: #09090c;
+  --fb-plate-bar: #111115;
+
+  --color-fd-background: hsl(0, 0%, 5.5%);
+  --color-fd-foreground: hsl(0, 0%, 86%);
+  --color-fd-muted: hsl(0, 0%, 10%);
+  --color-fd-muted-foreground: hsl(0, 0%, 63%);
+  --color-fd-card: hsl(0, 0%, 8.5%);
+  --color-fd-border: hsl(0, 0%, 17%);
+  --color-fd-primary: var(--fb-accent);
+  --color-fd-primary-foreground: hsl(0, 0%, 5.5%);
+  --color-fd-accent: hsl(0, 0%, 14%);
+  --color-fd-ring: var(--fb-accent-fill);
+}
+
+/* Inline code reads as accent, like links do in the reference. */
+.prose :not(pre) > code {
+  color: var(--color-fd-foreground);
+}
+
+/* ── Landing page ───────────────────────────────────────────── */
+
+.fb-hero-glow {
+  background:
+    radial-gradient(
+      60% 50% at 50% 0%,
+      color-mix(in oklab, var(--fb-accent-fill) 16%, transparent),
+      transparent 70%
+    );
+}
+
+/* A drafting plate: flat surface with 6px corner ticks. */
+.fb-plate {
+  position: relative;
+  background: var(--fb-plate);
+  border: 1px solid var(--color-fd-border);
+  border-radius: 4px;
+}
+.fb-plate::before,
+.fb-plate::after,
+.fb-plate > .fb-tick-bl,
+.fb-plate > .fb-tick-br {
+  content: "";
+  position: absolute;
+  width: 6px;
+  height: 6px;
+  border: 0 solid var(--color-fd-muted-foreground);
+  transition: border-color 0.15s;
+}
+.fb-plate::before {
+  top: -1px;
+  left: -1px;
+  border-top-width: 2px;
+  border-left-width: 2px;
+}
+.fb-plate::after {
+  top: -1px;
+  right: -1px;
+  border-top-width: 2px;
+  border-right-width: 2px;
+}
+.fb-plate > .fb-tick-bl {
+  bottom: -1px;
+  left: -1px;
+  border-bottom-width: 2px;
+  border-left-width: 2px;
+}
+.fb-plate > .fb-tick-br {
+  bottom: -1px;
+  right: -1px;
+  border-bottom-width: 2px;
+  border-right-width: 2px;
+}
+a.fb-plate:hover::before,
+a.fb-plate:hover::after,
+a.fb-plate:hover > .fb-tick-bl,
+a.fb-plate:hover > .fb-tick-br {
+  border-color: var(--fb-accent);
+}
+
+.fb-plate-bar {
+  background: var(--fb-plate-bar);
+  border-bottom: 1px solid var(--color-fd-border);
+}
+
+.fb-code {
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.7;
+}
+.fb-code .k { color: var(--fb-accent); }
+.fb-code .s { color: hsl(150 40% 40%); }
+.dark .fb-code .s { color: hsl(150 45% 65%); }
+.fb-code .c { color: var(--color-fd-muted-foreground); }

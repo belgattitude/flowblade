@@ -1,0 +1,64 @@
+---
+title: "Datasource contract"
+description: "The methods every Flowblade datasource exposes: query, queryOne, their OrThrow variants, stream and getConnection."
+---
+
+The `DatasourceInterface` exposes a consistent set of operations:
+
+| Method | Behavior |
+| --- | --- |
+| `query(query, options?)` | Returns a `QResult` containing rows or an error; it does not throw. |
+| `queryOrThrow(query, options?)` | Returns rows and throws a typed `QErrors` error on failure. |
+| `queryOne(query, options?)` | Returns one row or `null`; returns `TOO_MANY_RESULTS` if more than one row matches. |
+| `queryOneOrThrow(query, options?)` | Requires exactly one row, unless `defaultValue` is provided for no row. |
+| `stream(query, options?)` | Iterates through rows without materializing the full result in application memory. |
+| `getConnection()` | Exposes the underlying driver object for advanced use; it is not covered by API stability. |
+
+`queryOne()` and `queryOneOrThrow()` do not rewrite SQL or add a limit. They
+check the returned row count after fetching results. When the query is not
+constrained by a unique key, add a database-side bound such as `LIMIT 2` (or
+`TOP 2` on SQL Server).
+
+## Streaming
+
+`stream()` yields individual rows instead of collecting the whole result in
+application memory. It is an async iterator: failures are thrown during
+iteration (`QErrors.QueryFailed` or `QErrors.Aborted`), and leaving the loop
+early releases the underlying resources.
+
+```typescript
+for await (const row of ds.stream(query, { name: "streamPeople", chunkSize: 500 })) {
+  console.log(row.name);
+  if (row.name === "Stop here") break; // releases the connection or statement
+}
+```
+
+`chunkSize` is a hint: adapters honor it when the driver can (Databricks, some
+Kysely dialects) and ignore it otherwise (DuckDB uses its own 2048 rows
+chunks).
+
+## Cancellation
+
+Every query method, stream and transaction accepts an `AbortSignal` through
+`options.signal`. How the work is cancelled is the adapter's business, the
+observable behaviour is the same:
+
+- `query()` and `queryOne()` return an `ABORTED` error, with the signal reason
+  as `cause`.
+- `queryOrThrow()` and friends throw `QErrors.Aborted`.
+- a stream throws `QErrors.Aborted` during iteration.
+- an aborted transaction is never committed.
+
+| Adapter | What an abort does |
+| --- | --- |
+| Kysely | Stops waiting. Optionally asks the database to cancel the query or kill the session (`inflightQueryAbortStrategy`) when the dialect supports it. |
+| Knex | Stops waiting: Knex cannot cancel a running query, it keeps running on the database until it settles. |
+| DuckDB | Calls `connection.interrupt()`: it interrupts whatever runs on that connection. |
+| Databricks SQL | Cancels the statement on Databricks. |
+
+```typescript
+const result = await ds.query(query, { signal: AbortSignal.timeout(5_000) });
+if (result.error?.code === "ABORTED") {
+  // result.error.cause is the signal reason (a TimeoutError here)
+}
+```

@@ -1,0 +1,52 @@
+---
+title: Adapters
+description: Compare the Flowblade datasource adapters (Kysely, Knex, DuckDB, Databricks SQL) and pick the one that fits your database.
+---
+
+An adapter wraps a driver and implements the [core contract](/docs/core). It
+decides what **query** you pass in, how rows are typed and read, how cancellation
+works and which transaction features exist. Everything after the call (the
+`QResult`, the errors, the meta) is identical.
+
+## Which adapter?
+
+| You use | Take | Query input |
+| --- | --- | --- |
+| Postgres, MySQL, SQL Server, SQLite... through Kysely | [`@flowblade/source-kysely`](/docs/core/adapters/kysely) | Kysely builders or raw |
+| A database through Knex | [`@flowblade/source-knex`](/docs/core/adapters/knex) | Knex builders or raw |
+| DuckDB, local analytics, files (Parquet, CSV...) | [`@flowblade/source-duckdb`](/docs/core/adapters/duckdb) | `sql` tag |
+| A Databricks SQL warehouse or cluster | [`@flowblade/source-databricks-sql`](/docs/core/adapters/databricks-sql) | `sql` tag |
+
+## Feature matrix
+
+| | Kysely | Knex | DuckDB | Databricks SQL |
+| --- | --- | --- | --- | --- |
+| Wraps | `Kysely` instance | `Knex` instance | `@duckdb/node-api` connection | `@databricks/sql` session |
+| `query` / `queryOne` / `OrThrow` | yes | yes | yes | yes |
+| `stream()` | yes | yes | yes | yes |
+| Abort with `AbortSignal` | stop waiting, optional cancel | stop waiting | interrupts the connection | cancels the statement |
+| [Transactions](/docs/core/transactions) | yes | yes | yes | no |
+| Isolation level | yes | yes | no | n/a |
+| Savepoints | yes | yes | no | n/a |
+| [Column model](/docs/core/column-model) | not yet | not yet | yes | not yet |
+| Value binding | driver | driver | `sql` tag (bound) | `sql` tag (bound) |
+
+## The same code on any of them
+
+Because the result is the same, code that consumes it is portable. Depend on
+`DatasourceInterface` for generic plumbing (logging, HTTP error mapping,
+retries) and on the adapter class where you want the typed rows.
+
+```typescript
+import type { DatasourceInterface } from "@flowblade/core";
+
+export const countRows = async (ds: DatasourceInterface, query: unknown) => {
+  const { data } = await ds.queryOrThrow(query);
+  return data.length;
+};
+```
+
+See [Core](/docs/core#same-results-different-databases) for a Kysely and a
+DuckDB example side by side, and
+[Implementing a datasource](/docs/core/implementing-a-datasource) to write your
+own adapter.

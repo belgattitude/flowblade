@@ -1,5 +1,6 @@
 packages:
   - docs
+  - site
   - examples/*/*
   - packages/*
   - tools/*
@@ -134,6 +135,10 @@ minimumReleaseAgeExclude:
   - "@turbo/*"
   - "@typescript/*"
   - "@vitejs/*"
+  - "@fumadocs/*"
+  - fumadocs-core
+  - fumadocs-mdx
+  - fumadocs-ui
   - better-auth
   - better-call
   - hono

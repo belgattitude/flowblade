@@ -1761,6 +1761,55 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  site:
+    dependencies:
+      fumadocs-core:
+        specifier: 17.0.3
+        version: 17.0.3(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.5.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.6.1)(supports-color@7.2.0)(zod@4.6.7)
+      fumadocs-mdx:
+        specifier: 16.1.6
+        version: 16.1.6(8b0987e8073fcc636d360247ac0dccc0)
+      fumadocs-ui:
+        specifier: 17.0.3
+        version: 17.0.3(1762db0ec050061809952266fa6e5d19)
+      next:
+        specifier: 16.5.3
+        version: 16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      react:
+        specifier: ^19.2.0
+        version: 19.3.1
+      react-dom:
+        specifier: ^19.2.0
+        version: 19.3.1(@types/react@19.3.4)(react@19.3.1)
+    devDependencies:
+      '@tailwindcss/postcss':
+        specifier: 4.3.5
+        version: 4.3.5
+      '@types/mdx':
+        specifier: ^2.0.13
+        version: 2.0.14
+      '@types/node':
+        specifier: 26.6.12
+        version: 26.6.12
+      '@types/react':
+        specifier: ^19.2.0
+        version: 19.3.4
+      '@types/react-dom':
+        specifier: ^19.2.0
+        version: 19.3.0(@types/react@19.3.4)
+      postcss:
+        specifier: ^8.5.0
+        version: 8.5.35
+      rimraf:
+        specifier: 6.1.5
+        version: 6.1.5
+      tailwindcss:
+        specifier: 4.3.5
+        version: 4.3.5
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
   tools/dx:
     dependencies:
       '@arethetypeswrong/core':
@@ -3495,6 +3544,44 @@ packages:
   '@fontsource-variable/plus-jakarta-sans@5.3.1':
     resolution: {integrity: sha512-B+UDPAvSjDaCie1i+lanqAUn/e+ltRawS0l4UEBOKacw4N7Qat8uXPjNp5Qb4gWyXjFVyiH0CulSlN+52+6KDA==}
 
+  '@fuma-translate/react@1.0.2':
+    resolution: {integrity: sha512-Ks3WgMI5HyocUOp5/Inhyce/TNWC54Cvi57XS0Y+GH0k9oJLx2wMY2c/BpeE+SGu7/5kkNI3gzIL0ibgN3kxRw==}
+    peerDependencies:
+      '@types/react': '*'
+      '@types/react-dom': '*'
+      react: ^19.2.0
+      react-dom: ^19.2.0
+    peerDependenciesMeta:
+      '@types/react':
+        optional: true
+      '@types/react-dom':
+        optional: true
+
+  '@fumadocs/tailwind@0.1.5':
+    resolution: {integrity: sha512-7q4Y4qsMKeQAAaHUv1Cz0bjADiEJkvm4yTaCoRrPPcwDA/ILS2/1r7RAoY8g/+TyS5fqQelx9l9w9M1CoINXig==}
+    peerDependencies:
+      '@types/tailwindcss': '*'
+      tailwindcss: ^4.0.0
+    peerDependenciesMeta:
+      '@types/tailwindcss':
+        optional: true
+      tailwindcss:
+        optional: true
+
+  '@fumari/image-size@0.1.1':
+    resolution: {integrity: sha512-Jb4wTsbHyNMEJNMMuwvs/tcvR8WILPo7a2Vsr9XCRURaBogyIsuFDdorod7HfvKbTKDep53+ZeFgeok+HosczA==}
+
+  '@fumari/oxc-wasm@0.1.0':
+    resolution: {integrity: sha512-Tob25zaFWHBGaAF1sWe4wmkgnvEDZGFIVe98bvoz0kV93KJNxjtQya0KhcuXYyXhvS6Iy0PiHxYOe+DOpuZw7A==}
+    peerDependencies:
+      '@oxc-project/types': '*'
+      '@types/oxc-project__types': '*'
+    peerDependenciesMeta:
+      '@oxc-project/types':
+        optional: true
+      '@types/oxc-project__types':
+        optional: true
+
   '@gerrit0/mini-shiki@3.23.0':
     resolution: {integrity: sha512-UllTZ65HboZvsjQX09euuYqLuRHP5V2leURv/tu7p4cohGSE2iwYF89K6++vGQpoOaaRCi3+T36tk48BMv9X+Q==}
 
@@ -3930,6 +4017,9 @@ packages:
     resolution: {integrity: sha512-+j76Wn1CGdACrISNfeC8WZ10O0z1r0L10SmhXi5XEu0iK3X1hBEl0x6TdPs6e6KUh1SZv2AHzc6o8jGSGV/JxQ==}
     engines: {node: '>=18'}
     hasBin: true
+
+  '@mdx-js/mdx@3.1.1':
+    resolution: {integrity: sha512-ilHX2ySBWM0umueceRbYyY4vT+QPg6Z3nnDp4XIgMuvQZ2m5Q7BLZfXvGFvPoMy6Ivkwqw8G53OL5z0o12rylQ==}
 
   '@mdx-js/react@3.1.1':
     resolution: {integrity: sha512-sSFdmq9iCj7d9QbdFxRnIaaCnme++KyZtvsmVqfTkG9OvvV5zNZYKTdVAZRUisdYPX666yF0GjB1gwXtrLLWvg==}
@@ -8717,6 +8807,10 @@ packages:
   ast-v8-to-istanbul@1.1.1:
     resolution: {integrity: sha512-EAWWb5k7MfWSeLDNNHiUK+WN+c1vBWNXYXUrBVCGzJVhtJg2iZCCtEWbKgLHLMV43KuQgUnK3CHKgwLv11gG2Q==}
 
+  astring@1.9.0:
+    resolution: {integrity: sha512-FywnjMiS6fl61bvz1T7wTpQab9vI3c2YeZgOZB/39LppKUOEsULfUD9WqnY+mg/mjDZc2BJrxCGfKAu8R0zKKA==}
+    hasBin: true
+
   astro@7.5.2:
     resolution: {integrity: sha512-jBomUHp/VenrBSAiAHG5MFIH0z8AOreLUggeyYLZpfKZPtiwJHJP5UFPoOEGNEAxePLYBwbrknRnsmcNZ19E6Q==}
     engines: {node: '>=22.23.4', npm: '>=9.6.5', pnpm: '>=7.1.0'}
@@ -9483,6 +9577,9 @@ packages:
   compare-versions@6.1.1:
     resolution: {integrity: sha512-Xcd7cVw1A1EhE41qmpp+LDaDoL3vnCvFd7RAumR4MdrgDpRzuL93r8EicL/+yNdlnqpcwNxXxrGjordKY9WCwQ==}
 
+  compute-scroll-into-view@3.2.2:
+    resolution: {integrity: sha512-JlltDzZjuGYuhlQF4bixv0pe3LvrgHaguqP2jQvTxiUpFgzBOSBhuxphG3E//kHWF17HZCK0nn3oeG0CX33jiw==}
+
   conf@10.2.0:
     resolution: {integrity: sha512-NNljZLcYdMuWbsp+gTr8YrlFZjGcrUlSk1YasqRGMiWz80797QhecvYN245xG27GGf5rPD4j44IvjMBkIoBZLg==}
     engines: {node: '>=12'}
@@ -10113,6 +10210,12 @@ packages:
   es-toolkit@1.54.0:
     resolution: {integrity: sha512-26sLO3DmMLQiikhG2cNIcoJHKBWTKDoCcVtSjUwYVhmDKZNxVVkLftIAhUUA3jfovkeHAaiLoGfwk2hDnEXReQ==}
 
+  esast-util-from-estree@2.0.0:
+    resolution: {integrity: sha512-2/MRlYHQPI2WBmQTL46ofkkB04IccnVcALhEGzWu8gjvMMtn20xLvO+PGLTpkAGvwp9eaLSWgTXwOBUTdEHZZg==}
+
+  esast-util-from-js@2.0.1:
+    resolution: {integrity: sha512-h/aWHuSXKaN82+RnWftA40Z6FaAHoS0jRyC5cc8B2BrX+4qqaHXKTysJz5YGnVr7rQzNZxTDobbY8kbFZPRPXg==}
+
   esbuild@0.28.2:
     resolution: {integrity: sha512-XBEH6e0OYMBp9VuLNIvnhjjPvy1dJQkCynRvOAuPnM4jmn+AuV3cHJnU8Q+7WP2/BqgDIKAtkXB/TF15TAXCAQ==}
     engines: {node: '>=18'}
@@ -10218,8 +10321,26 @@ packages:
     resolution: {integrity: sha512-3rkgtcEEBuf1JCjgQdADh1Wb3jPPsuvCVYyT+ry1iAftK9ttuC2ZOhH+pu4wur9k/TfnU7gJhZw4AyFOhR6X7g==}
     engines: {node: '>=4.0'}
 
+  estree-util-attach-comments@3.0.0:
+    resolution: {integrity: sha512-0n5nxUikL/WItRFGD+kAAo+Gb4Ji8U0oH9QZKfShTbVqvL80V07MLR1gL0A05LpXNXZGn3OiBTufijx6UHSldA==}
+
+  estree-util-build-jsx@3.0.1:
+    resolution: {integrity: sha512-VUJ9ArNwaH16tycvQ1h4WXUfUO5SZtJMXTiWdJxf8kbDy4I91jhJs/U9HqP5A1qKTMfR4pOOorHnxHNKsTq5ng==}
+
   estree-util-is-identifier-name@3.0.0:
     resolution: {integrity: sha512-KVFucL5sChNB88IsDjLMxUlYVEUDFRM6r9fv1Gw5WOuCZVfmFEtgQa3VTPeymCBeZUvyM/d8g9idrML4E1j6vA==}
+
+  estree-util-scope@1.0.1:
+    resolution: {integrity: sha512-TqpC9plKfHYT8d5s9wqJIvq3hb74+G7mhzawbv/hvzsnaF0mKim9fZQPCyFdFx3yToWYo/0yxU5PVbKx/Pc7uA==}
+
+  estree-util-to-js@2.0.0:
+    resolution: {integrity: sha512-UHvt4V3MqPBpUn02QB2n3T+gmslH/d/esylpuPrTaZsiDT96OGK8iW87ssxSzF6GVTs0xPae7o0zlQMn4liqGg==}
+
+  estree-util-value-to-estree@3.5.0:
+    resolution: {integrity: sha512-iVziJGx8CepMgKe9R+w0jZFMgy/Qo+cMd+JKZOZY4JUpJ/WZww1EyxQnLlrwFKi2hhHsuLEbi9ZYjKUej3gShA==}
+
+  estree-util-visit@2.0.0:
+    resolution: {integrity: sha512-c/vL7RTvpSB0rhLayp6xzzie6WLpRHCRouwClIPYRP3fBj0Qjzp/LOy/aX+VASKVZo55wwWjg6rbU3uu+EflMQ==}
 
   estree-walker@2.0.2:
     resolution: {integrity: sha512-kdEUkDpsVWU+/rHRaCxVVZ7cWYY6ONOeBj1+LnjNI8ZDW5Ez1GBTzLvWupMi/VgWmcU2UVk4rrZfWY+AMEIxIw==}
@@ -10510,6 +10631,224 @@ packages:
     engines: {node: ^8.16.0 || ^10.6.0 || >=11.0.0}
     os: [darwin]
 
+  fumadocs-core@17.0.3:
+    resolution: {integrity: sha512-iE7iJTLFiERc4+EQjetFud/fuPNI1Dyu6E9QWMx2hJelMt2ZNOuHGPmvDZkIISdpaxDWllZDIafHlv8hsm1kcw==}
+    peerDependencies:
+      '@fumari/oxc-wasm': 0.x.x
+      '@mdx-js/mdx': '*'
+      '@mixedbread/sdk': 0.x.x
+      '@modelcontextprotocol/server': 2.x.x
+      '@orama/core': 1.x.x
+      '@oramacloud/client': 2.x.x
+      '@tanstack/react-router': 1.x.x
+      '@types/algoliasearch': '*'
+      '@types/estree-jsx': '*'
+      '@types/flexsearch': '*'
+      '@types/fumari__oxc-wasm': '*'
+      '@types/hast': '*'
+      '@types/lucide-react': '*'
+      '@types/mdast': '*'
+      '@types/mdx-js__mdx': '*'
+      '@types/meilisearch': '*'
+      '@types/mixedbread__sdk': '*'
+      '@types/modelcontextprotocol__server': '*'
+      '@types/next': '*'
+      '@types/orama__core': '*'
+      '@types/oramacloud__client': '*'
+      '@types/react': '*'
+      '@types/react-dom': '*'
+      '@types/react-router': '*'
+      '@types/shiki': '*'
+      '@types/tanstack__react-router': '*'
+      '@types/waku': '*'
+      '@types/zod': '*'
+      algoliasearch: 5.x.x
+      flexsearch: '*'
+      lucide-react: '*'
+      meilisearch: '>=0.50.0 <1.0.0'
+      next: 16.x.x
+      react: ^19.2.0
+      react-dom: ^19.2.0
+      react-router: 7.x.x || 8.x.x
+      shiki: ^4.6.0
+      waku: '*'
+      zod: 4.6.7
+    peerDependenciesMeta:
+      '@fumari/oxc-wasm':
+        optional: true
+      '@mdx-js/mdx':
+        optional: true
+      '@mixedbread/sdk':
+        optional: true
+      '@modelcontextprotocol/server':
+        optional: true
+      '@orama/core':
+        optional: true
+      '@oramacloud/client':
+        optional: true
+      '@tanstack/react-router':
+        optional: true
+      '@types/algoliasearch':
+        optional: true
+      '@types/estree-jsx':
+        optional: true
+      '@types/flexsearch':
+        optional: true
+      '@types/fumari__oxc-wasm':
+        optional: true
+      '@types/hast':
+        optional: true
+      '@types/lucide-react':
+        optional: true
+      '@types/mdast':
+        optional: true
+      '@types/mdx-js__mdx':
+        optional: true
+      '@types/meilisearch':
+        optional: true
+      '@types/mixedbread__sdk':
+        optional: true
+      '@types/modelcontextprotocol__server':
+        optional: true
+      '@types/next':
+        optional: true
+      '@types/orama__core':
+        optional: true
+      '@types/oramacloud__client':
+        optional: true
+      '@types/react':
+        optional: true
+      '@types/react-dom':
+        optional: true
+      '@types/react-router':
+        optional: true
+      '@types/shiki':
+        optional: true
+      '@types/tanstack__react-router':
+        optional: true
+      '@types/waku':
+        optional: true
+      '@types/zod':
+        optional: true
+      algoliasearch:
+        optional: true
+      flexsearch:
+        optional: true
+      lucide-react:
+        optional: true
+      meilisearch:
+        optional: true
+      next:
+        optional: true
+      react:
+        optional: true
+      react-dom:
+        optional: true
+      react-router:
+        optional: true
+      shiki:
+        optional: true
+      waku:
+        optional: true
+      zod:
+        optional: true
+
+  fumadocs-mdx@16.1.6:
+    resolution: {integrity: sha512-newSVLvX5vQp3B4rkCS0dyRh93TK8yM8g/DwfMA1P1bsLYgVVoeyoa61QBScapQ32A5G8sze1Kn6CHLdTLE1kg==}
+    engines: {node: ^22.15.0 || >=23.5.0}
+    peerDependencies:
+      '@fumadocs/satteri': 0.x.x
+      '@types/fumadocs-core': '*'
+      '@types/fumadocs__satteri': '*'
+      '@types/mdast': '*'
+      '@types/mdast-util-directive': '*'
+      '@types/mdx': '*'
+      '@types/next': '*'
+      '@types/react': '*'
+      '@types/rolldown': '*'
+      '@types/satteri': '*'
+      '@types/vite': '*'
+      '@types/vitejs__plugin-rsc': '*'
+      '@vitejs/plugin-rsc': ^0.5.34
+      fumadocs-core: ^16.18.3 || ^17.0.0
+      mdast-util-directive: '*'
+      next: ^15.3.0 || ^16.0.0
+      react: ^19.2.0
+      rolldown: '*'
+      satteri: ^0.11.7
+      vite: 7.x.x || 8.x.x
+    peerDependenciesMeta:
+      '@fumadocs/satteri':
+        optional: true
+      '@types/fumadocs-core':
+        optional: true
+      '@types/fumadocs__satteri':
+        optional: true
+      '@types/mdast':
+        optional: true
+      '@types/mdast-util-directive':
+        optional: true
+      '@types/mdx':
+        optional: true
+      '@types/next':
+        optional: true
+      '@types/react':
+        optional: true
+      '@types/rolldown':
+        optional: true
+      '@types/satteri':
+        optional: true
+      '@types/vite':
+        optional: true
+      '@types/vitejs__plugin-rsc':
+        optional: true
+      '@vitejs/plugin-rsc':
+        optional: true
+      mdast-util-directive:
+        optional: true
+      next:
+        optional: true
+      react:
+        optional: true
+      rolldown:
+        optional: true
+      satteri:
+        optional: true
+      vite:
+        optional: true
+
+  fumadocs-ui@17.0.3:
+    resolution: {integrity: sha512-W40Lym79itsT/HYXq4ZdHNVC1YrYfEB2kAtdXKtigI59GRD5I+sKfgsoOIHyj0uPAKTdZZlG0ysTPZtJEBY6LQ==}
+    peerDependencies:
+      '@types/fumadocs-core': '*'
+      '@types/mdx': '*'
+      '@types/next': '*'
+      '@types/react': '*'
+      '@types/react-dom': '*'
+      '@types/takumi-js': '*'
+      fumadocs-core: 17.0.3
+      next: 16.x.x
+      react: ^19.2.0
+      react-dom: ^19.2.0
+      takumi-js: '*'
+    peerDependenciesMeta:
+      '@types/fumadocs-core':
+        optional: true
+      '@types/mdx':
+        optional: true
+      '@types/next':
+        optional: true
+      '@types/react':
+        optional: true
+      '@types/react-dom':
+        optional: true
+      '@types/takumi-js':
+        optional: true
+      next:
+        optional: true
+      takumi-js:
+        optional: true
+
   function-bind@1.1.2:
     resolution: {integrity: sha512-0zXkRX7NuRVC9zZaELf3GPQJBHzcLIk0/Ita7ueHAA4jY2Dqiz3DfLH9kiufA5OVwLeZudDNwx65gWfEvGi9nQ==}
 
@@ -10716,6 +11055,9 @@ packages:
   hast-util-embedded@3.0.0:
     resolution: {integrity: sha512-GyjEyzjaTe5QjzJVElLkCRFB2GgNnvSzpdJthfJ8vnO7hsMOiSYahr1qgsgdlQ6u1MU7MsTQOdLPTzgWPvUvgA==}
 
+  hast-util-from-dom@5.0.1:
+    resolution: {integrity: sha512-VF6o6M0VD/K2i7jcSyGyWPT5iBRnGrqbIPRL6aO8PTP+C/Bj2GPhgwCwd9qNaSI3zMiCvvpp4NIBbqpuOWI9PA==}
+
   hast-util-from-html@2.1.0:
     resolution: {integrity: sha512-c67xoGPPVoJowhGiPg5IgCXxjTPSnW3hGIrOs65r/cn2ZEJWzTXEapLZPTNd2l+801CY+vXdkxsGJbV0MN0Ywg==}
 
@@ -10739,6 +11081,9 @@ packages:
 
   hast-util-phrasing@3.0.1:
     resolution: {integrity: sha512-W2uPfDgM57W3eY2Z4l+N7q4yHOvdX/L3XRfprAoJFDQ0poMhPmhz0YosVJldflimoh4ixIgd3ddHbEijxtXZEQ==}
+
+  hast-util-to-estree@3.1.4:
+    resolution: {integrity: sha512-m+dUtNo2/p14JYI3Oik+pkcQOnlyAjaZVxg5x0c+QWCh1plmcXX24tHlPwWD+yaNAUpM+N06yFOT/GrILqfsFQ==}
 
   hast-util-to-html@9.0.5:
     resolution: {integrity: sha512-aXeNoDL7/65EZ7pzAiKXNyLwi0WyGa6L95730GyGxjbD9IgO5ipIdCcu0mlIH5f5UCYeeJVjlTE7zcifT6jvdg==}
@@ -11724,6 +12069,10 @@ packages:
   makeerror@1.0.12:
     resolution: {integrity: sha512-+p7HZ3188ZRlWZUQm9R5zN3pYh2mzi+VSX34PCTvtUZDI3YWbydm0M/Lh79Bpku4ZoLNm9z6i7AT3a3GKbyKjg==}
 
+  markdown-extensions@2.0.0:
+    resolution: {integrity: sha512-1PBmfQgt1MZzYTM64bBK91Az9YZLGghb97BFFG9ZD0rOigym754CkWEFC3BxG9aC/YZDXcNAi6HqeKJLS7zaFA==}
+    engines: {node: '>=16'}
+
   markdown-it@14.3.4:
     resolution: {integrity: sha512-k/oihZJJRWD2UzTw+4WZub8UV8BmfOR67e/36yGl1YjOy+CI1MfJLnuu9v4b/OTRiT0itjxO3L/9D+9TD982TQ==}
     hasBin: true
@@ -11769,6 +12118,9 @@ packages:
 
   mdast-util-mdx-jsx@3.2.2:
     resolution: {integrity: sha512-N7DYUQPSaSpVDkqFetVKS8rzOQFzo+D7SldPpIewFL1n7hLeayOumg5F9d7zx0ZPk+rITfxGggAC8wCi7jM+5w==}
+
+  mdast-util-mdx@3.0.0:
+    resolution: {integrity: sha512-KUcioxs6v4/VUS8w7POtNFndcI71QU0uNRorh7uDgZu8gPQ2HOwQ3MZHMcHlVeENCSrbdlQABrALuJpiW+mb8A==}
 
   mdast-util-mdxjs-esm@2.0.1:
     resolution: {integrity: sha512-wJRTHnZ22bx9+S5PRNEQuaPzSWUUnv7KWZSc/rokaM7eIJWYWcD5CZTo2xKftyjg4/vggGNRqOhFjX0CFGUZdA==}
@@ -11840,11 +12192,29 @@ packages:
   micromark-extension-gfm@3.0.0:
     resolution: {integrity: sha512-fOPIFMHWHRJF4C0LplSBtcsfDa8+K5CdlJjczCSXG9Kfj2eDAua+JMS85nC/ZDec3X3R1JyjSgiiSetmrIcLeQ==}
 
+  micromark-extension-mdx-expression@3.0.1:
+    resolution: {integrity: sha512-PtMhBIq3kI7ClBfUxrXaknOWyo/rWZVIB6mY0OPfMfC3wahiYfgY1u7ROatXAX7zQ+fLfkxgsM0rklWG7ne3+Q==}
+
+  micromark-extension-mdx-jsx@3.0.2:
+    resolution: {integrity: sha512-ut5wysHSklRUSNdPylL6tGs9r2qYYPpeEYkxsiAseebr/zLH1ZUuFgbBsqTt8guf5uaPayNOp1w3TBqqhotRug==}
+
+  micromark-extension-mdx-md@2.0.0:
+    resolution: {integrity: sha512-0xJ5hMTkKvswqzgWdiuUPtmHILrhXO/vWXTrY249E9UVINMgTbaBHpvVTreU/AtJWtZknyXdaOJD+CSuqM84jg==}
+
+  micromark-extension-mdxjs-esm@3.0.0:
+    resolution: {integrity: sha512-oDDWAW+/puieB8r7HFMFq1s1mP/JYu+YqCmHyIF6JFYck2/qArRwWSIBJzndDot5+rewLj99Tn8jWmkZ2YGe5Q==}
+
+  micromark-extension-mdxjs@3.0.0:
+    resolution: {integrity: sha512-uIAWkeyRqNBKfXHrgKWqQm27GLWj/jvtuykUdJcKAXZXSwRfkEKXauCBSF+fqs7upSkandn0tI/pAT0dGh50Nw==}
+
   micromark-factory-destination@2.0.1:
     resolution: {integrity: sha512-V6buMxxDT3qTaFIe9Bd+Ep0ZD2AhxxEhCnfei2CTSZIKsGfN9DcnvwWoB+BtlFHpn4xQidGVLtlf/X3erM0Ijw==}
 
   micromark-factory-label@2.0.1:
     resolution: {integrity: sha512-MV5P4umzELQUY+u93eD5rNQudxO1D1P/8++6uAShbCIV4NH1dBNsD1KLYtwdc5KFpaUnEaibt9bQVtMXjDZxYQ==}
+
+  micromark-factory-mdx-expression@2.0.3:
+    resolution: {integrity: sha512-TzOgIKv1Usqs42V9DfxzOehsJu/dwaT4kU6e06FBjiDm6eqNkQpY5dIzLqNR7XRojiMJGzDCLTINhVLvCQjhtA==}
 
   micromark-factory-space@2.1.0:
     resolution: {integrity: sha512-dBRi/EANxTgNx507/Gng+P+eJCWbhW9580x0G0Pq6xfynPlLqHIpTAKHocncOqJaChaEYlahGKZ6JKttgmRM5g==}
@@ -11878,6 +12248,9 @@ packages:
 
   micromark-util-encode@2.0.1:
     resolution: {integrity: sha512-wuWFtpantBZVUweo5H00USjoMqV4amZ1XQHDhigqSVIGY6hUxTkGfXBlBhDbnEFbgMn0xHofi1k+RTr10t2DUA==}
+
+  micromark-util-events-to-acorn@2.0.3:
+    resolution: {integrity: sha512-YS+Bd+rM9BdQoRLEm/cFXYMU14U7N3CiVA/jk986qeeoj1xqhesplz7CLOVPeol1T/MfVd+qWzHe9ehcYj4J/A==}
 
   micromark-util-html-tag-name@2.0.1:
     resolution: {integrity: sha512-5Xm/ny2O8HatBRIhowltTLFDvl9qUEpazZA6u+3ySBfmxZc58qgfhMt7ywzIZ4dh1FPxUrNidokrn+GMcrfUAA==}
@@ -12208,6 +12581,10 @@ packages:
   npm-run-path@6.0.0:
     resolution: {integrity: sha512-ARzzjau1qn8KAfI0IvoXLCQMANMA6lixSVWAu4kzsYN6HZZlPMSdYM3GDgYuRTc4xMVUrrqU+FxnTwDbuCkaDg==}
     engines: {node: '>=18'}
+
+  npm-to-yarn@3.2.0:
+    resolution: {integrity: sha512-dU4mEe4W9sDNPKiKbvzcsMGnC/dvsHzuda67KoCm8LGK/USY/6X5mLeYTuzSjIzINSpHir+h9YWfDcUYY6zrCg==}
+    engines: {node: ^12.22.0 || ^14.17.0 || >=16.0.0}
 
   nth-check@2.1.1:
     resolution: {integrity: sha512-7LvYiyo1aW5rbu9WTtunQJi9jylBMxT/TUVLpYu/QoQqZl5kq7vEiBu6/Qc1L1LyZuK3MJpuQ94uZXwq5Nw0qw==}
@@ -13149,6 +13526,24 @@ packages:
     resolution: {integrity: sha512-WphVlarY87/fU02HFOuKLQBZLgZ5LGJV4jUuZCld6s0MtC9z2w5FxvvHO4FriQK74UdZrFyJ1mVPxLDvV9E+VA==}
     engines: {node: '>= 10.13.0'}
 
+  recma-build-jsx@1.0.0:
+    resolution: {integrity: sha512-6UTi8gpewWBy9Rt3yXMb29uB1YaPpUVHQLfxK8CY936vFSCSxIka0+yXlDNDMqxABxU7NglM4wXGqT/JPMubYQ==}
+
+  recma-jsx@1.0.1:
+    resolution: {integrity: sha512-irgkJq8FjBHkMWq75xvaOytOYs4IZf50h9JRCQB13liaeKqS6o7p9rLz0guD8j6JQPG//Uc4610ZHKwOz8vYUw==}
+    peerDependencies:
+      '@types/acorn': '*'
+      acorn: ^6.0.0 || ^7.0.0 || ^8.0.0
+    peerDependenciesMeta:
+      '@types/acorn':
+        optional: true
+
+  recma-parse@1.0.0:
+    resolution: {integrity: sha512-gmEmTDt9Hifm0HS1ehE+k/61BReszbQoono0QgywKzcsqLidNm3zUZIAyhXKRksX+eqKjjIXSCXhIF34mNK4GA==}
+
+  recma-stringify@1.0.0:
+    resolution: {integrity: sha512-LKBjIqPmLfg1m14hZvPyXX1xfRgP78gbj99dNTfNJulU7zrtXv5SyIQdLCZqPC6JL1WSfWfX2JCpOIYsDCxoHA==}
+
   redent@3.0.0:
     resolution: {integrity: sha512-HBq+uVLqcY+XlIg3fPVqCkDQ2r6BERJtEiyKxqDrQpya/hEe8WDqv+4QUMzSlUG75C85r0DqFq4hzkGk9ZODdQ==}
     engines: {node: '>=8'}
@@ -13200,6 +13595,27 @@ packages:
 
   rehype-minify-whitespace@6.0.2:
     resolution: {integrity: sha512-WPSTwAXMEYihW7LREEft7hVBLZeq/JbicucPGGiiXkG+RwUyBKO14Yllx3kKmnhi1Ec81qI4bE8iKbDAW8db5A==}
+
+  rehype-recma@1.0.0:
+    resolution: {integrity: sha512-WeltDRqIwI9AT8FCiXjojzVfuOJ74spt6eD3iVxQtLeEosfCT4YuwSsohd0Ng98Eine/J5mFuzn/NkyWTqExBg==}
+
+  remark-gfm@4.0.1:
+    resolution: {integrity: sha512-nE46yAeQQVcHh6diNQObu4+t4hbq7jk6vRqmCjsxz6Lg4SjpAkhrZV8Xwnea25mR44TRununZsaIlc8pIOKEFA==}
+
+  remark-mdx@3.1.1:
+    resolution: {integrity: sha512-WC7G4lRJDyY1pZLtg3EhnylfemhSz5cQQsJnRb2GFymtrZkKzUZO5PGLnWUmv5thqDflh7resuynAll2fhAt1g==}
+
+  remark-parse@11.0.0:
+    resolution: {integrity: sha512-sXG50SCfsNrjwvLvx89hnYpLvNOY6J6DuEel/WPuQufKrRT/fqhimtXgonGy2SP8QcmnS/LRer5nB99M+OKkXg==}
+
+  remark-rehype@11.1.2:
+    resolution: {integrity: sha512-siNOrS9319Z0N/ourp+41rI8zMIED3UxuuxPnNuEXcKIbf0OPSiAjkRGyrjsjyk9ZrJ9bx+xdOSTBo2Q3Z2TgA==}
+
+  remark-stringify@11.0.0:
+    resolution: {integrity: sha512-jggd64ZLRC1Gf5OnOg/MCB/eqnumbioeoy6re/F4mmtYVT2RuuPbFia+xz361V/Bc8HuJYiNljjPjYfvd1Bl4g==}
+
+  remark@15.0.1:
+    resolution: {integrity: sha512-FLyHdRGjBRk4Q/CVEmgngcoXNczXEpyZ6dfbOKAVJpPNkGmOP+IusPibdhesWez/AXVh5ccTC6KG8WnJYkX8Cw==}
 
   remeda@2.33.4:
     resolution: {integrity: sha512-+iZqULO7EOzKZJIvQAdskIJbjuawHzXw9HhORF8Op0ITCC5vbz1ZsPpkth5xmhyyXn406sUHvyRRKxykLiVgTA==}
@@ -13420,6 +13836,9 @@ packages:
 
   scheduler@0.28.0:
     resolution: {integrity: sha512-zrpLnkJp9SgX1Wr08R5sJ9NQHSdOUXekmAGf98mEclbPE8j6mKG1gRUU4l4WhLMpHPggF7nuJvedGik5YR4bQA==}
+
+  scroll-into-view-if-needed@3.2.1:
+    resolution: {integrity: sha512-EpP+hb+qZugBGUOLax7WUl0tlfSQfHQEmh1Kll5O3tLxCSvlUfXMhJPF5LO/u1MeW2K0xl6ry8Gn6UA6y9pvrA==}
 
   scslre@0.3.0:
     resolution: {integrity: sha512-aSqSxQcV6mHdlnErH7BPC8PFCRKPMfTaD5KRxFFBV2RzMyqXN5SvLFG5IVAqxsm0dAEUZTjfFtQKJ/jkNeX1BA==}
@@ -13653,6 +14072,10 @@ packages:
   source-map@0.6.1:
     resolution: {integrity: sha512-2t5nwD7kap1J95IF4mWF9YHar6aRY5yjAlJPScGGpCRRkXGR0fyxn+PzZGMxY5pdtz96gVbJelqONeJjjR4oMw==}
     engines: {node: '>=0.10.0'}
+
+  source-map@0.7.6:
+    resolution: {integrity: sha512-Xp4+k1T2Qe52iR8lFbZU1z6RiIZc7lwsgeF3uVBN1zPSevEf0zFX/Mko08JOGYOpkbwdfq0vEOXfF/cvgvfkkQ==}
+    engines: {node: '>= 12'}
 
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-o8hk9Mh+VpsB5JFR69piRaUYdWfXy0TfJlyOSJMQJEZUm8aOwy7wdHABb2tULFpHRj1kbrjJndT17vJKfwjvOA==}
@@ -14327,6 +14750,9 @@ packages:
 
   unist-util-is@6.0.1:
     resolution: {integrity: sha512-JuZ7dCW5Q0oQOB18XVLcib6QBtUikWEwGoZqYs7ZFgAYQ16I8/Tj5Yyj716BkWwFz+oW+kaqFrEDYUg1Ez4OYA==}
+
+  unist-util-position-from-estree@2.0.0:
+    resolution: {integrity: sha512-LtUKUiA0QJ4AleAy3zoNI3hYCl4i2DRNj6eE1gK8bnsRH+2Bwt436rY1wFyHRDaGUhTIvK06ILlkr0W9evvxDw==}
 
   unist-util-position@5.0.0:
     resolution: {integrity: sha512-8uobItpDRvCmGEjqGxd3qeJ4qSySDrI1v5aU2oqgmmHHXbUuYXE55Uf885QSu1r7bYYdcEbR1Q1OZsXzOONXuA==}
@@ -15112,6 +15538,10 @@ packages:
         optional: true
       '@yuku-toolchain/wasm':
         optional: true
+
+  zbsearch@4.0.4:
+    resolution: {integrity: sha512-TUU6zsSyYD6dbJUzNmDI6AtEvVtQF5/xH8SJmWeF1EZQYgN2Rq7VHM7MFXkLBhzHpx6WCarlWpKmStcYLxXR9Q==}
+    engines: {node: '>= 20.0.0'}
 
   zeptomatch@2.1.0:
     resolution: {integrity: sha512-wcrhwjHG/CMFgYC/VqI+cBoZGVp+UokhY2CTO4eb4VT2vu8tzGj3BVDvT/xDwigSSSu8fRCCuGSFySA9roMMMw==}
@@ -16802,6 +17232,24 @@ snapshots:
 
   '@fontsource-variable/plus-jakarta-sans@5.3.1': {}
 
+  '@fuma-translate/react@1.0.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)':
+    dependencies:
+      react: 19.3.1
+      react-dom: 19.3.1(@types/react@19.3.4)(react@19.3.1)
+    optionalDependencies:
+      '@types/react': 19.3.4
+      '@types/react-dom': 19.3.0(@types/react@19.3.4)
+
+  '@fumadocs/tailwind@0.1.5(tailwindcss@4.3.5)':
+    optionalDependencies:
+      tailwindcss: 4.3.5
+
+  '@fumari/image-size@0.1.1': {}
+
+  '@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0)':
+    optionalDependencies:
+      '@oxc-project/types': 0.163.0
+
   '@gerrit0/mini-shiki@3.23.0':
     dependencies:
       '@shikijs/engine-oniguruma': 3.23.0
@@ -17153,6 +17601,37 @@ snapshots:
     transitivePeerDependencies:
       - '@types/encoding'
       - encoding
+      - supports-color
+
+  '@mdx-js/mdx@3.1.1(supports-color@7.2.0)':
+    dependencies:
+      '@types/estree': 1.0.11
+      '@types/estree-jsx': 1.0.5
+      '@types/hast': 3.0.5
+      '@types/mdx': 2.0.14
+      acorn: 8.19.2
+      collapse-white-space: 2.1.0
+      devlop: 1.1.0
+      estree-util-is-identifier-name: 3.0.0
+      estree-util-scope: 1.0.1
+      estree-walker: 3.0.3
+      hast-util-to-jsx-runtime: 2.3.7(supports-color@7.2.0)
+      markdown-extensions: 2.0.0
+      recma-build-jsx: 1.0.0
+      recma-jsx: 1.0.1(acorn@8.19.2)
+      recma-stringify: 1.0.0
+      rehype-recma: 1.0.0(supports-color@7.2.0)
+      remark-mdx: 3.1.1(supports-color@7.2.0)
+      remark-parse: 11.0.0(supports-color@7.2.0)
+      remark-rehype: 11.1.2
+      source-map: 0.7.6
+      unified: 11.0.5
+      unist-util-position-from-estree: 2.0.0
+      unist-util-stringify-position: 4.0.0
+      unist-util-visit: 5.2.0
+      vfile: 6.0.3
+    transitivePeerDependencies:
+      - '@types/acorn'
       - supports-color
 
   '@mdx-js/react@3.1.1(@types/react@19.3.4)(react@19.3.1)':
@@ -20586,6 +21065,8 @@ snapshots:
       estree-walker: 3.0.3
       js-tokens: 10.0.3
 
+  astring@1.9.0: {}
+
   astro@7.5.2(@azure/identity@4.14.1(supports-color@7.2.0))(@types/node@22.20.8)(@typescript-eslint/types@8.76.0)(@vercel/blob@2.9.0)(@vercel/functions@3.13.0(@types/ws@8.18.2)(ws@8.23.3))(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1):
     dependencies:
       '@astrojs/compiler-rs': 0.6.0(@typescript-eslint/types@8.76.0)
@@ -21562,6 +22043,8 @@ snapshots:
 
   compare-versions@6.1.1: {}
 
+  compute-scroll-into-view@3.2.2: {}
+
   conf@10.2.0:
     dependencies:
       ajv: 8.20.0
@@ -22229,6 +22712,20 @@ snapshots:
 
   es-toolkit@1.54.0: {}
 
+  esast-util-from-estree@2.0.0:
+    dependencies:
+      '@types/estree-jsx': 1.0.5
+      devlop: 1.1.0
+      estree-util-visit: 2.0.0
+      unist-util-position-from-estree: 2.0.0
+
+  esast-util-from-js@2.0.1:
+    dependencies:
+      '@types/estree-jsx': 1.0.5
+      acorn: 8.19.2
+      esast-util-from-estree: 2.0.0
+      vfile-message: 4.0.4
+
   esbuild@0.28.2:
     optionalDependencies:
       '@esbuild/aix-ppc64': 0.28.2
@@ -22386,7 +22883,38 @@ snapshots:
 
   estraverse@5.3.0: {}
 
+  estree-util-attach-comments@3.0.0:
+    dependencies:
+      '@types/estree': 1.0.11
+
+  estree-util-build-jsx@3.0.1:
+    dependencies:
+      '@types/estree-jsx': 1.0.5
+      devlop: 1.1.0
+      estree-util-is-identifier-name: 3.0.0
+      estree-walker: 3.0.3
+
   estree-util-is-identifier-name@3.0.0: {}
+
+  estree-util-scope@1.0.1:
+    dependencies:
+      '@types/estree': 1.0.11
+      devlop: 1.1.0
+
+  estree-util-to-js@2.0.0:
+    dependencies:
+      '@types/estree-jsx': 1.0.5
+      astring: 1.9.0
+      source-map: 0.7.6
+
+  estree-util-value-to-estree@3.5.0:
+    dependencies:
+      '@types/estree': 1.0.11
+
+  estree-util-visit@2.0.0:
+    dependencies:
+      '@types/estree-jsx': 1.0.5
+      '@types/unist': 3.0.3
 
   estree-walker@2.0.2: {}
 
@@ -22770,6 +23298,110 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
+  fumadocs-core@17.0.3(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.5.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.6.1)(supports-color@7.2.0)(zod@4.6.7):
+    dependencies:
+      '@fumari/image-size': 0.1.1
+      '@pierre/highlights': 0.7.0
+      '@shikijs/types': 4.6.1
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
+      estree-util-value-to-estree: 3.5.0
+      github-slugger: 2.0.0
+      hast-util-from-dom: 5.0.1
+      hast-util-to-estree: 3.1.4(supports-color@7.2.0)
+      mdast-util-mdx: 3.0.0(supports-color@7.2.0)
+      micromark: 4.0.3(supports-color@7.2.0)
+      micromark-extension-gfm-table: 2.1.2
+      npm-to-yarn: 3.2.0
+      remark: 15.0.1(supports-color@7.2.0)
+      remark-gfm: 4.0.1(supports-color@7.2.0)
+      remark-rehype: 11.1.2
+      scroll-into-view-if-needed: 3.2.1
+      tinyglobby: 0.2.17
+      unified: 11.0.5
+      vfile: 6.0.3
+      yaml: 2.9.1
+      zbsearch: 4.0.4
+    optionalDependencies:
+      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.163.0)
+      '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
+      '@modelcontextprotocol/server': 2.5.0
+      '@types/estree-jsx': 1.0.5
+      '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
+      '@types/react': 19.3.4
+      '@types/react-dom': 19.3.0(@types/react@19.3.4)
+      lucide-react: 1.94.0(@types/react@19.3.4)(react@19.3.1)
+      next: 16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(@types/react@19.3.4)(react@19.3.1)
+      shiki: 4.6.1
+      zod: 4.6.7
+    transitivePeerDependencies:
+      - '@types/acorn'
+      - '@types/picomatch'
+      - supports-color
+
+  fumadocs-mdx@16.1.6(8b0987e8073fcc636d360247ac0dccc0):
+    dependencies:
+      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.163.0)
+      '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
+      '@standard-schema/spec': 1.1.0
+      estree-util-build-jsx: 3.0.1
+      estree-util-to-js: 2.0.0
+      estree-util-value-to-estree: 3.5.0
+      fumadocs-core: 17.0.3(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.5.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.6.1)(supports-color@7.2.0)(zod@4.6.7)
+      magic-string: 1.5.0
+      picomatch: 4.0.7
+      tinyexec: 1.5.1
+      tinyglobby: 0.2.17
+      unified: 11.0.5
+      vfile: 6.0.3
+      yaml: 2.9.1
+      zod: 4.6.7
+    optionalDependencies:
+      '@types/mdast': 4.0.4
+      '@types/mdx': 2.0.14
+      '@types/react': 19.3.4
+      next: 16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      rolldown: 1.5.1
+      satteri: 0.11.7
+      vite: 8.4.4(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
+    transitivePeerDependencies:
+      - '@oxc-project/types'
+      - '@types/acorn'
+      - '@types/oxc-project__types'
+      - '@types/picomatch'
+      - supports-color
+
+  fumadocs-ui@17.0.3(1762db0ec050061809952266fa6e5d19):
+    dependencies:
+      '@base-ui/react': 1.9.0(@date-fns/tz@1.5.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      '@fuma-translate/react': 1.0.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      '@fumadocs/tailwind': 0.1.5(tailwindcss@4.3.5)
+      class-variance-authority: 0.7.1
+      cn: 0.5.2
+      fumadocs-core: 17.0.3(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.5.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.94.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.6.1)(supports-color@7.2.0)(zod@4.6.7)
+      next-themes: 0.4.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      react: 19.3.1
+      react-dom: 19.3.1(@types/react@19.3.4)(react@19.3.1)
+      react-remove-scroll: 2.7.2(@types/react@19.3.4)(react@19.3.1)
+      scroll-into-view-if-needed: 3.2.1
+    optionalDependencies:
+      '@types/mdx': 2.0.14
+      '@types/react': 19.3.4
+      '@types/react-dom': 19.3.0(@types/react@19.3.4)
+      next: 16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
+      takumi-js: 2.17.1(@types/react@19.3.4)(csstype@3.2.4)(react@19.3.1)
+    transitivePeerDependencies:
+      - '@date-fns/tz'
+      - '@types/date-fns'
+      - '@types/date-fns__tz'
+      - '@types/tailwindcss'
+      - date-fns
+      - tailwindcss
+
   function-bind@1.1.2: {}
 
   function.prototype.name@1.2.0:
@@ -22986,6 +23618,12 @@ snapshots:
       '@types/hast': 3.0.5
       hast-util-is-element: 3.0.0
 
+  hast-util-from-dom@5.0.1:
+    dependencies:
+      '@types/hast': 3.0.5
+      hastscript: 9.0.3
+      web-namespaces: 2.0.1
+
   hast-util-from-html@2.1.0:
     dependencies:
       '@types/hast': 3.0.5
@@ -23037,6 +23675,27 @@ snapshots:
       hast-util-has-property: 3.0.0
       hast-util-is-body-ok-link: 3.0.1
       hast-util-is-element: 3.0.0
+
+  hast-util-to-estree@3.1.4(supports-color@7.2.0):
+    dependencies:
+      '@types/estree': 1.0.11
+      '@types/estree-jsx': 1.0.5
+      '@types/hast': 3.0.5
+      comma-separated-tokens: 2.0.3
+      devlop: 1.1.0
+      estree-util-attach-comments: 3.0.0
+      estree-util-is-identifier-name: 3.0.0
+      hast-util-whitespace: 3.0.0
+      mdast-util-mdx-expression: 2.0.1(supports-color@7.2.0)
+      mdast-util-mdx-jsx: 3.2.2(supports-color@7.2.0)
+      mdast-util-mdxjs-esm: 2.0.1(supports-color@7.2.0)
+      property-information: 7.2.0
+      space-separated-tokens: 2.0.2
+      style-to-object: 2.0.2
+      unist-util-position: 5.0.0
+      zwitch: 2.0.4
+    transitivePeerDependencies:
+      - supports-color
 
   hast-util-to-html@9.0.5:
     dependencies:
@@ -23935,6 +24594,8 @@ snapshots:
     dependencies:
       tmpl: 1.0.5
 
+  markdown-extensions@2.0.0: {}
+
   markdown-it@14.3.4:
     dependencies:
       argparse: 2.0.1
@@ -24058,6 +24719,16 @@ snapshots:
       stringify-entities: 4.0.5
       unist-util-stringify-position: 4.0.0
       vfile-message: 4.0.4
+    transitivePeerDependencies:
+      - supports-color
+
+  mdast-util-mdx@3.0.0(supports-color@7.2.0):
+    dependencies:
+      mdast-util-from-markdown: 2.1.0(supports-color@7.2.0)
+      mdast-util-mdx-expression: 2.0.1(supports-color@7.2.0)
+      mdast-util-mdx-jsx: 3.2.2(supports-color@7.2.0)
+      mdast-util-mdxjs-esm: 2.0.1(supports-color@7.2.0)
+      mdast-util-to-markdown: 2.2.6
     transitivePeerDependencies:
       - supports-color
 
@@ -24203,6 +24874,59 @@ snapshots:
       micromark-util-combine-extensions: 2.0.1
       micromark-util-types: 2.0.3
 
+  micromark-extension-mdx-expression@3.0.1:
+    dependencies:
+      '@types/estree': 1.0.11
+      devlop: 1.1.0
+      micromark-factory-mdx-expression: 2.0.3
+      micromark-factory-space: 2.1.0
+      micromark-util-character: 2.1.1
+      micromark-util-events-to-acorn: 2.0.3
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
+
+  micromark-extension-mdx-jsx@3.0.2:
+    dependencies:
+      '@types/estree': 1.0.11
+      devlop: 1.1.0
+      estree-util-is-identifier-name: 3.0.0
+      micromark-factory-mdx-expression: 2.0.3
+      micromark-factory-space: 2.1.0
+      micromark-util-character: 2.1.1
+      micromark-util-events-to-acorn: 2.0.3
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
+      vfile-message: 4.0.4
+
+  micromark-extension-mdx-md@2.0.0:
+    dependencies:
+      micromark-util-types: 2.0.3
+
+  micromark-extension-mdxjs-esm@3.0.0:
+    dependencies:
+      '@types/estree': 1.0.11
+      devlop: 1.1.0
+      micromark-core-commonmark: 2.0.4
+      micromark-util-character: 2.1.1
+      micromark-util-events-to-acorn: 2.0.3
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
+      unist-util-position-from-estree: 2.0.0
+      vfile-message: 4.0.4
+
+  micromark-extension-mdxjs@3.0.0:
+    dependencies:
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
+      micromark-extension-mdx-expression: 3.0.1
+      micromark-extension-mdx-jsx: 3.0.2
+      micromark-extension-mdx-md: 2.0.0
+      micromark-extension-mdxjs-esm: 3.0.0
+      micromark-util-combine-extensions: 2.0.1
+      micromark-util-types: 2.0.3
+    transitivePeerDependencies:
+      - '@types/acorn'
+
   micromark-factory-destination@2.0.1:
     dependencies:
       micromark-util-character: 2.1.1
@@ -24215,6 +24939,18 @@ snapshots:
       micromark-util-character: 2.1.1
       micromark-util-symbol: 2.0.1
       micromark-util-types: 2.0.3
+
+  micromark-factory-mdx-expression@2.0.3:
+    dependencies:
+      '@types/estree': 1.0.11
+      devlop: 1.1.0
+      micromark-factory-space: 2.1.0
+      micromark-util-character: 2.1.1
+      micromark-util-events-to-acorn: 2.0.3
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
+      unist-util-position-from-estree: 2.0.0
+      vfile-message: 4.0.4
 
   micromark-factory-space@2.1.0:
     dependencies:
@@ -24271,6 +25007,16 @@ snapshots:
       micromark-util-types: 2.0.3
 
   micromark-util-encode@2.0.1: {}
+
+  micromark-util-events-to-acorn@2.0.3:
+    dependencies:
+      '@types/estree': 1.0.11
+      '@types/unist': 3.0.3
+      devlop: 1.1.0
+      estree-util-visit: 2.0.0
+      micromark-util-symbol: 2.0.1
+      micromark-util-types: 2.0.3
+      vfile-message: 4.0.4
 
   micromark-util-html-tag-name@2.0.1: {}
 
@@ -24566,6 +25312,8 @@ snapshots:
     dependencies:
       path-key: 4.0.0
       unicorn-magic: 0.3.0
+
+  npm-to-yarn@3.2.0: {}
 
   nth-check@2.1.1:
     dependencies:
@@ -25727,6 +26475,35 @@ snapshots:
     dependencies:
       resolve: 1.22.14
 
+  recma-build-jsx@1.0.0:
+    dependencies:
+      '@types/estree': 1.0.11
+      estree-util-build-jsx: 3.0.1
+      vfile: 6.0.3
+
+  recma-jsx@1.0.1(acorn@8.19.2):
+    dependencies:
+      acorn: 8.19.2
+      acorn-jsx: 5.3.2(acorn@8.19.2)
+      estree-util-to-js: 2.0.0
+      recma-parse: 1.0.0
+      recma-stringify: 1.0.0
+      unified: 11.0.5
+
+  recma-parse@1.0.0:
+    dependencies:
+      '@types/estree': 1.0.11
+      esast-util-from-js: 2.0.1
+      unified: 11.0.5
+      vfile: 6.0.3
+
+  recma-stringify@1.0.0:
+    dependencies:
+      '@types/estree': 1.0.11
+      estree-util-to-js: 2.0.0
+      unified: 11.0.5
+      vfile: 6.0.3
+
   redent@3.0.0:
     dependencies:
       indent-string: 4.0.0
@@ -25792,6 +26569,65 @@ snapshots:
     dependencies:
       '@types/hast': 3.0.5
       hast-util-minify-whitespace: 1.0.1
+
+  rehype-recma@1.0.0(supports-color@7.2.0):
+    dependencies:
+      '@types/estree': 1.0.11
+      '@types/hast': 3.0.5
+      hast-util-to-estree: 3.1.4(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-gfm@4.0.1(supports-color@7.2.0):
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-gfm: 3.1.0(supports-color@7.2.0)
+      micromark-extension-gfm: 3.0.0
+      remark-parse: 11.0.0(supports-color@7.2.0)
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-mdx@3.1.1(supports-color@7.2.0):
+    dependencies:
+      mdast-util-mdx: 3.0.0(supports-color@7.2.0)
+      micromark-extension-mdxjs: 3.0.0
+    transitivePeerDependencies:
+      - '@types/acorn'
+      - supports-color
+
+  remark-parse@11.0.0(supports-color@7.2.0):
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-from-markdown: 2.1.0(supports-color@7.2.0)
+      micromark-util-types: 2.0.3
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
+
+  remark-rehype@11.1.2:
+    dependencies:
+      '@types/hast': 3.0.5
+      '@types/mdast': 4.0.4
+      mdast-util-to-hast: 13.2.2
+      unified: 11.0.5
+      vfile: 6.0.3
+
+  remark-stringify@11.0.0:
+    dependencies:
+      '@types/mdast': 4.0.4
+      mdast-util-to-markdown: 2.2.6
+      unified: 11.0.5
+
+  remark@15.0.1(supports-color@7.2.0):
+    dependencies:
+      '@types/mdast': 4.0.4
+      remark-parse: 11.0.0(supports-color@7.2.0)
+      remark-stringify: 11.0.0
+      unified: 11.0.5
+    transitivePeerDependencies:
+      - supports-color
 
   remeda@2.33.4: {}
 
@@ -26059,6 +26895,10 @@ snapshots:
   sax@1.6.1: {}
 
   scheduler@0.28.0: {}
+
+  scroll-into-view-if-needed@3.2.1:
+    dependencies:
+      compute-scroll-into-view: 3.2.2
 
   scslre@0.3.0:
     dependencies:
@@ -26396,6 +27236,8 @@ snapshots:
   source-map-js@1.3.0: {}
 
   source-map@0.6.1: {}
+
+  source-map@0.7.6: {}
 
   space-separated-tokens@2.0.2: {}
 
@@ -27124,6 +27966,10 @@ snapshots:
     dependencies:
       '@types/unist': 3.0.3
 
+  unist-util-position-from-estree@2.0.0:
+    dependencies:
+      '@types/unist': 3.0.3
+
   unist-util-position@5.0.0:
     dependencies:
       '@types/unist': 3.0.3
@@ -27673,6 +28519,8 @@ snapshots:
       '@yuku-toolchain/linux-x64': 0.30.2
       '@yuku-toolchain/win32-arm64': 0.30.2
       '@yuku-toolchain/win32-x64': 0.30.2
+
+  zbsearch@4.0.4: {}
 
   zeptomatch@2.1.0:
     dependencies:

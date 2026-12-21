@@ -1,0 +1,21 @@
+{
+  "title": "Core",
+  "root": true,
+  "pages": [
+    "index",
+    "why",
+    "---Concepts---",
+    "datasource-contract",
+    "results-and-errors",
+    "metadata",
+    "transactions",
+    "column-model",
+    "---Adapters---",
+    "adapters",
+    "---Utilities---",
+    "sql-tag",
+    "sql-tag-design",
+    "---Extending---",
+    "implementing-a-datasource"
+  ]
+}

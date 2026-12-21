@@ -1,0 +1,65 @@
+---
+title: SQLDuck
+description: A DuckDB data toolkit for Node.js, load rows with the appender, export queries to CSV, Parquet or Excel, and query several databases together.
+---
+
+`@flowblade/sqlduck` is a DuckDB toolkit built on
+[`@flowblade/source-duckdb`](/docs/core/adapters/duckdb). Where the datasource
+runs queries, SQLDuck moves **data**: into DuckDB, out of DuckDB, and across
+databases.
+
+<Cards>
+  <Card title="Load rows" href="/docs/sqlduck/load">
+    Create tables from Zod schemas and bulk-load arrays, generators, async iterables and streams with the appender.
+  </Card>
+  <Card title="Export and secrets" href="/docs/sqlduck/export">
+    Export a parameterized query to CSV, Parquet or Excel, to a file, object storage or an HTTP response.
+  </Card>
+  <Card title="Cross-query" href="/docs/sqlduck/cross-query">
+    Join data from Postgres, SQL Server or any Flowblade datasource in one DuckDB query.
+  </Card>
+</Cards>
+
+## Why SQLDuck
+
+DuckDB is excellent at analytics on data that is already inside it, and at
+reading files. Getting data **in** (from an operational database, an API, a
+generator) and **out** (to a file, a bucket, an HTTP response) is where
+applications spend most of their glue code. SQLDuck packages that glue:
+
+| Need | Tool | Entry point |
+| --- | --- | --- |
+| Create a table and fill it with rows, fast | `DuckTableLoader` | `@flowblade/sqlduck/loader` |
+| Export a query without rows crossing JavaScript | `QueryExporter` (DuckDB `COPY`) | `@flowblade/sqlduck/export` |
+| Access object storage and HTTP endpoints | `DuckSecretsManager` | `@flowblade/sqlduck` |
+| Join across databases | `CrossQuery` (experimental) | `@flowblade/sqlduck/cross-query` |
+
+It is the same philosophy as the [core](/docs/core/why): typed results, logging
+with logtape, no hidden state. `CrossQuery` is itself a Flowblade datasource,
+so it returns the same `QResult` and takes an `AbortSignal`.
+
+## Install
+
+```bash
+pnpm add @flowblade/sqlduck @duckdb/node-api zod
+```
+
+For CrossQuery, also install `@flowblade/sql-tag`, `@flowblade/source-duckdb`
+and the datasource packages for your sources. If you use
+`@flowblade/source-kysely`, install it, `kysely` and the driver dependencies for
+your source databases. The `.kysely()` final-query builder also uses the
+optional `kysely` peer dependency; it is loaded only when a `.kysely()`
+statement executes, so the `.sql()` path does not require it.
+
+## How the pieces fit
+
+```text
+ Postgres ─┐                              ┌─► file (CSV, Parquet, XLSX)
+ SQL Server ┼─► CrossQuery ──► DuckDB ────┼─► object storage (Azure, S3, GCS, R2)
+ your rows ─┘   DuckTableLoader  (SQL)    └─► HTTP response
+```
+
+Start with [Load rows](/docs/sqlduck/load) if you have data to put in DuckDB,
+[Export](/docs/sqlduck/export) if you have a query to ship out, and
+[Cross-query](/docs/sqlduck/cross-query) when the data you need is split across
+databases.

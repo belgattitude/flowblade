@@ -1,0 +1,24 @@
+---
+title: "Metadata"
+description: "QMeta: the SQL, parameters, timings and affected rows of every query, and the column model of the result."
+---
+
+Every result includes `QMeta`. SQL spans record the SQL text, bound parameters,
+elapsed time and affected row count. Transaction and savepoint spans record
+their status and timing; transaction metadata also includes isolation/access
+mode and retry count where applicable. Metadata is useful for logging and
+diagnostics. Adapter loggers can omit parameter values, while parameters remain
+available in metadata.
+
+`meta.columnModel` holds the columns of the result as a
+[`QColumnModel`](/docs/core/column-model) when the datasource can report them
+(DuckDB does for `query()`; the other adapters leave it `undefined`). It is a
+real model instance, so you can `pick()`, `omit()` or `with()` display hints
+on it, and `QResult.map()` clears it because the mapped rows may have another
+shape.
+
+```typescript
+const { data, meta } = await duck.query(sql`select id, name from product`);
+meta.getSpans(); // sql text, params, timing, affected rows
+meta.columnModel?.ids(); // ["id", "name"]
+```

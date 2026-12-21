@@ -1,0 +1,59 @@
+---
+title: "Results and errors"
+description: "QResult, the error codes, the QErrors classes and how to handle failures with or without exceptions."
+---
+
+`QResult<TData>` is a discriminated result: it contains either `data` or
+`error`, and always has `meta`. Checking `error` narrows the type of `data`.
+`result.map(mapper)` transforms successful rows and returns a new result;
+mapper failures become `MAP_FAILED`. `result.toJsonifiable()` omits the
+original `cause`, so driver internals are not serialized.
+
+| Error code | Meaning |
+| --- | --- |
+| `QUERY_FAILED` | The database or query execution failed. |
+| `ABORTED` | An `AbortSignal` cancelled or interrupted the operation. |
+| `TOO_MANY_RESULTS` | A one-row operation received multiple rows. |
+| `MAP_FAILED` | A `QResult.map()` mapper threw. |
+| `ROLLED_BACK` | An unexpected transaction callback throw or `tx.rollback()`. |
+| `DOMAIN_ROLLBACK` | The callback threw `QErrors.DomainRollback`; the domain `reason` and `details` are included. |
+| `TRANSACTION_FAILED` | A query failed in a transaction, or transaction setup/finalization failed. |
+| `TRANSACTION_CONFLICT` | A transient serialization conflict or deadlock occurred. |
+
+The original driver error (or abort reason) is available as `error.cause`.
+Throwing methods convert query and transaction failures to classes under
+`QErrors`, including `QueryFailed`, `Aborted`, `NoResult`, `TooManyResults`,
+`TransactionFailed`, and `TransactionConflict`. These errors provide suggested
+HTTP status codes; applications choose how to map them to responses.
+
+The general `QError` type remains broad. Datasource `query()` and `queryOne()`
+results use `QueryQError` and `QueryOneQError`; checking
+`error.code === "ABORTED"` narrows to `AbortedQError`. Its `cause` is
+`unknown`, matching `AbortSignal.reason`, which may be any JavaScript value.
+`QResult.map()` keeps this narrowing while adding its own `MAP_FAILED` variant.
+
+```typescript
+const { error } = await ds.query(query, { signal });
+if (error?.code === "ABORTED") {
+  // error is AbortedQError; the signal's reason is not necessarily an Error.
+  console.log(error.cause);
+}
+```
+
+```typescript
+const { data, error, meta } = await ds.query(query);
+
+if (error) {
+  console.error(error.code, error.message, error.cause);
+} else {
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
+}
+
+// For exception-based control flow:
+const { data: rows } = await ds.queryOrThrow(query);
+```
+
+For `queryOneOrThrow()`, `defaultValue` only handles a missing row; query
+failures and multiple rows still fail. Error factories (`onError`,
+`onNoResult`, `onTooManyResults`) let applications replace the default thrown
+errors per call or through a datasource's `defaultOptions`.
