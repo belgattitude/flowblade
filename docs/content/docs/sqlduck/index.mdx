@@ -19,7 +19,7 @@ databases.
     Attach databases, install extensions, create secrets and scope settings, with typed helpers.
   </Card>
   <Card title="Cross-query" href="/docs/sqlduck/cross-query">
-    Join data from Postgres, SQL Server or any Flowblade datasource in one DuckDB query.
+    Join data from Postgres, SQL Server or any Flowblade datasource in one DuckDB query, and cache the loaded tables with a `ttl` so repeated calls skip the sources.
   </Card>
 </Cards>
 
@@ -36,6 +36,7 @@ applications spend most of their glue code. SQLDuck packages that glue:
 | Export a query without rows crossing JavaScript | `QueryExporter` (DuckDB `COPY`) | `@flowblade/sqlduck/export` |
 | Attach databases, extensions, settings, secrets | `DuckDatabaseManager`, `DuckExtensionsManager`, `DuckSettingsManager`, `DuckSecretsManager` | `@flowblade/sqlduck` |
 | Join across databases | `CrossQuery` (experimental) | `@flowblade/sqlduck/cross-query` |
+| Keep the loaded tables between calls | `CrossQuery` [cache](/docs/sqlduck/cross-query#caching-the-materialized-tables) (`ttl`, tags, invalidation) | `@flowblade/sqlduck/cross-query` |
 
 It is the same philosophy as the [core](/docs/core/why): typed results, logging
 with logtape, no hidden state. `CrossQuery` is itself a Flowblade datasource,

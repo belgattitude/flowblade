@@ -145,7 +145,7 @@ const adapters = [
 const duckTools = [
   ["Load", "Zod schema to table, appender speed", "/docs/sqlduck/load"],
   ["Export", "CSV, Parquet, Excel, in DuckDB", "/docs/sqlduck/export"],
-  ["Cross-query", "join Postgres and SQL Server", "/docs/sqlduck/cross-query"],
+  ["Cross-query", "join Postgres and SQL Server, with a ttl cache", "/docs/sqlduck/cross-query#caching-the-materialized-tables"],
   ["Managers", "attach, extensions, secrets", "/docs/sqlduck/managers"],
 ];
 
@@ -277,7 +277,8 @@ export default function HomePage() {
           </h2>
           <p className="mx-auto max-w-xl text-fd-muted-foreground">
             Load rows, export queries, and join data that lives in different
-            databases, in one DuckDB query.
+            databases, in one DuckDB query. Keep the loaded tables with a ttl cache so
+            repeated calls don't hit the sources again.
           </p>
         </div>
         <CodeCard title="report.ts" hint="CrossQuery, Postgres + SQL Server" code={crossQueryCode} />
