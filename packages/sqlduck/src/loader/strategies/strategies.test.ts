@@ -159,12 +159,18 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
       day: z.iso.date(),
       bigs: z.array(zodCodecs.bigintToString),
       days: z.array(z.iso.date()),
+      place: z.strictObject({
+        name: z.string(),
+        tags: z.array(z.string()),
+        inner: z.strictObject({ n: z.int32() }),
+      }),
     });
-    // One Date and one array of each kind, changed before each row
+    // One Date, array and object of each kind, changed before each row
     const at = new Date(0);
     const day = new Date(0);
     const bigs: bigint[] = [];
     const days = [new Date(0)];
+    const place = { name: "", tags: [""], inner: { n: 0 } };
     function* rows() {
       for (let id = 0; id < 3; id++) {
         at.setTime(id * 1000);
@@ -172,7 +178,10 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
         bigs.length = 0;
         bigs.push(BigInt(id));
         days[0]?.setTime(Date.UTC(2026, 0, 1 + id));
-        yield { id, seen_at: at, day, bigs, days };
+        place.name = `p${id}`;
+        place.tags[0] = `t${id}`;
+        place.inner.n = id;
+        yield { id, seen_at: at, day, bigs, days, place };
       }
     }
     const table = `${tableName}_reused`;
@@ -184,7 +193,8 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     });
     const reader = await conn.runAndReadAll(
       `SELECT id, seen_at::VARCHAR AS at, day::VARCHAR AS day,
-              bigs::VARCHAR AS bigs, days::VARCHAR AS days
+              bigs::VARCHAR AS bigs, days::VARCHAR AS days,
+              place::VARCHAR AS place
        FROM ${table} ORDER BY id`
     );
 
@@ -196,6 +206,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
           day: `2025-01-0${id + 1}`,
           bigs: `[${id}]`,
           days: `[2026-01-0${id + 1}]`,
+          place: `{'name': p${id}, 'tags': [t${id}], 'inner': {'n': ${id}}}`,
         };
       })
     );

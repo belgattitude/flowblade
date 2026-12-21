@@ -317,8 +317,9 @@ uuids are written without a BigInt or a DuckDB value per item, any other input
 goes through the usual converters (same accepted values and errors). Dates and
 arrays are copied when the row is read, so a producer can reuse them between
 rows. About 2x faster (35 ms down to 18 ms) on a 100k rows load of 5 simple
-columns (memory database), and 1.5x on the 42 columns of the full supported
-schema (1.8x on Bun), see `bench/loader-strategies.bench.ts`.
+columns (memory database), 1.5x on the 42 columns of the full supported
+schema (1.8x on Bun) and on nested structs (1.9x on Bun), see
+`bench/loader-strategies.bench.ts`.
 
 ```typescript
 new NativeChunkAppenderStrategy({
@@ -335,7 +336,8 @@ It takes the same options as `ChunkAppenderStrategy`, plus:
 | `fastStrings` | `true` | Write `VARCHAR` columns without one native call per string: strings of up to 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the vector, the others (ie: ean13 barcodes, uuids) point in one heap string assigned once per chunk. About 4-10x faster on short strings, 2-4x on long ones. Relies on the `duckdb_string_t` memory layout, `false` assigns each string natively. |
 
 - Columns of a type that isn't handled natively (ie: `HUGEINT`, `BIGNUM`,
-  `DECIMAL` widths other than 10 to 18) are written by node-api. So is every
+  `DECIMAL` widths other than 10 to 18, `VARIANT`) are written by node-api,
+  and so is a `STRUCT` with such a field. So is every
   column when the native bindings used by `@duckdb/node-api` can't be loaded
   (or on big endian platforms). The columns written natively are logged at the
   debug level.

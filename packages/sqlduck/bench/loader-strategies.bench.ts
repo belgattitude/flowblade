@@ -5,6 +5,8 @@
  * - 5 columns: integer, varchar, nullable varchar, bigint, timestamp
  * - the full supported schema (42 columns: lists, enums, decimals, uuids...),
  *   with fewer rows
+ * - nested structs: a customer struct (with an address and geo structs) and
+ *   a list of order line structs, next to scalar columns
  *
  * The strategies come from `loadStrategies` (tests/utils/load-strategies.ts),
  * a strategy added there is benchmarked automatically. Each one runs with its
@@ -55,6 +57,8 @@ const benchConfig: BenchCompareOptions = {
 const limit = isInCi ? 10_000 : 100_000;
 // 42 columns instead of 5, fewer rows to keep the slowest strategies in check
 const fullLimit = isInCi ? 5000 : 20_000;
+// Nested structs and a list of structs per row
+const structLimit = isInCi ? 5000 : 20_000;
 const testTimeout = 300_000;
 
 const smallSchema = z.object({
@@ -66,6 +70,61 @@ const smallSchema = z.object({
 });
 
 const createdAt = "2025-12-16T00:00:00.000Z";
+
+const structSchema = z.strictObject({
+  id: z.int32(),
+  customer: z.strictObject({
+    name: z.string(),
+    email: z.nullable(z.string()),
+    address: z.strictObject({
+      street: z.string(),
+      city: z.string(),
+      zip: z.string(),
+      geo: z.strictObject({ lat: z.float64(), lng: z.float64() }),
+    }),
+  }),
+  lines: z.array(
+    z.strictObject({
+      sku: z.string(),
+      qty: z.int32(),
+      price: z.number().meta({ duckdbType: "DECIMAL(10,2)" }),
+    })
+  ),
+  status: z.enum(["draft", "paid", "shipped"]),
+  created_at: z.string().meta({ duckdbType: "TIMESTAMP" }),
+});
+
+const statuses = ["draft", "paid", "shipped"] as const;
+
+function* getStructRows(): Generator<
+  InferZodRelaxedDataSchema<typeof structSchema>
+> {
+  for (let id = 0; id < structLimit; id++) {
+    yield {
+      id,
+      customer: {
+        name: `customer-${id % 500}`,
+        email: id % 4 === 0 ? null : `customer-${id % 500}@example.com`,
+        address: {
+          street: `${id % 300} main street`,
+          city: `city-${id % 50}`,
+          zip: String(10_000 + (id % 9000)),
+          geo: { lat: 50 + (id % 100) / 100, lng: 4 + (id % 100) / 100 },
+        },
+      },
+      // 0 to 3 lines
+      lines: Array.from({ length: id % 4 }, (_, k) => {
+        return {
+          sku: `sku-${(id + k) % 1000}`,
+          qty: 1 + k,
+          price: ((id + k) % 10_000) / 100,
+        };
+      }),
+      status: statuses[id % 3] ?? "draft",
+      created_at: createdAt,
+    };
+  }
+}
 
 function* getSmallRows(): Generator<
   InferZodRelaxedDataSchema<typeof smallSchema>
@@ -154,6 +213,21 @@ test(
       count: fullLimit,
       schema: loaderFullSupportedSchema,
       getRows: () => createFullSupportedRows(fullLimit),
+    });
+  },
+  testTimeout
+);
+
+test(
+  `loader strategies: nested structs, memory (count: ${structLimit})`,
+  async ({ bench, onTestFinished }) => {
+    await compareStrategies({
+      bench,
+      conn: await openConnection(onTestFinished),
+      tablePrefix: "bench_struct",
+      count: structLimit,
+      schema: structSchema,
+      getRows: getStructRows,
     });
   },
   testTimeout

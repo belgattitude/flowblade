@@ -7,6 +7,8 @@ import {
   DuckDBEnumType,
   DuckDBListType,
   DuckDBListValue,
+  DuckDBStructType,
+  DuckDBStructValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBTypeId,
@@ -57,6 +59,10 @@ export type DuckChunkBindings = {
   ) => void;
   vector_get_data: (vector: RawVector, byteCount: number) => Uint8Array;
   list_vector_get_child: (vector: RawVector) => RawVector;
+  /**
+   * Optional: without it, STRUCT columns are written by node-api.
+   */
+  struct_vector_get_child?: (vector: RawVector, index: number) => RawVector;
   list_vector_set_size: (vector: RawVector, size: number) => void;
   list_vector_reserve: (vector: RawVector, capacity: number) => void;
   copy_data_to_vector: (
@@ -1051,6 +1057,64 @@ const createRawEnumWriter =
   };
 
 /**
+ * Writer of STRUCT vectors: the values of each field (a missing field is
+ * null) are written in the child vector of the field by the writer of its
+ * type. Accepts plain objects and `DuckDBStructValue`s, like
+ * `DuckValueConverter.createStructConverter`.
+ *
+ * @throws {TypeError} when a value isn't an object, null or undefined (the error of `createStructConverter`)
+ */
+const createStructWriter = (
+  b: DuckChunkBindings,
+  getChild: (vector: RawVector, index: number) => RawVector,
+  fieldNames: readonly string[],
+  fieldWriters: readonly VectorWriter[]
+): VectorWriter => {
+  const specs = fieldNames.map((name, index) => {
+    return { name, index, writer: fieldWriters[index] };
+  });
+  // Throws the converter error for the values that aren't structs
+  const rejectValue = new DuckValueConverter().createStructConverter(
+    fieldNames,
+    fieldNames.map(() => false)
+  );
+  return (vector, values, n) => {
+    const validity = new Validity(n);
+    // The values of each field, a null struct leaves its fields null
+    const fields = specs.map((spec) => {
+      // eslint-disable-next-line unicorn/no-new-array
+      return { ...spec, values: new Array<unknown>(n).fill(null) };
+    });
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      let record: Record<string, unknown>;
+      if (v instanceof DuckDBStructValue) {
+        record = v.entries;
+      } else if (typeof v === "object" && !Array.isArray(v)) {
+        record = v as Record<string, unknown>;
+      } else {
+        rejectValue(v);
+        throw new TypeError(`A struct value was expected`);
+      }
+      for (const field of fields) {
+        // Own properties only, an inherited `constructor` isn't a field value
+        if (Object.hasOwn(record, field.name)) {
+          field.values[i] = record[field.name];
+        }
+      }
+    }
+    for (const field of fields) {
+      field.writer?.(getChild(vector, field.index), field.values, n);
+    }
+    validity.flush(b, vector);
+  };
+};
+
+/**
  * Returns a writer for the duck type, or null when node-api must be used.
  */
 const createVectorWriter = (
@@ -1174,6 +1238,22 @@ const createVectorWriter = (
       );
       return childWriter === null ? null : createListWriter(b, childWriter);
     }
+    case DuckDBTypeId.STRUCT: {
+      const getChild = b.struct_vector_get_child;
+      if (!(type instanceof DuckDBStructType) || getChild === undefined) {
+        return null;
+      }
+      const fieldWriters: VectorWriter[] = [];
+      for (const entryType of type.entryTypes) {
+        const fieldWriter = createVectorWriter(b, entryType, fastStrings, raw);
+        // A field without a native writer: the whole struct uses node-api
+        if (fieldWriter === null) {
+          return null;
+        }
+        fieldWriters.push(fieldWriter);
+      }
+      return createStructWriter(b, getChild, type.entryNames, fieldWriters);
+    }
     // Not written natively, listed explicitly so a new DuckDB type id is caught
     // by the switch-exhaustiveness-check lint rule
     case DuckDBTypeId.TIME:
@@ -1183,7 +1263,6 @@ const createVectorWriter = (
     case DuckDBTypeId.BLOB:
     case DuckDBTypeId.TIMESTAMP_S:
     case DuckDBTypeId.TIMESTAMP_NS:
-    case DuckDBTypeId.STRUCT:
     case DuckDBTypeId.MAP:
     case DuckDBTypeId.ARRAY:
     case DuckDBTypeId.UNION:

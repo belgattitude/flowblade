@@ -40,10 +40,10 @@ on Node.js 26 and Bun 1.5, Apple M5 Pro.
 <BenchChart
   title="5 simple columns, 100 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 17.67, Bun: 18.72 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 34.7, Bun: 39.33 } },
-    { label: "RowAppender", values: { "Node.js": 180.99, Bun: 138.46 } },
-    { label: "PreparedInsert", values: { "Node.js": 186.15, Bun: 151.15 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 17.7, Bun: 19.01 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 36.19, Bun: 39.69 } },
+    { label: "RowAppender", values: { "Node.js": 174.71, Bun: 139.84 } },
+    { label: "PreparedInsert", values: { "Node.js": 183.19, Bun: 160.85 } },
   ]}
   note="integer, varchar, nullable varchar, bigint and timestamp columns. On Node.js, Native is 2x faster than Chunk, while Row and Prepared are about 5x slower than Chunk."
 />
@@ -51,17 +51,31 @@ on Node.js 26 and Bun 1.5, Apple M5 Pro.
 The gap depends on the columns. On the 42 columns of the full supported schema
 (lists, enums, decimals, uuids...) the native strategy is 1.5x faster than the
 chunk appender on Node.js and 1.8x on Bun, and the two slow strategies are
-roughly 4 to 5x slower than the chunk appender on Node.js.
+roughly 3.5 to 4x slower than the chunk appender on Node.js.
 
 <BenchChart
   title="Full supported schema (42 columns), 20 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 146.65, Bun: 86.4 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 213.77, Bun: 156.75 } },
-    { label: "PreparedInsert", values: { "Node.js": 772.77, Bun: 685.77 } },
-    { label: "RowAppender", values: { "Node.js": 898.83, Bun: 591.86 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 151.28, Bun: 86.81 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 229.87, Bun: 157.13 } },
+    { label: "PreparedInsert", values: { "Node.js": 819.43, Bun: 690.39 } },
+    { label: "RowAppender", values: { "Node.js": 950.84, Bun: 607.76 } },
   ]}
   note="Lists, enums, decimals, uuids... Native is 1.5x faster than Chunk on Node.js and 1.8x on Bun."
+/>
+
+Struct columns, including structs nested in structs and lists of structs, are
+written natively too:
+
+<BenchChart
+  title="Nested structs, 20 000 rows"
+  groups={[
+    { label: "NativeChunkAppender", values: { "Node.js": 29.2, Bun: 17.89 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 44.4, Bun: 33.61 } },
+    { label: "PreparedInsert", values: { "Node.js": 483.11, Bun: 453.62 } },
+    { label: "RowAppender", values: { "Node.js": 510.61, Bun: 371.61 } },
+  ]}
+  note="A customer struct (with address and geo structs), a list of 0 to 3 order line structs, an enum, a timestamp and an integer. Native is 1.5x faster than Chunk on Node.js and 1.9x on Bun, Row and Prepared are about 11x slower than Chunk."
 />
 
 <Callout type="info">
@@ -80,14 +94,14 @@ default `ChunkAppenderStrategy`:
   title="1 000 000 rows, loader profiles"
   series={["Node.js", "Bun"]}
   groups={[
-    { label: "memory, defaults", values: { "Node.js": 386.7, Bun: 384.7 }, highlight: true },
-    { label: "memory, recommended", values: { "Node.js": 386, Bun: 391.21 } },
-    { label: "disk, defaults", values: { "Node.js": 433.46, Bun: 440.62 } },
-    { label: "disk, optimistic write off", values: { "Node.js": 432.52, Bun: 440.24 } },
-    { label: "disk, periodic checkpoint", values: { "Node.js": 433.09, Bun: 452.51 } },
-    { label: "disk, small flushes (20 480)", values: { "Node.js": 474.33, Bun: 490.2 } },
+    { label: "memory, defaults", values: { "Node.js": 430.52, Bun: 414.13 }, highlight: true },
+    { label: "memory, recommended", values: { "Node.js": 439.3, Bun: 419.36 } },
+    { label: "disk, defaults", values: { "Node.js": 460.03, Bun: 480 } },
+    { label: "disk, optimistic write off", values: { "Node.js": 444.43, Bun: 468.07 } },
+    { label: "disk, periodic checkpoint", values: { "Node.js": 453.16, Bun: 487.77 } },
+    { label: "disk, small flushes (20 480)", values: { "Node.js": 509.62, Bun: 531.36 } },
   ]}
-  note="Flushing every 20 480 rows (WAL path) costs about 9% against the default of 204 800 rows (11 to 13% when re-measured in isolation). The other profiles are within noise."
+  note="Flushing every 20 480 rows (WAL path) costs about 11% against the default of 204 800 rows. The other profiles are within noise."
 />
 
 ## `ChunkAppenderStrategy`
@@ -146,7 +160,7 @@ instance the materialization of [CrossQuery](/docs/sqlduck/cross-query#load-stra
 
 <Callout type="warn" title="Caveats">
 - It relies on `@duckdb/node-bindings` functions that **aren't a public API**: a `@duckdb/node-api` upgrade may break it. That is why it is experimental.
-- Columns of a type that isn't handled natively (`HUGEINT`, `BIGNUM`, `DECIMAL` widths other than 10 to 18...) are written by node-api. So is **every** column when the native bindings can't be loaded, or on big endian platforms. The columns written natively are logged at the `debug` level.
+- Columns of a type that isn't handled natively (`HUGEINT`, `BIGNUM`, `DECIMAL` widths other than 10 to 18, `VARIANT`...) are written by node-api, and so is a `STRUCT` with such a field. So is **every** column when the native bindings can't be loaded, or on big endian platforms. The columns written natively are logged at the `debug` level.
 - An invalid value is reported with its column name and a different message than with `ChunkAppenderStrategy` (`Column 'age' - number out of int32 range`).
 </Callout>
 

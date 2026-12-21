@@ -166,8 +166,9 @@ also throw, as a `STRUCT` needs its fields. Named objects (`.meta({ id })`)
 are supported, recursive ones throw.
 
 Loading a struct column works with every strategy.
-`NativeChunkAppenderStrategy` writes it through node-api (it isn't written
-natively).
+`NativeChunkAppenderStrategy` writes it natively when all its fields have a
+native writer (ie: not `HUGEINT`), through node-api otherwise. A struct object
+reused between rows is copied when the row is read.
 
 ## Variant
 

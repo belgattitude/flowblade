@@ -422,13 +422,26 @@ export class DuckValueConverter {
       }
       return structValue(entries);
     };
+  /**
+   * A list of items that need no conversion. The array is copied: a producer
+   * may reuse and change it once the row is read.
+   */
   toList = (
-    arrayValue: (string | number | boolean | bigint | null)[] | null | undefined
+    arrayValue:
+      | readonly (string | number | boolean | bigint | null)[]
+      | DuckDBListValue
+      | null
+      | undefined
   ) => {
     if (arrayValue === undefined || arrayValue === null) {
       return null;
     }
-    return listValue(arrayValue);
+    if (arrayValue instanceof DuckDBListValue) {
+      return arrayValue;
+    }
+    // Faster than a spread on V8 for the short arrays of a row
+    // eslint-disable-next-line unicorn/prefer-spread
+    return listValue(arrayValue.slice());
   };
   /**
    * Create a list converter applying `itemConverter` to each item, ie: to

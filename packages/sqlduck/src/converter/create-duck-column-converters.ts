@@ -1,4 +1,4 @@
-import { DuckDBTypeId } from "@duckdb/node-api";
+import { DuckDBStructValue, DuckDBTypeId } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 
 import { DuckValueConverter } from "./duck-value-converter.ts";
@@ -161,6 +161,38 @@ const getRawValueSnapshot = (
   }
   if (typeId === DuckDBTypeId.DATE) {
     return (v: unknown) => (v instanceof Date ? converter.toDate(v) : v);
+  }
+  if (typeId === DuckDBTypeId.STRUCT) {
+    // A copy of the declared fields (own properties only), each one with its
+    // own snapshot
+    const names = duckType.entryNames;
+    const fieldSnapshots = duckType.entryTypes.map((entryType) =>
+      getRawValueSnapshot(converter, entryType)
+    );
+    const numFields = names.length;
+    return (v: unknown) => {
+      if (
+        v === null ||
+        typeof v !== "object" ||
+        Array.isArray(v) ||
+        v instanceof DuckDBStructValue
+      ) {
+        return v;
+      }
+      const record = v as Record<string, unknown>;
+      const copy = Object.create(null) as Record<string, unknown>;
+      for (let i = 0; i < numFields; i++) {
+        const name = names[i] ?? "";
+        if (Object.hasOwn(record, name)) {
+          const snapshot = fieldSnapshots[i];
+          copy[name] =
+            snapshot === undefined || snapshot === false
+              ? record[name]
+              : (snapshot(record[name]) as unknown);
+        }
+      }
+      return copy;
+    };
   }
   if (typeId === DuckDBTypeId.LIST) {
     const item = getRawValueSnapshot(converter, duckType.valueType);

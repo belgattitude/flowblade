@@ -47,12 +47,12 @@ export type NativeChunkAppenderStrategyOptions = {
  * are converted without a BigInt or a DuckDB value per item, other inputs go
  * through the usual converters. About 2x faster than `ChunkAppenderStrategy`
  * on simple columns, and 1.5x (Node) to 1.8x (Bun) on the full supported
- * schema.
+ * schema and on nested structs.
  *
  * Columns of a type that isn't handled (ie: HUGEINT, BIGNUM, DECIMAL widths
- * other than 10-18) are written by node-api, and so is every column when the
- * native bindings used by `@duckdb/node-api` can't be loaded (or on big endian
- * platforms). The columns written natively are logged at the debug level.
+ * other than 10-18, VARIANT, a STRUCT with such a field) are written by
+ * node-api, and so is every column when the native bindings used by
+ * `@duckdb/node-api` can't be loaded (or on big endian platforms). The columns written natively are logged at the debug level.
  *
  * It relies on the `@duckdb/node-bindings` functions node-api itself uses, which
  * aren't a public API: the behavior may change between `@duckdb/node-api`
