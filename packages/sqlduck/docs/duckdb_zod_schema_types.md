@@ -137,6 +137,7 @@ Use `zodCodecs.variant` (or `.meta({ duckdbType: "VARIANT" })`):
 
 ```ts
 import { STRUCT, VARCHAR, structValue, variantValue } from "@duckdb/node-api";
+import * as z from "zod";
 
 const schema = z.strictObject({
   id: z.int32(),
@@ -156,13 +157,39 @@ const rows = [
 
 | Value                                      | Stored as                                  |
 | ------------------------------------------ | ------------------------------------------ |
-| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...) |
+| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers beyond int64 as `DOUBLE` |
 | `DuckDBVariantValue`                       | the type it carries, `variantValue(value, type)` |
 | `null` / `undefined`                       | `NULL` (needs `z.nullable(...)`)           |
 | `Date`, array, object                      | Throws, wrap it with `variantValue(value, type)` |
 
 A bare `Date`, array or object maps to several DuckDB types, so it can't be
 guessed: say which one with `variantValue(value, type)`.
+
+A `Date`, array or object must be converted to a DuckDB value first, then wrapped
+with its type:
+
+```ts
+import {
+  DuckDBDateValue,
+  DATE,
+  INTEGER,
+  LIST,
+  STRUCT,
+  VARCHAR,
+  listValue,
+  structValue,
+  variantValue,
+} from "@duckdb/node-api";
+
+// a DATE is a number of days since 1970-01-01
+variantValue(new DuckDBDateValue(20_443), DATE);
+variantValue(listValue([1, 2, 3]), LIST(INTEGER));
+variantValue(structValue({ k: "n" }), STRUCT({ k: VARCHAR }));
+```
+
+The stored type can differ from the one passed to `variantValue`: node-api
+normalizes some types when writing (ie: `variantValue("x", ENUM(["x", "y"]))`
+is stored as a `VARCHAR`).
 
 Requires `@duckdb/node-api` `>= 2.0.1-r.2`: earlier versions refuse to create a
 VARIANT chunk, so `ChunkAppenderStrategy` couldn't write the column. It works

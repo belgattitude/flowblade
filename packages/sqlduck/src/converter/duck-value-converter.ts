@@ -1,4 +1,5 @@
 import {
+  DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
   DuckDBTimestampMillisecondsValue,
@@ -16,6 +17,8 @@ const stringTimestampRegexp =
 const dateRegexp = /^\d{4}-\d{2}-\d{2}$/;
 
 const msInDay = 86_400_000;
+
+const int64Limit = 2 ** 63;
 
 const charDash = 45; // -
 const charColon = 58; // :
@@ -339,10 +342,15 @@ export class DuckValueConverter {
     if (
       typeof value === "boolean" ||
       typeof value === "string" ||
-      typeof value === "bigint" ||
-      (typeof value === "number" && Number.isFinite(value))
+      typeof value === "bigint"
     ) {
       return variantValue(value);
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      // node-api infers BIGINT for integral numbers, that can't hold >= 2^63
+      return Math.abs(value) >= int64Limit
+        ? variantValue(value, DOUBLE)
+        : variantValue(value);
     }
     const { message } = createDuckValueConverterTypeError({
       method: "toVariant",

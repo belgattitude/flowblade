@@ -1,4 +1,5 @@
 import {
+  DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
   DuckDBListValue,
@@ -178,6 +179,16 @@ describe(DuckValueConverter, () => {
       (value) => {
         const result = converter.toVariant(value);
         expect(result).toBeInstanceOf(DuckDBVariantValue);
+        expect(result?.value).toBe(value);
+      }
+    );
+
+    it.for([1e20, -1e20, 2 ** 63])(
+      "should store %s beyond int64 as a DOUBLE",
+      (value) => {
+        const result = converter.toVariant(value);
+        expect(result).toBeInstanceOf(DuckDBVariantValue);
+        expect(result?.type).toBe(DOUBLE);
         expect(result?.value).toBe(value);
       }
     );
