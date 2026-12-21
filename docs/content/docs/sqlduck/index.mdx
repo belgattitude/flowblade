@@ -32,7 +32,7 @@ applications spend most of their glue code. SQLDuck packages that glue:
 
 | Need | Tool | Entry point |
 | --- | --- | --- |
-| Create a table and fill it with rows, fast | `DuckTableLoader` and its [strategies](/docs/sqlduck/strategies) | `@flowblade/sqlduck/loader` |
+| Create a table and fill it with rows, fast | `DuckTableLoader`, its [strategies](/docs/sqlduck/strategies) and the [Zod to DuckDB types](/docs/sqlduck/schema-types) | `@flowblade/sqlduck/loader` |
 | Export a query without rows crossing JavaScript | `QueryExporter` (DuckDB `COPY`) | `@flowblade/sqlduck/export` |
 | Attach databases, extensions, settings, secrets | `DuckDatabaseManager`, `DuckExtensionsManager`, `DuckSettingsManager`, `DuckSecretsManager` | `@flowblade/sqlduck` |
 | Join across databases | `CrossQuery` (experimental) | `@flowblade/sqlduck/cross-query` |

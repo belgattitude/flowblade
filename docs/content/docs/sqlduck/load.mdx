@@ -5,7 +5,7 @@ description: "Create DuckDB tables from Zod schemas and load rows with the DuckD
 
 <LoaderPipeline />
 
-Create a loader with a DuckDB connection, then pass it a table, Zod schema and row iterable. The schema defines the table columns and converts input values.
+Create a loader with a DuckDB connection, then pass it a table, Zod schema and row iterable. The schema defines the table columns and converts input values: see [Zod to DuckDB types](/docs/sqlduck/schema-types) for the type conversion table.
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";

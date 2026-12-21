@@ -4,6 +4,7 @@
   "pages": [
     "index",
     "load",
+    "schema-types",
     "strategies",
     "export",
     "managers",

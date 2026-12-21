@@ -910,3 +910,65 @@ export function BenchChart({
     </>
   );
 }
+
+/** Zod schema to CREATE TABLE, line by line. */
+export function ZodToTable() {
+  const rows: { zod: string; type: string; rest: string }[] = [
+    { zod: "id: z.int32().meta({ primaryKey: true })", type: "INTEGER", rest: " PRIMARY KEY" },
+    { zod: "email: z.email()", type: "VARCHAR", rest: " NOT NULL" },
+    { zod: "name: z.string().nullable()", type: "VARCHAR", rest: "" },
+    { zod: "price: z.number().multipleOf(0.01)", type: "DECIMAL(18,2)", rest: " NOT NULL" },
+    { zod: 'status: z.enum(["draft", "published"])', type: "ENUM('draft', 'published')", rest: " NOT NULL" },
+    { zod: "tags: z.array(z.string())", type: "VARCHAR[]", rest: " NOT NULL" },
+    { zod: "created_at: z.iso.datetime()", type: "TIMESTAMP_MS", rest: " NOT NULL" },
+  ];
+  const lh = 30;
+  const top = 36;
+  const bodyTop = top + lh;
+  const height = top + (rows.length + 2) * lh + 22;
+  const mono = "var(--font-mono), monospace";
+  const pre = { whiteSpace: "pre" } as const;
+  const line = (i: number) => top + i * lh + 20;
+  return (
+    <Frame
+      viewBox={`0 0 860 ${height}`}
+      label="A Zod object schema on the left is converted, column by column, into a CREATE TABLE statement on the right. Each Zod type is inferred as a DuckDB type, and nullability becomes a NOT NULL constraint."
+      caption="getTableCreateFromZod output for the schema on the left (the loader runs it for you)"
+    >
+      <Group x={14} y={14} w={410} h={height - 28} label="ZOD SCHEMA" />
+      <Group x={466} y={14} w={380} h={height - 28} label="DUCKDB TABLE" />
+      <g fontFamily={mono} fontSize={12} fill={C.fg} style={pre}>
+        <text x={30} y={line(0)} fill={C.muted}>{"z.object({"}</text>
+        {rows.map((r, i) => (
+          <text key={r.zod} x={30} y={line(i + 1)}>
+            {"  " + r.zod + ","}
+          </text>
+        ))}
+        <text x={30} y={line(rows.length + 1)} fill={C.muted}>{"})"}</text>
+
+        <text x={482} y={line(0)} fill={C.muted}>{"CREATE TABLE product ("}</text>
+        {rows.map((r, i) => (
+          <text key={r.zod} x={482} y={line(i + 1)}>
+            {"  " + r.zod.split(":")[0] + " "}
+            <tspan fill={C.accent} fontWeight={700}>{r.type}</tspan>
+            <tspan fill={C.muted}>{r.rest}</tspan>
+            {i < rows.length - 1 ? "," : ""}
+          </text>
+        ))}
+        <text x={482} y={line(rows.length + 1)} fill={C.muted}>{")"}</text>
+      </g>
+      {rows.map((r, i) => (
+        <path
+          key={r.zod}
+          d={`M432 ${line(i + 1) - 4} H458`}
+          stroke={C.accent}
+          strokeWidth={1.4}
+          markerEnd="url(#fb-arrow-accent)"
+        />
+      ))}
+      <text x={445} y={bodyTop - 4} textAnchor="middle" fontSize={10} fill={C.muted}>
+        infer
+      </text>
+    </Frame>
+  );
+}

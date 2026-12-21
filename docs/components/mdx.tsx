@@ -6,6 +6,7 @@ import type { MDXComponents } from "mdx/types";
 
 import {
   BenchChart,
+  ZodToTable,
   CoreArchitecture,
   BeforeAfter,
   QResultAnatomy,
@@ -30,6 +31,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Accordion,
     Accordions,
     BenchChart,
+    ZodToTable,
     CoreArchitecture,
     BeforeAfter,
     QResultAnatomy,
