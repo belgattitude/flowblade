@@ -4,11 +4,28 @@ import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 
+import {
+  CacheTimeline,
+  CrossQueryFlow,
+  ExportFlow,
+  LoaderPipeline,
+  ManagersMap,
+  SqlduckOverview,
+  StrategyCards,
+} from "./diagrams";
+
 export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
     Accordion,
     Accordions,
+    CacheTimeline,
+    CrossQueryFlow,
+    ExportFlow,
+    LoaderPipeline,
+    ManagersMap,
+    SqlduckOverview,
+    StrategyCards,
     Step,
     Steps,
     Tab,

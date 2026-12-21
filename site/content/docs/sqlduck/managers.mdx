@@ -1,0 +1,178 @@
+---
+title: Managers
+description: DuckDatabaseManager, DuckExtensionsManager, DuckSettingsManager and DuckSecretsManager, the small helpers that administer a DuckDB connection.
+---
+
+Loading and exporting data needs a DuckDB that is set up: databases attached,
+extensions installed, secrets created, settings tuned. SQLDuck ships four
+**managers** for that. They are thin, typed wrappers over the DuckDB statements
+(`ATTACH`, `INSTALL`, `CREATE SECRET`, `SET SESSION`...) so you don't assemble
+and quote SQL by hand.
+
+<ManagersMap />
+
+All of them:
+
+- are created from a `DuckDBConnection`: `new DuckDatabaseManager(conn)`
+- take an optional logtape `logger` (`{ logger }`), by default the SQLDuck logger
+  with `source` set to the class name, and log every statement they run
+- validate and quote the identifiers and values they receive: aliases, extension
+  names and secret values never end up concatenated into the SQL unchecked
+- are exported from the root of the package
+
+```typescript
+import {
+  DuckDatabaseManager,
+  DuckExtensionsManager,
+  DuckSecretsManager,
+  DuckSettingsManager,
+} from "@flowblade/sqlduck";
+```
+
+| Manager | Use it to |
+| --- | --- |
+| [`DuckDatabaseManager`](#database-manager) | Attach, detach and inspect databases, checkpoint, vacuum, create database files. |
+| [`DuckExtensionsManager`](#extensions-manager) | Install and load extensions (`httpfs`, `azure`, `excel`...), list them. |
+| [`DuckSettingsManager`](#settings-manager) | Read settings, override session settings for a block of code. |
+| [`DuckSecretsManager`](#secrets-manager) | Create the secrets giving access to object storage and HTTP endpoints. |
+
+## Database manager
+
+`DuckDatabaseManager` attaches databases to the connection, in memory or in a
+file, and returns a `Database` (its `alias`) to hand to a `Table`.
+
+```typescript
+import { DuckDatabaseManager, Table } from "@flowblade/sqlduck";
+
+const dbManager = new DuckDatabaseManager(conn);
+
+const database = await dbManager.attach({
+  type: "filesystem", // or "memory"
+  path: "./data/analytics.db",
+  alias: "analytics",
+  options: { compress: true },
+});
+
+const table = new Table({ name: "user", database: database.alias });
+```
+
+`attach()` validates its parameters with Zod: a safe file name, no path
+traversal, a valid alias. The `options` cover `accessMode`, `compress`,
+`blockSize`, `rowGroupSize`, `storageVersion`, `encryptionKey` and
+`encryptionCipher`, and `recoveryMode`.
+
+| Method | Description |
+| --- | --- |
+| `attach(params, { behaviour })` | `ATTACH`, and fail if the alias or the file is already attached. |
+| `attachIfNotExists(params)` | Attach, or do nothing if the alias exists. |
+| `attachOrReplace(params, { runDetachIfAttachOrReplaceFailWithAlreadyAttached })` | Replace the database. Since DuckDB 1.5.4 `ATTACH OR REPLACE` fails on a file that is already attached: the option detaches it first and retries. |
+| `detach(alias)` / `detachOrIgnore(alias)` | Detach, the second returns `false` instead of throwing when it isn't attached. |
+| `isAttached(alias)` | Whether an alias is attached. |
+| `getDatabases({ includeInternal })` | The attached databases (name, path, type, readonly, encrypted...). |
+| `getDatabaseByName(name)` / `getDatabasesByPath(path)` | One database, or `null`. |
+| `use(alias)` | Set the default database. |
+| `getCurrentDatabase()` / `getCurrentSchema()` / `getCurrentCatalog()` | What `current_database()` and friends return. |
+| `checkpoint(alias)` | Write the WAL of a database into its file. |
+| `analyze()` / `vacuum()` | Recompute the statistics (useful after large inserts or deletes), vacuum. |
+| `createDatabaseFile({ path, createDirectory })` | Create an empty database file (and its directory), `{ status: "created" \| "exists" }`. |
+
+## Extensions manager
+
+`DuckExtensionsManager` installs and loads DuckDB extensions. Names are
+validated as identifiers.
+
+```typescript
+import { DuckExtensionsManager } from "@flowblade/sqlduck";
+
+const extensions = new DuckExtensionsManager(conn);
+
+await extensions.install("httpfs");
+await extensions.load("httpfs"); // a no-op when already loaded
+
+const installed = await extensions.search({ installed: true });
+// [{ extension_name: "httpfs", installed: true, description: "..." }, ...]
+```
+
+| Method | Description |
+| --- | --- |
+| `install(name, { force })` | `INSTALL`, `force` reinstalls. May need network access the first time. |
+| `load(name)` | `LOAD`. Throws if the extension isn't installed. |
+| `search({ installed, name })` | Rows of `duckdb_extensions()`: `extension_name`, `installed`, `description`. |
+
+The exporter, the secrets manager and CrossQuery load the extensions they need
+(`excel`, `azure`, `httpfs`) by themselves. Use the manager to do it ahead of
+time, for instance at startup to fail early, or on a machine without network
+access once the extensions are installed.
+
+## Settings manager
+
+`DuckSettingsManager` reads settings and, more usefully, overrides them for a
+block of code, on **one connection only**.
+
+```typescript
+import { DuckSettingsManager } from "@flowblade/sqlduck";
+
+const settings = new DuckSettingsManager(conn);
+
+const current = await settings.getCurrentSettings(["threads", "memory_limit"]);
+
+const result = await settings.withSessionSettings(
+  { enable_optimistic_write: false, preserve_insertion_order: false },
+  () => loader.load({ table, schema, rows })
+);
+```
+
+`withSessionSettings(settings, fn)` runs `SET SESSION` for each setting, runs
+`fn`, then restores them (`RESET SESSION`), whether `fn` succeeds or throws.
+
+- **Session settings only.** Global settings (`threads`, `wal_autocheckpoint`...)
+  would change every connection of the instance: set them when creating the
+  instance. The `DuckSessionSettings` and `DuckGlobalSettings` types list which
+  is which, and an unknown or global setting fails before `fn` runs.
+- **Nesting works**: an inner call restores the values of the enclosing one.
+- **One call at a time per connection.** Two concurrent calls would restore
+  each other's values, so the second throws. Use `instance.connect()` for each
+  concurrent task.
+- A session override set on the connection *before* the call, outside of
+  `withSessionSettings`, is reset by the restore.
+
+See the loader guide for the settings that matter for large loads.
+
+## Secrets manager
+
+`DuckSecretsManager` creates the DuckDB secrets that give access to object storage (Azure, S3, GCS, R2) or HTTP endpoints. 
+
+```typescript
+import { DuckSecretsManager } from "@flowblade/sqlduck";
+
+const secrets = new DuckSecretsManager(conn);
+
+await secrets.create({
+  name: "exports_azure",
+  type: "azure",
+  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING,
+  scope: "az://exports/",
+});
+
+// Without keys: managed identity, cli, env...
+await secrets.create({
+  name: "lake_azure",
+  type: "azure",
+  provider: "credential_chain",
+  accountName: "mylake",
+});
+```
+
+| Method | Description |
+| --- | --- |
+| `create(secret, { persistent, onConflict })` | Create a secret. `onConflict` is `error` (default), `replace` or `ignore` |
+| `drop(name, { ifExists })` | Drop a secret |
+| `list({ name, type })` | List the secrets, with their sensitive values redacted by DuckDB |
+| `which(path, type)` | The secret DuckDB would use for a path, or `null` |
+| `withSecret(secret, fn)` | Run `fn` with a temporary secret, dropped when it completes or throws |
+
+- Secret values are bound as query parameters, so they never appear in the logged statements or in errors.
+- Secrets are temporary by default: they live in memory for the lifetime of the DuckDB instance. `persistent: true` stores them unencrypted in DuckDB's secret directory.
+- Secrets belong to the DuckDB instance: all its connections see them, including a `withSecret` secret while its function runs. Use `scope` to limit the paths a secret applies to.
+- `azure`, `s3`, `r2`, `gcs` and `http` secrets are typed. Other options go in `options` (camelCase keys), other types in `{ type: "custom", customType }`.
+- Creating a secret of an extension type (`azure`, `s3`...) makes DuckDB install and load that extension, which may need network access the first time.

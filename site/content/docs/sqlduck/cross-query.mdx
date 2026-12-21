@@ -9,6 +9,10 @@ Applications often keep related data in separate databases. For example, a repor
 
 `CrossQuery` (`@flowblade/sqlduck/cross-query`) lets each source database run its own query, then streams those results into DuckDB tables and runs one DuckDB SQL query across them. This gives you a single place to express the cross-database join or aggregation without building a separate query engine.
 
+## How it works
+
+<CrossQueryFlow />
+
 ## Quick start
 
 ```typescript
@@ -251,6 +255,8 @@ const cross = new CrossQuery({
 See the [loader documentation](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for the strategies.
 
 ## Caching the materialized tables
+
+<CacheTimeline />
 
 By default every call loads its sources and drops the tables afterwards. A source with a `cache` option keeps its table for the next calls instead, until it expires or is invalidated:
 

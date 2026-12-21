@@ -3,6 +3,8 @@ title: "Load rows"
 description: "Create DuckDB tables from Zod schemas and load rows with the DuckDB appender."
 ---
 
+<LoaderPipeline />
+
 Create a loader with a DuckDB connection, then pass it a table, Zod schema and row iterable. The schema defines the table columns and converts input values.
 
 ```typescript
@@ -33,6 +35,8 @@ const result = await loader.load({
 
 console.log(`Loaded ${result.totalRows} rows in ${result.timeMs}ms`);
 ```
+
+<StrategyCards />
 
 `ChunkAppenderStrategy` is the default. It writes column chunks with DuckDB's appender, which is generally the fastest strategy for bulk loads. Set it explicitly to tune chunk size or flush frequency:
 
