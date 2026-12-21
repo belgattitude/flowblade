@@ -48,6 +48,19 @@ const getDuckTypeConverter = (
     case DuckDBTypeId.VARIANT: {
       return converter.toVariant;
     }
+    case DuckDBTypeId.STRUCT: {
+      // Fields are converted the same way a column of their type is
+      return converter.createStructConverter(
+        duckType.entryNames,
+        duckType.entryTypes.map((entryType, i) =>
+          getDuckTypeConverter(
+            converter,
+            entryType,
+            `${key}.${duckType.entryNames[i]}`
+          )
+        )
+      );
+    }
     // No conversion needed for these types
     case DuckDBTypeId.BIT:
     case DuckDBTypeId.BOOLEAN:
@@ -86,7 +99,6 @@ const getDuckTypeConverter = (
     case DuckDBTypeId.TIMESTAMP_TZ_NS:
     case DuckDBTypeId.INTERVAL:
     case DuckDBTypeId.BLOB:
-    case DuckDBTypeId.STRUCT:
     case DuckDBTypeId.MAP:
     case DuckDBTypeId.ARRAY:
     case DuckDBTypeId.UNION:

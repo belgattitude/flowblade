@@ -8,6 +8,7 @@ import {
   FLOAT,
   INTEGER,
   LIST,
+  STRUCT,
   TIMESTAMP_MS,
   TINYINT,
   UUID,
@@ -108,6 +109,16 @@ describe(getTableCreateFromZod, () => {
       });
       expect(ddl).toContain("payload VARIANT NOT NULL");
     });
+
+    it("should infer VARIANT array items", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          payloads: z.array(zodCodecs.variant),
+        }),
+      });
+      expect(columnTypes.get("payloads")).toStrictEqual(LIST(VARIANT));
+    });
   });
 
   describe("columnTypes", () => {
@@ -167,17 +178,175 @@ describe(getTableCreateFromZod, () => {
   describe("When zod schema contains unsupported schemas", () => {
     it("should fail with an error", () => {
       const schema = z.object({
-        nestedObject: z.object({
-          id: z.number(),
-        }),
+        mixed: z.union([z.string(), z.number()]),
       });
       expect(() =>
         getTableCreateFromZod({
           table: new Table("test_case"),
-          // @ts-expect-error schema cannot contain a nested object
+          // @ts-expect-error schema cannot contain a union
           schema,
         })
-      ).toThrow("Cannot guess 'nestedObject' type");
+      ).toThrow("Cannot guess 'mixed' type");
+    });
+
+    it("should fail with nested arrays", () => {
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test_case"),
+          schema: z.object({ matrix: z.array(z.array(z.number())) }),
+        })
+      ).toThrow("The inferred duckdb array for 'matrix' is not supported");
+    });
+  });
+  describe("When zod schema contains objects", () => {
+    it("should create STRUCT columns, nested and in lists", () => {
+      const { ddl, columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          id: z.int32(),
+          address: z.strictObject({
+            street: z.string(),
+            zip: z.int32(),
+            geo: z.strictObject({ lat: z.float64(), lng: z.float64() }),
+          }),
+          optional_address: z.nullable(z.strictObject({ city: z.string() })),
+          contacts: z.array(
+            z.strictObject({ email: z.email(), score: z.number() })
+          ),
+          tags: z.strictObject({ labels: z.array(z.string()) }),
+        }),
+      });
+      expect(columnTypes.get("address")).toStrictEqual(
+        STRUCT({
+          street: VARCHAR,
+          zip: INTEGER,
+          geo: STRUCT({ lat: DOUBLE, lng: DOUBLE }),
+        })
+      );
+      expect(columnTypes.get("contacts")).toStrictEqual(
+        LIST(STRUCT({ email: VARCHAR, score: BIGINT }))
+      );
+      expect(columnTypes.get("tags")).toStrictEqual(
+        STRUCT({ labels: LIST(VARCHAR) })
+      );
+      expect(ddl).toContain(
+        'address STRUCT("street" VARCHAR, "zip" INTEGER, "geo" STRUCT("lat" DOUBLE, "lng" DOUBLE)) NOT NULL'
+      );
+      expect(ddl).toContain('optional_address STRUCT("city" VARCHAR),');
+      expect(ddl).toContain(
+        'contacts STRUCT("email" VARCHAR, "score" BIGINT)[] NOT NULL'
+      );
+    });
+
+    it("should apply the meta of a field", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          price: z.strictObject({
+            amount: z.number().meta({ duckdbType: "DECIMAL(10,2)" }),
+            id: z.uuid(),
+          }),
+        }),
+      });
+      expect(columnTypes.get("price")).toStrictEqual(
+        STRUCT({ amount: DECIMAL(10, 2), id: UUID })
+      );
+    });
+
+    it("should fail on an object without fields", () => {
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({ empty: z.strictObject({}) }),
+        })
+      ).toThrow("The inferred duckdb struct for 'empty' has no properties");
+    });
+
+    it("should fail on a nested field that can't be inferred", () => {
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({
+            a: z.strictObject({
+              b: z.strictObject({ c: z.union([z.string(), z.number()]) }),
+            }),
+          }),
+        })
+      ).toThrow("Cannot guess 'a.b.c' type");
+    });
+
+    it("should reject objects with catchall fields", () => {
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({
+            data: z.object({ name: z.string() }).catchall(z.string()),
+          }),
+        })
+      ).toThrow(/additional properties/);
+    });
+
+    it("should preserve a struct field named __proto__", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.strictObject({ ["__proto__"]: z.string() }),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(
+        STRUCT({ ["__proto__"]: VARCHAR })
+      );
+    });
+
+    it("should resolve named object definitions", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.strictObject({ name: z.string() }).meta({ id: "Data" }),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
+    });
+
+    it("should resolve a nullable named object", () => {
+      const { ddl, columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.nullable(
+            z.strictObject({ name: z.string() }).meta({ id: "NullableData" })
+          ),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
+      expect(ddl).not.toContain("NOT NULL");
+    });
+
+    it("should reject a recursive named object", () => {
+      type Node = { name: string; child?: Node };
+      const node: z.ZodType<Node> = z.strictObject({
+        name: z.string(),
+        get child() {
+          return z.optional(node);
+        },
+      });
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({ tree: node }) as never,
+        })
+      ).toThrow(/recursive/);
+    });
+
+    it("should infer array item types from metadata", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          values: z.array(z.number().meta({ duckdbType: "DOUBLE" })),
+          big_values: z.array(zodCodecs.variant),
+        }),
+      });
+      expect(columnTypes.get("values")).toStrictEqual(LIST(DOUBLE));
+      expect(columnTypes.get("big_values")).toStrictEqual(LIST(VARIANT));
     });
   });
   describe("When duckdbType is an explicit DECIMAL(width,scale)", () => {

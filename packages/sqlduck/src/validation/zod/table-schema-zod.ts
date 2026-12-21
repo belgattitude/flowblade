@@ -21,6 +21,7 @@ export type ZodSchemaSupportedTypes =
   | z.ZodCUID2
   | z.ZodULID
   | z.ZodEnum
+  | z.ZodObject
   | z.ZodArray;
 
 export type TableSchemaZod = z.ZodObject<

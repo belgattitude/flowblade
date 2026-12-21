@@ -51,11 +51,13 @@ describe.each(loadStrategies)(
             ),
             nullable_payload: variantValue(listValue([1, 2, 3]), LIST(INTEGER)),
           },
+          { id: 6, payload: -(2 ** 63), nullable_payload: null },
+          { id: 7, payload: 2n ** 127n, nullable_payload: null },
         ],
         mode: "createOrReplace",
       });
 
-      expect(totalRows).toBe(5);
+      expect(totalRows).toBe(7);
       const columns = await conn.runAndReadAll(
         `SELECT column_type FROM (DESCRIBE ${table.getFullName()}) WHERE column_name IN ('payload','nullable_payload') ORDER BY column_name`
       );
@@ -75,7 +77,28 @@ describe.each(loadStrategies)(
         { id: 3, t: "VARCHAR", j: '"text"', nj: '"a"' },
         { id: 4, t: "INT128", j: "9007199254740993", nj: null },
         { id: 5, t: "OBJECT(k)", j: '{"k":"n"}', nj: "[1,2,3]" },
+        { id: 6, t: "INT64", j: "-9223372036854775808", nj: null },
+        {
+          id: 7,
+          t: "BIGNUM",
+          j: "170141183460469231731687303715884105728",
+          nj: null,
+        },
       ]);
+    });
+
+    it("should reject a wrapped null instead of storing SQL NULL", async ({
+      conn,
+    }) => {
+      const table = new Table(strategyTableName("variant_null", name));
+      await expect(
+        loaderOf(conn).load({
+          table,
+          schema: z.strictObject({ payload: z.nullable(zodCodecs.variant) }),
+          rows: [{ payload: variantValue(null) }],
+          mode: "createOrReplace",
+        })
+      ).rejects.toThrow(/cannot be written as VARIANT_NULL/);
     });
 
     it("should reject a bare object or array, which map to several DuckDB types", async ({
@@ -89,7 +112,7 @@ describe.each(loadStrategies)(
             id: z.int32(),
             payload: zodCodecs.variant,
           }),
-          rows: [{ id: 1, payload: { a: 1 } }],
+          rows: [{ id: 1, payload: { a: 1 } as never }],
           mode: "createOrReplace",
         })
       ).rejects.toThrow(/wrap it with variantValue/);

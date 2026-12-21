@@ -1,15 +1,6 @@
 import type * as z from "zod";
 
-type TObject = Record<
-  string,
-  | string
-  | number
-  | null
-  | undefined
-  | boolean
-  | Date
-  | (string | number | null | boolean | Date)[]
->;
+type TObject = Record<string, unknown>;
 
 declare const EXPLICIT_GENERIC_REQUIRED: unique symbol;
 type RequireExplicitGeneric = TObject & { [EXPLICIT_GENERIC_REQUIRED]: never };

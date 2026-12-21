@@ -127,7 +127,47 @@ Arrays are mapped to DuckDB lists of the item type.
 | `z.array(z.iso.datetime())`            | `TIMESTAMP_MS[]`   |
 | `z.array(zodCodecs.bigintToString)`    | `BIGINT[]`         |
 
-Array items are inferred with the same rules as columns.
+Array items are inferred with the same rules as columns, including field-level
+`duckdbType` metadata.
+
+## Structs
+
+A nested object is mapped to a DuckDB `STRUCT` of its fields, each one inferred
+with the same rules as a column. Objects can be nested, and put in arrays:
+
+```ts
+const schema = z.strictObject({
+  id: z.int32(),
+  address: z.strictObject({
+    street: z.string(),
+    geo: z.strictObject({ lat: z.float64(), lng: z.float64() }),
+  }),
+  contacts: z.array(z.strictObject({ email: z.email(), score: z.number() })),
+});
+// address  STRUCT("street" VARCHAR, "geo" STRUCT("lat" DOUBLE, "lng" DOUBLE)) NOT NULL
+// contacts STRUCT("email" VARCHAR, "score" BIGINT)[] NOT NULL
+```
+
+| Zod type                                | DuckDB type                         |
+| --------------------------------------- | ----------------------------------- |
+| `z.strictObject({ a: z.int32() })`      | `STRUCT("a" INTEGER)`               |
+| `z.nullable(z.strictObject({...}))`     | `STRUCT(...)`, the column is nullable |
+| `z.array(z.strictObject({...}))`        | `STRUCT(...)[]`                     |
+| `z.strictObject({ l: z.array(z.string()) })` | `STRUCT("l" VARCHAR[])`        |
+
+Fields use the same `.meta({ duckdbType })`, formats, enums and codecs as
+columns (ie: `zodCodecs.bigintToString`, `z.uuid()`, `z.iso.datetime()`).
+Fields of a struct are always nullable in DuckDB: a `null` or missing field is
+stored as `NULL`, whatever the Zod schema says. The `NOT NULL` constraint only
+applies to the column itself. A STRUCT has a fixed set of fields: objects with
+catchall or loose additional properties throw instead of silently discarding
+those values. An object without fields (`z.strictObject({})`) and `z.record(...)`
+also throw, as a `STRUCT` needs its fields. Named objects (`.meta({ id })`)
+are supported, recursive ones throw.
+
+Loading a struct column works with every strategy.
+`NativeChunkAppenderStrategy` writes it through node-api (it isn't written
+natively).
 
 ## Variant
 
@@ -157,13 +197,16 @@ const rows = [
 
 | Value                                      | Stored as                                  |
 | ------------------------------------------ | ------------------------------------------ |
-| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers beyond int64 as `DOUBLE` |
+| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers outside int64 as `DOUBLE`, bigints outside HUGEINT as `BIGNUM` |
 | `DuckDBVariantValue`                       | the type it carries, `variantValue(value, type)` |
 | `null` / `undefined`                       | `NULL` (needs `z.nullable(...)`)           |
 | `Date`, array, object                      | Throws, wrap it with `variantValue(value, type)` |
 
 A bare `Date`, array or object maps to several DuckDB types, so it can't be
 guessed: say which one with `variantValue(value, type)`.
+Do not pass `variantValue(null)`: node-api writes a wrapped root null as SQL
+`NULL`, so the converter rejects it rather than losing the distinction from a
+SQL-null VARIANT row. Use bare `null` for SQL `NULL`.
 
 A `Date`, array or object must be converted to a DuckDB value first, then wrapped
 with its type:
@@ -244,7 +287,7 @@ Nullability doesn't change the DuckDB type, only the column constraint:
 | --------------------------------------- | --------------------------------------- |
 | `z.bigint()`                            | Throws, use `zodCodecs.bigintToString`  |
 | `z.date()`                              | Throws, use `zodCodecs.dateToString`    |
-| `z.object(...)`                         | Throws, nested objects aren't supported |
+| `z.record(...)`, `z.object({})` | Throws, a struct must declare its fields |
 | `z.array(z.array(...))`                 | Throws, nested lists aren't supported   |
 | `z.union(...)` / mixed TypeScript enums | Throws (`Cannot guess type`)            |
 

@@ -1,12 +1,15 @@
 import {
+  BIGNUM,
   DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
+  DuckDBStructValue,
   DuckDBUUIDValue,
   DuckDBVariantValue,
   listValue,
+  structValue,
   variantValue,
 } from "@duckdb/node-api";
 import type { DuckDBValue } from "@duckdb/node-api";
@@ -19,6 +22,7 @@ const dateRegexp = /^\d{4}-\d{2}-\d{2}$/;
 const msInDay = 86_400_000;
 
 const int64Limit = 2 ** 63;
+const hugeIntLimit = 2n ** 127n;
 
 const charDash = 45; // -
 const charColon = 58; // :
@@ -337,18 +341,24 @@ export class DuckValueConverter {
       return null;
     }
     if (value instanceof DuckDBVariantValue) {
+      if (value.value === null) {
+        throw new TypeError(
+          "A DuckDBVariantValue containing null cannot be written as VARIANT_NULL; node-api writes it as SQL NULL"
+        );
+      }
       return value;
     }
-    if (
-      typeof value === "boolean" ||
-      typeof value === "string" ||
-      typeof value === "bigint"
-    ) {
+    if (typeof value === "bigint") {
+      return value < -hugeIntLimit || value >= hugeIntLimit
+        ? variantValue(value, BIGNUM)
+        : variantValue(value);
+    }
+    if (typeof value === "boolean" || typeof value === "string") {
       return variantValue(value);
     }
     if (typeof value === "number" && Number.isFinite(value)) {
       // node-api infers BIGINT for integral numbers, that can't hold >= 2^63
-      return Math.abs(value) >= int64Limit
+      return value < -int64Limit || value >= int64Limit
         ? variantValue(value, DOUBLE)
         : variantValue(value);
     }
@@ -360,6 +370,49 @@ export class DuckValueConverter {
       `${message}, wrap it with variantValue(value, type) to say which DuckDB type it is`
     );
   };
+  /**
+   * Create a converter to STRUCT values: each field of the object is converted
+   * with the converter of its type (`false` to pass it as is), a missing field
+   * is null. A `DuckDBStructValue` is passed as is.
+   *
+   * @throws {TypeError} when a value isn't an object, null or undefined
+   */
+  createStructConverter =
+    (
+      fieldNames: readonly string[],
+      fieldConverters: readonly (((value: never) => DuckDBValue) | false)[]
+    ) =>
+    (value: unknown): DuckDBStructValue | null => {
+      if (value === undefined || value === null) {
+        return null;
+      }
+      if (value instanceof DuckDBStructValue) {
+        return value;
+      }
+      if (typeof value !== "object" || Array.isArray(value)) {
+        throw createDuckValueConverterTypeError({
+          method: "createStructConverter",
+          value,
+        });
+      }
+      const record = value as Record<string, unknown>;
+      const entries = Object.create(null) as Record<string, DuckDBValue>;
+      for (const [i, name] of fieldNames.entries()) {
+        const fieldValue = Object.hasOwn(record, name)
+          ? record[name]
+          : undefined;
+        const convert = fieldConverters[i];
+        if (fieldValue === undefined || fieldValue === null) {
+          entries[name] = null;
+        } else {
+          entries[name] =
+            convert === false || convert === undefined
+              ? (fieldValue as DuckDBValue)
+              : convert(fieldValue as never);
+        }
+      }
+      return structValue(entries);
+    };
   toList = (
     arrayValue: (string | number | boolean | bigint | null)[] | null | undefined
   ) => {

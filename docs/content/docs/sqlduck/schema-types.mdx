@@ -113,7 +113,7 @@ Values that aren't members of the enum are rejected when appending, and the load
 
 ## Arrays
 
-Arrays are mapped to DuckDB lists of the item type, inferred with the same rules as columns.
+Arrays are mapped to DuckDB lists of the item type, inferred with the same rules as columns, including `.meta({ duckdbType })` on the items (`z.array(z.number().meta({ duckdbType: "DOUBLE" }))` is `DOUBLE[]`).
 
 | Zod type | DuckDB type |
 | --- | --- |
@@ -142,6 +142,34 @@ Nullability doesn't change the DuckDB type, only the column constraint:
 
 `.optional()` and `.default()` don't make a column nullable: it stays `NOT NULL`.
 
+## Structs
+
+A nested object is mapped to a DuckDB `STRUCT` of its fields, each one inferred with the same rules as a column. Objects can be nested, and put in arrays:
+
+```typescript
+const schema = z.strictObject({
+  id: z.int32(),
+  address: z.strictObject({
+    street: z.string(),
+    geo: z.strictObject({ lat: z.float64(), lng: z.float64() }),
+  }),
+  contacts: z.array(z.strictObject({ email: z.email(), score: z.number() })),
+});
+// address  STRUCT("street" VARCHAR, "geo" STRUCT("lat" DOUBLE, "lng" DOUBLE)) NOT NULL
+// contacts STRUCT("email" VARCHAR, "score" BIGINT)[] NOT NULL
+```
+
+| Zod type | DuckDB type |
+| --- | --- |
+| `z.strictObject({ a: z.int32() })` | `STRUCT("a" INTEGER)` |
+| `z.nullable(z.strictObject({...}))` | `STRUCT(...)`, the column is nullable |
+| `z.array(z.strictObject({...}))` | `STRUCT(...)[]` |
+| `z.strictObject({ l: z.array(z.string()) })` | `STRUCT("l" VARCHAR[])` |
+
+Fields use the same `.meta({ duckdbType })`, formats, enums and codecs as columns (`zodCodecs.bigintToString`, `z.uuid()`, `z.iso.datetime()`...). Fields of a struct are always nullable in DuckDB: a `null` or missing field is stored as `NULL`, whatever the Zod schema says. The `NOT NULL` constraint only applies to the column itself. A `STRUCT` has a fixed set of fields, so an object that accepts extra keys (`.catchall(...)`, `z.looseObject(...)`) throws instead of dropping them. An object without fields and `z.record(...)` throw too. Named objects (`.meta({ id })`) are supported, recursive ones throw.
+
+Loading a struct column works with every strategy. `NativeChunkAppenderStrategy` writes it through node-api, it isn't written natively.
+
 ## Variant
 
 A `VARIANT` column holds a value together with its own DuckDB type, so the rows of one column can mix booleans, numbers, strings, structs, lists... Use `zodCodecs.variant`:
@@ -169,12 +197,12 @@ const rows = [
 
 | Value | Stored as |
 | --- | --- |
-| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers beyond int64 as `DOUBLE` |
+| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers outside int64 as `DOUBLE`, bigints outside HUGEINT as `BIGNUM` |
 | `DuckDBVariantValue` | the type it carries, from `variantValue(value, type)` |
 | `null` or `undefined` | `NULL` (needs `z.nullable(...)`) |
 | `Date`, array, object | Throws: wrap it with `variantValue(value, type)` |
 
-A bare `Date`, array or object maps to several DuckDB types, so it can't be guessed: say which one with `variantValue(value, type)`.
+A bare `Date`, array or object maps to several DuckDB types, so it can't be guessed: say which one with `variantValue(value, type)`. Use a bare `null` for SQL `NULL`: `variantValue(null)` is rejected, as node-api would store it as SQL `NULL` rather than a VARIANT null.
 
 A `Date`, array or object must be converted to a DuckDB value first, then wrapped
 with its type:
@@ -268,6 +296,7 @@ z.string().meta(duckMeta({ duckdbType: "UUID", duckdbCollate: "NOCASE" })); // e
 | --- | --- |
 | `z.bigint()` | Throws, use `zodCodecs.bigintToString` |
 | `z.date()` | Throws, use `zodCodecs.dateToString` |
-| `z.object(...)` | Throws, nested objects aren't supported |
+| `z.record(...)`, `z.object({})` | Throws, a struct must declare its fields |
+| `.catchall(...)`, `z.looseObject(...)` | Throws, a struct can't hold extra keys |
 | `z.array(z.array(...))` | Throws, nested lists aren't supported |
 | `z.union(...)` or mixed TypeScript enums | Throws (`Cannot guess type`) |
