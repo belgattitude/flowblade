@@ -1,0 +1,62 @@
+---
+title: Introduction
+description: Flowblade is a set of typed SQL datasources for TypeScript, and SQLDuck, a DuckDB toolkit built on top of them.
+---
+
+Flowblade is a small family of packages around one idea: **talking to a database should look the same, whatever the database.**
+
+<Cards>
+  <Card title="Core and adapters" href="/docs/core">
+    The datasource contract: results, errors, metadata and transactions, and the adapters (Kysely, Knex, DuckDB, Databricks SQL) that implement it.
+  </Card>
+  <Card title="SQLDuck" href="/docs/sqlduck">
+    Load rows into DuckDB, export queries to CSV, Parquet or Excel, and join data from several databases with CrossQuery.
+  </Card>
+  <Card title="Why Flowblade" href="/docs/core/why">
+    The problems it solves and the principles behind the design.
+  </Card>
+  <Card title="Transactions" href="/docs/core/transactions">
+    Callback transactions, savepoints, conflict retries and domain rollbacks, and what each adapter supports.
+  </Card>
+</Cards>
+
+## A first query
+
+```bash
+pnpm add @flowblade/source-duckdb @duckdb/node-api
+```
+
+```typescript
+import { DuckDBInstance } from "@duckdb/node-api";
+import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+
+const instance = await DuckDBInstance.create();
+const ds = new DuckdbDatasource({ connection: await instance.connect() });
+
+const { data, error, meta } = await ds.query(
+  sql<{ answer: number }>`SELECT ${42}::INTEGER AS answer`
+);
+
+if (error) {
+  console.error(error.code, error.message); // never thrown
+} else {
+  console.log(data, `${meta.getTotalTimeMs()}ms`);
+}
+```
+
+The same `{ data, error, meta }` comes back from a Kysely, Knex or Databricks
+datasource. Only the query you pass in changes.
+
+## Packages
+
+| Package | Role |
+| --- | --- |
+| `@flowblade/core` | Contracts and helpers shared by every datasource. |
+| `@flowblade/source-kysely` | Datasource for a Kysely instance (Postgres, MySQL, SQL Server, SQLite...). |
+| `@flowblade/source-knex` | Datasource for a Knex instance. |
+| `@flowblade/source-duckdb` | Datasource for DuckDB (`@duckdb/node-api`). |
+| `@flowblade/source-databricks-sql` | Datasource for Databricks SQL. |
+| `@flowblade/sql-tag` | The `sql` template tag: bound values, composable fragments. |
+| `@flowblade/sqlduck` | Load, export and cross-database queries on DuckDB. |
+
+Node.js 22.23 or newer is required.

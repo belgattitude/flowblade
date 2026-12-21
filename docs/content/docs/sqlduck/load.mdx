@@ -1,0 +1,67 @@
+---
+title: "Load rows"
+description: "Create DuckDB tables from Zod schemas and load rows with the DuckDB appender."
+---
+
+<LoaderPipeline />
+
+Create a loader with a DuckDB connection, then pass it a table, Zod schema and row iterable. The schema defines the table columns and converts input values: see [Zod to DuckDB types](/docs/sqlduck/schema-types) for the type conversion table.
+
+```typescript
+import { DuckDBInstance } from "@duckdb/node-api";
+import { Table } from "@flowblade/sqlduck";
+import { DuckTableLoader } from "@flowblade/sqlduck/loader";
+import * as z from "zod";
+
+const instance = await DuckDBInstance.create();
+const conn = await instance.connect();
+const loader = new DuckTableLoader({ conn });
+
+const userSchema = z.object({
+  id: z.int32().meta({ primaryKey: true }),
+  name: z.string(),
+});
+
+async function* getUsers(): AsyncGenerator<z.input<typeof userSchema>> {
+  yield { id: 1, name: "Ada" };
+  yield { id: 2, name: "Grace" };
+}
+
+const result = await loader.load({
+  table: new Table({ name: "user" }),
+  schema: userSchema,
+  rows: getUsers(),
+});
+
+console.log(`Loaded ${result.totalRows} rows in ${result.timeMs}ms`);
+```
+
+## Strategies
+
+<StrategyCards />
+
+`ChunkAppenderStrategy` is the default: it writes column chunks with DuckDB's appender. Set it explicitly to tune chunk size or flush frequency, or pick another strategy:
+
+```typescript
+import {
+  ChunkAppenderStrategy,
+  DuckTableLoader,
+} from "@flowblade/sqlduck/loader";
+
+const loader = new DuckTableLoader({
+  conn,
+  strategy: new ChunkAppenderStrategy({
+    chunkSize: 2048,
+    flushEveryRows: 204_800,
+  }),
+});
+```
+
+`chunkSize` is between 1 and 2048 rows. `flushEveryRows` controls when the appender flushes buffered rows into the table; it is not a database checkpoint. If the load runs in a transaction, other connections cannot see the flushed rows until the transaction commits.
+
+The [load strategies](/docs/sqlduck/strategies) page compares them with benchmarks: `NativeChunkAppenderStrategy` (experimental) is the fastest, `RowAppenderStrategy` finds the failing row and column, and `PreparedInsertStrategy` handles primary-key conflicts.
+
+To scope DuckDB settings to a load, wrap it in
+[`withSessionSettings`](/docs/sqlduck/managers#settings-manager).
+
+See the [loader guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for load modes, checkpoints, progress reporting and cancellation.

@@ -1,0 +1,59 @@
+---
+title: "Implementing a datasource"
+description: "The helpers of @flowblade/core/datasource to build your own datasource adapter."
+---
+
+<ImplementSplit />
+
+`@flowblade/core/datasource` exports helpers for datasource implementations:
+`createQResultSuccess()`, `createQResultError()`, `createSqlSpan()`,
+`toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`,
+`runTransaction()` and `runSavepoint()`, plus the abort and error helpers
+(`combineSignals()`, `createQueryFailure()`, `createStreamError()`,
+`createSpanLogger()`, `createSavepointName()`,
+`isDriverTransactionConflict()`).
+
+A datasource implements `DatasourceInterface`. What you write, and what core
+already does for you:
+
+| You write (driver specific) | Core provides |
+| --- | --- |
+| Compile the query and call the driver. | Result and error factories: `createQResultSuccess()`, `createQResultError()`. |
+| Time the call and describe it. | `createSqlSpan()`, `QMeta`, the span logger. |
+| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`, `combineSignals()`. |
+| `queryOne()`, `queryOneOrThrow()`, `queryOrThrow()`. | `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`, the `QErrors` classes. |
+| Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. |
+| Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. |
+| Optionally describe the result columns. | `QColumnModel` and `QMeta.columnModel`. |
+
+```typescript
+import { QMeta } from "@flowblade/core";
+import {
+  createQResultError,
+  createQResultSuccess,
+  createSqlSpan,
+} from "@flowblade/core/datasource";
+
+const span = createSqlSpan({ sql, params });
+try {
+  const rows = await driver.execute(sql, params);
+  return createQResultSuccess(rows, new QMeta({ name, spans: span }));
+} catch (cause) {
+  return createQResultError(
+    { message: String(cause), code: "QUERY_FAILED", cause },
+    new QMeta({ name, spans: span })
+  );
+}
+```
+
+Keep the behaviour of the existing adapters so that applications can switch
+between them: `query()` never throws, the `OrThrow` variants throw `QErrors`,
+`stream()` throws `QueryFailed` or `Aborted`, and a transaction callback
+receives a datasource whose queries are tracked by the transaction.
+
+See the adapter guides for concrete implementations and adapter-specific
+behavior: [Kysely](/docs/core/adapters/kysely), [Knex](/docs/core/adapters/knex) and
+[DuckDB](/docs/core/adapters/duckdb). The
+[core package README](https://github.com/belgattitude/flowblade/blob/main/packages/core/README.md)
+and [API reference](https://github.com/belgattitude/flowblade/tree/main/packages/core/docs/api)
+provide further details.

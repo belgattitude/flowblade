@@ -1,0 +1,13 @@
+{
+  "title": "SQLDuck",
+  "root": true,
+  "pages": [
+    "index",
+    "load",
+    "schema-types",
+    "strategies",
+    "export",
+    "managers",
+    "cross-query"
+  ]
+}

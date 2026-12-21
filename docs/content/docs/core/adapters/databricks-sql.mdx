@@ -1,0 +1,130 @@
+---
+title: "Databricks SQL"
+description: "A Flowblade datasource adapter for Databricks SQL using @databricks/sql."
+---
+
+`@flowblade/source-databricks-sql` adapts [Databricks SQL](https://docs.databricks.com/en/dev-tools/nodejs-sql-driver.html)
+to Flowblade's query, result, error, metadata and streaming APIs. It uses
+[`@databricks/sql`](https://github.com/databricks/databricks-sql-nodejs) and
+exports the parameterized `sql` template tag.
+
+The Databricks driver has no transaction API, so there is no `transaction()`:
+the datasource implements the core `DatasourceInterface` only.
+
+## Install
+
+```bash
+npm install @flowblade/source-databricks-sql @databricks/sql
+```
+
+## Create a session and datasource
+
+```typescript
+import { DBSQLClient } from "@databricks/sql";
+import { DatabricksDatasource } from "@flowblade/source-databricks-sql";
+
+const client = new DBSQLClient();
+await client.connect({
+  host: process.env.DATABRICKS_HOST!,
+  path: process.env.DATABRICKS_HTTP_PATH!,
+  token: process.env.DATABRICKS_TOKEN!,
+});
+const session = await client.openSession({
+  initialCatalog: "main",
+  initialSchema: "shop",
+});
+const ds = new DatabricksDatasource({ connection: session });
+```
+
+The client and session are application-owned resources: the datasource does
+not open, refresh or close them. Close the session first, then the client:
+
+```typescript
+await session.close();
+await client.close();
+```
+
+## Parameterized queries
+
+Values interpolated in the `sql` tag are sent as positional parameters (`?`)
+through `ordinalParameters`, never concatenated in the statement. A type
+argument describes the rows; it does not validate what the database returns.
+
+```typescript
+import { sql } from "@flowblade/source-databricks-sql";
+
+const query = sql<{ id: number; name: string }>`
+  SELECT id, name
+  FROM product
+  WHERE brand = ${brand}
+`;
+
+const { data, error, meta } = await ds.query(query, { name: "productsByBrand" });
+
+if (error) {
+  console.error(error.code, error.message); // QUERY_FAILED | ABORTED
+} else {
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
+}
+```
+
+| Method | Description |
+| --- | --- |
+| `query()` | `QResult` with `data`, `error` and `meta`, never throws |
+| `queryOrThrow()` | `{ data, meta }`, throws `QErrors.QueryFailed` / `QErrors.Aborted` |
+| `queryOne()` | One row or `null`, `TOO_MANY_RESULTS` with several rows |
+| `queryOneOrThrow()` | One row, throws `NoResult` / `TooManyResults` |
+| `stream()` | Async iterator over the rows |
+| `getConnection()` | The underlying `@databricks/sql` session |
+
+`queryOne()` doesn't rewrite the statement: add `LIMIT 2` yourself when the
+query isn't bounded by a unique key.
+
+## Streaming
+
+`stream()` fetches the rows by chunks of `chunkSize` and releases the statement
+when the loop ends, on `break` and on failure. It throws `QErrors.QueryFailed`
+or `QErrors.Aborted`.
+
+```typescript
+for await (const row of ds.stream(sql<{ id: number }>`SELECT id FROM product`, {
+  chunkSize: 5000,
+})) {
+  console.log(row.id);
+}
+```
+
+## Cancellation and options
+
+Pass an `AbortSignal` to cancel the statement on Databricks. The result is an
+`ABORTED` error holding the abort reason as `cause`, and the rows of a
+cancelled statement are never returned as complete.
+
+```typescript
+await ds.query(query, { signal: AbortSignal.timeout(30_000) });
+```
+
+`queryTimeout` (seconds, compute clusters only) and `queryTags` are forwarded to
+the statement. Defaults are set per datasource:
+
+```typescript
+const ds = new DatabricksDatasource({
+  connection: session,
+  logParams: false, // keep the values out of the logs
+  defaultOptions: {
+    query: { queryTags: { app: "billing" } },
+  },
+});
+```
+
+## Good to know
+
+- Rows are the driver's objects keyed by column name. Columns sharing a name
+  overwrite each other (the driver logs a warning): alias them.
+- Values follow the driver conversions (checked against a real warehouse):
+  `DATE` and `TIMESTAMP` come back as `Date` objects (not JSON strings),
+  `DECIMAL` and `BIGINT` as `number`, and complex types (`ARRAY`, `MAP`,
+  `STRUCT`) are parsed from JSON. A `BIGINT` above 2^53 loses precision: cast
+  it to `STRING` when it matters.
+- `meta.columnModel` isn't provided yet (see the [column model](/docs/core/column-model)).
+- Logs use [logtape](https://logtape.org), category `["flowblade", "databricks"]`.

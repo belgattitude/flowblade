@@ -1,0 +1,112 @@
+---
+title: Why Flowblade
+description: The problems with using database drivers directly, and the design principles that Flowblade core is built on.
+---
+
+Every database driver is its own small world. They return rows in different
+shapes, throw different errors, cancel queries (or don't) in different ways, and
+expose transactions that range from a clean callback to manual `BEGIN` and
+`COMMIT`. Wrapping each of them with ad-hoc glue works, until the glue is
+copied across services and starts to differ.
+
+Flowblade moves that glue into one place, `@flowblade/core`, and keeps the
+adapters thin.
+
+## The problems
+
+**Failures are exceptions of unknown shape.** A failing query throws whatever
+the driver decided to throw: an `Error`, a driver specific class, sometimes an
+object that isn't an `Error` at all. Deciding "is it a conflict I can retry, a
+timeout, or a bad query?" means knowing each driver.
+
+**Results carry nothing but rows.** What SQL actually ran? With which
+parameters? How long did it take? Answering needs logging wired by hand around
+every call.
+
+**Cancellation is inconsistent.** Some drivers can cancel a running statement,
+some can only stop waiting, some interrupt a whole connection. Application code
+should not need to know.
+
+**Transactions are easy to get wrong.** Forgetting to release a connection,
+running a query on the pool instead of the transaction, retrying a conflict
+without backoff, retrying a callback that sends an email.
+
+**Switching or mixing databases is expensive.** Analytics on DuckDB, the
+product database on Postgres, a warehouse on Databricks: three result
+shapes, three error models.
+
+<BeforeAfter />
+
+## The principles
+
+### Results, not exceptions
+
+`query()` returns a `QResult`: either `data` or `error`, and always `meta`. It
+does not throw, so the failure path is part of the type and cannot be forgotten
+by accident. When exceptions fit your code better, every method has an
+`OrThrow` variant that throws typed `QErrors`. Pick per call site.
+
+```typescript
+const { data, error } = await ds.query(query);
+if (error) return handle(error.code); // QUERY_FAILED, ABORTED, ...
+use(data); // narrowed: data is defined here
+```
+
+### A closed set of error codes
+
+Errors have a stable `code` (`QUERY_FAILED`, `ABORTED`, `TOO_MANY_RESULTS`,
+`ROLLED_BACK`, `DOMAIN_ROLLBACK`, `TRANSACTION_CONFLICT`...) and the original
+driver error as `cause`. Application code branches on the code. Serializing a
+result (`toJsonifiable()`) leaves the `cause` out, so driver internals never
+leak to a client by accident.
+
+### Observability by default
+
+Each result holds a `QMeta` with the SQL, the parameters, the elapsed time and
+the affected rows of every span (queries, transactions, savepoints, and the
+steps of larger operations). Loggers can hide parameter values while the meta
+keeps them for diagnostics.
+
+### Transactions as a callback
+
+`transaction(async (tx) => ...)` hands you a datasource bound to the
+transaction. Commit, rollback, waiting for in-flight queries, abort and
+(opt-in) retries of recognized conflicts are handled for you, identically on
+every adapter that supports them. See [Transactions](/docs/core/transactions).
+
+### You keep your driver
+
+Flowblade does not replace Kysely, Knex or `@duckdb/node-api`. An adapter takes
+the instance you already configured and adds the contract on top. The query
+type stays the one of your tool: a Kysely builder is still typed by your
+database schema, DuckDB uses the `sql` tag.
+
+### Honest about the differences
+
+The contract is shared, the databases are not. DuckDB has no isolation levels
+or savepoints, Knex cannot cancel a running query, Databricks has no
+transactions. Rather than hiding that behind a lowest common denominator, each
+adapter documents what it supports, and the types follow: the Databricks
+datasource has no `transaction()` at all.
+
+## What Flowblade is not
+
+- **Not an ORM and not a query builder.** Build queries with Kysely, Knex or
+  the `sql` tag.
+- **Not a connection manager.** You create, pool and close the driver.
+- **Not a lowest common denominator.** Database specific features stay
+  available through the adapter and `getConnection()`.
+
+## Where next
+
+<Cards>
+  <Card title="Core overview" href="/docs/core">
+    What core defines and how adapters build on it.
+  </Card>
+  <Card title="Results and errors" href="/docs/core/results-and-errors">
+    The QResult shape and the error codes.
+  </Card>
+  <Card title="Adapters" href="/docs/core/adapters">
+    Compare the adapters and pick one.
+  </Card>
+</Cards>

@@ -10,7 +10,7 @@
 pnpm add @flowblade/source-databricks-sql @databricks/sql
 ```
 
-Node.js 22.18 or newer (the driver itself requires a recent Node 22/24/26 patch release, see its `engines`).
+Node.js 22.23 or newer (the driver itself requires a recent Node 22/24/26 patch release, see its `engines`).
 
 ## Quick start
 
