@@ -1,5 +1,11 @@
 # @flowblade/core
 
+## 0.14.0
+
+### Minor Changes
+
+- [#1602](https://github.com/belgattitude/flowblade/pull/1602) [`880c449`](https://github.com/belgattitude/flowblade/commit/880c4491f171a3991f5c4a6a2771eeaeaef73869) Thanks [@belgattitude](https://github.com/belgattitude)! - Raise the minimum supported Node.js version to 22.23 (`engines.node` is now `>=22.23.0`, it was `>=22.18.0`). Node 24 and 26 are unaffected. No API change.
+
 ## 0.13.0
 
 ### Minor Changes
