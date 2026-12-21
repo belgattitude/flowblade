@@ -139,7 +139,8 @@
     "type-fest": "6.0.3",
     "valibot": "1.6.0",
     "zod": "4.6.7",
-    "zod-openapi": "6.0.3"
+    "zod-openapi": "6.0.3",
+    "zod-to-json-schema": "3.25.2"
   },
   "devDependencies": {
     "@dotenvx/dotenvx": "2.38.2",
