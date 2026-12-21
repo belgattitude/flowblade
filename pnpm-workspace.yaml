@@ -1,6 +1,5 @@
 packages:
   - docs
-  - site
   - examples/*/*
   - packages/*
   - tools/*
@@ -31,7 +30,6 @@ optimisticRepeatInstall: true
 trustPolicy: no-downgrade
 trustPolicyExcludePrune: true
 trustPolicyExclude:
-  - "@pierre/theme@2.1.0"
   - "@vercel/*"
   - "undici-types@6.21.0"
   - "prisma"
@@ -80,8 +78,6 @@ strictDepBuilds: false
 
 permissions:
   "@logtape/logtape":
-    skills: false
-  blume:
     skills: false
   ultracite:
     skills: false

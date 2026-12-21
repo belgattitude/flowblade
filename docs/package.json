@@ -2,10 +2,11 @@
   "name": "@docs/website",
   "version": "0.0.1",
   "private": true,
+  "description": "Flowblade documentation website (Fumadocs, static export)",
   "homepage": "https://github.com/belgattitude/flowblade",
   "license": "MIT",
   "author": {
-    "name": "Vanvelthem Sébastien",
+    "name": "Vanvelthem S\u00e9bastien",
     "url": "https://github.com/belgattitude"
   },
   "repository": {
@@ -15,41 +16,29 @@
   },
   "type": "module",
   "scripts": {
-    "dev": "blume dev --port 3007",
-    "bun-dev": "bun --bun blume dev --port 3008",
-    "build": "blume build",
-    "clean": "rimraf ./.blume ./coverage ./tsconfig.tsbuildinfo",
-    "typecheck": "tsc --project tsconfig.json --noEmit"
+    "dev": "next dev --port 3010",
+    "build": "next build",
+    "clean": "rimraf ./.next ./.source ./out ./tsconfig.tsbuildinfo",
+    "typecheck": "next typegen && tsc --project tsconfig.json --noEmit",
+    "preview": "pnpm dlx serve out -l 3010"
   },
   "dependencies": {
-    "@astrojs/vercel": "12.0.2",
-    "blume": "2.3.0"
+    "fumadocs-core": "17.0.3",
+    "fumadocs-mdx": "16.1.6",
+    "fumadocs-ui": "17.0.3",
+    "next": "16.5.3",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0"
   },
   "devDependencies": {
-    "@dotenvx/dotenvx": "2.38.2",
-    "@flowblade/dx": "workspace:*",
-    "@total-typescript/ts-reset": "0.6.1",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/mdx": "^2.0.13",
     "@types/node": "26.6.12",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "^19.2.0",
+    "postcss": "^8.5.0",
     "rimraf": "6.1.5",
     "tailwindcss": "4.3.5",
-     "typescript": "7.1.2",
-    "vitest": "5.1.2"
-  },
-  "devEngines": {
-    "runtime": [
-      {
-        "name": "node",
-        "version": "^26.0.0",
-        "onFail": "warn"
-      },
-      {
-        "name": "bun",
-        "version": "^1.4.1",
-        "onFail": "warn"
-      }
-    ]
-  },
-  "engines": {
-    "node": "^26.0.0"
+    "typescript": "6.0.3"
   }
 }

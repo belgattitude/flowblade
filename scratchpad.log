@@ -1,0 +1,122 @@
+ INFO  Accepting connections at http://localhost:3010
+ HTTP  12/21/2026 11:02:37 AM ::1 GET /docs/core
+ HTTP  12/21/2026 11:02:37 AM ::1 Returned 200 in 27 ms
+ HTTP  12/21/2026 11:02:39 AM ::1 GET /docs/core/adapters/duckdb?_rsc=Qmvzn9dAt32OmBiY
+ HTTP  12/21/2026 11:02:39 AM ::1 GET /docs/core/why?_rsc=Qmvzn9dAt32OmBiY
+ HTTP  12/21/2026 11:02:39 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:39 AM ::1 Returned 200 in 4 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 4 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/media/07a39a8a4660cc7c-s.p.0r6juujl39pe6.woff2
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/media/48eea41d8317494f-s.p.0wiir8udbzjvx.woff2
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2ll08o-7nz1bp.css
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/33aad-47dxshy.css
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/0824t20hk1cv8.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 4 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 7 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2poux1aqdv19o.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 3 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 3 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2bwxalt1jjuqe.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2ippfgc8xngc3.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 3 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 4 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/turbopack-27u243h3tbor7.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/0yl1flh0g2mbt.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 3 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/341pi83zt6aem.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 3 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2dudjd2p0isjc.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/0pxm71mp26rbf.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/1k94h89mlfvub.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/3dixi85b2amoc.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/32he_0dd3e--g.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 2 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/3gt4j2b-hxrxs.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/3pmpd220e863n.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/3q6mfzh5hxxro.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /icon.svg?icon.1rte-f4fg44w8.svg
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2sjpxw0u6p20p.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 HEAD /docs/core
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 HEAD /docs/sqlduck
+ HTTP  12/21/2026 11:02:41 AM ::1 HEAD /
+ HTTP  12/21/2026 11:02:41 AM ::1 HEAD /docs/core/why
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 304 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/160eajc-wkq8k.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/__next._tree.txt?_rsc=5CB68i4pnAekjehf
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /__next._tree.txt?_rsc=5CB68i4pnAekjehf
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/why/__next._tree.txt?_rsc=5CB68i4pnAekjehf
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/__next._tree.txt?_rsc=5CB68i4pnAekjehf
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/__next.docs.txt?_rsc=3eqErdnzE3xIvvRG
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /__next.!KGhvbWUp.__PAGE__.txt?_rsc=g2GogwnnB0r-HJi1
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/16l75434o9ssw.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/1xq1zeercr2e2.js
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/why/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/results-and-errors/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/079bte_61ec2r.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /_next/static/chunks/2g7cpo8x6kjha.js
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/transactions/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/metadata/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/datasource-contract/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/adapters/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/adapters/kysely/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/adapters/knex/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/adapters/duckdb/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/core/adapters/databricks-sql/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 1 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/load/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/export/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/cross-query/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/sqlduck/managers/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 GET /docs/license/__next.docs.$oc$slug.__PAGE__.txt?_rsc=4mwbXHZ0ilve9GNe
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+ HTTP  12/21/2026 11:02:41 AM ::1 Returned 200 in 0 ms
+
+ INFO  Gracefully shutting down. Please wait...
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice

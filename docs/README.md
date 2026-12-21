@@ -3,8 +3,8 @@
 Documentation website of Flowblade, built with [Fumadocs](https://fumadocs.dev) (Next.js).
 
 ```bash
-pnpm --filter @flowblade/site run dev    # http://localhost:3010
-pnpm --filter @flowblade/site run build
+pnpm --filter @docs/website run dev    # http://localhost:3010
+pnpm --filter @docs/website run build   # static export in ./out
 ```
 
 - `content/docs/core`: core, concepts, transactions and the adapters
