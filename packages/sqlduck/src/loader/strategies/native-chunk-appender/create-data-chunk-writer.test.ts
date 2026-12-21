@@ -477,16 +477,18 @@ describe("createDataChunkWriter", () => {
       }
     );
 
+    // The BigInt errors thrown by the converters differ between engines (V8,
+    // JavaScriptCore), the messages are matched loosely
     it.each<[string, DuckDBType, unknown, RegExp]>([
       ["an invalid timestamp", TIMESTAMP, "not a date", /toTimestamp/],
-      ["an invalid Date", TIMESTAMP, new Date(Number.NaN), /NaN/],
-      ["a fractional number", TIMESTAMP_MS, 1.5, /not an integer/],
+      ["an invalid Date", TIMESTAMP, new Date(Number.NaN), /NaN|integer/i],
+      ["a fractional number", TIMESTAMP_MS, 1.5, /integer/i],
       ["an invalid date", DATE, "nope", /toDate/],
       [
         "an invalid uuid",
         UUID,
         "019d2155-d292-71fa-87d7-9d1f1ed8356g",
-        /Cannot convert/,
+        /Cannot convert|Failed to parse/,
       ],
       ["a negative ubigint", UBIGINT, -1, /out of uint64 range/],
       ["a bigint overflow", BIGINT, 2n ** 63n, /out of int64 range/],
