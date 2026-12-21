@@ -315,34 +315,38 @@ export function ExportFlow() {
 
 /** CrossQuery: the lifecycle of one call. */
 export function CrossQueryFlow() {
+  const sources: [string, string, string, string][] = [
+    ["Postgres", "user", "SELECT id, name ...", "user"],
+    ["SQL Server", "customer", "SELECT id, user_id ...", "customer"],
+    ["Databricks", "orders_stats", "SELECT customer_id, total ...", "orders_stats"],
+  ];
+  const ys = [40, 140, 240];
   return (
     <Frame
-      viewBox="0 0 800 330"
-      label="CrossQuery runs each source query on its own database, streams the rows into temporary DuckDB tables, runs one DuckDB query on them, returns the result and drops the tables."
+      viewBox="0 0 800 420"
+      label="CrossQuery runs each source query on its own database (users on Postgres, customers on SQL Server, order statistics on Databricks), streams the rows into temporary DuckDB tables, runs one DuckDB query joining them, returns the result and drops the tables."
       caption="One call to cross.query(): each database does its own work, DuckDB does the join."
     >
-      <Node x={10} y={50} w={160} h={64} title="Postgres" sub={["users", "SELECT id, name ..."]} />
-      <Node x={10} y={150} w={160} h={64} title="SQL Server" sub={["orders", "SELECT user_id, total ..."]} />
+      <Group x={230} y={14} w={400} h={372} label="DUCKDB (memory or file)" />
+      {sources.map(([db, table, select, tmp], i) => (
+        <g key={db}>
+          <Node x={10} y={ys[i]} w={170} h={64} title={db} sub={[table, select]} />
+          <Node x={255} y={ys[i]} w={150} h={64} title="temp table" sub={tmp} mono accent />
+          <Arrow d={`M180 ${ys[i] + 32} H253`} accent label="streamed" lx={216} ly={ys[i] + 24} />
+          <Arrow d={`M405 ${ys[i] + 32} C 430 ${ys[i] + 32}, 430 ${172 + i * 22}, 448 ${172 + i * 22}`} accent />
+        </g>
+      ))}
+      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["SELECT ... FROM user u", "JOIN customer c ...", "JOIN orders_stats s ..."]} mono accent />
+      <Node x={255} y={328} w={360} h={44} title="DROP the tables" sub="always, whatever the outcome" dashed />
+      <Arrow d="M532 234 V326" />
 
-      <Group x={230} y={20} w={400} h={290} label="DUCKDB (memory or file)" />
-      <Node x={255} y={50} w={150} h={64} title="temp table" sub="users" mono accent />
-      <Node x={255} y={150} w={150} h={64} title="temp table" sub="orders" mono accent />
-      <Node x={450} y={90} w={160} h={84} title="one SQL query" sub={["SELECT ... FROM users u", "JOIN orders o ..."]} mono accent />
-      <Node x={255} y={240} w={355} h={44} title="DROP the tables" sub="always, whatever the outcome" dashed />
+      <Node x={672} y={140} w={118} h={84} title="QResult" sub={["data, error, meta", "one span per step"]} />
+      <Arrow d="M615 182 H670" accent />
 
-      <Node x={670} y={100} w={120} h={64} title="QResult" sub={["data, error, meta", "one span per step"]} />
-
-      <Arrow d="M170 82 H253" accent label="streamed" lx={212} ly={72} />
-      <Arrow d="M170 182 H253" accent label="streamed" lx={212} ly={172} />
-      <Arrow d="M405 82 C 430 82, 430 118, 448 118" accent />
-      <Arrow d="M405 182 C 430 182, 430 146, 448 146" accent />
-      <Arrow d="M610 132 H668" accent />
-      <Arrow d="M530 176 V238" />
-
-      <Step x={22} y={32} n={1} />
-      <text x={38} y={36} fontSize={11} fill={C.muted}>sources load in parallel (concurrency)</text>
-      <Step x={440} y={300} n={2} />
-      <text x={456} y={304} fontSize={11} fill={C.muted}>span names: attach, materialization, sql, cleanup</text>
+      <Step x={22} y={398} n={1} />
+      <text x={38} y={402} fontSize={11} fill={C.muted}>sources load in parallel (concurrency)</text>
+      <Step x={400} y={398} n={2} />
+      <text x={416} y={402} fontSize={11} fill={C.muted}>spans: attach, materialization, sql, cleanup</text>
     </Frame>
   );
 }
