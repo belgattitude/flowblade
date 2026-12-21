@@ -1,3 +1,5 @@
+import type { DuckDBType } from "@duckdb/node-api";
+
 import type {
   LoadStrategy,
   LoadStrategyContext,
@@ -40,7 +42,11 @@ export type NativeChunkAppenderStrategyOptions = {
 /**
  * **Experimental**: same as `ChunkAppenderStrategy`, but the data chunks are
  * written directly in the native DuckDB vectors (typed arrays and bulk copies)
- * instead of node-api per item vectors, which is about 16-24% faster.
+ * instead of node-api per item vectors. The columns written natively get the
+ * values of the rows as is: ISO strings, Dates, safe integers and dashed uuids
+ * are converted without a BigInt or a DuckDB value per item, other inputs go
+ * through the usual converters. About 1.9x faster than `ChunkAppenderStrategy`
+ * on simple columns, and 1.5x (Node) to 2x (Bun) on the full supported schema.
  *
  * Columns of a type that isn't handled (ie: HUGEINT, BIGNUM, DECIMAL widths
  * other than 10-18) are written by node-api, and so is every column when the
@@ -74,11 +80,20 @@ export class NativeChunkAppenderStrategy implements LoadStrategy {
     this.#fastStrings = options?.fastStrings ?? true;
   }
 
+  /**
+   * The columns written natively get the values of the rows as is: the
+   * writer converts them without a DuckDB value per item.
+   */
+  readonly getRawValueColumns = (
+    columnTypes: readonly DuckDBType[]
+  ): readonly boolean[] => getNativeWriterColumns(columnTypes);
+
   open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
     const { table, columnNames, columnTypes, logger } = context;
     const writeChunk = createDataChunkWriter(columnTypes, {
       columnNames,
       fastStrings: this.#fastStrings,
+      rawValues: true,
     });
     const nativeColumns = getNativeWriterColumns(columnTypes);
     logger.debug(

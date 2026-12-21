@@ -77,6 +77,15 @@ export interface LoadStrategy {
    * integer.
    */
   readonly chunkSize: number;
+  /**
+   * Optional: for each column (in column order), whether the strategy
+   * converts the values itself. The chunks then hold the values of the rows
+   * as is for these columns, instead of the DuckDB values of
+   * `DuckValueConverter`.
+   */
+  readonly getRawValueColumns?: (
+    columnTypes: readonly DuckDBType[]
+  ) => readonly boolean[];
   open: (context: LoadStrategyContext) => Promise<LoadStrategySession>;
 }
 

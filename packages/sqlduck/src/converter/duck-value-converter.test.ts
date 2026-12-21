@@ -299,6 +299,13 @@ describe(DuckValueConverter, () => {
       expect(toBigIntList([])).toStrictEqual(new DuckDBListValue([]));
     });
 
+    it("should convert the items of a DuckDBListValue", () => {
+      const toBigIntList = converter.createListConverter(converter.toBigInt);
+      expect(toBigIntList(new DuckDBListValue([1, "2", null]))).toStrictEqual(
+        new DuckDBListValue([1n, 2n, null])
+      );
+    });
+
     it("should return null for null or undefined", () => {
       const toBigIntList = converter.createListConverter(converter.toBigInt);
       expect(toBigIntList(null)).toBeNull();

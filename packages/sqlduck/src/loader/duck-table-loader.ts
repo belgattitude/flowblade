@@ -228,8 +228,14 @@ export class DuckTableLoader {
       createTableDDL = created.ddl;
     }
 
+    // Columns the strategy converts itself are passed as is
+    const rawValueColumns = strategy.getRawValueColumns?.([
+      ...columnTypes.values(),
+    ]);
     const converters = createDuckColumnConverters(
-      Object.fromEntries(columnTypes) as Record<string, DuckDBType>
+      Object.fromEntries(
+        [...columnTypes].filter((_, i) => rawValueColumns?.[i] !== true)
+      ) as Record<string, DuckDBType>
     );
 
     const progressReporter = createProgressReporter(progress);

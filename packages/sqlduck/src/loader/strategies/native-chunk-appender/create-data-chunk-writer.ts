@@ -13,6 +13,21 @@ import type {
   DuckDBValue,
 } from "@duckdb/node-api";
 
+import {
+  DuckValueConverter,
+  isDashedUUID as importedIsDashedUUID,
+  msInDay,
+  parseIsoDateToMs as importedParseIsoDateToMs,
+  parseTimestampStringToMs as importedParseTimestampStringToMs,
+} from "../../../converter/duck-value-converter.ts";
+
+// Local bindings of the parsers called per item: a bundler or a module runner
+// (ie: vitest) may read imports through a getter on each access
+const isDashedUUID = importedIsDashedUUID;
+const parseIsoDateToMs = importedParseIsoDateToMs;
+const parseTimestampStringToMs = importedParseTimestampStringToMs;
+const MS_IN_DAY = msInDay;
+
 /**
  * Opaque native vector handle (duckdb_vector).
  */
@@ -670,37 +685,30 @@ const createListWriter =
     // words (high words stay 0, a chunk child can't hold 2^32 items)
     const entries = new Uint32Array(n * 4);
     const validity = new Validity(n);
-    // eslint-disable-next-line unicorn/no-new-array
-    const lists = new Array<readonly unknown[] | null>(n);
+    // Items of all the lists, in row order
+    const flat: unknown[] = [];
     let total = 0;
     for (let i = 0; i < n; i++) {
       const v = values[i];
-      let items: readonly unknown[] | null;
-      if (v === null || v === undefined) {
-        items = null;
+      let items: readonly unknown[];
+      if (Array.isArray(v)) {
+        items = v;
+      } else if (v === null || v === undefined) {
         validity.setNull(i);
+        entries[i * 4] = total;
+        continue;
       } else if (v instanceof DuckDBListValue) {
         ({ items } = v);
-      } else if (Array.isArray(v)) {
-        items = v;
       } else {
         throw new TypeError(`A list value was expected`);
       }
-      lists[i] = items;
+      const len = items.length;
       entries[i * 4] = total;
-      const len = items === null ? 0 : items.length;
       entries[i * 4 + 2] = len;
-      total += len;
-    }
-    // eslint-disable-next-line unicorn/no-new-array
-    const flat = new Array<unknown>(total);
-    let k = 0;
-    for (const items of lists) {
-      if (items !== null) {
-        for (const item of items) {
-          flat[k++] = item;
-        }
+      for (let j = 0; j < len; j++) {
+        flat[total + j] = items[j];
       }
+      total += len;
     }
     b.list_vector_reserve(vector, total);
     b.list_vector_set_size(vector, total);
@@ -709,14 +717,341 @@ const createListWriter =
     validity.flush(b, vector);
   };
 
+// Raw value writers: they get the values of the rows as is (not converted by
+// `DuckValueConverter`) and write the common inputs (ISO strings, Dates, safe
+// integers, dashed uuids) without allocating a BigInt or a DuckDB value per
+// item. Any other input goes through the converter of the column type, so the
+// accepted values and the errors stay the same.
+
+/**
+ * Int64 items of a vector, written as two uint32 words from a safe integer
+ * (no BigInt), or from a bigint.
+ */
+const createInt64Items = (n: number) => {
+  const buffer = new ArrayBuffer(n * 8);
+  return {
+    buffer,
+    words: new Uint32Array(buffer),
+    bigints: new BigInt64Array(buffer),
+  };
+};
+
+/**
+ * Write a safe integer as an int64 (little endian words): assigning to a
+ * Uint32Array wraps modulo 2^32, which gives the two's complement words.
+ */
+const setInt64Words = (words: Uint32Array, i: number, value: number) => {
+  words[i * 2] = value;
+  words[i * 2 + 1] = Math.floor(value / TWO_POW_32);
+};
+
+/**
+ * Epoch ms of the common timestamp inputs, NaN for the others.
+ */
+const fastTimestampMs = (v: unknown): number => {
+  if (typeof v === "string") {
+    return parseTimestampStringToMs(v);
+  }
+  if (v instanceof Date) {
+    return v.getTime();
+  }
+  return typeof v === "number" && Number.isSafeInteger(v) ? v : Number.NaN;
+};
+
+/**
+ * Writer of raw TIMESTAMP (`unit` 1000, microseconds) or TIMESTAMP_MS (`unit`
+ * 1) values.
+ */
+const createRawTimestampWriter =
+  (
+    b: DuckChunkBindings,
+    unit: 1 | 1000,
+    convert: (v: never) => bigint | null
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const { buffer, words, bigints } = createInt64Items(n);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      const value = fastTimestampMs(v) * unit;
+      if (Number.isSafeInteger(value)) {
+        setInt64Words(words, i, value);
+      } else {
+        const converted = convert(v as never);
+        if (converted === null) {
+          validity.setNull(i);
+        } else {
+          bigints[i] = checkInt64(converted);
+        }
+      }
+    }
+    b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
+    validity.flush(b, vector);
+  };
+
+/**
+ * Writer of raw DATE values.
+ */
+const createRawDateWriter =
+  (b: DuckChunkBindings, converter: DuckValueConverter): VectorWriter =>
+  (vector, values, n) => {
+    const items = new Int32Array(n);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      let ms = Number.NaN;
+      if (typeof v === "string") {
+        if (v.length >= 10 && v.length < 30) {
+          ms = parseIsoDateToMs(v);
+        }
+      } else if (v instanceof Date) {
+        ms = v.getTime();
+      }
+      if (Number.isFinite(ms)) {
+        items[i] = Math.floor(ms / MS_IN_DAY);
+      } else {
+        const converted = converter.toDate(v as never);
+        if (converted === null) {
+          validity.setNull(i);
+        } else {
+          items[i] = checkSafeInt(
+            converted.days,
+            -2_147_483_648,
+            2_147_483_647,
+            "int32"
+          );
+        }
+      }
+    }
+    copyItems(b, vector, items, validity);
+  };
+
+/**
+ * Writer of raw BIGINT (`unsigned` false) or UBIGINT (`unsigned` true) values.
+ */
+const createRawBigIntWriter =
+  (
+    b: DuckChunkBindings,
+    converter: DuckValueConverter,
+    unsigned: boolean
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const { buffer, words, bigints } = createInt64Items(n);
+    // Same memory, the uint64 range check needs unsigned items
+    const ubigints = new BigUint64Array(buffer);
+    const validity = new Validity(n);
+    const min = unsigned ? 0 : Number.MIN_SAFE_INTEGER;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      if (typeof v === "number" && Number.isSafeInteger(v) && v >= min) {
+        setInt64Words(words, i, v);
+        continue;
+      }
+      const converted =
+        typeof v === "bigint" ? v : converter.toBigInt(v as never);
+      if (converted === null) {
+        validity.setNull(i);
+      } else if (unsigned) {
+        ubigints[i] = checkUInt64(converted);
+      } else {
+        bigints[i] = checkInt64(converted);
+      }
+    }
+    b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
+    validity.flush(b, vector);
+  };
+
+/**
+ * Writer of raw DECIMAL values stored as int64 (widths 10-18).
+ */
+const createRawDecimal64Writer = (
+  b: DuckChunkBindings,
+  converter: DuckValueConverter,
+  width: number,
+  scale: number
+): VectorWriter => {
+  const scaleFactor = 10 ** scale;
+  const maxScaled = 10 ** width;
+  const convert = converter.createDecimalConverter(width, scale);
+  return (vector, values, n) => {
+    const { buffer, words, bigints } = createInt64Items(n);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      if (typeof v === "number") {
+        // Same rounding and range as createDecimalConverter
+        const scaled = v * scaleFactor;
+        const rounded = scaled < 0 ? -Math.round(-scaled) : Math.round(scaled);
+        if (
+          rounded < maxScaled &&
+          rounded > -maxScaled &&
+          Number.isSafeInteger(rounded)
+        ) {
+          setInt64Words(words, i, rounded);
+          continue;
+        }
+      }
+      const converted = convert(v as never);
+      if (converted === null) {
+        validity.setNull(i);
+      } else {
+        bigints[i] = checkInt64(converted.value);
+      }
+    }
+    b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
+    validity.flush(b, vector);
+  };
+};
+
+/**
+ * Value of the ascii hex digits, -1 for the other ascii characters.
+ */
+const HEX_DIGITS = (() => {
+  const digits = new Int8Array(128).fill(-1);
+  const lower = "0123456789abcdef";
+  const upper = lower.toUpperCase();
+  for (let i = 0; i < 16; i++) {
+    digits[lower.codePointAt(i) ?? 0] = i;
+    digits[upper.codePointAt(i) ?? 0] = i;
+  }
+  return digits;
+})();
+
+/**
+ * Value of `len` hex digits starting at `start`, -1 when a character isn't
+ * a hex digit. Up to 8 digits, the value stays an exact uint32.
+ */
+const parseHex = (str: string, start: number, len: number): number => {
+  let n = 0;
+  for (let i = start; i < start + len; i++) {
+    const c = str.codePointAt(i) ?? 128;
+    const d = c < 128 ? (HEX_DIGITS[c] ?? -1) : -1;
+    if (d < 0) {
+      return -1;
+    }
+    n = n * 16 + d;
+  }
+  return n;
+};
+
+const TWO_POW_31 = 2_147_483_648;
+
+/**
+ * Writer of raw UUID values. A dashed uuid string is parsed in four uint32
+ * words, without the BigInt of `DuckValueConverter.toUUID`.
+ *
+ * DuckDB stores a uuid as a hugeint: the uint128 value with its top bit
+ * flipped, lower uint64 first.
+ */
+const createRawUUIDWriter =
+  (b: DuckChunkBindings, converter: DuckValueConverter): VectorWriter =>
+  (vector, values, n) => {
+    const buffer = new ArrayBuffer(n * 16);
+    const words = new Uint32Array(buffer);
+    const items = new BigUint64Array(buffer);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        validity.setNull(i);
+        continue;
+      }
+      if (typeof v === "string" && isDashedUUID(v)) {
+        // xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx, from the most significant word
+        const w3 = parseHex(v, 0, 8);
+        const w2a = parseHex(v, 9, 4);
+        const w2b = parseHex(v, 14, 4);
+        const w1a = parseHex(v, 19, 4);
+        const w1b = parseHex(v, 24, 4);
+        const w0 = parseHex(v, 28, 8);
+        if (
+          w3 >= 0 &&
+          w2a >= 0 &&
+          w2b >= 0 &&
+          w1a >= 0 &&
+          w1b >= 0 &&
+          w0 >= 0
+        ) {
+          words[i * 4] = w0;
+          words[i * 4 + 1] = w1a * 65_536 + w1b;
+          words[i * 4 + 2] = w2a * 65_536 + w2b;
+          words[i * 4 + 3] =
+            w3 >= TWO_POW_31 ? w3 - TWO_POW_31 : w3 + TWO_POW_31;
+          continue;
+        }
+      }
+      const converted = converter.toUUID(v as never);
+      if (converted === null) {
+        validity.setNull(i);
+      } else {
+        const value = converted.hugeint;
+        if (value < INT128_MIN || value > INT128_MAX) {
+          throw new Error(`bigint out of int128 range`);
+        }
+        items[i * 2] = value;
+        // eslint-disable-next-line no-bitwise
+        items[i * 2 + 1] = value >> 64n;
+      }
+    }
+    b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
+    validity.flush(b, vector);
+  };
+
+/**
+ * Writer of raw ENUM values.
+ */
+const createRawEnumWriter =
+  (
+    b: DuckChunkBindings,
+    converter: DuckValueConverter,
+    type: DuckDBEnumType,
+    Ctor:
+      | Uint8ArrayConstructor
+      | Uint16ArrayConstructor
+      | Uint32ArrayConstructor
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const items = new Ctor(n);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      const str =
+        typeof v === "string" ? v : converter.toStringEnum(v as never);
+      if (str === null) {
+        validity.setNull(i);
+      } else {
+        items[i] = type.indexForValue(str);
+      }
+    }
+    copyItems(b, vector, items, validity);
+  };
+
 /**
  * Returns a writer for the duck type, or null when node-api must be used.
  */
 const createVectorWriter = (
   b: DuckChunkBindings,
   type: DuckDBType,
-  fastStrings = true
+  fastStrings = true,
+  rawConverter: DuckValueConverter | null = null
 ): VectorWriter | null => {
+  const raw = rawConverter;
   switch (type.typeId) {
     case DuckDBTypeId.BOOLEAN: {
       return b.sizeof_bool === 1 ? createBooleanWriter(b) : null;
@@ -746,46 +1081,73 @@ const createVectorWriter = (
       return createFloat64Writer(b);
     }
     case DuckDBTypeId.DATE: {
-      return createDateWriter(b);
+      return raw === null ? createDateWriter(b) : createRawDateWriter(b, raw);
     }
     case DuckDBTypeId.BIGINT: {
-      return createBigIntWriter(b);
+      return raw === null
+        ? createBigIntWriter(b)
+        : createRawBigIntWriter(b, raw, false);
     }
     case DuckDBTypeId.UBIGINT: {
-      return createUBigIntWriter(b);
+      return raw === null
+        ? createUBigIntWriter(b)
+        : createRawBigIntWriter(b, raw, true);
     }
     case DuckDBTypeId.TIMESTAMP: {
-      return createTimestampWriter(b);
+      return raw === null
+        ? createTimestampWriter(b)
+        : createRawTimestampWriter(
+            b,
+            1000,
+            (v) => raw.toTimestamp(v)?.micros ?? null
+          );
     }
     case DuckDBTypeId.TIMESTAMP_MS: {
-      return createTimestampMsWriter(b);
+      return raw === null
+        ? createTimestampMsWriter(b)
+        : createRawTimestampWriter(
+            b,
+            1,
+            (v) => raw.toTimestampMs(v)?.millis ?? null
+          );
     }
     case DuckDBTypeId.DECIMAL: {
       // Widths 10-18 are stored as int64
-      return type instanceof DuckDBDecimalType &&
-        type.width > 9 &&
-        type.width <= 18
+      if (
+        !(type instanceof DuckDBDecimalType) ||
+        type.width <= 9 ||
+        type.width > 18
+      ) {
+        return null;
+      }
+      return raw === null
         ? createDecimal64Writer(b)
-        : null;
+        : createRawDecimal64Writer(b, raw, type.width, type.scale);
     }
     case DuckDBTypeId.UUID: {
-      return createUUIDWriter(b);
+      return raw === null ? createUUIDWriter(b) : createRawUUIDWriter(b, raw);
     }
     case DuckDBTypeId.ENUM: {
       if (!(type instanceof DuckDBEnumType)) {
         return null;
       }
       const { internalTypeId } = type;
+      let Ctor:
+        | Uint8ArrayConstructor
+        | Uint16ArrayConstructor
+        | Uint32ArrayConstructor;
       if (internalTypeId === DuckDBTypeId.UTINYINT) {
-        return createEnumWriter(b, type, Uint8Array);
+        Ctor = Uint8Array;
+      } else if (internalTypeId === DuckDBTypeId.USMALLINT) {
+        Ctor = Uint16Array;
+      } else if (internalTypeId === DuckDBTypeId.UINTEGER) {
+        Ctor = Uint32Array;
+      } else {
+        return null;
       }
-      if (internalTypeId === DuckDBTypeId.USMALLINT) {
-        return createEnumWriter(b, type, Uint16Array);
-      }
-      if (internalTypeId === DuckDBTypeId.UINTEGER) {
-        return createEnumWriter(b, type, Uint32Array);
-      }
-      return null;
+      return raw === null
+        ? createEnumWriter(b, type, Ctor)
+        : createRawEnumWriter(b, raw, type, Ctor);
     }
     case DuckDBTypeId.VARCHAR: {
       return fastStrings
@@ -796,7 +1158,12 @@ const createVectorWriter = (
       if (!(type instanceof DuckDBListType)) {
         return null;
       }
-      const childWriter = createVectorWriter(b, type.valueType, fastStrings);
+      const childWriter = createVectorWriter(
+        b,
+        type.valueType,
+        fastStrings,
+        raw
+      );
       return childWriter === null ? null : createListWriter(b, childWriter);
     }
     // Not written natively, listed explicitly so a new DuckDB type id is caught
@@ -865,6 +1232,16 @@ export type DataChunkWriterOptions = {
    * @default true
    */
   fastStrings?: boolean;
+  /**
+   * The values of the columns written natively are the values of the rows as
+   * is, not converted to DuckDB values (`DuckValueConverter`): the writer
+   * converts them itself, without allocating a BigInt or a DuckDB value per
+   * item for the common inputs (ISO strings, Dates, safe integers, dashed
+   * uuids). The columns written by node-api must still be converted, see
+   * `getNativeWriterColumns`.
+   * @default false
+   */
+  rawValues?: boolean;
 };
 
 /**
@@ -931,9 +1308,13 @@ export const createDataChunkWriter = (
     bindings = getDefaultBindings(),
     columnNames,
     fastStrings = true,
+    rawValues = false,
   } = options ?? {};
+  const rawConverter = rawValues ? new DuckValueConverter() : null;
   const writers = types.map((t) =>
-    bindings === null ? null : createVectorWriter(bindings, t, fastStrings)
+    bindings === null
+      ? null
+      : createVectorWriter(bindings, t, fastStrings, rawConverter)
   );
   const numColumns = types.length;
   return (chunk, columns) => {
