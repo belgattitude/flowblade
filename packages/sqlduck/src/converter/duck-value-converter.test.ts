@@ -1,10 +1,16 @@
 import {
+  DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
   DuckDBListValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBUUIDValue,
+  DuckDBVariantValue,
+  STRUCT,
+  VARCHAR,
+  structValue,
+  variantValue,
 } from "@duckdb/node-api";
 import { describe, expect, it } from "vitest";
 
@@ -163,6 +169,50 @@ describe(DuckValueConverter, () => {
       );
     });
   });
+  describe("toVariant", () => {
+    it.for([null, undefined])("should convert %s to null", (value) => {
+      expect(converter.toVariant(value)).toBeNull();
+    });
+
+    it.for([true, false, 42, 1.5, "text", 12_345_678_901_234n])(
+      "should wrap the scalar %s",
+      (value) => {
+        const result = converter.toVariant(value);
+        expect(result).toBeInstanceOf(DuckDBVariantValue);
+        expect(result?.value).toBe(value);
+      }
+    );
+
+    it.for([1e20, -1e20, 2 ** 63])(
+      "should store %s beyond int64 as a DOUBLE",
+      (value) => {
+        const result = converter.toVariant(value);
+        expect(result).toBeInstanceOf(DuckDBVariantValue);
+        expect(result?.type).toBe(DOUBLE);
+        expect(result?.value).toBe(value);
+      }
+    );
+
+    it("should pass a DuckDBVariantValue as is", () => {
+      const wrapped = variantValue(
+        structValue({ k: "n" }),
+        STRUCT({ k: VARCHAR })
+      );
+      expect(converter.toVariant(wrapped)).toBe(wrapped);
+    });
+
+    it.for([
+      new Date(),
+      [1, 2],
+      { a: 1 },
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+      Symbol("x"),
+    ])("should reject the ambiguous value %s", (value) => {
+      expect(() => converter.toVariant(value)).toThrow(TypeError);
+    });
+  });
+
   describe("toUUID", () => {
     it.for([
       "019d2155-d292-71fa-87d7-9d1f1ed83569",

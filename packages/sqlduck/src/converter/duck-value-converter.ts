@@ -1,10 +1,13 @@
 import {
+  DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBUUIDValue,
+  DuckDBVariantValue,
   listValue,
+  variantValue,
 } from "@duckdb/node-api";
 import type { DuckDBValue } from "@duckdb/node-api";
 
@@ -14,6 +17,8 @@ const stringTimestampRegexp =
 const dateRegexp = /^\d{4}-\d{2}-\d{2}$/;
 
 const msInDay = 86_400_000;
+
+const int64Limit = 2 ** 63;
 
 const charDash = 45; // -
 const charColon = 58; // :
@@ -314,6 +319,46 @@ export class DuckValueConverter {
       method: "toBigInt",
       value,
     });
+  };
+  /**
+   * Convert a value to a VARIANT value.
+   *
+   * A VARIANT carries the type of the value inside it, so the value must say
+   * which type it is: a `DuckDBVariantValue` is passed as is (ie:
+   * `variantValue(structValue({ k: "n" }), STRUCT({ k: VARCHAR }))`), and a
+   * boolean, number, bigint or string is wrapped, its type is unambiguous
+   * enough to infer. A bare `Date`, array or object maps to several DuckDB
+   * types, so it is rejected: wrap it with `variantValue(value, type)`.
+   *
+   * @throws {TypeError} when the value can't be written as a VARIANT
+   */
+  toVariant = (value: unknown): DuckDBVariantValue | null => {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (value instanceof DuckDBVariantValue) {
+      return value;
+    }
+    if (
+      typeof value === "boolean" ||
+      typeof value === "string" ||
+      typeof value === "bigint"
+    ) {
+      return variantValue(value);
+    }
+    if (typeof value === "number" && Number.isFinite(value)) {
+      // node-api infers BIGINT for integral numbers, that can't hold >= 2^63
+      return Math.abs(value) >= int64Limit
+        ? variantValue(value, DOUBLE)
+        : variantValue(value);
+    }
+    const { message } = createDuckValueConverterTypeError({
+      method: "toVariant",
+      value,
+    });
+    throw new TypeError(
+      `${message}, wrap it with variantValue(value, type) to say which DuckDB type it is`
+    );
   };
   toList = (
     arrayValue: (string | number | boolean | bigint | null)[] | null | undefined

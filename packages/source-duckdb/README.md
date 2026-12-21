@@ -472,7 +472,7 @@ instance.closeSync();
 | Node | ✅ | Requires 22.23+, CI for 22.x, 24.x & 26.x |
 | Bun | ✅ | Bun 1.4+, unit tests run on CI with the latest Bun |
 | Deno | ✅ | Deno LTS, unit tests run on CI with Deno 2 |
-| DuckDB | ✅ | `@duckdb/node-api` 2.x (`^2.0.0-r.1`), 1.x is no longer supported |
+| DuckDB | ✅ | `@duckdb/node-api` 2.x (`^2.0.1-r.2`), 1.x is no longer supported |
 | Typescript | ✅ | TS 5.0 + / [are-the-type-wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) checks on CI. |
 | ES2022 | ✅ | Dist files checked with [es-check](https://github.com/yowainwright/es-check) |
 

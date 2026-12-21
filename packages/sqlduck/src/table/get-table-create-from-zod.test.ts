@@ -12,6 +12,7 @@ import {
   TINYINT,
   UUID,
   VARCHAR,
+  VARIANT,
 } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 import { duckdb as duckDbDialect, formatDialect } from "sql-formatter";
@@ -21,6 +22,7 @@ import * as z from "zod";
 import { testFullSupportedColumnsZodSchema } from "#tests/data/test-full-supported-columns-zod-schema.ts";
 
 import { Table } from "../objects/table.ts";
+import { zodCodecs } from "../utils/zod-codecs.ts";
 import { duckMeta } from "../validation/zod/zod-duckdb-meta.ts";
 import { getTableCreateFromZod } from "./get-table-create-from-zod.ts";
 
@@ -78,6 +80,33 @@ describe(getTableCreateFromZod, () => {
           )
         );
       });
+    });
+  });
+
+  describe("VARIANT columns", () => {
+    it("should create VARIANT columns from zodCodecs.variant", () => {
+      const { ddl, columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          id: z.int32(),
+          payload: zodCodecs.variant,
+          optional_payload: z.nullable(zodCodecs.variant),
+        }),
+      });
+      expect(ddl).toContain("payload VARIANT NOT NULL");
+      expect(ddl).toMatch(/optional_payload VARIANT\n/);
+      expect(columnTypes.get("payload")).toBe(VARIANT);
+      expect(columnTypes.get("optional_payload")).toBe(VARIANT);
+    });
+
+    it("should create a VARIANT column from the duckdbType meta", () => {
+      const { ddl } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          payload: z.string().meta(duckMeta({ duckdbType: "VARIANT" })),
+        }),
+      });
+      expect(ddl).toContain("payload VARIANT NOT NULL");
     });
   });
 
