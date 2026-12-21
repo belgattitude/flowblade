@@ -13,6 +13,7 @@ import {
   DuckDBTimestampValue,
   DuckDBTypeId,
   DuckDBUUIDValue,
+  DuckDBVariantVector,
 } from "@duckdb/node-api";
 import type {
   DuckDBDataChunk,
@@ -1056,6 +1057,209 @@ const createRawEnumWriter =
     copyItems(b, vector, items, validity);
   };
 
+const UINT128_MAX = 2n ** 128n - 1n;
+const UINT32_MAX = 4_294_967_295;
+
+/**
+ * Writer of 128 bits integer vectors: HUGEINT, UHUGEINT and DECIMAL widths
+ * 19-38. `toValue` gives a safe integer, written without a BigInt, or a
+ * bigint, null for a null value.
+ *
+ * @throws {Error} when a value is out of the `label` range
+ */
+const createInt128Writer =
+  (
+    b: DuckChunkBindings,
+    toValue: (v: unknown) => number | bigint | null,
+    min: bigint,
+    max: bigint,
+    label: string
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const buffer = new ArrayBuffer(n * 16);
+    const words = new Uint32Array(buffer);
+    const items = new BigUint64Array(buffer);
+    const validity = new Validity(n);
+    const unsigned = min === 0n;
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      const value = v === null || v === undefined ? null : toValue(v);
+      if (value === null) {
+        validity.setNull(i);
+      } else if (typeof value === "number") {
+        if (unsigned && value < 0) {
+          throw new Error(`number out of ${label} range`);
+        }
+        // Two's complement words, lower first: assigning to a Uint32Array
+        // wraps modulo 2^32
+        const upper = value < 0 ? UINT32_MAX : 0;
+        words[i * 4] = value;
+        words[i * 4 + 1] = Math.floor(value / TWO_POW_32);
+        words[i * 4 + 2] = upper;
+        words[i * 4 + 3] = upper;
+      } else {
+        if (value < min || value > max) {
+          throw new Error(`bigint out of ${label} range`);
+        }
+        // Assigning to a BigUint64Array wraps modulo 2^64
+        items[i * 2] = value;
+        // eslint-disable-next-line no-bitwise
+        items[i * 2 + 1] = value >> 64n;
+      }
+    }
+    copyItems(b, vector, items, validity);
+  };
+
+/**
+ * Value of a HUGEINT or UHUGEINT: a safe integer or a bigint as is, the other
+ * raw values through `DuckValueConverter.toBigInt` (`converter` null: values
+ * converted by the loader).
+ *
+ * @throws {TypeError} when the value isn't an integer (the converter error with a converter)
+ */
+const createHugeIntValue =
+  (converter: DuckValueConverter | null) =>
+  (v: unknown): number | bigint | null => {
+    if (
+      typeof v === "bigint" ||
+      (typeof v === "number" && Number.isSafeInteger(v))
+    ) {
+      return v;
+    }
+    if (converter === null) {
+      throw new TypeError(`A bigint value was expected`);
+    }
+    return converter.toBigInt(v as never);
+  };
+
+/**
+ * Scaled value of a DECIMAL: a number is rounded like
+ * `createDecimalConverter` does and returned as a safe integer when it fits,
+ * the other values give the bigint of their `DuckDBDecimalValue` (`converter`
+ * null: values converted by the loader).
+ *
+ * @throws {RangeError} when a number doesn't fit in DECIMAL(width, scale) (the converter error)
+ * @throws {TypeError} when the value isn't a decimal
+ */
+const createDecimalValue = (
+  converter: DuckValueConverter | null,
+  width: number,
+  scale: number
+) => {
+  const scaleFactor = 10 ** scale;
+  const maxScaled = 10 ** width;
+  const convert = converter?.createDecimalConverter(width, scale) ?? null;
+  return (v: unknown): number | bigint | null => {
+    if (v instanceof DuckDBDecimalValue) {
+      return v.value;
+    }
+    if (convert === null) {
+      if (typeof v === "object" && v !== null && "value" in v) {
+        return (v as { value: bigint }).value;
+      }
+      throw new TypeError(`A decimal value was expected`);
+    }
+    if (typeof v === "number") {
+      const scaled = v * scaleFactor;
+      const rounded = scaled < 0 ? -Math.round(-scaled) : Math.round(scaled);
+      if (
+        rounded < maxScaled &&
+        rounded > -maxScaled &&
+        Number.isSafeInteger(rounded)
+      ) {
+        return rounded;
+      }
+    }
+    // Throws the converter errors for the invalid values
+    return convert(v as never)?.value ?? null;
+  };
+};
+
+/**
+ * Writer of DECIMAL vectors stored as int16 (widths 1-4) or int32 (widths
+ * 5-9).
+ *
+ * @throws {Error} when a scaled value is out of the storage range
+ */
+const createSmallDecimalWriter =
+  (
+    b: DuckChunkBindings,
+    Ctor: Int16ArrayConstructor | Int32ArrayConstructor,
+    min: number,
+    max: number,
+    label: string,
+    toValue: (v: unknown) => number | bigint | null
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const items = new Ctor(n);
+    const validity = new Validity(n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      const value = v === null || v === undefined ? null : toValue(v);
+      if (value === null) {
+        validity.setNull(i);
+      } else {
+        items[i] = checkSafeInt(Number(value), min, max, label);
+      }
+    }
+    copyItems(b, vector, items, validity);
+  };
+
+/**
+ * The node-api vector of a raw vector, null when node-api doesn't provide it.
+ */
+type NodeApiVectorFactory = (
+  vector: RawVector,
+  itemCount: number
+) => {
+  setItem: (index: number, value: DuckDBValue) => void;
+  flush: () => void;
+};
+
+/**
+ * node-api's own VARIANT vector, used for one vector (ie: a struct field):
+ * it encodes the variant layout. `fromRawVector` is the factory node-api
+ * uses internally, it isn't public.
+ */
+const getVariantVectorFactory = (): NodeApiVectorFactory | null => {
+  const fromRawVector: unknown = Reflect.get(
+    DuckDBVariantVector,
+    "fromRawVector"
+  );
+  if (typeof fromRawVector !== "function") {
+    return null;
+  }
+  return (vector, itemCount) =>
+    Reflect.apply(fromRawVector, DuckDBVariantVector, [
+      vector,
+      itemCount,
+    ]) as ReturnType<NodeApiVectorFactory>;
+};
+
+/**
+ * Writer of VARIANT vectors, through node-api's variant vector. Raw values
+ * are converted with `DuckValueConverter.toVariant`.
+ */
+const createVariantWriter =
+  (
+    createVector: NodeApiVectorFactory,
+    converter: DuckValueConverter | null
+  ): VectorWriter =>
+  (vector, values, n) => {
+    const nodeApiVector = createVector(vector, n);
+    for (let i = 0; i < n; i++) {
+      const v = values[i];
+      if (v === null || v === undefined) {
+        nodeApiVector.setItem(i, null);
+      } else if (converter === null) {
+        nodeApiVector.setItem(i, v as DuckDBValue);
+      } else {
+        nodeApiVector.setItem(i, converter.toVariant(v));
+      }
+    }
+    nodeApiVector.flush();
+  };
+
 /**
  * Writer of STRUCT vectors: the values of each field (a missing field is
  * null) are written in the child vector of the field by the writer of its
@@ -1184,17 +1388,67 @@ const createVectorWriter = (
           );
     }
     case DuckDBTypeId.DECIMAL: {
-      // Widths 10-18 are stored as int64
-      if (
-        !(type instanceof DuckDBDecimalType) ||
-        type.width <= 9 ||
-        type.width > 18
-      ) {
+      if (!(type instanceof DuckDBDecimalType)) {
         return null;
       }
-      return raw === null
-        ? createDecimal64Writer(b)
-        : createRawDecimal64Writer(b, raw, type.width, type.scale);
+      const { width, scale } = type;
+      // Stored as int16 (widths 1-4), int32 (5-9), int64 (10-18) or int128
+      if (width <= 4) {
+        return createSmallDecimalWriter(
+          b,
+          Int16Array,
+          -32_768,
+          32_767,
+          "int16",
+          createDecimalValue(raw, width, scale)
+        );
+      }
+      if (width <= 9) {
+        return createSmallDecimalWriter(
+          b,
+          Int32Array,
+          -2_147_483_648,
+          2_147_483_647,
+          "int32",
+          createDecimalValue(raw, width, scale)
+        );
+      }
+      if (width <= 18) {
+        return raw === null
+          ? createDecimal64Writer(b)
+          : createRawDecimal64Writer(b, raw, width, scale);
+      }
+      return createInt128Writer(
+        b,
+        createDecimalValue(raw, width, scale),
+        INT128_MIN,
+        INT128_MAX,
+        "int128"
+      );
+    }
+    case DuckDBTypeId.HUGEINT: {
+      return createInt128Writer(
+        b,
+        createHugeIntValue(raw),
+        INT128_MIN,
+        INT128_MAX,
+        "int128"
+      );
+    }
+    case DuckDBTypeId.UHUGEINT: {
+      return createInt128Writer(
+        b,
+        createHugeIntValue(raw),
+        0n,
+        UINT128_MAX,
+        "uint128"
+      );
+    }
+    case DuckDBTypeId.VARIANT: {
+      const createVector = getVariantVectorFactory();
+      return createVector === null
+        ? null
+        : createVariantWriter(createVector, raw);
     }
     case DuckDBTypeId.UUID: {
       return raw === null ? createUUIDWriter(b) : createRawUUIDWriter(b, raw);
@@ -1258,8 +1512,6 @@ const createVectorWriter = (
     // by the switch-exhaustiveness-check lint rule
     case DuckDBTypeId.TIME:
     case DuckDBTypeId.INTERVAL:
-    case DuckDBTypeId.HUGEINT:
-    case DuckDBTypeId.UHUGEINT:
     case DuckDBTypeId.BLOB:
     case DuckDBTypeId.TIMESTAMP_S:
     case DuckDBTypeId.TIMESTAMP_NS:
@@ -1276,7 +1528,6 @@ const createVectorWriter = (
     case DuckDBTypeId.INTEGER_LITERAL:
     case DuckDBTypeId.TIME_NS:
     case DuckDBTypeId.GEOMETRY:
-    case DuckDBTypeId.VARIANT:
     case DuckDBTypeId.TIMESTAMP_TZ_NS: {
       return null;
     }

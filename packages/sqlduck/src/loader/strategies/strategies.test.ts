@@ -212,6 +212,77 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     );
   });
 
+  it("should load decimals of every storage width, hugeints and variants", async ({
+    conn,
+  }) => {
+    const table = `${tableName}_wide_types`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema: z.strictObject({
+        id: z.int32(),
+        d4: z.nullable(z.number().meta({ duckdbType: "DECIMAL(4,2)" })),
+        d9: z.number().meta({ duckdbType: "DECIMAL(9,3)" }),
+        d38: z.number().meta({ duckdbType: "DECIMAL(38,10)" }),
+        huge: zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" }),
+        v: z.nullable(zodCodecs.variant),
+        nested: z.strictObject({
+          v: zodCodecs.variant,
+          d: z.number().meta({ duckdbType: "DECIMAL(4,1)" }),
+        }),
+        vs: z.array(zodCodecs.variant),
+      }),
+      rows: [
+        {
+          id: 1,
+          d4: 12.34,
+          d9: -123_456.789,
+          d38: 1234.5,
+          huge: 2n ** 100n,
+          v: 42,
+          nested: { v: "x", d: 1.5 },
+          vs: [1, "a", true],
+        },
+        {
+          id: 2,
+          d4: null,
+          d9: 0.001,
+          d38: -1.25,
+          huge: -1n,
+          v: null,
+          nested: { v: 2n ** 70n, d: -0.5 },
+          vs: [],
+        },
+      ],
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT d4::VARCHAR AS d4, d9::VARCHAR AS d9, d38::VARCHAR AS d38,
+              huge::VARCHAR AS huge, v::VARCHAR AS v,
+              nested::VARCHAR AS nested, vs::VARCHAR AS vs
+       FROM ${table} ORDER BY id`
+    );
+    expect(reader.getRowObjectsJson()).toStrictEqual([
+      {
+        d4: "12.34",
+        d9: "-123456.789",
+        d38: "1234.5000000000",
+        huge: "1267650600228229401496703205376",
+        v: "42",
+        nested: "{'v': x, 'd': 1.5}",
+        vs: "[1, a, true]",
+      },
+      {
+        d4: null,
+        d9: "0.001",
+        d38: "-1.2500000000",
+        huge: "-1",
+        v: null,
+        nested: "{'v': 1180591620717411303424, 'd': -0.5}",
+        vs: "[]",
+      },
+    ]);
+  });
+
   it("should load columns named like Object.prototype members", async ({
     conn,
   }) => {

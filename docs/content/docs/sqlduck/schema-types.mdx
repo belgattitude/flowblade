@@ -168,7 +168,7 @@ const schema = z.strictObject({
 
 Fields use the same `.meta({ duckdbType })`, formats, enums and codecs as columns (`zodCodecs.bigintToString`, `z.uuid()`, `z.iso.datetime()`...). Fields of a struct are always nullable in DuckDB: a `null` or missing field is stored as `NULL`, whatever the Zod schema says. The `NOT NULL` constraint only applies to the column itself. A `STRUCT` has a fixed set of fields, so an object that accepts extra keys (`.catchall(...)`, `z.looseObject(...)`) throws instead of dropping them. An object without fields and `z.record(...)` throw too. Named objects (`.meta({ id })`) are supported, recursive ones throw.
 
-Loading a struct column works with every strategy. `NativeChunkAppenderStrategy` writes it natively when all its fields have a native writer (ie: not `HUGEINT`), through node-api otherwise. A struct object reused between rows is copied when the row is read.
+Loading a struct column works with every strategy. `NativeChunkAppenderStrategy` writes it natively, its fields included. A struct object reused between rows is copied when the row is read.
 
 ## Variant
 
@@ -231,7 +231,7 @@ normalizes some types when writing (ie: `variantValue("x", ENUM(["x", "y"]))`
 is stored as a `VARCHAR`).
 
 <Callout type="info">
-Needs `@duckdb/node-api` `>= 2.0.1-r.2`: earlier versions refuse to create a VARIANT chunk. It works with every load strategy. `NativeChunkAppenderStrategy` writes a VARIANT column through node-api, it isn't written natively.
+Needs `@duckdb/node-api` `>= 2.0.1-r.2`: earlier versions refuse to create a VARIANT chunk. It works with every load strategy. `NativeChunkAppenderStrategy` encodes VARIANT values with node-api's variant vector, in a struct or a list too.
 </Callout>
 
 ## Explicit types (`duckdbType`)

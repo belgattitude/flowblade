@@ -279,8 +279,8 @@ options (`bench/loader-strategies.bench.ts`, see `docs/benchmark-report.md`).
 Indicative only, measure with your data: the gaps depend on the column types,
 ie: on the 42 columns of the full supported schema (lists, enums, decimals...)
 `NativeChunkAppenderStrategy` is ~1.5x faster than `ChunkAppenderStrategy` on
-Node (~1.8x on Bun), and `RowAppenderStrategy` and `PreparedInsertStrategy` are
-4 to 5x slower than `ChunkAppenderStrategy`.
+Node (~2x on Bun), and `RowAppenderStrategy` and `PreparedInsertStrategy` are
+3.5 to 4x slower than `ChunkAppenderStrategy`.
 
 All strategies take a `chunkSize` (1 to 2048): the number of rows handed
 to the strategy at once.
@@ -318,7 +318,7 @@ goes through the usual converters (same accepted values and errors). Dates and
 arrays are copied when the row is read, so a producer can reuse them between
 rows. About 2x faster (35 ms down to 18 ms) on a 100k rows load of 5 simple
 columns (memory database), 1.5x on the 42 columns of the full supported
-schema (1.8x on Bun) and on nested structs (1.9x on Bun), see
+schema (2x on Bun) and on nested structs (1.8x on Bun), see
 `bench/loader-strategies.bench.ts`.
 
 ```typescript
@@ -335,10 +335,11 @@ It takes the same options as `ChunkAppenderStrategy`, plus:
 | -------------------- | ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `fastStrings` | `true` | Write `VARCHAR` columns without one native call per string: strings of up to 12 UTF-8 bytes (ASCII and 2 bytes characters) are written inline in the vector, the others (ie: ean13 barcodes, uuids) point in one heap string assigned once per chunk. About 4-10x faster on short strings, 2-4x on long ones. Relies on the `duckdb_string_t` memory layout, `false` assigns each string natively. |
 
-- Columns of a type that isn't handled natively (ie: `HUGEINT`, `BIGNUM`,
-  `DECIMAL` widths other than 10 to 18, `VARIANT`) are written by node-api,
-  and so is a `STRUCT` with such a field. So is every
-  column when the native bindings used by `@duckdb/node-api` can't be loaded
+- Every type a Zod schema maps to is written natively, nested in structs and
+  lists too (`VARIANT` values are encoded by node-api's variant vector). The
+  other DuckDB types (ie: `TIME`, `BLOB`, `INTERVAL`, `MAP`), which only a
+  direct session can write, are written by node-api, and so is a `STRUCT` or
+  `LIST` holding one. So is every column when the native bindings used by `@duckdb/node-api` can't be loaded
   (or on big endian platforms). The columns written natively are logged at the
   debug level.
 - It relies on `@duckdb/node-bindings` functions that aren't a public API: it

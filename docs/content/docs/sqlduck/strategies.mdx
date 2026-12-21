@@ -40,28 +40,28 @@ on Node.js 26 and Bun 1.5, Apple M5 Pro.
 <BenchChart
   title="5 simple columns, 100 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 17.7, Bun: 19.01 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 36.19, Bun: 39.69 } },
-    { label: "RowAppender", values: { "Node.js": 174.71, Bun: 139.84 } },
-    { label: "PreparedInsert", values: { "Node.js": 183.19, Bun: 160.85 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 18.4, Bun: 19.35 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 35.92, Bun: 40.69 } },
+    { label: "RowAppender", values: { "Node.js": 189.76, Bun: 143.6 } },
+    { label: "PreparedInsert", values: { "Node.js": 206.2, Bun: 189.98 } },
   ]}
   note="integer, varchar, nullable varchar, bigint and timestamp columns. On Node.js, Native is 2x faster than Chunk, while Row and Prepared are about 5x slower than Chunk."
 />
 
 The gap depends on the columns. On the 42 columns of the full supported schema
 (lists, enums, decimals, uuids...) the native strategy is 1.5x faster than the
-chunk appender on Node.js and 1.8x on Bun, and the two slow strategies are
+chunk appender on Node.js and 2x on Bun, and the two slow strategies are
 roughly 3.5 to 4x slower than the chunk appender on Node.js.
 
 <BenchChart
   title="Full supported schema (42 columns), 20 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 151.28, Bun: 86.81 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 229.87, Bun: 157.13 } },
-    { label: "PreparedInsert", values: { "Node.js": 819.43, Bun: 690.39 } },
-    { label: "RowAppender", values: { "Node.js": 950.84, Bun: 607.76 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 153.42, Bun: 80.6 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 236.86, Bun: 158.16 } },
+    { label: "PreparedInsert", values: { "Node.js": 806.58, Bun: 732.79 } },
+    { label: "RowAppender", values: { "Node.js": 922.83, Bun: 619.27 } },
   ]}
-  note="Lists, enums, decimals, uuids... Native is 1.5x faster than Chunk on Node.js and 1.8x on Bun."
+  note="Lists, enums, decimals, uuids... Native is 1.5x faster than Chunk on Node.js and 2x on Bun."
 />
 
 Struct columns, including structs nested in structs and lists of structs, are
@@ -70,12 +70,12 @@ written natively too:
 <BenchChart
   title="Nested structs, 20 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 29.2, Bun: 17.89 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 44.4, Bun: 33.61 } },
-    { label: "PreparedInsert", values: { "Node.js": 483.11, Bun: 453.62 } },
-    { label: "RowAppender", values: { "Node.js": 510.61, Bun: 371.61 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 28.72, Bun: 18.9 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 44.54, Bun: 34.26 } },
+    { label: "PreparedInsert", values: { "Node.js": 473.9, Bun: 444.12 } },
+    { label: "RowAppender", values: { "Node.js": 505.31, Bun: 379.18 } },
   ]}
-  note="A customer struct (with address and geo structs), a list of 0 to 3 order line structs, an enum, a timestamp and an integer. Native is 1.5x faster than Chunk on Node.js and 1.9x on Bun, Row and Prepared are about 11x slower than Chunk."
+  note="A customer struct (with address and geo structs), a list of 0 to 3 order line structs, an enum, a timestamp and an integer. Native is 1.5x faster than Chunk on Node.js and 1.8x on Bun, Row and Prepared are about 11x slower than Chunk."
 />
 
 <Callout type="info">
@@ -94,14 +94,14 @@ default `ChunkAppenderStrategy`:
   title="1 000 000 rows, loader profiles"
   series={["Node.js", "Bun"]}
   groups={[
-    { label: "memory, defaults", values: { "Node.js": 430.52, Bun: 414.13 }, highlight: true },
-    { label: "memory, recommended", values: { "Node.js": 439.3, Bun: 419.36 } },
-    { label: "disk, defaults", values: { "Node.js": 460.03, Bun: 480 } },
-    { label: "disk, optimistic write off", values: { "Node.js": 444.43, Bun: 468.07 } },
-    { label: "disk, periodic checkpoint", values: { "Node.js": 453.16, Bun: 487.77 } },
-    { label: "disk, small flushes (20 480)", values: { "Node.js": 509.62, Bun: 531.36 } },
+    { label: "memory, defaults", values: { "Node.js": 399.92, Bun: 406.03 }, highlight: true },
+    { label: "memory, recommended", values: { "Node.js": 396.47, Bun: 410.95 } },
+    { label: "disk, defaults", values: { "Node.js": 456.3, Bun: 468.66 } },
+    { label: "disk, optimistic write off", values: { "Node.js": 459.21, Bun: 458.63 } },
+    { label: "disk, periodic checkpoint", values: { "Node.js": 454.41, Bun: 462.51 } },
+    { label: "disk, small flushes (20 480)", values: { "Node.js": 504.33, Bun: 509.94 } },
   ]}
-  note="Flushing every 20 480 rows (WAL path) costs about 11% against the default of 204 800 rows. The other profiles are within noise."
+  note="Flushing every 20 480 rows (WAL path) costs about 10% against the default of 204 800 rows. The other profiles are within noise."
 />
 
 ## `ChunkAppenderStrategy`
@@ -160,7 +160,7 @@ instance the materialization of [CrossQuery](/docs/sqlduck/cross-query#load-stra
 
 <Callout type="warn" title="Caveats">
 - It relies on `@duckdb/node-bindings` functions that **aren't a public API**: a `@duckdb/node-api` upgrade may break it. That is why it is experimental.
-- Columns of a type that isn't handled natively (`HUGEINT`, `BIGNUM`, `DECIMAL` widths other than 10 to 18, `VARIANT`...) are written by node-api, and so is a `STRUCT` with such a field. So is **every** column when the native bindings can't be loaded, or on big endian platforms. The columns written natively are logged at the `debug` level.
+- Every type a Zod schema maps to is written natively, nested in structs and lists too. `VARIANT` values are encoded by node-api's variant vector. The other DuckDB types (`TIME`, `BLOB`, `INTERVAL`, `MAP`...), which only a session opened directly with these types can write, are written by node-api, and so is a `STRUCT` or `LIST` holding one. So is **every** column when the native bindings can't be loaded, or on big endian platforms. The columns written natively are logged at the `debug` level.
 - An invalid value is reported with its column name and a different message than with `ChunkAppenderStrategy` (`Column 'age' - number out of int32 range`).
 </Callout>
 

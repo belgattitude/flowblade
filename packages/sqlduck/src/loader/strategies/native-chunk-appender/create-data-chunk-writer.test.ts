@@ -7,6 +7,7 @@ import {
   DuckDBDataChunk,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBTimeValue,
   DuckDBListValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
@@ -17,18 +18,22 @@ import {
   INTEGER,
   LIST,
   SMALLINT,
+  TIME,
   TIMESTAMP,
   TIMESTAMP_MS,
   TINYINT,
   UBIGINT,
+  UHUGEINT,
   UINTEGER,
   USMALLINT,
   UTINYINT,
   UUID,
   VARCHAR,
+  VARIANT,
   STRUCT,
   listValue,
   structValue,
+  variantValue,
 } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 import { describe, expect, it, vi } from "vitest";
@@ -114,9 +119,36 @@ const columnsByType: [DuckDBType, (i: number) => unknown][] = [
         )
       ),
   ],
+  [HUGEINT, (i) => (BigInt(i) - 60n) * 2n ** 100n],
+  [UHUGEINT, (i) => BigInt(i) * 2n ** 120n],
+  [DECIMAL(4, 1), (i) => new DuckDBDecimalValue(BigInt(i - 60), 4, 1)],
+  [DECIMAL(9, 3), (i) => new DuckDBDecimalValue(BigInt(i) * 7_654_321n, 9, 3)],
+  [
+    DECIMAL(38, 10),
+    (i) => new DuckDBDecimalValue((BigInt(i) - 60n) * 10n ** 35n, 38, 10),
+  ],
+  [
+    VARIANT,
+    (i) =>
+      [variantValue(i), variantValue(`v${i}`), variantValue(i % 2 === 0)][
+        i % 3
+      ],
+  ],
+  [
+    STRUCT({ h: HUGEINT, v: VARIANT, d: DECIMAL(4, 2) }),
+    (i) =>
+      structValue({
+        h: BigInt(i) * 2n ** 90n,
+        v: i % 4 === 0 ? null : variantValue(`s${i}`),
+        d: new DuckDBDecimalValue(BigInt(i), 4, 2),
+      }),
+  ],
+  [
+    LIST(VARIANT),
+    (i) => listValue([variantValue(i), null, variantValue(`l${i}`)]),
+  ],
   // Not handled by the fast path, written by node-api
-  [HUGEINT, (i) => BigInt(i) * 2n ** 100n],
-  [DECIMAL(4, 1), (i) => new DuckDBDecimalValue(BigInt(i), 4, 1)],
+  [TIME, (i) => new DuckDBTimeValue(BigInt(i) * 1_000_000n)],
 ];
 
 const types = columnsByType.map(([t]) => t);
@@ -135,6 +167,13 @@ const asPlainData = (value: unknown): unknown =>
       typeof v === "bigint" ? `${v}n` : v
     )
   ) as unknown;
+
+/**
+ * The values decoded from the chunk memory: a chunk written by node-api
+ * returns the values set in it as is (ie: a VARIANT without its type).
+ */
+const decodedColumns = (chunk: DuckDBDataChunk) =>
+  new DuckDBDataChunk(chunk.chunk).getColumns();
 
 const writeWith = (
   writer: ReturnType<typeof createDataChunkWriter>,
@@ -157,7 +196,7 @@ describe("createDataChunkWriter", () => {
       columns
     );
     expect(fast.rowCount).toBe(rowCount);
-    expect(fast.getColumns()).toStrictEqual(reference.getColumns());
+    expect(decodedColumns(fast)).toStrictEqual(decodedColumns(reference));
     // Sanity check of the reference itself
     expect(fast.getColumns()[5]!.slice(0, 3)).toStrictEqual([
       null,
@@ -171,12 +210,11 @@ describe("createDataChunkWriter", () => {
       Array.from({ length: 10 }, (_, i) => fn(i + 1))
     );
     expect(
-      writeWith(createDataChunkWriter(types), noNulls).getColumns()
+      decodedColumns(writeWith(createDataChunkWriter(types), noNulls))
     ).toStrictEqual(
-      writeWith(
-        createDataChunkWriter(types, { bindings: null }),
-        noNulls
-      ).getColumns()
+      decodedColumns(
+        writeWith(createDataChunkWriter(types, { bindings: null }), noNulls)
+      )
     );
   });
 
@@ -399,7 +437,7 @@ describe("createDataChunkWriter", () => {
   it("uses node-api for a struct with a field it doesn't write natively", () => {
     expect(
       getNativeWriterColumns([
-        STRUCT({ a: INTEGER, big: HUGEINT }),
+        STRUCT({ a: INTEGER, t: TIME }),
         STRUCT({ a: INTEGER }),
       ])
     ).toStrictEqual([false, nativeBindingsAvailable]);
@@ -408,9 +446,9 @@ describe("createDataChunkWriter", () => {
   it("reports the columns written natively", () => {
     const flags = getNativeWriterColumns(types);
     expect(flags).toHaveLength(types.length);
-    // HUGEINT and DECIMAL(4,1) are written by node-api
-    expect(flags.slice(-2)).toStrictEqual([false, false]);
-    expect(flags.slice(0, -2).every(Boolean)).toBe(nativeBindingsAvailable);
+    // TIME is written by node-api
+    expect(flags.at(-1)).toBe(false);
+    expect(flags.slice(0, -1).every(Boolean)).toBe(nativeBindingsAvailable);
     expect(
       getNativeWriterColumns(types, { bindings: null }).some(Boolean)
     ).toBe(false);
@@ -557,6 +595,54 @@ describe("createDataChunkWriter", () => {
         ],
       ],
       [
+        HUGEINT,
+        [
+          0,
+          -1,
+          Number.MAX_SAFE_INTEGER,
+          Number.MIN_SAFE_INTEGER,
+          // Beyond the safe integers, converted with BigInts
+          2 ** 60,
+          2n ** 126n,
+          -(2n ** 127n),
+          "123456789012345678901234567890",
+          null,
+          undefined,
+        ],
+      ],
+      [UHUGEINT, [0, 5, 2 ** 70, 2n ** 128n - 1n, "42", null]],
+      [DECIMAL(4, 2), [12.34, -0.005, 99.99, -99.99, 5n, null]],
+      [DECIMAL(9, 3), [123_456.789, -1.0005, 7, -999_999.999, null]],
+      [
+        DECIMAL(38, 10),
+        [
+          1.5,
+          -2.25,
+          // Scaled beyond the safe integers, converted with BigInts
+          1e20,
+          -123_456_789.123_456_7,
+          123n,
+          null,
+        ],
+      ],
+      [
+        VARIANT,
+        [
+          1,
+          "a",
+          true,
+          2n ** 70n,
+          1e300,
+          variantValue(structValue({ k: 1 }), STRUCT({ k: INTEGER })),
+          null,
+        ],
+      ],
+      [
+        STRUCT({ h: HUGEINT, v: VARIANT, d: DECIMAL(4, 1) }),
+        [{ h: 1, v: "x", d: 1.5 }, { h: 2n ** 100n, v: 3 }, null, {}],
+      ],
+      [LIST(VARIANT), [[1, "a", null], [], null]],
+      [
         LIST(STRUCT({ sku: VARCHAR, at: TIMESTAMP_MS })),
         [
           [
@@ -587,8 +673,8 @@ describe("createDataChunkWriter", () => {
         ]);
         // As plain data: node-api returns the struct values set in the
         // reference chunk as is, their entries have a null prototype
-        expect(asPlainData(raw.getColumns())).toStrictEqual(
-          asPlainData(reference.getColumns())
+        expect(asPlainData(decodedColumns(raw))).toStrictEqual(
+          asPlainData(decodedColumns(reference))
         );
       }
     );
@@ -609,6 +695,12 @@ describe("createDataChunkWriter", () => {
       ["a negative ubigint", UBIGINT, -1, /out of uint64 range/],
       ["a bigint overflow", BIGINT, 2n ** 63n, /out of int64 range/],
       ["a decimal overflow", DECIMAL(10, 2), 1e9, /does not fit/],
+      ["a small decimal overflow", DECIMAL(4, 2), 100, /does not fit/],
+      ["a decimal128 overflow", DECIMAL(38, 0), 1e38, /does not fit/],
+      ["a fractional hugeint", HUGEINT, 1.5, /integer/i],
+      ["a hugeint overflow", HUGEINT, 2n ** 127n, /out of int128 range/],
+      ["a negative uhugeint", UHUGEINT, -1, /out of uint128 range/],
+      ["an object as a variant", VARIANT, { a: 1 }, /toVariant/],
       ["a non string enum", ENUM(["a"]), 1, /toStringEnum/],
       ["not a list", LIST(INTEGER), "a", /A list value was expected/],
       ["not a struct", STRUCT({ a: INTEGER }), "a", /createStructConverter/],
