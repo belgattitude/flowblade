@@ -268,18 +268,19 @@ await promise; // rejects with an AbortError
 
 | Strategy                                     | Writes with                          | 100k rows\* | Use it for                                    | Rows kept when a value fails         |
 | -------------------------------------------- | ------------------------------------ | ----------- | --------------------------------------------- | ------------------------------------ |
-| `ChunkAppenderStrategy`                      | appender, one chunk at a time        | ~54 ms      | Default, fastest stable strategy              | Chunks before the failing one        |
-| `NativeChunkAppenderStrategy` (experimental) | appender, native vectors             | ~45 ms      | Faster loads, if you accept the caveats below | Chunks before the failing one        |
-| `RowAppenderStrategy`                        | appender, one value at a time        | ~240 ms     | Finding which row and column has bad data     | Only rows flushed before the failure |
-| `PreparedInsertStrategy`                     | prepared `INSERT` with lists         | ~295 ms     | Upserts, ignoring duplicates on a primary key | Statements before the failing one    |
+| `ChunkAppenderStrategy`                      | appender, one chunk at a time        | ~34 ms      | Default, fastest stable strategy              | Chunks before the failing one        |
+| `NativeChunkAppenderStrategy` (experimental) | appender, native vectors             | ~22 ms      | Faster loads, if you accept the caveats below | Chunks before the failing one        |
+| `RowAppenderStrategy`                        | appender, one value at a time        | ~170 ms     | Finding which row and column has bad data     | Only rows flushed before the failure |
+| `PreparedInsertStrategy`                     | prepared `INSERT` with lists         | ~176 ms     | Upserts, ignoring duplicates on a primary key | Statements before the failing one    |
 
 \* 5 columns (integer, varchar, nullable varchar, bigint, timestamp), memory
-database, 4 threads, Node 24, each strategy with its default options
-(`bench/loader-strategies.bench.ts`). Indicative only, measure with your data:
-the gaps depend on the column types, ie: on a 42 columns schema (lists, enums,
-decimals...) `NativeChunkAppenderStrategy` is only ~4% faster than
-`ChunkAppenderStrategy`, and `PreparedInsertStrategy` is about as fast as
-`RowAppenderStrategy`.
+database, Node 26.15 on an Apple M5 Pro, each strategy with its default
+options (`bench/loader-strategies.bench.ts`, see `docs/benchmark-report.md`).
+Indicative only, measure with your data: the gaps depend on the column types,
+ie: on the 42 columns of the full supported schema (lists, enums, decimals...)
+`NativeChunkAppenderStrategy` is only ~6% faster than `ChunkAppenderStrategy`
+on Node (~26% on Bun), and `RowAppenderStrategy` and `PreparedInsertStrategy`
+are 4 to 5x slower than the chunk appenders.
 
 All strategies take a `chunkSize` (1 to 2048): the number of rows handed
 to the strategy at once.
@@ -308,10 +309,10 @@ always flushed and closed at the end of the load.
 
 Same as `ChunkAppenderStrategy`, but each chunk is written directly in the
 native DuckDB vectors (typed arrays and bulk copies) instead of node-api per
-item vectors. About 18% faster on a 1M rows load of 5 simple columns (memory
-database), but the gain depends on the column types: about 4% on the 42 columns
-of the full supported schema, where value conversion weighs more
-(`bench/loader-strategies.bench.ts`).
+item vectors. About 1.5x faster (34 ms down to 22 ms) on a 100k rows load of 5
+simple columns (memory database), but the gain depends on the column types:
+about 6% on the 42 columns of the full supported schema, where value conversion
+weighs more (`bench/loader-strategies.bench.ts`).
 
 ```typescript
 new NativeChunkAppenderStrategy({
