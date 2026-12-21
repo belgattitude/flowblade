@@ -15,6 +15,7 @@ import {
   UBIGINT,
   UUID,
   VARCHAR,
+  VARIANT,
 } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 
@@ -62,6 +63,7 @@ const duckDbTypes = [
   ["TIMESTAMP", TIMESTAMP],
   ["TIMESTAMP_MS", TIMESTAMP_MS],
   ["UUID", UUID],
+  ["VARIANT", VARIANT],
   ["BOOLEAN", BOOLEAN],
   ["INTEGER", INTEGER],
   ["DOUBLE", DOUBLE],

@@ -307,8 +307,8 @@ importers:
   examples/apps/fastify-app:
     dependencies:
       '@duckdb/node-api':
-        specifier: 2.0.1-r.1
-        version: 2.0.1-r.1
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@examples/db-sqlserver':
         specifier: workspace:^
         version: link:../../shared/db-sqlserver
@@ -437,8 +437,8 @@ importers:
         specifier: 1.33.1-dev57.0
         version: 1.33.1-dev57.0
       '@duckdb/node-api':
-        specifier: 2.0.1-r.1
-        version: 2.0.1-r.1
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@examples/base-auth':
         specifier: workspace:^
         version: link:../../shared/base-auth
@@ -1141,8 +1141,8 @@ importers:
         specifier: 2.38.2
         version: 2.38.2
       '@duckdb/node-api':
-        specifier: 2.0.1-r.1
-        version: 2.0.1-r.1
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@faker-js/faker':
         specifier: 10.6.0
         version: 10.6.0
@@ -1351,8 +1351,8 @@ importers:
         version: 2.4.3
     devDependencies:
       '@duckdb/node-api':
-        specifier: 2.0.1-r.1
-        version: 2.0.1-r.1
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@faker-js/faker':
         specifier: 10.6.0
         version: 10.6.0
@@ -1689,8 +1689,8 @@ importers:
         specifier: 2.38.2
         version: 2.38.2
       '@duckdb/node-api':
-        specifier: 2.0.1-r.1
-        version: 2.0.1-r.1
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@faker-js/faker':
         specifier: 10.6.0
         version: 10.6.0
@@ -2747,55 +2747,55 @@ packages:
   '@duckdb/duckdb-wasm@1.33.1-dev57.0':
     resolution: {integrity: sha512-dmv4MLIDKAW6ismXdFz7sY1PFVQdBY/i6oosKXzBU6GW0tdzlQySmRo6btKjMBKXh9bvAd85uKt12YRg6mTOgQ==}
 
-  '@duckdb/node-api@2.0.1-r.1':
-    resolution: {integrity: sha512-Tl5EDW8EvwbVMvEZPfnNV3HoDXtRzBaIgDR9bk0RJtQEpO2lobCxNIlc3LbnQZnnQgD26mhkudZZbaXFCZHK/g==}
+  '@duckdb/node-api@2.0.1-r.2':
+    resolution: {integrity: sha512-XlD5TzoNl2qw3rPFrXc/LKnUimwBSrtFX+NYK0p5SyoQgnMTA5aEaxKEiyGE8WuGVe/y3NUBkr4nrRIfzqhMDg==}
 
-  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.1':
-    resolution: {integrity: sha512-L4FQ9uuFqecLcUyQkx7PWyYZpg00cqV69OYtA1mmPu8tlsi8S7XiQju+cM7RtIFkOXtuCM11TcbdRdtC0tWLwA==}
+  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.2':
+    resolution: {integrity: sha512-SdDKsCry6wRlpxqH9d5DFNiB3AL3dL/Mw670QBx4jsp2zOtIAZzt5P9npx9AN6PX+vLTqeEofHv0xVkNjQmDRA==}
     cpu: [arm64]
     os: [darwin]
 
-  '@duckdb/node-bindings-darwin-x64@2.0.1-r.1':
-    resolution: {integrity: sha512-i0MKiWFOlPSpCYICuV+uXnDz449lFjSLus9Odk7Tb6sM2KT/eLsyp0xBG6+oKycDhc/IoN2WyxuwHCztjmsrsQ==}
+  '@duckdb/node-bindings-darwin-x64@2.0.1-r.2':
+    resolution: {integrity: sha512-JSjR0rIqhFgp68b+wjGDpxvZ8rMmBKke7tcOhr5714fjXCF8j404YRDuh/0JHtYHDqOUZyJCUXZLC/Hg+jeA9A==}
     cpu: [x64]
     os: [darwin]
 
-  '@duckdb/node-bindings-linux-arm64-musl@2.0.1-r.1':
-    resolution: {integrity: sha512-pJjFXwr7K2T4yu5sbwvSuVXyYLd80KfKsAFnYRiPAAqrbbga7g1oDqNa8Vk/caUTwY46YOyM3y5/YOLQaSX4lQ==}
+  '@duckdb/node-bindings-linux-arm64-musl@2.0.1-r.2':
+    resolution: {integrity: sha512-Lc4OceznqXRnxolqyFPDNG/ETSWLPNvSTC5XeqdRvvgsFy4KhrHXMfka3RktWEymg08qSPef+gSTq2dWw4rhOA==}
     cpu: [arm64]
     os: [linux]
     libc: [musl]
 
-  '@duckdb/node-bindings-linux-arm64@2.0.1-r.1':
-    resolution: {integrity: sha512-V7MevzODMUyHndqcNiAB7JGxC+Scb05VdRqcgwBNFzmhkoEfATFhQecgcZI2g2hqN2yJjd+pPpmwLm+XBZuQTg==}
+  '@duckdb/node-bindings-linux-arm64@2.0.1-r.2':
+    resolution: {integrity: sha512-SA5x9KNcVvoSl9doHdp7Namsf1b4xsU/ZLFHhA3HK/Ra1plrM8qL9VXGQelAlcN1D4ElJTKM1xh9naYbI0H3XQ==}
     cpu: [arm64]
     os: [linux]
     libc: [glibc]
 
-  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.1':
-    resolution: {integrity: sha512-+0HfEeRWosng1ZaGEtVN4hw7RyrwhyB33kRq3bAAplJ2ABrRlJoE4M+QDUarqC3szjQVbJnu+P/cXJIQlWXe1Q==}
+  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.2':
+    resolution: {integrity: sha512-khbbcbPyGc7DJzLqz4TW24X6Ms6nVgweoppuQSP/8vmR4NoK4ptbDOju9BpqqcFnZ+EIiQn9XRgX5N7NtJlcWQ==}
     cpu: [x64]
     os: [linux]
     libc: [musl]
 
-  '@duckdb/node-bindings-linux-x64@2.0.1-r.1':
-    resolution: {integrity: sha512-ufE0mnNZP8UcXHy9M4rfJThzOz2B+v+wKc8+khakPKg8C70eYvbpAVxeNET1Xh6qi+LnDyu2pgBNrOYFzTVSFg==}
+  '@duckdb/node-bindings-linux-x64@2.0.1-r.2':
+    resolution: {integrity: sha512-VEyxQCiOWvUMYQqUTq6WkDOLn4OvSTGTuKay0C7pNx9eJY3nY/c/Y4LrNVlpCln5ArlREaEyb0WB+j/H4HH+WQ==}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
 
-  '@duckdb/node-bindings-win32-arm64@2.0.1-r.1':
-    resolution: {integrity: sha512-mW8gjfreCpFYe+vFWpss/sARHVyCcYC/QNSgXMWJT4hqWMDPZPbsrDkvAd/Mck3F7Xtw2t0rLbvQUKdxxUMbcg==}
+  '@duckdb/node-bindings-win32-arm64@2.0.1-r.2':
+    resolution: {integrity: sha512-TOB5Ofao14sSeTIEL8M8MrUo/HQJGKkam8woP63xOMe2Xvwo/X4rORr21I/n1IuwYmFyqEFFeZ2d8LWAMqDIEw==}
     cpu: [arm64]
     os: [win32]
 
-  '@duckdb/node-bindings-win32-x64@2.0.1-r.1':
-    resolution: {integrity: sha512-UYNwBdYlnROKFUnnsxKliUcaRk2UKHJkOnGpaUuwfOqAkKD9rzn9a5YHbMhrC1372CbEw9ZirSRqqWLHR37j1A==}
+  '@duckdb/node-bindings-win32-x64@2.0.1-r.2':
+    resolution: {integrity: sha512-ibHAd+tTOQ52Bv4xmxD4w2As7NLFQkxT8pkUCX8Kmx11DKMvBMe+VCIIWa/+RMMut7M1g954cHYd9U0Ap0SbJg==}
     cpu: [x64]
     os: [win32]
 
-  '@duckdb/node-bindings@2.0.1-r.1':
-    resolution: {integrity: sha512-NI6Z9WvvszQbgy3yf67miU1EtoBqaUjEkNv9rFK8u8hplL3x6NFDy4LmnmysYsJjJWF3aUSSO9fKOBuShv14Uw==}
+  '@duckdb/node-bindings@2.0.1-r.2':
+    resolution: {integrity: sha512-nejCbAv9kDDFFQTdC+S171cmXfXUvwTIvVCzgXTQ5OpZqDBwwQPXUUGKZqXU6VPH/eJDiHqyVxSIEH3ad19drg==}
 
   '@electric-sql/pglite-socket@0.1.3':
     resolution: {integrity: sha512-lE5/qE2Ltrxl2EbjFHU3624lbqo8ZuOcYs77ySdq0NFSoLWK8aTycCjqXEOUKdMT0gcxEp8BYIJCqwCtDQNGcg==}
@@ -13998,46 +13998,46 @@ snapshots:
       apache-arrow: 17.0.0
       qs: 6.17.2
 
-  '@duckdb/node-api@2.0.1-r.1':
+  '@duckdb/node-api@2.0.1-r.2':
     dependencies:
-      '@duckdb/node-bindings': 2.0.1-r.1
+      '@duckdb/node-bindings': 2.0.1-r.2
 
-  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.1':
+  '@duckdb/node-bindings-darwin-arm64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-darwin-x64@2.0.1-r.1':
+  '@duckdb/node-bindings-darwin-x64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-linux-arm64-musl@2.0.1-r.1':
+  '@duckdb/node-bindings-linux-arm64-musl@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-linux-arm64@2.0.1-r.1':
+  '@duckdb/node-bindings-linux-arm64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.1':
+  '@duckdb/node-bindings-linux-x64-musl@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-linux-x64@2.0.1-r.1':
+  '@duckdb/node-bindings-linux-x64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-win32-arm64@2.0.1-r.1':
+  '@duckdb/node-bindings-win32-arm64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings-win32-x64@2.0.1-r.1':
+  '@duckdb/node-bindings-win32-x64@2.0.1-r.2':
     optional: true
 
-  '@duckdb/node-bindings@2.0.1-r.1':
+  '@duckdb/node-bindings@2.0.1-r.2':
     dependencies:
       detect-libc: 2.1.2
     optionalDependencies:
-      '@duckdb/node-bindings-darwin-arm64': 2.0.1-r.1
-      '@duckdb/node-bindings-darwin-x64': 2.0.1-r.1
-      '@duckdb/node-bindings-linux-arm64': 2.0.1-r.1
-      '@duckdb/node-bindings-linux-arm64-musl': 2.0.1-r.1
-      '@duckdb/node-bindings-linux-x64': 2.0.1-r.1
-      '@duckdb/node-bindings-linux-x64-musl': 2.0.1-r.1
-      '@duckdb/node-bindings-win32-arm64': 2.0.1-r.1
-      '@duckdb/node-bindings-win32-x64': 2.0.1-r.1
+      '@duckdb/node-bindings-darwin-arm64': 2.0.1-r.2
+      '@duckdb/node-bindings-darwin-x64': 2.0.1-r.2
+      '@duckdb/node-bindings-linux-arm64': 2.0.1-r.2
+      '@duckdb/node-bindings-linux-arm64-musl': 2.0.1-r.2
+      '@duckdb/node-bindings-linux-x64': 2.0.1-r.2
+      '@duckdb/node-bindings-linux-x64-musl': 2.0.1-r.2
+      '@duckdb/node-bindings-win32-arm64': 2.0.1-r.2
+      '@duckdb/node-bindings-win32-x64': 2.0.1-r.2
 
   '@electric-sql/pglite-socket@0.1.3(@electric-sql/pglite@0.4.3)':
     dependencies:

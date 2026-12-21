@@ -4,10 +4,12 @@ import {
   DuckDBDecimalValue,
   DuckDBListValue,
   DuckDBUUIDValue,
+  DuckDBVariantValue,
   INTEGER,
   LIST,
   UUID,
   VARCHAR,
+  VARIANT,
 } from "@duckdb/node-api";
 import { describe, expect, it } from "vitest";
 
@@ -67,5 +69,12 @@ describe("createDuckColumnConverter", () => {
     expect(() => {
       map.d10_2!(123_456_789);
     }).toThrow(RangeError);
+  });
+
+  it("should convert VARIANT columns", () => {
+    const map = createDuckColumnConverters({ v: VARIANT });
+    expect(map.v!("text")).toBeInstanceOf(DuckDBVariantValue);
+    expect(map.v!(null)).toBeNull();
+    expect(() => map.v!({ a: 1 })).toThrow(TypeError);
   });
 });

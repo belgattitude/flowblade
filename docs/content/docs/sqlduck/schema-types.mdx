@@ -142,6 +142,43 @@ Nullability doesn't change the DuckDB type, only the column constraint:
 
 `.optional()` and `.default()` don't make a column nullable: it stays `NOT NULL`.
 
+## Variant
+
+A `VARIANT` column holds a value together with its own DuckDB type, so the rows of one column can mix booleans, numbers, strings, structs, lists... Use `zodCodecs.variant`:
+
+```typescript
+import { STRUCT, VARCHAR, structValue, variantValue } from "@duckdb/node-api";
+import { zodCodecs } from "@flowblade/sqlduck";
+
+const schema = z.strictObject({
+  id: z.int32(),
+  payload: zodCodecs.variant,
+  optional_payload: z.nullable(zodCodecs.variant),
+});
+
+const rows = [
+  { id: 1, payload: "text", optional_payload: null },
+  {
+    id: 2,
+    payload: variantValue(structValue({ k: "n" }), STRUCT({ k: VARCHAR })),
+    optional_payload: 42,
+  },
+];
+```
+
+| Value | Stored as |
+| --- | --- |
+| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...) |
+| `DuckDBVariantValue` | the type it carries, from `variantValue(value, type)` |
+| `null` or `undefined` | `NULL` (needs `z.nullable(...)`) |
+| `Date`, array, object | Throws: wrap it with `variantValue(value, type)` |
+
+A bare `Date`, array or object maps to several DuckDB types, so it can't be guessed: say which one with `variantValue(value, type)`.
+
+<Callout type="info">
+Needs `@duckdb/node-api` `>= 2.0.1-r.2`: earlier versions refuse to create a VARIANT chunk. It works with every load strategy. `NativeChunkAppenderStrategy` writes a VARIANT column through node-api, it isn't written natively.
+</Callout>
+
 ## Explicit types (`duckdbType`)
 
 `.meta({ duckdbType })` overrides the inferred type:
@@ -159,6 +196,7 @@ Supported values:
 | --- | --- |
 | Numeric | `INTEGER`, `BIGINT`, `UBIGINT`, `HUGEINT`, `FLOAT`, `DOUBLE`, `DECIMAL` (= `DECIMAL(18,3)`), `DECIMAL(w,s)` |
 | String | `VARCHAR`, `UUID` |
+| Variant | `VARIANT` |
 | Boolean | `BOOLEAN` |
 | Dates | `DATE`, `TIMESTAMP`, `TIMESTAMP_MS` |
 | Arrays | `VARCHAR[]`, `INTEGER[]`, `BIGINT[]`, `UBIGINT[]`, `BOOLEAN[]`, `FLOAT[]`, `DOUBLE[]`, `UUID[]`, `DATE[]`, `TIMESTAMP[]`, `TIMESTAMP_MS[]` |

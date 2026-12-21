@@ -4,7 +4,9 @@ import {
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBUUIDValue,
+  DuckDBVariantValue,
   listValue,
+  variantValue,
 } from "@duckdb/node-api";
 import type { DuckDBValue } from "@duckdb/node-api";
 
@@ -314,6 +316,49 @@ export class DuckValueConverter {
       method: "toBigInt",
       value,
     });
+  };
+  /**
+   * Convert a value to a VARIANT value.
+   *
+   * A VARIANT carries the type of the value inside it, so the value must say
+   * which type it is: a `DuckDBVariantValue` is passed as is (ie:
+   * `variantValue(structValue({ k: "n" }), STRUCT({ k: VARCHAR }))`), and a
+   * boolean, number, bigint or string is wrapped, its type is unambiguous
+   * enough to infer. A bare `Date`, array or object maps to several DuckDB
+   * types, so it is rejected: wrap it with `variantValue(value, type)`.
+   *
+   * @throws {TypeError} when the value can't be written as a VARIANT
+   */
+  toVariant = (value: unknown): DuckDBVariantValue | null => {
+    if (value === undefined || value === null) {
+      return null;
+    }
+    if (value instanceof DuckDBVariantValue) {
+      return value;
+    }
+    switch (typeof value) {
+      case "boolean":
+      case "string":
+      case "bigint": {
+        return variantValue(value);
+      }
+      case "number": {
+        if (Number.isFinite(value)) {
+          return variantValue(value);
+        }
+        break;
+      }
+      default: {
+        break;
+      }
+    }
+    const { message } = createDuckValueConverterTypeError({
+      method: "toVariant",
+      value,
+    });
+    throw new TypeError(
+      `${message}, wrap it with variantValue(value, type) to say which DuckDB type it is`
+    );
   };
   toList = (
     arrayValue: (string | number | boolean | bigint | null)[] | null | undefined

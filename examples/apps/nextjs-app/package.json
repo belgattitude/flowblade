@@ -56,7 +56,7 @@
   },
   "dependencies": {
     "@duckdb/duckdb-wasm": "1.33.1-dev57.0",
-    "@duckdb/node-api": "2.0.1-r.1",
+    "@duckdb/node-api": "2.0.1-r.2",
     "@examples/base-auth": "workspace:^",
     "@examples/base-ui": "workspace:^",
     "@examples/db-pg": "workspace:^",

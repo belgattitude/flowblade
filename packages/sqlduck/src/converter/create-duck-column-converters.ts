@@ -45,6 +45,9 @@ const getDuckTypeConverter = (
     case DuckDBTypeId.UUID: {
       return converter.toUUID;
     }
+    case DuckDBTypeId.VARIANT: {
+      return converter.toVariant;
+    }
     // No conversion needed for these types
     case DuckDBTypeId.BIT:
     case DuckDBTypeId.BOOLEAN:
@@ -91,8 +94,7 @@ const getDuckTypeConverter = (
     case DuckDBTypeId.SQLNULL:
     case DuckDBTypeId.STRING_LITERAL:
     case DuckDBTypeId.INTEGER_LITERAL:
-    case DuckDBTypeId.GEOMETRY:
-    case DuckDBTypeId.VARIANT: {
+    case DuckDBTypeId.GEOMETRY: {
       throw unsupportedError();
     }
     // Runtime safety for type ids unknown to the installed typings

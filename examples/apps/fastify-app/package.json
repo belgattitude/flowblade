@@ -29,7 +29,7 @@
     "typecheck-no-paths": "dx-typecheck --project tsconfig.no-paths.json --noEmit"
   },
   "dependencies": {
-    "@duckdb/node-api": "2.0.1-r.1",
+    "@duckdb/node-api": "2.0.1-r.2",
     "@examples/db-sqlserver": "workspace:^",
     "@fast-csv/format": "6.2.3",
     "@fastify/autoload": "6.6.0",

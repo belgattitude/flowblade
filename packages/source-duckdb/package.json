@@ -66,7 +66,7 @@
     "@logtape/logtape": "^2.4.3"
   },
   "devDependencies": {
-    "@duckdb/node-api": "2.0.1-r.1",
+    "@duckdb/node-api": "2.0.1-r.2",
     "@faker-js/faker": "10.6.0",
     "@flowblade/core": "workspace:^",
     "@flowblade/dx": "workspace:*",
@@ -85,7 +85,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@duckdb/node-api": "^2.0.1-r.1"
+    "@duckdb/node-api": "^2.0.1-r.2"
   },
   "engines": {
     "node": ">=22.23.0"
