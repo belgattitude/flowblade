@@ -121,7 +121,11 @@ export const createDuckColumnConverters = <
 >(
   duckTypes: Record<keyof TRow, DuckDBType>
 ): Partial<Record<keyof TRow, ValueMapperFn>> => {
-  const convMap: Partial<Record<keyof TRow, ValueMapperFn>> = {};
+  // Null prototype: a column named like an Object.prototype member (ie:
+  // `toString`) has no inherited converter
+  const convMap = Object.create(null) as Partial<
+    Record<keyof TRow, ValueMapperFn>
+  >;
   const converter = new DuckValueConverter();
 
   for (const [key, duckType] of Object.entries<DuckDBType>(duckTypes)) {
@@ -131,4 +135,73 @@ export const createDuckColumnConverters = <
     }
   }
   return convMap;
+};
+
+/**
+ * For a column whose values are passed as is to the load strategy (see
+ * `LoadStrategy.getRawValueColumns`), a mapper run when the row is read that
+ * copies its mutable inputs: a `Date` (to its epoch, or a DATE value) and the
+ * arrays of a list. The strategy converts the values once the chunk is full,
+ * a producer reusing and changing a Date or an array between rows would
+ * otherwise change the rows already read. `false` when the values are kept
+ * as is (strings, numbers, bigints).
+ */
+const getRawValueSnapshot = (
+  converter: DuckValueConverter,
+  duckType: DuckDBType
+): ValueMapperFn | false => {
+  const { typeId } = duckType;
+  if (
+    typeId === DuckDBTypeId.TIMESTAMP ||
+    typeId === DuckDBTypeId.TIMESTAMP_MS
+  ) {
+    // A number is an epoch in ms for the timestamp converters, an invalid
+    // Date gives NaN, which fails the same way
+    return (v: unknown) => (v instanceof Date ? v.getTime() : v);
+  }
+  if (typeId === DuckDBTypeId.DATE) {
+    return (v: unknown) => (v instanceof Date ? converter.toDate(v) : v);
+  }
+  if (typeId === DuckDBTypeId.LIST) {
+    const item = getRawValueSnapshot(converter, duckType.valueType);
+    return (v: unknown) => {
+      if (!Array.isArray(v)) {
+        return v;
+      }
+      const items = v as readonly unknown[];
+      if (item === false) {
+        // Faster than a spread on V8 for the short arrays of a row
+        // eslint-disable-next-line unicorn/prefer-spread
+        return items.slice();
+      }
+      const len = items.length;
+      // eslint-disable-next-line unicorn/no-new-array
+      const copy = new Array<unknown>(len);
+      for (let i = 0; i < len; i++) {
+        copy[i] = item(items[i]) as unknown;
+      }
+      return copy;
+    };
+  }
+  return false;
+};
+
+/**
+ * Snapshot mappers of the columns passed as is to the load strategy, see
+ * `getRawValueSnapshot`.
+ */
+export const createRawValueSnapshots = <TRow extends Record<string, unknown>>(
+  duckTypes: Record<keyof TRow, DuckDBType>
+): Partial<Record<keyof TRow, ValueMapperFn>> => {
+  const snapshots = Object.create(null) as Partial<
+    Record<keyof TRow, ValueMapperFn>
+  >;
+  const converter = new DuckValueConverter();
+  for (const [key, duckType] of Object.entries<DuckDBType>(duckTypes)) {
+    const snapshot = getRawValueSnapshot(converter, duckType);
+    if (snapshot !== false) {
+      snapshots[key as keyof TRow] = snapshot;
+    }
+  }
+  return snapshots;
 };

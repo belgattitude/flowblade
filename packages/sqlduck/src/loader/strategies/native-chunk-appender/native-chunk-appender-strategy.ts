@@ -45,8 +45,9 @@ export type NativeChunkAppenderStrategyOptions = {
  * instead of node-api per item vectors. The columns written natively get the
  * values of the rows as is: ISO strings, Dates, safe integers and dashed uuids
  * are converted without a BigInt or a DuckDB value per item, other inputs go
- * through the usual converters. About 1.9x faster than `ChunkAppenderStrategy`
- * on simple columns, and 1.5x (Node) to 2x (Bun) on the full supported schema.
+ * through the usual converters. About 2x faster than `ChunkAppenderStrategy`
+ * on simple columns, and 1.5x (Node) to 1.8x (Bun) on the full supported
+ * schema.
  *
  * Columns of a type that isn't handled (ie: HUGEINT, BIGNUM, DECIMAL widths
  * other than 10-18) are written by node-api, and so is every column when the

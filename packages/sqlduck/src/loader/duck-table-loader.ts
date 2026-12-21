@@ -9,7 +9,11 @@ import {
 } from "@flowblade/source-duckdb";
 import type { Logger } from "@logtape/logtape";
 
-import { createDuckColumnConverters } from "../converter/create-duck-column-converters.ts";
+import {
+  createDuckColumnConverters,
+  createRawValueSnapshots,
+} from "../converter/create-duck-column-converters.ts";
+import type { ValueMapperFn } from "../converter/create-duck-column-converters.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
 import { createTableFromZod } from "../table/create-table-from-zod.ts";
@@ -228,14 +232,24 @@ export class DuckTableLoader {
       createTableDDL = created.ddl;
     }
 
-    // Columns the strategy converts itself are passed as is
+    // Columns the strategy converts itself are passed as is, only their
+    // mutable inputs (Dates, arrays) are copied when the row is read
     const rawValueColumns = strategy.getRawValueColumns?.([
       ...columnTypes.values(),
     ]);
-    const converters = createDuckColumnConverters(
-      Object.fromEntries(
-        [...columnTypes].filter((_, i) => rawValueColumns?.[i] !== true)
-      ) as Record<string, DuckDBType>
+    const isRaw = (i: number) => rawValueColumns?.[i] === true;
+    const converters = Object.assign(
+      Object.create(null) as Record<string, ValueMapperFn>,
+      createDuckColumnConverters(
+        Object.fromEntries(
+          [...columnTypes].filter((_, i) => !isRaw(i))
+        ) as Record<string, DuckDBType>
+      ),
+      createRawValueSnapshots(
+        Object.fromEntries(
+          [...columnTypes].filter((_, i) => isRaw(i))
+        ) as Record<string, DuckDBType>
+      )
     );
 
     const progressReporter = createProgressReporter(progress);

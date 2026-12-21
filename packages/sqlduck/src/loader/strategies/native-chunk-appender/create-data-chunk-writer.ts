@@ -1,11 +1,16 @@
 import { createRequire } from "node:module";
 
 import {
+  DuckDBDateValue,
   DuckDBDecimalType,
+  DuckDBDecimalValue,
   DuckDBEnumType,
   DuckDBListType,
   DuckDBListValue,
+  DuckDBTimestampMillisecondsValue,
+  DuckDBTimestampValue,
   DuckDBTypeId,
+  DuckDBUUIDValue,
 } from "@duckdb/node-api";
 import type {
   DuckDBDataChunk,
@@ -766,7 +771,7 @@ const createRawTimestampWriter =
   (
     b: DuckChunkBindings,
     unit: 1 | 1000,
-    convert: (v: never) => bigint | null
+    convert: (v: unknown) => bigint | null
   ): VectorWriter =>
   (vector, values, n) => {
     const { buffer, words, bigints } = createInt64Items(n);
@@ -781,7 +786,7 @@ const createRawTimestampWriter =
       if (Number.isSafeInteger(value)) {
         setInt64Words(words, i, value);
       } else {
-        const converted = convert(v as never);
+        const converted = convert(v);
         if (converted === null) {
           validity.setNull(i);
         } else {
@@ -818,7 +823,8 @@ const createRawDateWriter =
       if (Number.isFinite(ms)) {
         items[i] = Math.floor(ms / MS_IN_DAY);
       } else {
-        const converted = converter.toDate(v as never);
+        const converted =
+          v instanceof DuckDBDateValue ? v : converter.toDate(v as never);
         if (converted === null) {
           validity.setNull(i);
         } else {
@@ -907,7 +913,8 @@ const createRawDecimal64Writer = (
           continue;
         }
       }
-      const converted = convert(v as never);
+      const converted =
+        v instanceof DuckDBDecimalValue ? v : convert(v as never);
       if (converted === null) {
         validity.setNull(i);
       } else {
@@ -996,7 +1003,8 @@ const createRawUUIDWriter =
           continue;
         }
       }
-      const converted = converter.toUUID(v as never);
+      const converted =
+        v instanceof DuckDBUUIDValue ? v : converter.toUUID(v as never);
       if (converted === null) {
         validity.setNull(i);
       } else {
@@ -1096,19 +1104,19 @@ const createVectorWriter = (
     case DuckDBTypeId.TIMESTAMP: {
       return raw === null
         ? createTimestampWriter(b)
-        : createRawTimestampWriter(
-            b,
-            1000,
-            (v) => raw.toTimestamp(v)?.micros ?? null
+        : createRawTimestampWriter(b, 1000, (v) =>
+            v instanceof DuckDBTimestampValue
+              ? v.micros
+              : (raw.toTimestamp(v as never)?.micros ?? null)
           );
     }
     case DuckDBTypeId.TIMESTAMP_MS: {
       return raw === null
         ? createTimestampMsWriter(b)
-        : createRawTimestampWriter(
-            b,
-            1,
-            (v) => raw.toTimestampMs(v)?.millis ?? null
+        : createRawTimestampWriter(b, 1, (v) =>
+            v instanceof DuckDBTimestampMillisecondsValue
+              ? v.millis
+              : (raw.toTimestampMs(v as never)?.millis ?? null)
           );
     }
     case DuckDBTypeId.DECIMAL: {
