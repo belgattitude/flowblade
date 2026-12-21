@@ -2,9 +2,9 @@ import "./global.css";
 
 import type { Metadata } from "next";
 import { Geist_Mono, IBM_Plex_Sans } from "next/font/google";
-import { RootProvider } from "fumadocs-ui/provider/next";
 import type { ReactNode } from "react";
 
+import { Provider } from "@/components/provider";
 import { siteDescription, siteName, siteTagline } from "@/lib/shared";
 
 const sans = IBM_Plex_Sans({
@@ -33,7 +33,7 @@ export default function Layout({ children }: { children: ReactNode }) {
       suppressHydrationWarning
     >
       <body className="flex min-h-screen flex-col">
-        <RootProvider>{children}</RootProvider>
+        <Provider>{children}</Provider>
       </body>
     </html>
   );

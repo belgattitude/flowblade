@@ -1,4 +1,9 @@
 {
   "title": "Flowblade",
-  "pages": ["index", "core", "sqlduck"]
+  "pages": [
+    "index",
+    "core",
+    "sqlduck",
+    "license"
+  ]
 }
