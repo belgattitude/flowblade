@@ -1,5 +1,11 @@
 # @flowblade/source-duckdb
 
+## 0.37.1
+
+### Patch Changes
+
+- [#1599](https://github.com/belgattitude/flowblade/pull/1599) [`267be0e`](https://github.com/belgattitude/flowblade/commit/267be0ea5eba5a0f1daae5acb868a3d7fed6c82f) Thanks [@belgattitude](https://github.com/belgattitude)! - Fix the column model of a result with a `__proto__` column on Deno: the model left the column out while Deno's row objects contain the key. The model now follows the runtime (Node and Bun ignore the assignment, Deno creates the key).
+
 ## 0.37.0
 
 ### Minor Changes
