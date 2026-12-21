@@ -5,6 +5,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 
 import {
+  BenchChart,
   CoreArchitecture,
   BeforeAfter,
   QResultAnatomy,
@@ -28,6 +29,7 @@ export function getMDXComponents(components?: MDXComponents) {
     ...defaultMdxComponents,
     Accordion,
     Accordions,
+    BenchChart,
     CoreArchitecture,
     BeforeAfter,
     QResultAnatomy,

@@ -1,0 +1,254 @@
+---
+title: Load strategies
+description: Choose how DuckTableLoader writes rows. ChunkAppender, NativeChunkAppender, RowAppender and PreparedInsert, compared with benchmarks.
+---
+
+`DuckTableLoader` converts the rows with the Zod schema, then hands them, chunk
+by chunk, to a **strategy** that writes them into the table. The strategy is
+the only thing that changes between a fast bulk load, a load that tells you
+which row is wrong, and an upsert.
+
+```typescript
+import { DuckTableLoader, NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
+
+const loader = new DuckTableLoader({
+  conn,
+  strategy: new NativeChunkAppenderStrategy(), // default: new ChunkAppenderStrategy()
+});
+```
+
+<StrategyCards />
+
+## Choosing a strategy
+
+| Strategy | Writes with | Use it for | Rows kept when a value fails |
+| --- | --- | --- | --- |
+| `ChunkAppenderStrategy` | appender, one chunk at a time | The default, fast and stable. | Chunks before the failing one |
+| `NativeChunkAppenderStrategy` (experimental) | appender, native vectors | Faster loads, if you accept the [caveats](#nativechunkappenderstrategy-experimental). | Chunks before the failing one |
+| `RowAppenderStrategy` | appender, one value at a time | Finding which row and column has bad data. | Only rows flushed before the failure |
+| `PreparedInsertStrategy` | prepared `INSERT` with lists | Upserts, ignoring duplicates on a primary key. | Statements before the failing one |
+
+All strategies take a `chunkSize` (1 to 2048): the number of rows handed to the
+strategy at once.
+
+## Benchmarks
+
+Each strategy runs with its default options on the same rows, in a memory
+database. The charts show the mean latency of the whole load (lower is better)
+on Node.js 26 and Bun 1.5, Apple M5 Pro.
+
+<BenchChart
+  title="5 simple columns, 100 000 rows"
+  groups={[
+    { label: "NativeChunkAppender", values: { "Node.js": 22.25, Bun: 22.71 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 33.61, Bun: 37.37 } },
+    { label: "RowAppender", values: { "Node.js": 170.08, Bun: 134.67 } },
+    { label: "PreparedInsert", values: { "Node.js": 175.63, Bun: 153 } },
+  ]}
+  note="integer, varchar, nullable varchar, bigint and timestamp columns. On Node.js, Native is 1.5x faster than Chunk, while Row and Prepared are about 5x slower than Chunk."
+/>
+
+The gap depends on the columns. On the 42 columns of the full supported schema
+(lists, enums, decimals, uuids...) value conversion weighs more than the write,
+so the native strategy is only a few percent ahead, and the two slow strategies
+are roughly 4 to 5x slower than the chunk appenders on Node.js.
+
+<BenchChart
+  title="Full supported schema (42 columns), 20 000 rows"
+  groups={[
+    { label: "NativeChunkAppender", values: { "Node.js": 189.63, Bun: 120.33 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 201.27, Bun: 152.12 } },
+    { label: "PreparedInsert", values: { "Node.js": 753.8, Bun: 647.55 } },
+    { label: "RowAppender", values: { "Node.js": 928.82, Bun: 566.49 } },
+  ]}
+  note="Lists, enums, decimals, uuids... Native is 6% faster than Chunk on Node.js and 26% on Bun."
+/>
+
+<Callout type="info">
+Indicative only: measure with your own data and runtime. The benchmarks are
+`bench/loader-strategies.bench.ts` in the package, and the full report
+(`docs/benchmark-report.md`) also compares Node.js and Bun on the converters and
+the stream helpers.
+</Callout>
+
+### Flush and checkpoint profiles
+
+The write settings matter far less than the strategy. One million rows with the
+default `ChunkAppenderStrategy`:
+
+<BenchChart
+  title="1 000 000 rows, loader profiles"
+  series={["Node.js", "Bun"]}
+  groups={[
+    { label: "memory, defaults", values: { "Node.js": 386.7, Bun: 384.7 }, highlight: true },
+    { label: "memory, recommended", values: { "Node.js": 386, Bun: 391.21 } },
+    { label: "disk, defaults", values: { "Node.js": 433.46, Bun: 440.62 } },
+    { label: "disk, optimistic write off", values: { "Node.js": 432.52, Bun: 440.24 } },
+    { label: "disk, periodic checkpoint", values: { "Node.js": 433.09, Bun: 452.51 } },
+    { label: "disk, small flushes (20 480)", values: { "Node.js": 474.33, Bun: 490.2 } },
+  ]}
+  note="Flushing every 20 480 rows (WAL path) costs about 9% against the default of 204 800 rows. The other profiles are within noise."
+/>
+
+## `ChunkAppenderStrategy`
+
+Writes each chunk with the DuckDB appender (`appendDataChunk`). This is the
+default.
+
+```typescript
+new ChunkAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `chunkSize` | `2048` | Rows per DuckDB data chunk, 1 to 2048 |
+| `flushEveryRows` | `204_800` | Flush the appender each time N more rows are appended |
+
+`flushEveryRows` controls when buffered rows reach the table, it is not a
+database checkpoint. Each flush has a fixed cost, so frequent flushes slow the
+load down (see the chart above). If the load runs in a transaction, other
+connections can't see the flushed rows until it commits. The appender is always
+flushed and closed at the end of the load.
+
+## `NativeChunkAppenderStrategy` (experimental)
+
+Same as `ChunkAppenderStrategy`, but each chunk is written **directly in the
+native DuckDB vectors** (typed arrays and bulk copies) instead of one node-api
+call per value. It is the fastest strategy when the columns are simple, and
+never slower than the chunk appender in the benchmarks above.
+
+```typescript
+import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
+
+new NativeChunkAppenderStrategy({
+  chunkSize: 2048,
+  flushEveryRows: 204_800,
+  fastStrings: true,
+});
+```
+
+It takes the same options as `ChunkAppenderStrategy`, plus:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `fastStrings` | `true` | Write `VARCHAR` columns without one native call per string. Strings of up to 12 UTF-8 bytes are written inline in the vector, the others (ean13 barcodes, uuids...) point to one heap string assigned once per chunk. About 4 to 10x faster on short strings, 2 to 4x on long ones. Relies on the `duckdb_string_t` memory layout, `false` assigns each string natively. |
+
+It works with the loader, but also anywhere a load strategy is accepted, for
+instance the materialization of [CrossQuery](/docs/sqlduck/cross-query#load-strategy-and-concurrency) and of the
+[exporter](/docs/sqlduck/export).
+
+<Callout type="warn" title="Caveats">
+- It relies on `@duckdb/node-bindings` functions that **aren't a public API**: a `@duckdb/node-api` upgrade may break it. That is why it is experimental.
+- Columns of a type that isn't handled natively (`HUGEINT`, `BIGNUM`, `DECIMAL` widths other than 10 to 18...) are written by node-api. So is **every** column when the native bindings can't be loaded, or on big endian platforms. The columns written natively are logged at the `debug` level.
+- An invalid value is reported with its column name and a different message than with `ChunkAppenderStrategy` (`Column 'age' - number out of int32 range`).
+</Callout>
+
+## `RowAppenderStrategy`
+
+Appends each value with `appender.appendValue`, then ends the row. About 5x
+slower than the chunk appenders, but a failing value is reported with its row
+index (0-based, over the whole load) and its column name:
+
+```text
+Failed to load data into table 'user' - Row 2, column 'status' - 'deleted' is not a member of ENUM('draft', 'published')
+```
+
+```typescript
+new RowAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `chunkSize` | `2048` | Rows handed to the strategy at once, 1 to 2048 |
+| `flushEveryRows` | `204_800` | Flush the appender after every N rows |
+
+<Callout type="warn">
+When a value fails in the middle of a row, DuckDB can't drop the partial row, and every row appended since the last flush is discarded. Use a small `flushEveryRows` (`1` keeps every row before the failing one).
+</Callout>
+
+Use it to debug a dataset, then switch back to a chunk appender.
+
+## `PreparedInsertStrategy`
+
+Inserts each chunk with a prepared statement where every column is bound as one
+list parameter:
+
+```sql
+INSERT INTO t (a, b) SELECT unnest(?::INTEGER[]), unnest(?::VARCHAR[])
+```
+
+It is about 5x slower than the chunk appenders on simple columns, but it is the
+**only strategy that handles primary key conflicts**.
+
+```typescript
+// Upsert: create the table the first time, then replace rows by primary key
+const loader = new DuckTableLoader({
+  conn,
+  strategy: new PreparedInsertStrategy({ onConflict: "replace" }),
+});
+await loader.load({ table, schema, rows, mode: "createIfNotExists" });
+```
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `chunkSize` | `2048` | Rows per `INSERT` statement, 1 to 2048 |
+| `onConflict` | `"error"` | What to do when a row conflicts with a key |
+
+| `onConflict` | Statement | Effect |
+| --- | --- | --- |
+| `"error"` | `INSERT INTO` | The load fails |
+| `"ignore"` | `INSERT OR IGNORE INTO` | The existing row is kept |
+| `"replace"` | `INSERT OR REPLACE INTO` | The existing row is replaced |
+
+`"ignore"` and `"replace"` need a primary key or unique constraint, set with
+`.meta({ primaryKey: true })` in the schema. Each statement runs in its own
+transaction: when one fails, the rows of the statements before it are kept.
+
+<Callout type="info">
+Rows of the same chunk sharing a key: DuckDB keeps the first one with both `"ignore"` and `"replace"` (`"replace"` only overwrites rows inserted before the chunk). Deduplicate the rows beforehand when the last one must win.
+</Callout>
+
+Larger statements are faster, which is why `chunkSize` defaults to the maximum.
+
+## Writing a custom strategy
+
+A strategy implements `LoadStrategy`. The loader opens one session per load and
+passes it converted column chunks.
+
+```typescript
+import type { LoadStrategy } from "@flowblade/sqlduck/loader";
+
+const loggingStrategy: LoadStrategy = {
+  name: "logging",
+  chunkSize: 1000,
+  open: async ({ conn, table, columnNames, columnTypes, logger }) => {
+    // prepare resources (appender, prepared statement, temp file...)
+    return {
+      appendChunk: (columns) => {
+        // columns[c][r]: value of column c (schema order) for row r
+        logger.info("chunk of {rows} rows", { rows: columns[0]?.length ?? 0 });
+      },
+      complete: async () => {
+        // make the data visible, release resources
+      },
+      abort: () => {
+        // release resources after a failure
+      },
+    };
+  },
+};
+```
+
+| Member | Description |
+| --- | --- |
+| `name` | Returned in `LoadResult.strategy` and used in logs |
+| `chunkSize` | Maximum rows per chunk passed to `appendChunk`, a positive integer. The last chunk can be smaller |
+| `open(context)` | Called once per load, after the table is created. `context` holds `conn`, `table`, `columnNames`, `columnTypes` and `logger` |
+| `appendChunk(columns)` | Called for each chunk, values already converted to DuckDB values (column-major) |
+| `complete()` | Called once after the last chunk |
+| `abort()` | Called instead of `complete` (or after a failing `complete`) when the load fails |
+
+`appendChunk`, `complete` and `abort` can be sync or return a promise. Sync
+functions avoid an extra `await` per chunk on the hot path. An error thrown by
+`abort` is logged and does not replace the original error. Keep the per-load
+state inside `open`, so the strategy can be reused.

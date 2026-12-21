@@ -402,12 +402,13 @@ export function CacheTimeline() {
 /** The three load strategies, side by side. */
 export function StrategyCards() {
   const items = [
-    ["ChunkAppenderStrategy", "default", "Writes column chunks with the DuckDB appender. Generally the fastest bulk load."],
+    ["ChunkAppenderStrategy", "default", "Writes column chunks with the DuckDB appender. Fast and stable."],
+    ["NativeChunkAppenderStrategy", "fastest, experimental", "Same appender, but writes the chunks straight into native DuckDB vectors."],
     ["RowAppenderStrategy", "diagnostics", "Appends row by row, so a failure names the row and the column."],
     ["PreparedInsertStrategy", "conflicts", "INSERT ... SELECT with primary-key conflict handling."],
   ];
   return (
-    <div className="not-prose my-6 grid gap-3 sm:grid-cols-3">
+    <div className="not-prose my-6 grid gap-3 sm:grid-cols-2">
       {items.map(([name, tag, body]) => (
         <div key={name} className="fb-plate p-4">
           <span className="fb-tick-bl" />
@@ -782,6 +783,107 @@ export function ImplementSplit() {
           <Arrow d={`M360 ${56 + i * 50} H428`} accent />
         </g>
       ))}
+    </Frame>
+  );
+}
+
+export type BenchGroup = {
+  label: string;
+  /** Mean latency in ms, by runtime, lower is better. */
+  values: Record<string, number>;
+  highlight?: boolean;
+};
+
+const fmtMs = (ms: number) =>
+  ms >= 100 ? `${Math.round(ms)} ms` : `${ms.toFixed(1)} ms`;
+
+/** Grouped horizontal bars: mean latency per strategy, one bar per runtime. */
+export function BenchChart({
+  title,
+  groups,
+  series = ["Node.js", "Bun"],
+  note,
+}: {
+  title: string;
+  groups: BenchGroup[];
+  series?: string[];
+  note?: string;
+}) {
+  const left = 190;
+  const right = 130;
+  const width = 780;
+  const barArea = width - left - right;
+  const rowH = 14 + series.length * 18;
+  const top = 44;
+  const height = top + groups.length * rowH + 8;
+  const max = Math.max(...groups.flatMap((g) => Object.values(g.values)));
+  const best = Math.min(
+    ...groups.map((g) => g.values[series[0]] ?? Number.POSITIVE_INFINITY)
+  );
+  const fills = [C.accent, "color-mix(in oklab, var(--color-fd-muted-foreground) 55%, transparent)"];
+  return (
+    <Frame
+      viewBox={`0 0 ${width} ${height}`}
+      label={`${title}. Mean latency in milliseconds, lower is better.`}
+      caption={note}
+    >
+      <text x={left} y={20} fontSize={12} fontWeight={600} fill={C.fg}>
+        {title}
+      </text>
+      {series.map((s, i) => (
+        <g key={s} transform={`translate(${width - right - 150 + i * 80} 12)`}>
+          <rect width={10} height={10} rx={2} fill={fills[i]} />
+          <text x={15} y={9} fontSize={11} fill={C.muted}>
+            {s}
+          </text>
+        </g>
+      ))}
+      <text x={20} y={34} fontSize={10.5} fill={C.muted}>
+        mean latency, lower is better · right: Node.js vs the fastest
+      </text>
+      {groups.map((g, gi) => {
+        const y = top + gi * rowH;
+        const first = g.values[series[0]] ?? 0;
+        return (
+          <g key={g.label}>
+            <text
+              x={left - 12}
+              y={y + rowH / 2 + 3}
+              textAnchor="end"
+              fontSize={12}
+              fontWeight={g.highlight ? 700 : 500}
+              fill={C.fg}
+              fontFamily="var(--font-mono), monospace"
+            >
+              {g.label}
+            </text>
+            {series.map((s, si) => {
+              const v = g.values[s] ?? 0;
+              const w = Math.max(2, (v / max) * barArea);
+              const by = y + 4 + si * 18;
+              return (
+                <g key={s}>
+                  <rect x={left} y={by} width={w} height={14} rx={2} fill={fills[si]} />
+                  <text x={left + w + 6} y={by + 11} fontSize={11} fill={C.fg}>
+                    {fmtMs(v)}
+                  </text>
+                </g>
+              );
+            })}
+            <text
+              x={width - 12}
+              y={y + rowH / 2 + 3}
+              textAnchor="end"
+              fontSize={12}
+              fontWeight={600}
+              fill={first === best ? C.accent : C.muted}
+            >
+              {first === best ? "fastest" : `${(first / best).toFixed(1)}x slower`}
+            </text>
+          </g>
+        );
+      })}
+      <path d={`M${left} ${top - 4} V${height - 6}`} stroke={C.border} />
     </Frame>
   );
 }

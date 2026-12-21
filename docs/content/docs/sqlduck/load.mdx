@@ -36,9 +36,11 @@ const result = await loader.load({
 console.log(`Loaded ${result.totalRows} rows in ${result.timeMs}ms`);
 ```
 
+## Strategies
+
 <StrategyCards />
 
-`ChunkAppenderStrategy` is the default. It writes column chunks with DuckDB's appender, which is generally the fastest strategy for bulk loads. Set it explicitly to tune chunk size or flush frequency:
+`ChunkAppenderStrategy` is the default: it writes column chunks with DuckDB's appender. Set it explicitly to tune chunk size or flush frequency, or pick another strategy:
 
 ```typescript
 import {
@@ -55,6 +57,11 @@ const loader = new DuckTableLoader({
 });
 ```
 
-`chunkSize` is between 1 and 2048 rows. `flushEveryRows` controls when the appender flushes buffered rows into the table; it is not a database checkpoint. If the load runs in a transaction, other connections cannot see the flushed rows until the transaction commits. Frequent flushes add overhead, and the appender is flushed and closed when the load completes. Use `RowAppenderStrategy` to identify a failing row and column, or `PreparedInsertStrategy` when you need primary-key conflict handling.
+`chunkSize` is between 1 and 2048 rows. `flushEveryRows` controls when the appender flushes buffered rows into the table; it is not a database checkpoint. If the load runs in a transaction, other connections cannot see the flushed rows until the transaction commits.
 
-See the [loader guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for load modes, checkpoints, progress reporting, cancellation and strategy details.
+The [load strategies](/docs/sqlduck/strategies) page compares them with benchmarks: `NativeChunkAppenderStrategy` (experimental) is the fastest, `RowAppenderStrategy` finds the failing row and column, and `PreparedInsertStrategy` handles primary-key conflicts.
+
+To scope DuckDB settings to a load, wrap it in
+[`withSessionSettings`](/docs/sqlduck/managers#settings-manager).
+
+See the [loader guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for load modes, checkpoints, progress reporting and cancellation.

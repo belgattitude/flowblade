@@ -1,5 +1,12 @@
 {
   "title": "SQLDuck",
   "root": true,
-  "pages": ["index", "load", "export", "managers", "cross-query"]
+  "pages": [
+    "index",
+    "load",
+    "strategies",
+    "export",
+    "managers",
+    "cross-query"
+  ]
 }
