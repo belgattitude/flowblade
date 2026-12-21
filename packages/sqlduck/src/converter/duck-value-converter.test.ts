@@ -1,4 +1,5 @@
 import {
+  BIGNUM,
   DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
@@ -193,6 +194,25 @@ describe(DuckValueConverter, () => {
       }
     );
 
+    it("should preserve the minimum int64 as an integer variant", () => {
+      const result = converter.toVariant(-(2 ** 63));
+      expect(result?.type).toBeUndefined();
+      expect(result?.value).toBe(-(2 ** 63));
+    });
+
+    it("should use BIGNUM for bigints outside HUGEINT range", () => {
+      const value = 2n ** 127n;
+      const result = converter.toVariant(value);
+      expect(result?.type).toBe(BIGNUM);
+      expect(result?.value).toBe(value);
+    });
+
+    it("should reject a wrapped null that node-api would store as SQL NULL", () => {
+      expect(() => converter.toVariant(variantValue(null))).toThrow(
+        /cannot be written as VARIANT_NULL/
+      );
+    });
+
     it("should pass a DuckDBVariantValue as is", () => {
       const wrapped = variantValue(
         structValue({ k: "n" }),
@@ -283,6 +303,28 @@ describe(DuckValueConverter, () => {
       const toBigIntList = converter.createListConverter(converter.toBigInt);
       expect(toBigIntList(null)).toBeNull();
       expect(toBigIntList(undefined)).toBeNull();
+    });
+  });
+  describe("createStructConverter", () => {
+    it("should treat missing inherited-name fields as null", () => {
+      const converted = converter.createStructConverter(
+        ["constructor"],
+        [false]
+      )({});
+      expect(converted?.entries.constructor).toBeNull();
+      expect(Object.hasOwn(converted?.entries ?? {}, "constructor")).toBe(true);
+    });
+
+    it("should preserve a field named __proto__", () => {
+      const converted = converter.createStructConverter(
+        ["__proto__"],
+        [false]
+      )({ ["__proto__"]: "value" });
+      expect(
+        Object.getOwnPropertyDescriptor(converted?.entries ?? {}, "__proto__")
+          ?.value
+      ).toBe("value");
+      expect(Object.hasOwn(converted?.entries ?? {}, "__proto__")).toBe(true);
     });
   });
   describe("string date fast path parity with Date parsing", () => {

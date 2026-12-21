@@ -167,5 +167,46 @@ describe.each(loadStrategies)(
         })
       ).rejects.toThrow(/createStructConverter/);
     });
+
+    it("should preserve special field names and ignore inherited properties", async ({
+      conn,
+    }) => {
+      const table = new Table(strategyTableName("struct_special_fields", name));
+      const specialSchema = z.strictObject({
+        data: z.strictObject({
+          ["__proto__"]: z.string(),
+          constructor: z.optional(z.string()),
+        }),
+      });
+      const specialData = Object.create(null) as Record<string, unknown>;
+      Object.defineProperty(specialData, "__proto__", {
+        value: "preserved",
+        enumerable: true,
+      });
+      Object.defineProperty(specialData, "constructor", {
+        value: undefined,
+        enumerable: true,
+      });
+      await loaderOf(conn).load({
+        table,
+        schema: specialSchema,
+        rows: [
+          {
+            data: specialData as {
+              ["__proto__"]: string;
+              constructor: string | undefined;
+            },
+          },
+        ],
+        mode: "createOrReplace",
+      });
+
+      const rows = await conn.runAndReadAll(
+        `SELECT data."__proto__" AS special, data.constructor AS inherited_name FROM ${table.getFullName()}`
+      );
+      expect(rows.getRowObjects()).toStrictEqual([
+        { special: "preserved", inherited_name: null },
+      ]);
+    });
   }
 );

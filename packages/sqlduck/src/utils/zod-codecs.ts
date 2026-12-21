@@ -14,11 +14,19 @@ export type VariantInput =
   | string;
 
 const isVariantInput = (value: unknown): value is VariantInput =>
-  value instanceof DuckDBVariantValue ||
+  (value instanceof DuckDBVariantValue && value.value !== null) ||
   typeof value === "boolean" ||
   typeof value === "string" ||
   typeof value === "bigint" ||
   (typeof value === "number" && Number.isFinite(value));
+
+const variantInputSchema = z.custom<VariantInput>(isVariantInput, {
+  error:
+    "Expected a DuckDBVariantValue, boolean, finite number, bigint or string. Wrap other values with variantValue(value, type)",
+});
+const variantOutputSchema = z.unknown().meta({
+  duckdbType: "VARIANT",
+}) as z.ZodType<VariantInput, VariantInput>;
 
 export const zodCodecs = {
   dateToString: z.codec(
@@ -63,15 +71,8 @@ export const zodCodecs = {
    * ];
    * ```
    */
-  variant: z.codec(
-    z.custom<VariantInput>(isVariantInput, {
-      error:
-        "Expected a DuckDBVariantValue, boolean, finite number, bigint or string. Wrap other values with variantValue(value, type)",
-    }),
-    z.unknown().meta({ duckdbType: "VARIANT" }),
-    {
-      decode: (value) => value,
-      encode: (value) => value as VariantInput,
-    }
-  ),
+  variant: z.codec(variantInputSchema, variantOutputSchema, {
+    decode: (value) => value,
+    encode: (value) => value,
+  }),
 } as const;

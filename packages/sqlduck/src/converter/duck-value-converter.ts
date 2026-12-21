@@ -1,4 +1,5 @@
 import {
+  BIGNUM,
   DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
@@ -21,6 +22,7 @@ const dateRegexp = /^\d{4}-\d{2}-\d{2}$/;
 const msInDay = 86_400_000;
 
 const int64Limit = 2 ** 63;
+const hugeIntLimit = 2n ** 127n;
 
 const charDash = 45; // -
 const charColon = 58; // :
@@ -339,18 +341,24 @@ export class DuckValueConverter {
       return null;
     }
     if (value instanceof DuckDBVariantValue) {
+      if (value.value === null) {
+        throw new TypeError(
+          "A DuckDBVariantValue containing null cannot be written as VARIANT_NULL; node-api writes it as SQL NULL"
+        );
+      }
       return value;
     }
-    if (
-      typeof value === "boolean" ||
-      typeof value === "string" ||
-      typeof value === "bigint"
-    ) {
+    if (typeof value === "bigint") {
+      return value < -hugeIntLimit || value >= hugeIntLimit
+        ? variantValue(value, BIGNUM)
+        : variantValue(value);
+    }
+    if (typeof value === "boolean" || typeof value === "string") {
       return variantValue(value);
     }
     if (typeof value === "number" && Number.isFinite(value)) {
       // node-api infers BIGINT for integral numbers, that can't hold >= 2^63
-      return Math.abs(value) >= int64Limit
+      return value < -int64Limit || value >= int64Limit
         ? variantValue(value, DOUBLE)
         : variantValue(value);
     }
@@ -388,9 +396,11 @@ export class DuckValueConverter {
         });
       }
       const record = value as Record<string, unknown>;
-      const entries: Record<string, DuckDBValue> = {};
+      const entries = Object.create(null) as Record<string, DuckDBValue>;
       for (const [i, name] of fieldNames.entries()) {
-        const fieldValue = record[name];
+        const fieldValue = Object.hasOwn(record, name)
+          ? record[name]
+          : undefined;
         const convert = fieldConverters[i];
         if (fieldValue === undefined || fieldValue === null) {
           entries[name] = null;

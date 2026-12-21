@@ -169,6 +169,7 @@ const getDuckdbStringColumnType = (def: {
  * a struct.
  */
 type JsonColumnDef = {
+  $ref?: string;
   type?: "number" | "integer" | "string" | "boolean" | "array" | "object";
   nullable?: boolean;
   format?: StringFormat;
@@ -179,6 +180,9 @@ type JsonColumnDef = {
   enum?: string[];
   duckdbType?: string;
   duckdbCollate?: string;
+  additionalProperties?: JsonColumnDef | boolean;
+  allOf?: JsonColumnDef[];
+  definitions?: Record<string, JsonColumnDef>;
   // only when type is object
   properties?: Record<string, JsonColumnDef>;
   // only when type is array
@@ -189,17 +193,29 @@ type JsonColumnDef = {
  * DuckDB type of a json schema object: a STRUCT of its properties, each one
  * inferred like a column.
  */
-const getDuckdbStructType = (def: JsonColumnDef, label: string): DuckDBType => {
+const getDuckdbStructType = (
+  def: JsonColumnDef,
+  label: string,
+  definitions: Record<string, JsonColumnDef>,
+  resolvingRefs: ReadonlySet<string>
+): DuckDBType => {
+  if (def.additionalProperties !== false) {
+    throw new Error(
+      `The inferred duckdb struct for '${label}' cannot have additional properties - ${JSON.stringify(def)}`
+    );
+  }
   const entries = Object.entries(def.properties ?? {});
   if (entries.length === 0) {
     throw new Error(
       `The inferred duckdb struct for '${label}' has no properties, objects must declare their fields - ${JSON.stringify(def)}`
     );
   }
-  const fields: Record<string, DuckDBType> = {};
-  for (const [name, fieldDef] of entries) {
-    fields[name] = inferDuckType(fieldDef, `${label}.${name}`);
-  }
+  const fields = Object.fromEntries(
+    entries.map(([name, fieldDef]) => [
+      name,
+      inferDuckType(fieldDef, `${label}.${name}`, definitions, resolvingRefs),
+    ])
+  );
   return STRUCT(fields);
 };
 
@@ -209,7 +225,47 @@ const getDuckdbStructType = (def: JsonColumnDef, label: string): DuckDBType => {
  * @throws {Error} when the `duckdbType` isn't supported or is an invalid DECIMAL
  * @throws {Error} when the type can't be inferred
  */
-const inferDuckType = (def: JsonColumnDef, label: string): DuckDBType => {
+const inferDuckType = (
+  inputDef: JsonColumnDef,
+  label: string,
+  definitions: Record<string, JsonColumnDef>,
+  resolvingRefs: ReadonlySet<string> = new Set()
+): DuckDBType => {
+  // A nullable named object is emitted as `{ nullable, allOf: [{ $ref }] }`
+  const { allOf } = inputDef;
+  if (allOf?.length === 1 && inputDef.type === undefined) {
+    const { allOf: _allOf, ...rest } = inputDef;
+    return inferDuckType(
+      { ...allOf[0], ...rest },
+      label,
+      definitions,
+      resolvingRefs
+    );
+  }
+  if (inputDef.$ref !== undefined) {
+    const ref = inputDef.$ref;
+    const reference = /^#\/(?:definitions|\$defs)\/(.+)$/.exec(ref);
+    const definitionName = reference?.[1]
+      ?.replaceAll("~1", "/")
+      .replaceAll("~0", "~");
+    const referencedDef =
+      definitionName !== undefined && Object.hasOwn(definitions, definitionName)
+        ? definitions[definitionName]
+        : undefined;
+    if (referencedDef === undefined) {
+      throw new Error(`Cannot resolve '${ref}' for '${label}'`);
+    }
+    if (resolvingRefs.has(ref)) {
+      throw new Error(`Cannot infer recursive struct for '${label}'`);
+    }
+    return inferDuckType(
+      { ...referencedDef, ...inputDef, $ref: referencedDef.$ref },
+      label,
+      definitions,
+      new Set([...resolvingRefs, ref])
+    );
+  }
+  const def = inputDef;
   const { type, duckdbType, minimum, maximum, multipleOf } = def;
 
   const customDuckDbType =
@@ -228,31 +284,8 @@ const inferDuckType = (def: JsonColumnDef, label: string): DuckDBType => {
   switch (type) {
     case "array": {
       const { items } = def;
-      if (items?.type === "string") {
-        return LIST(getDuckdbStringColumnType(items));
-      }
-      if (items?.type === "integer") {
-        return LIST(
-          getDuckdbNumberColumnType({
-            minimum: items.minimum,
-            maximum: items.maximum,
-          })
-        );
-      }
-      if (items?.type === "number") {
-        return LIST(
-          getDuckdbNumberColumnType({
-            minimum: items.minimum,
-            maximum: items.maximum,
-            multipleOf: items.multipleOf,
-          })
-        );
-      }
-      if (items?.type === "boolean") {
-        return LIST(BOOLEAN);
-      }
-      if (items?.type === "object") {
-        return LIST(getDuckdbStructType(items, label));
+      if (items !== undefined && items.type !== "array") {
+        return LIST(inferDuckType(items, label, definitions, resolvingRefs));
       }
       // Nested arrays, missing items, and types not listed in the json schema typings
       throw new Error(
@@ -273,7 +306,7 @@ const inferDuckType = (def: JsonColumnDef, label: string): DuckDBType => {
       return BOOLEAN;
     }
     case "object": {
-      return getDuckdbStructType(def, label);
+      return getDuckdbStructType(def, label, definitions, resolvingRefs);
     }
     default: {
       throw new Error(`Cannot guess '${label}' type - ${JSON.stringify(def)}`);
@@ -299,7 +332,7 @@ export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
   const json = schema.toJSONSchema({
     target: "openapi-3.0",
     unrepresentable: "throw",
-  });
+  }) as JsonColumnDef;
   const columns: ColumnDDL[] = [];
   if (json.properties === undefined) {
     throw new TypeError("Schema must have at least one property");
@@ -308,12 +341,10 @@ export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
     Exclude<keyof TSchema["shape"], symbol | number>,
     DuckDBType
   >();
-  for (const [columnName, def] of Object.entries(
-    json.properties as Record<string, JsonColumnDef>
-  )) {
+  for (const [columnName, def] of Object.entries(json.properties)) {
     const { duckdbCollate, nullable, primaryKey } = def;
 
-    const duckdbType = inferDuckType(def, columnName);
+    const duckdbType = inferDuckType(def, columnName, json.definitions ?? {});
     const c: Partial<ColumnDDL> = {
       name: columnName,
       duckdbType,

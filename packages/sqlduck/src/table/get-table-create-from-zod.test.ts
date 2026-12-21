@@ -109,6 +109,16 @@ describe(getTableCreateFromZod, () => {
       });
       expect(ddl).toContain("payload VARIANT NOT NULL");
     });
+
+    it("should infer VARIANT array items", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          payloads: z.array(zodCodecs.variant),
+        }),
+      });
+      expect(columnTypes.get("payloads")).toStrictEqual(LIST(VARIANT));
+    });
   });
 
   describe("columnTypes", () => {
@@ -263,6 +273,80 @@ describe(getTableCreateFromZod, () => {
           }),
         })
       ).toThrow("Cannot guess 'a.b.c' type");
+    });
+
+    it("should reject objects with catchall fields", () => {
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({
+            data: z.object({ name: z.string() }).catchall(z.string()),
+          }),
+        })
+      ).toThrow(/additional properties/);
+    });
+
+    it("should preserve a struct field named __proto__", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.strictObject({ ["__proto__"]: z.string() }),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(
+        STRUCT({ ["__proto__"]: VARCHAR })
+      );
+    });
+
+    it("should resolve named object definitions", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.strictObject({ name: z.string() }).meta({ id: "Data" }),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
+    });
+
+    it("should resolve a nullable named object", () => {
+      const { ddl, columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          data: z.nullable(
+            z.strictObject({ name: z.string() }).meta({ id: "NullableData" })
+          ),
+        }),
+      });
+      expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
+      expect(ddl).not.toContain("NOT NULL");
+    });
+
+    it("should reject a recursive named object", () => {
+      type Node = { name: string; child?: Node };
+      const node: z.ZodType<Node> = z.strictObject({
+        name: z.string(),
+        get child() {
+          return z.optional(node);
+        },
+      });
+      expect(() =>
+        getTableCreateFromZod({
+          table: new Table("test"),
+          schema: z.strictObject({ tree: node }) as never,
+        })
+      ).toThrow(/recursive/);
+    });
+
+    it("should infer array item types from metadata", () => {
+      const { columnTypes } = getTableCreateFromZod({
+        table: new Table("test"),
+        schema: z.strictObject({
+          values: z.array(z.number().meta({ duckdbType: "DOUBLE" })),
+          big_values: z.array(zodCodecs.variant),
+        }),
+      });
+      expect(columnTypes.get("values")).toStrictEqual(LIST(DOUBLE));
+      expect(columnTypes.get("big_values")).toStrictEqual(LIST(VARIANT));
     });
   });
   describe("When duckdbType is an explicit DECIMAL(width,scale)", () => {

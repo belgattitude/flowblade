@@ -127,7 +127,8 @@ Arrays are mapped to DuckDB lists of the item type.
 | `z.array(z.iso.datetime())`            | `TIMESTAMP_MS[]`   |
 | `z.array(zodCodecs.bigintToString)`    | `BIGINT[]`         |
 
-Array items are inferred with the same rules as columns.
+Array items are inferred with the same rules as columns, including field-level
+`duckdbType` metadata.
 
 ## Structs
 
@@ -158,8 +159,11 @@ Fields use the same `.meta({ duckdbType })`, formats, enums and codecs as
 columns (ie: `zodCodecs.bigintToString`, `z.uuid()`, `z.iso.datetime()`).
 Fields of a struct are always nullable in DuckDB: a `null` or missing field is
 stored as `NULL`, whatever the Zod schema says. The `NOT NULL` constraint only
-applies to the column itself. An object without fields (`z.strictObject({})`)
-and `z.record(...)` throw, as a `STRUCT` needs its fields.
+applies to the column itself. A STRUCT has a fixed set of fields: objects with
+catchall or loose additional properties throw instead of silently discarding
+those values. An object without fields (`z.strictObject({})`) and `z.record(...)`
+also throw, as a `STRUCT` needs its fields. Named objects (`.meta({ id })`)
+are supported, recursive ones throw.
 
 Loading a struct column works with every strategy.
 `NativeChunkAppenderStrategy` writes it through node-api (it isn't written
@@ -193,13 +197,16 @@ const rows = [
 
 | Value                                      | Stored as                                  |
 | ------------------------------------------ | ------------------------------------------ |
-| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers beyond int64 as `DOUBLE` |
+| `boolean`, finite `number`, `bigint`, `string` | their inferred type (`BOOL_TRUE`, `INT32`, `VARCHAR`...), integral numbers outside int64 as `DOUBLE`, bigints outside HUGEINT as `BIGNUM` |
 | `DuckDBVariantValue`                       | the type it carries, `variantValue(value, type)` |
 | `null` / `undefined`                       | `NULL` (needs `z.nullable(...)`)           |
 | `Date`, array, object                      | Throws, wrap it with `variantValue(value, type)` |
 
 A bare `Date`, array or object maps to several DuckDB types, so it can't be
 guessed: say which one with `variantValue(value, type)`.
+Do not pass `variantValue(null)`: node-api writes a wrapped root null as SQL
+`NULL`, so the converter rejects it rather than losing the distinction from a
+SQL-null VARIANT row. Use bare `null` for SQL `NULL`.
 
 A `Date`, array or object must be converted to a DuckDB value first, then wrapped
 with its type:
