@@ -26,7 +26,9 @@ constrained by a unique key, add a database-side bound such as `LIMIT 2` (or
 `stream()` yields individual rows instead of collecting the whole result in
 application memory. It is an async iterator: failures are thrown during
 iteration (`QErrors.QueryFailed` or `QErrors.Aborted`), and leaving the loop
-early releases the underlying resources.
+early releases the underlying resources. Whether rows are really streamed (and
+memory bounded) depends on the driver: see the warning in the
+[Knex adapter](/docs/core/adapters/knex#streaming) for `better-sqlite3`.
 
 ```typescript
 for await (const row of ds.stream(query, { name: "streamPeople", chunkSize: 500 })) {

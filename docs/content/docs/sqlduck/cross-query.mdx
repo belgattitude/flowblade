@@ -229,7 +229,7 @@ await new DuckTableLoader({ conn }).load({
 What differs from a source:
 
 - you load it yourself, and **the table stays** until you drop it: `CrossQuery` doesn't create, cache or clean it, and it isn't in the `materialization` spans of the meta
-- load it into the same DuckDB database that `CrossQuery` queries (the current database, or the `storage` one)
+- load it into the DuckDB database that `CrossQuery` queries. `CrossQuery` runs the statement as is and doesn't change the current database, so a table loaded into another attached database (ie: the `storage` one) must be qualified in the statement (`alias.orders_stats`)
 - reload it when the data changes: a table you manage has no `ttl`
 - it can't be used with `.kysely()`, whose builder only knows the aliases of the sources. Use `.sql()`
 

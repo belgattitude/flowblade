@@ -356,7 +356,7 @@ export function CrossQueryFlow() {
 /** Cache behaviour across calls. */
 export function CacheTimeline() {
   const rows = [
-    { y: 50, call: "call 1", origin: "loaded", note: "queries the source, keeps the table", hit: false },
+    { y: 50, call: "call 1", origin: "cache-miss", note: "queries the source, keeps the table", hit: false },
     { y: 100, call: "call 2", origin: "cache-hit", note: "no query on the database", hit: true },
     { y: 150, call: "call 3", origin: "cache-hit", note: "still within the ttl", hit: true },
     { y: 200, call: "call 4", origin: "cache-miss", note: "ttl over or invalidated: loaded again", hit: false },
@@ -822,6 +822,7 @@ export function BenchChart({
   );
   const fills = [C.accent, "color-mix(in oklab, var(--color-fd-muted-foreground) 55%, transparent)"];
   return (
+    <>
     <Frame
       viewBox={`0 0 ${width} ${height}`}
       label={`${title}. Mean latency in milliseconds, lower is better.`}
@@ -885,5 +886,27 @@ export function BenchChart({
       })}
       <path d={`M${left} ${top - 4} V${height - 6}`} stroke={C.border} />
     </Frame>
+    <table className="sr-only">
+      <caption>{title}, mean latency in milliseconds (lower is better)</caption>
+      <thead>
+        <tr>
+          <th scope="col">Strategy</th>
+          {series.map((s) => (
+            <th key={s} scope="col">{s}</th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {groups.map((g) => (
+          <tr key={g.label}>
+            <th scope="row">{g.label}</th>
+            {series.map((s) => (
+              <td key={s}>{fmtMs(g.values[s] ?? 0)}</td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+    </>
   );
 }
