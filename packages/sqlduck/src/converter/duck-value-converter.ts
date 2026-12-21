@@ -336,21 +336,13 @@ export class DuckValueConverter {
     if (value instanceof DuckDBVariantValue) {
       return value;
     }
-    switch (typeof value) {
-      case "boolean":
-      case "string":
-      case "bigint": {
-        return variantValue(value);
-      }
-      case "number": {
-        if (Number.isFinite(value)) {
-          return variantValue(value);
-        }
-        break;
-      }
-      default: {
-        break;
-      }
+    if (
+      typeof value === "boolean" ||
+      typeof value === "string" ||
+      typeof value === "bigint" ||
+      (typeof value === "number" && Number.isFinite(value))
+    ) {
+      return variantValue(value);
     }
     const { message } = createDuckValueConverterTypeError({
       method: "toVariant",

@@ -75,6 +75,8 @@ describe("createDuckColumnConverter", () => {
     const map = createDuckColumnConverters({ v: VARIANT });
     expect(map.v!("text")).toBeInstanceOf(DuckDBVariantValue);
     expect(map.v!(null)).toBeNull();
-    expect(() => map.v!({ a: 1 })).toThrow(TypeError);
+    expect(() => {
+      map.v!({ a: 1 });
+    }).toThrow(TypeError);
   });
 });
