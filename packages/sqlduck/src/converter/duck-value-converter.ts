@@ -3,9 +3,11 @@ import {
   DuckDBDecimalValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
+  DuckDBStructValue,
   DuckDBUUIDValue,
   DuckDBVariantValue,
   listValue,
+  structValue,
   variantValue,
 } from "@duckdb/node-api";
 import type { DuckDBValue } from "@duckdb/node-api";
@@ -359,6 +361,49 @@ export class DuckValueConverter {
     throw new TypeError(
       `${message}, wrap it with variantValue(value, type) to say which DuckDB type it is`
     );
+  };
+  /**
+   * Create a converter to STRUCT values: each field of the object is converted
+   * with the converter of its type (`false` to pass it as is), a missing field
+   * is null. A `DuckDBStructValue` is passed as is.
+   *
+   * @throws {TypeError} when a value isn't an object, null or undefined
+   */
+  createStructConverter = (
+    fieldNames: readonly string[],
+    fieldConverters: readonly (((value: never) => DuckDBValue) | false)[]
+  ) => {
+    const len = fieldNames.length;
+    return (value: unknown): DuckDBStructValue | null => {
+      if (value === undefined || value === null) {
+        return null;
+      }
+      if (value instanceof DuckDBStructValue) {
+        return value;
+      }
+      if (typeof value !== "object" || Array.isArray(value)) {
+        throw createDuckValueConverterTypeError({
+          method: "createStructConverter",
+          value,
+        });
+      }
+      const record = value as Record<string, unknown>;
+      const entries: Record<string, DuckDBValue> = {};
+      for (let i = 0; i < len; i++) {
+        const name = fieldNames[i] as string;
+        const fieldValue = record[name];
+        const convert = fieldConverters[i];
+        if (fieldValue === undefined || fieldValue === null) {
+          entries[name] = null;
+        } else {
+          entries[name] =
+            convert === false || convert === undefined
+              ? (fieldValue as DuckDBValue)
+              : convert(fieldValue as never);
+        }
+      }
+      return structValue(entries);
+    };
   };
   toList = (
     arrayValue: (string | number | boolean | bigint | null)[] | null | undefined
