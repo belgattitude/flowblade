@@ -27,6 +27,7 @@ import {
   QErrors,
   sql,
 } from "../index.ts";
+import { rowsOmitProtoKey } from "../internal/rows-omit-proto-key.ts";
 
 describe(DuckdbDatasource, () => {
   describe("query", () => {
@@ -136,15 +137,19 @@ describe(DuckdbDatasource, () => {
       });
     });
 
-    it("should omit the __proto__ key that row conversion does not create", async ({
+    it("should match the model to the rows for a __proto__ column", async ({
       ds,
     }) => {
       const { data, meta } = await ds.query(
         sql`SELECT 1::INTEGER AS "__proto__", 2::INTEGER AS id`
       );
 
-      expect(Object.keys(data?.[0] ?? {})).toStrictEqual(["id"]);
-      expect(meta.columnModel?.ids()).toStrictEqual(["id"]);
+      // the model always matches the row
+      const keys = Object.keys(data?.[0] ?? {});
+      expect(keys).toStrictEqual(
+        rowsOmitProtoKey ? ["id"] : ["__proto__", "id"]
+      );
+      expect(meta.columnModel?.ids()).toStrictEqual(keys);
     });
 
     it("should preserve DuckDB type aliases in source metadata", async ({
@@ -158,7 +163,7 @@ describe(DuckdbDatasource, () => {
       });
     });
 
-    it("should omit __proto__ from the model of an empty result", async ({
+    it("should match the model of an empty result for a __proto__ column", async ({
       ds,
     }) => {
       const { data, meta } = await ds.query(
@@ -166,7 +171,9 @@ describe(DuckdbDatasource, () => {
       );
 
       expect(data).toStrictEqual([]);
-      expect(meta.columnModel?.ids()).toStrictEqual([]);
+      expect(meta.columnModel?.ids()).toStrictEqual(
+        rowsOmitProtoKey ? [] : ["__proto__"]
+      );
     });
 
     it("should not provide a column model for a failed query", async ({
