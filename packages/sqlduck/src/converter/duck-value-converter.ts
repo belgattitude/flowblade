@@ -361,12 +361,12 @@ export class DuckValueConverter {
    *
    * @throws {TypeError} when a value isn't an object, null or undefined
    */
-  createStructConverter = (
-    fieldNames: readonly string[],
-    fieldConverters: readonly (((value: never) => DuckDBValue) | false)[]
-  ) => {
-    const len = fieldNames.length;
-    return (value: unknown): DuckDBStructValue | null => {
+  createStructConverter =
+    (
+      fieldNames: readonly string[],
+      fieldConverters: readonly (((value: never) => DuckDBValue) | false)[]
+    ) =>
+    (value: unknown): DuckDBStructValue | null => {
       if (value === undefined || value === null) {
         return null;
       }
@@ -381,8 +381,7 @@ export class DuckValueConverter {
       }
       const record = value as Record<string, unknown>;
       const entries: Record<string, DuckDBValue> = {};
-      for (let i = 0; i < len; i++) {
-        const name = fieldNames[i] as string;
+      for (const [i, name] of fieldNames.entries()) {
         const fieldValue = record[name];
         const convert = fieldConverters[i];
         if (fieldValue === undefined || fieldValue === null) {
@@ -396,7 +395,6 @@ export class DuckValueConverter {
       }
       return structValue(entries);
     };
-  };
   toList = (
     arrayValue: (string | number | boolean | bigint | null)[] | null | undefined
   ) => {

@@ -222,47 +222,42 @@ const inferDuckType = (def: JsonColumnDef, label: string): DuckDBType => {
   if (customDuckDbType !== undefined) {
     return customDuckDbType;
   }
+  if (type === undefined) {
+    throw new Error(`Cannot guess '${label}' type - ${JSON.stringify(def)}`);
+  }
   switch (type) {
     case "array": {
-      switch (def.items?.type) {
-        case "string": {
-          return LIST(getDuckdbStringColumnType(def.items));
-        }
-        case "integer": {
-          return LIST(
-            getDuckdbNumberColumnType({
-              minimum: def.items.minimum,
-              maximum: def.items.maximum,
-            })
-          );
-        }
-        case "number": {
-          return LIST(
-            getDuckdbNumberColumnType({
-              minimum: def.items.minimum,
-              maximum: def.items.maximum,
-              multipleOf: def.items.multipleOf,
-            })
-          );
-        }
-        case "boolean": {
-          return LIST(BOOLEAN);
-        }
-        case "object": {
-          return LIST(getDuckdbStructType(def.items, label));
-        }
-        case undefined: {
-          throw new Error(
-            `The inferred duckdb array for '${label}' is not supported - ${JSON.stringify(def)}`
-          );
-        }
-        // Nested arrays, and items types not listed in the json schema typings
-        default: {
-          throw new Error(
-            `The inferred duckdb array for '${label}' is not supported - ${JSON.stringify(def)}`
-          );
-        }
+      const { items } = def;
+      if (items?.type === "string") {
+        return LIST(getDuckdbStringColumnType(items));
       }
+      if (items?.type === "integer") {
+        return LIST(
+          getDuckdbNumberColumnType({
+            minimum: items.minimum,
+            maximum: items.maximum,
+          })
+        );
+      }
+      if (items?.type === "number") {
+        return LIST(
+          getDuckdbNumberColumnType({
+            minimum: items.minimum,
+            maximum: items.maximum,
+            multipleOf: items.multipleOf,
+          })
+        );
+      }
+      if (items?.type === "boolean") {
+        return LIST(BOOLEAN);
+      }
+      if (items?.type === "object") {
+        return LIST(getDuckdbStructType(items, label));
+      }
+      // Nested arrays, missing items, and types not listed in the json schema typings
+      throw new Error(
+        `The inferred duckdb array for '${label}' is not supported - ${JSON.stringify(def)}`
+      );
     }
     case "string": {
       return getDuckdbStringColumnType(def);
@@ -318,11 +313,12 @@ export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
   )) {
     const { duckdbCollate, nullable, primaryKey } = def;
 
+    const duckdbType = inferDuckType(def, columnName);
     const c: Partial<ColumnDDL> = {
       name: columnName,
+      duckdbType,
     } satisfies Partial<ColumnDDL>;
 
-    c.duckdbType = inferDuckType(def, columnName);
     if (duckdbCollate !== undefined) {
       if (
         typeof duckdbCollate !== "string" ||
@@ -332,9 +328,9 @@ export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
           `Invalid duckdbCollate '${duckdbCollate}' for '${columnName}', expected a collation name (ie: 'NOCASE', 'NOCASE.NOACCENT', 'en_US')`
         );
       }
-      if (c.duckdbType.toString() !== "VARCHAR") {
+      if (duckdbType.toString() !== "VARCHAR") {
         throw new Error(
-          `The duckdbCollate '${duckdbCollate}' for '${columnName}' is only supported on VARCHAR columns, got '${c.duckdbType.toString()}'`
+          `The duckdbCollate '${duckdbCollate}' for '${columnName}' is only supported on VARCHAR columns, got '${duckdbType.toString()}'`
         );
       }
       c.duckdbCollate = duckdbCollate;
@@ -346,7 +342,7 @@ export const getTableCreateFromZod = <TSchema extends TableSchemaZod>(
     }
     columnTypesMap.set(
       columnName as Exclude<keyof TSchema["shape"], symbol | number>,
-      c.duckdbType
+      duckdbType
     );
     columns.push(c as ColumnDDL);
   }

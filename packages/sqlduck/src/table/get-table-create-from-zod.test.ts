@@ -257,7 +257,9 @@ describe(getTableCreateFromZod, () => {
         getTableCreateFromZod({
           table: new Table("test"),
           schema: z.strictObject({
-            a: z.strictObject({ b: z.strictObject({ c: z.union([z.string(), z.number()]) }) }),
+            a: z.strictObject({
+              b: z.strictObject({ c: z.union([z.string(), z.number()]) }),
+            }),
           }),
         })
       ).toThrow("Cannot guess 'a.b.c' type");
