@@ -31,6 +31,7 @@ import {
 import type { DuckDBType } from "@duckdb/node-api";
 import { describe, expect, it, vi } from "vitest";
 
+import { createDuckColumnConverters } from "../../../converter/create-duck-column-converters.ts";
 import {
   createDataChunkWriter,
   getNativeWriterColumns,
@@ -361,5 +362,147 @@ describe("createDataChunkWriter", () => {
         ? "number of values must equal chunk row count"
         : undefined
     );
+  });
+
+  describe.skipIf(!nativeBindingsAvailable)("rawValues", () => {
+    // Raw row values, each column mixing the fast path inputs and the ones
+    // the writer leaves to the converter
+    const rawColumnsByType: [DuckDBType, unknown[]][] = [
+      [
+        TIMESTAMP,
+        [
+          "2025-12-16T10:20:30.123Z",
+          "2025-12-16 10:20:30",
+          "2025-12-16T10:20:30.123456",
+          "2025-12-16",
+          new Date(Date.UTC(1969, 11, 31, 23, 59, 59, 999)),
+          1_734_000_000_123,
+          1_734_000_000_123n,
+          // Beyond 2^53 microseconds, converted with BigInts
+          "2400-01-01T00:00:00Z",
+          "1600-01-01T00:00:00Z",
+          // Not on the fast path (Date parsing rolls 24:00 to the next day)
+          "2025-12-16T24:00:00",
+          null,
+          undefined,
+        ],
+      ],
+      [
+        TIMESTAMP_MS,
+        [
+          "2025-12-16T10:20:30.123Z",
+          new Date(-1),
+          -86_400_000,
+          5n,
+          "9999-12-31T23:59:59.999Z",
+          null,
+        ],
+      ],
+      [
+        DATE,
+        [
+          "2025-12-16",
+          "2025-12-16T23:59:59Z",
+          new Date(Date.UTC(1950, 5, 1, 13)),
+          "1969-12-31",
+          // Slow path of toDate
+          "0099-01-01",
+          null,
+        ],
+      ],
+      [
+        BIGINT,
+        [
+          0,
+          -1,
+          Number.MAX_SAFE_INTEGER,
+          Number.MIN_SAFE_INTEGER,
+          -(2n ** 63n),
+          2n ** 63n - 1n,
+          "-42",
+          2 ** 60,
+          null,
+        ],
+      ],
+      [UBIGINT, [0, 4_294_967_296, 2n ** 64n - 1n, "18", 2 ** 60, null]],
+      [
+        DECIMAL(18, 3),
+        [1.5, -1.0005, 0, 123_456_789.123, 12n, 999_999_999_999_999.9, null],
+      ],
+      [DECIMAL(10, 2), [0.01, -99_999_999.99, 7, null]],
+      [
+        UUID,
+        [
+          "019d2155-d292-71fa-87d7-9d1f1ed83569",
+          "019D2155-D292-71FA-87D7-9D1F1ED83569",
+          "ffffffff-ffff-ffff-ffff-ffffffffffff",
+          "00000000-0000-0000-0000-000000000000",
+          "7fffffff-0000-0000-0000-000000000001",
+          // Not dashed, and a bigint: converted by toUUID
+          "019d2155d29271fa87d79d1f1ed83569",
+          0x019d2155d29271fa87d79d1f1ed83569n,
+          null,
+        ],
+      ],
+      [ENUM(["a", "b", "c"]), ["a", "c", null, "b"]],
+      [
+        LIST(TIMESTAMP),
+        [
+          ["2025-12-16T10:20:30Z", null, new Date(0)],
+          [],
+          null,
+          listValue(["2025-01-01"]),
+        ],
+      ],
+      [LIST(UUID), [["019d2155-d292-71fa-87d7-9d1f1ed83569", null], null, []]],
+      [LIST(LIST(BIGINT)), [[[1, 2n], null, []], null, [[-3]]]],
+    ];
+
+    it.each(rawColumnsByType)(
+      "writes raw %s values like the converter and node-api",
+      (type, values) => {
+        const [converter] = Object.values(
+          createDuckColumnConverters({ c: type })
+        ) as ((v: unknown) => unknown)[];
+        const converted = values.map((v) =>
+          converter === undefined ? v : converter(v)
+        );
+        const raw = DuckDBDataChunk.create([type]);
+        createDataChunkWriter([type], { rawValues: true })(raw, [values]);
+        const reference = DuckDBDataChunk.create([type]);
+        createDataChunkWriter([type], { bindings: null })(reference, [
+          converted,
+        ]);
+        expect(raw.getColumns()).toStrictEqual(reference.getColumns());
+      }
+    );
+
+    // The BigInt errors thrown by the converters differ between engines (V8,
+    // JavaScriptCore), the messages are matched loosely
+    it.each<[string, DuckDBType, unknown, RegExp]>([
+      ["an invalid timestamp", TIMESTAMP, "not a date", /toTimestamp/],
+      ["an invalid Date", TIMESTAMP, new Date(Number.NaN), /NaN|integer/i],
+      ["a fractional number", TIMESTAMP_MS, 1.5, /integer/i],
+      ["an invalid date", DATE, "nope", /toDate/],
+      [
+        "an invalid uuid",
+        UUID,
+        "019d2155-d292-71fa-87d7-9d1f1ed8356g",
+        /Cannot convert|Failed to parse/,
+      ],
+      ["a negative ubigint", UBIGINT, -1, /out of uint64 range/],
+      ["a bigint overflow", BIGINT, 2n ** 63n, /out of int64 range/],
+      ["a decimal overflow", DECIMAL(10, 2), 1e9, /does not fit/],
+      ["a non string enum", ENUM(["a"]), 1, /toStringEnum/],
+      ["not a list", LIST(INTEGER), "a", /A list value was expected/],
+    ])("throws on %s like the converter", (_label, type, value, message) => {
+      const writer = createDataChunkWriter([type], {
+        rawValues: true,
+        columnNames: ["c"],
+      });
+      const write = () => writer(DuckDBDataChunk.create([type]), [[value]]);
+      expect(write).toThrow(/^Column 'c' - /);
+      expect(write).toThrow(message);
+    });
   });
 });

@@ -160,10 +160,15 @@ export async function* rowsToConvertedColumnsChunks<
     );
   }
 
+  // Own properties only: a column named like an Object.prototype member (ie:
+  // `toString`) without a converter must not get the inherited function
+  const getConverter = (column: keyof TRow): ValueMapperFn | undefined =>
+    Object.hasOwn(converters, column) ? converters[column] : undefined;
+
   // Only the converted columns are visited when applying converters
   const converted: { index: number; fn: ValueMapperFn }[] = [];
   for (const [index, column] of columns.entries()) {
-    const fn = converters[column];
+    const fn = getConverter(column);
     if (fn !== undefined) {
       converted.push({ index, fn });
     }
@@ -172,7 +177,7 @@ export async function* rowsToConvertedColumnsChunks<
   const fillRow = compile
     ? compileFillRow(
         columns,
-        columns.map((c) => converters[c])
+        columns.map((c) => getConverter(c))
       )
     : null;
 

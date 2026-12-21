@@ -1,16 +1,28 @@
-import type { DuckDBConnection } from "@duckdb/node-api";
-import { INTEGER, VARCHAR } from "@duckdb/node-api";
+import type { DuckDBConnection, DuckDBValue } from "@duckdb/node-api";
+import {
+  DATE,
+  DECIMAL,
+  INTEGER,
+  LIST,
+  TIMESTAMP,
+  TIMESTAMP_MS,
+  UUID,
+  VARCHAR,
+  listValue,
+} from "@duckdb/node-api";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 import { loadStrategies } from "#tests/utils/load-strategies.ts";
 
+import { DuckValueConverter } from "../../converter/duck-value-converter.ts";
 import { sqlduckDefaultLogtapeLogger } from "../../logger/sqlduck-default-logtape-logger.ts";
 import { Table } from "../../objects/table.ts";
 import { zodCodecs } from "../../utils/zod-codecs.ts";
 import type { InferZodRelaxedDataSchema } from "../../validation/zod/index.ts";
 import { DuckTableLoader } from "../duck-table-loader.ts";
+import { NativeChunkAppenderStrategy } from "./native-chunk-appender/native-chunk-appender-strategy.ts";
 import { PreparedInsertStrategy } from "./prepared-insert/prepared-insert-strategy.ts";
 import { RowAppenderStrategy } from "./row-appender/row-appender-strategy.ts";
 
@@ -134,6 +146,139 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
         mode: "createOrReplace",
       })
     ).rejects.toThrow(/'deleted'/);
+  });
+
+  it("should keep the values of Dates and arrays reused between rows", async ({
+    conn,
+  }) => {
+    const schema = z.strictObject({
+      id: z.int32(),
+      seen_at: zodCodecs.dateToString,
+      day: z.iso.date(),
+      bigs: z.array(zodCodecs.bigintToString),
+      days: z.array(z.iso.date()),
+    });
+    // One Date and one array of each kind, changed before each row
+    const at = new Date(0);
+    const day = new Date(0);
+    const bigs: bigint[] = [];
+    const days = [new Date(0)];
+    function* rows() {
+      for (let id = 0; id < 3; id++) {
+        at.setTime(id * 1000);
+        day.setTime(Date.UTC(2025, 0, 1 + id));
+        bigs.length = 0;
+        bigs.push(BigInt(id));
+        days[0]?.setTime(Date.UTC(2026, 0, 1 + id));
+        yield { id, seen_at: at, day, bigs, days };
+      }
+    }
+    const table = `${tableName}_reused`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema,
+      rows: rows(),
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT id, seen_at::VARCHAR AS at, day::VARCHAR AS day,
+              bigs::VARCHAR AS bigs, days::VARCHAR AS days
+       FROM ${table} ORDER BY id`
+    );
+    expect(reader.getRowObjectsJson()).toStrictEqual(
+      [0, 1, 2].map((id) => {
+        return {
+          id,
+          at: `1970-01-01 00:00:0${id}`,
+          day: `2025-01-0${id + 1}`,
+          bigs: `[${id}]`,
+          days: `[2026-01-0${id + 1}]`,
+        };
+      })
+    );
+  });
+
+  it("should load columns named like Object.prototype members", async ({
+    conn,
+  }) => {
+    const table = `${tableName}_proto_names`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema: z.strictObject({
+        toString: zodCodecs.bigintToString,
+        constructor: z.string(),
+        valueOf: z.string().meta({ duckdbType: "TIMESTAMP" }),
+      }),
+      rows: [
+        {
+          toString: 42n,
+          constructor: "c",
+          valueOf: "2025-01-02T03:04:05Z",
+        },
+      ],
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT "toString"::VARCHAR AS a, "constructor" AS b,
+              "valueOf"::VARCHAR AS c FROM ${table}`
+    );
+    expect(reader.getRowObjectsJson()).toStrictEqual([
+      { a: "42", b: "c", c: "2025-01-02 03:04:05" },
+    ]);
+  });
+});
+
+describe("NativeChunkAppenderStrategy", () => {
+  it("should write the converted DuckDB values of a direct session", async ({
+    conn,
+  }) => {
+    const columnTypes = [
+      DATE,
+      TIMESTAMP,
+      TIMESTAMP_MS,
+      DECIMAL(10, 2),
+      UUID,
+      LIST(TIMESTAMP),
+    ];
+    const columnNames = ["d", "ts", "ts_ms", "price", "uid", "list"];
+    await conn.run(
+      `CREATE OR REPLACE TABLE test_native_session (d DATE, ts TIMESTAMP,
+        ts_ms TIMESTAMP_MS, price DECIMAL(10,2), uid UUID, list TIMESTAMP[])`
+    );
+    const session = await new NativeChunkAppenderStrategy().open({
+      conn,
+      table: new Table("test_native_session"),
+      columnNames,
+      columnTypes,
+      logger: sqlduckDefaultLogtapeLogger,
+    });
+    // What DuckValueConverter produces, the session contract of a strategy
+    const converter = new DuckValueConverter();
+    const ts = converter.toTimestamp("2025-01-02T03:04:05.678Z");
+    await session.appendChunk([
+      [converter.toDate("2025-01-02")],
+      [ts],
+      [converter.toTimestampMs("2025-01-02T03:04:05.678Z")],
+      [converter.createDecimalConverter(10, 2)(12.34)],
+      [converter.toUUID("019d2155-d292-71fa-87d7-9d1f1ed83569")],
+      [listValue([ts])],
+    ] as DuckDBValue[][]);
+    await session.complete();
+    const reader = await conn.runAndReadAll(
+      `SELECT d::VARCHAR AS d, ts::VARCHAR AS ts, ts_ms::VARCHAR AS ts_ms,
+              price::VARCHAR AS price, uid::VARCHAR AS uid,
+              list::VARCHAR AS list FROM test_native_session`
+    );
+    expect(reader.getRowObjectsJson()).toStrictEqual([
+      {
+        d: "2025-01-02",
+        ts: "2025-01-02 03:04:05.678",
+        ts_ms: "2025-01-02 03:04:05.678",
+        price: "12.34",
+        uid: "019d2155-d292-71fa-87d7-9d1f1ed83569",
+        list: "['2025-01-02 03:04:05.678']",
+      },
+    ]);
   });
 });
 

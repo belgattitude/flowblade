@@ -3,6 +3,7 @@ import {
   DOUBLE,
   DuckDBDateValue,
   DuckDBDecimalValue,
+  DuckDBListValue,
   DuckDBTimestampMillisecondsValue,
   DuckDBTimestampValue,
   DuckDBStructValue,
@@ -19,7 +20,7 @@ const stringTimestampRegexp =
 
 const dateRegexp = /^\d{4}-\d{2}-\d{2}$/;
 
-const msInDay = 86_400_000;
+export const msInDay = 86_400_000;
 
 const int64Limit = 2 ** 63;
 const hugeIntLimit = 2n ** 127n;
@@ -53,7 +54,7 @@ const parseDigits = (value: string, start: number, len: number): number => {
  * when the string can't be handled (caller must fall back to Date parsing).
  * Days 29-31 roll over to the next month, the same way V8 Date parsing does.
  */
-const parseIsoDateToMs = (value: string): number => {
+export const parseIsoDateToMs = (value: string): number => {
   if (value.codePointAt(4) !== charDash || value.codePointAt(7) !== charDash) {
     return Number.NaN;
   }
@@ -116,7 +117,20 @@ const parseIsoTimestampToMs = (value: string): number => {
     : dateMs + hours * 3_600_000 + minutes * 60_000 + seconds * 1000 + ms;
 };
 
-const isDashedUUID = (value: string): boolean =>
+/**
+ * Fast path of the timestamp strings `toTimestamp` / `toTimestampMs` accept
+ * (`YYYY-MM-DD` and ISO / SQL timestamps): the UTC epoch in ms, or NaN when
+ * the string must go through the converter (other formats, invalid strings).
+ */
+export const parseTimestampStringToMs = (value: string): number => {
+  const len = value.length;
+  if (len === 10) {
+    return parseIsoDateToMs(value);
+  }
+  return len > 18 && len < 31 ? parseIsoTimestampToMs(value) : Number.NaN;
+};
+
+export const isDashedUUID = (value: string): boolean =>
   value.length === 36 &&
   value.codePointAt(8) === charDash &&
   value.codePointAt(13) === charDash &&
@@ -159,12 +173,7 @@ const toEpochMs = (
   }
   if (typeof value === "string") {
     const len = value.length;
-    let fastMs = Number.NaN;
-    if (len === 10) {
-      fastMs = parseIsoDateToMs(value);
-    } else if (len > 18 && len < 31) {
-      fastMs = parseIsoTimestampToMs(value);
-    }
+    const fastMs = parseTimestampStringToMs(value);
     if (!Number.isNaN(fastMs)) {
       return BigInt(fastMs);
     }
@@ -427,10 +436,12 @@ export class DuckValueConverter {
    */
   createListConverter =
     (itemConverter: (item: never) => DuckDBValue) =>
-    (arrayValue: readonly unknown[] | null | undefined) => {
-      if (arrayValue === undefined || arrayValue === null) {
+    (value: readonly unknown[] | DuckDBListValue | null | undefined) => {
+      if (value === undefined || value === null) {
         return null;
       }
+      // A DuckDBListValue holds items that still need to be converted
+      const arrayValue = value instanceof DuckDBListValue ? value.items : value;
       const len = arrayValue.length;
       // eslint-disable-next-line unicorn/no-new-array
       const items = new Array<DuckDBValue>(len);

@@ -40,28 +40,28 @@ on Node.js 26 and Bun 1.5, Apple M5 Pro.
 <BenchChart
   title="5 simple columns, 100 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 22.25, Bun: 22.71 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 33.61, Bun: 37.37 } },
-    { label: "RowAppender", values: { "Node.js": 170.08, Bun: 134.67 } },
-    { label: "PreparedInsert", values: { "Node.js": 175.63, Bun: 153 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 17.67, Bun: 18.72 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 34.7, Bun: 39.33 } },
+    { label: "RowAppender", values: { "Node.js": 180.99, Bun: 138.46 } },
+    { label: "PreparedInsert", values: { "Node.js": 186.15, Bun: 151.15 } },
   ]}
-  note="integer, varchar, nullable varchar, bigint and timestamp columns. On Node.js, Native is 1.5x faster than Chunk, while Row and Prepared are about 5x slower than Chunk."
+  note="integer, varchar, nullable varchar, bigint and timestamp columns. On Node.js, Native is 2x faster than Chunk, while Row and Prepared are about 5x slower than Chunk."
 />
 
 The gap depends on the columns. On the 42 columns of the full supported schema
-(lists, enums, decimals, uuids...) value conversion weighs more than the write,
-so the native strategy is only a few percent ahead, and the two slow strategies
-are roughly 4 to 5x slower than the chunk appenders on Node.js.
+(lists, enums, decimals, uuids...) the native strategy is 1.5x faster than the
+chunk appender on Node.js and 1.8x on Bun, and the two slow strategies are
+roughly 4 to 5x slower than the chunk appender on Node.js.
 
 <BenchChart
   title="Full supported schema (42 columns), 20 000 rows"
   groups={[
-    { label: "NativeChunkAppender", values: { "Node.js": 189.63, Bun: 120.33 }, highlight: true },
-    { label: "ChunkAppender", values: { "Node.js": 201.27, Bun: 152.12 } },
-    { label: "PreparedInsert", values: { "Node.js": 753.8, Bun: 647.55 } },
-    { label: "RowAppender", values: { "Node.js": 928.82, Bun: 566.49 } },
+    { label: "NativeChunkAppender", values: { "Node.js": 146.65, Bun: 86.4 }, highlight: true },
+    { label: "ChunkAppender", values: { "Node.js": 213.77, Bun: 156.75 } },
+    { label: "PreparedInsert", values: { "Node.js": 772.77, Bun: 685.77 } },
+    { label: "RowAppender", values: { "Node.js": 898.83, Bun: 591.86 } },
   ]}
-  note="Lists, enums, decimals, uuids... Native is 6% faster than Chunk on Node.js and 26% on Bun."
+  note="Lists, enums, decimals, uuids... Native is 1.5x faster than Chunk on Node.js and 1.8x on Bun."
 />
 
 <Callout type="info">
@@ -116,8 +116,13 @@ flushed and closed at the end of the load.
 
 Same as `ChunkAppenderStrategy`, but each chunk is written **directly in the
 native DuckDB vectors** (typed arrays and bulk copies) instead of one node-api
-call per value. It is the fastest strategy when the columns are simple, and
-never slower than the chunk appender in the benchmarks above.
+call per value. The columns it writes natively get the values of the rows as
+is: ISO strings, Dates, safe integers and dashed uuids are written without a
+BigInt or a DuckDB value per item, and any other input goes through the usual
+converters, with the same accepted values and errors. Dates and arrays are
+copied when the row is read, so a producer can reuse them between rows. It is
+the fastest
+strategy in the benchmarks above.
 
 ```typescript
 import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
