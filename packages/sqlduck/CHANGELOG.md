@@ -1,5 +1,30 @@
 # @flowblade/sqlduck
 
+## 0.53.0
+
+### Minor Changes
+
+- [#1602](https://github.com/belgattitude/flowblade/pull/1602) [`880c449`](https://github.com/belgattitude/flowblade/commit/880c4491f171a3991f5c4a6a2771eeaeaef73869) Thanks [@belgattitude](https://github.com/belgattitude)! - Raise the minimum supported Node.js version to 22.23 (`engines.node` is now `>=22.23.0`, it was `>=22.18.0`). Node 24 and 26 are unaffected. No API change.
+
+- [#1605](https://github.com/belgattitude/flowblade/pull/1605) [`60972a4`](https://github.com/belgattitude/flowblade/commit/60972a4a7b86ac6b81766fe925522291ed948fd4) Thanks [@belgattitude](https://github.com/belgattitude)! - Nested objects in a Zod schema are now mapped to DuckDB `STRUCT` columns (they used to throw): `z.strictObject({ address: z.strictObject({ street: z.string() }) })` creates `address STRUCT("street" VARCHAR)`. Objects can be nested and put in arrays (`STRUCT(...)[]`), and fields are inferred like columns. Named objects (`.meta({ id })`) are resolved, recursive ones throw. Loading works with every strategy.
+  
+  An object that accepts extra keys (`.catchall(...)`, `z.looseObject(...)`), an object without fields and `z.record(...)` throw, as a `STRUCT` has a fixed set of fields.
+  
+  Array items now honor their own `.meta({ duckdbType })`: `z.array(z.number().meta({ duckdbType: "DOUBLE" }))` creates a `DOUBLE[]` column (it used to be inferred as `BIGINT[]`), and `z.array(zodCodecs.variant)` a `VARIANT[]` column.
+  
+  The loader row type recurses into nested objects and arrays, so a struct field using a codec accepts its input type (ie: a `bigint` for `zodCodecs.bigintToString`), and `ensureZodTableSchema` accepts row types with nested objects.
+
+- [#1604](https://github.com/belgattitude/flowblade/pull/1604) [`d99769e`](https://github.com/belgattitude/flowblade/commit/d99769e1919bb7aa93b503f0650ff88dea54157b) Thanks [@belgattitude](https://github.com/belgattitude)! - Update `@duckdb/node-api` to `2.0.1-r.2` (the peer range is now `^2.0.1-r.2`).
+  
+  `@flowblade/sqlduck` can now load VARIANT columns, with every load strategy: use `zodCodecs.variant` (or `.meta({ duckdbType: "VARIANT" })`) in the Zod schema. Values can be a boolean, finite number, bigint or string (the type is inferred: integral numbers outside the int64 range are stored as `DOUBLE`, bigints outside the HUGEINT range as `BIGNUM`), or a `DuckDBVariantValue` built with `variantValue(value, type)`. A bare `Date`, array or object is rejected as its DuckDB type is ambiguous, and so is `variantValue(null)` (use `null`). The row type of a `zodCodecs.variant` field is `VariantInput`. `DuckValueConverter.toVariant` is added.
+
+### Patch Changes
+
+- Updated dependencies [[`880c449`](https://github.com/belgattitude/flowblade/commit/880c4491f171a3991f5c4a6a2771eeaeaef73869), [`d99769e`](https://github.com/belgattitude/flowblade/commit/d99769e1919bb7aa93b503f0650ff88dea54157b)]:
+  - @flowblade/core@0.14.0
+  - @flowblade/sql-tag@0.6.0
+  - @flowblade/source-duckdb@0.38.0
+
 ## 0.52.2
 
 ### Patch Changes

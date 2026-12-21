@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-duckdb",
-  "version": "0.37.1",
+  "version": "0.38.0",
   "description": "DuckDB node datasource",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",
