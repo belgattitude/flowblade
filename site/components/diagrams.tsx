@@ -103,7 +103,7 @@ function Node({ x, y, w, h, title, sub, accent, mono, dashed }: NodeProps) {
         x={x + w / 2}
         y={top}
         textAnchor="middle"
-        fontSize={13}
+        fontSize={mono ? 12 : 13}
         fontWeight={600}
         fill={C.fg}
         fontFamily={mono ? "var(--font-mono), monospace" : undefined}
@@ -436,6 +436,346 @@ export function ManagersMap() {
       <Arrow d="M530 70 C 505 70, 505 112, 492 118" accent />
       <Arrow d="M250 180 C 275 180, 275 138, 288 132" accent />
       <Arrow d="M530 180 C 505 180, 505 138, 492 132" accent />
+    </Frame>
+  );
+}
+
+/** Chip: a small rounded label. */
+function Chip({
+  x,
+  y,
+  w,
+  text,
+  accent,
+  mono = true,
+}: {
+  x: number;
+  y: number;
+  w: number;
+  text: string;
+  accent?: boolean;
+  mono?: boolean;
+}) {
+  return (
+    <g>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={24}
+        rx={12}
+        fill={C.card}
+        stroke={accent ? C.accent : C.border}
+        strokeWidth={accent ? 1.4 : 1}
+      />
+      <text
+        x={x + w / 2}
+        y={y + 16}
+        textAnchor="middle"
+        fontSize={11}
+        fill={C.fg}
+        fontFamily={mono ? "var(--font-mono), monospace" : undefined}
+      >
+        {text}
+      </text>
+    </g>
+  );
+}
+
+/** Layers: application, core contract, adapters, drivers. */
+export function CoreArchitecture() {
+  const adapters = [
+    ["source-kysely", "Kysely"],
+    ["source-knex", "Knex"],
+    ["source-duckdb", "@duckdb/node-api"],
+    ["source-databricks-sql", "@databricks/sql"],
+  ];
+  return (
+    <Frame
+      viewBox="0 0 800 380"
+      label="The application talks to the core contract, implemented by the adapters Kysely, Knex, DuckDB and Databricks SQL, each wrapping its driver. SQLDuck builds on the DuckDB adapter."
+      caption="Core defines the behaviour once. Adapters translate it to a driver."
+    >
+      <Node x={20} y={14} w={600} h={44} title="Your application" sub="ds.query() · ds.transaction() · ds.stream()" />
+
+      <Group x={20} y={80} w={600} h={96} label="@FLOWBLADE/CORE" />
+      <Chip x={40} y={118} w={150} text="DatasourceInterface" accent />
+      <Chip x={198} y={118} w={70} text="QResult" accent />
+      <Chip x={276} y={118} w={70} text="QErrors" accent />
+      <Chip x={354} y={118} w={60} text="QMeta" accent />
+      <Chip x={422} y={118} w={110} text="QColumnModel" accent />
+      <Chip x={40} y={146} w={250} text="TransactionalDatasourceInterface" accent />
+      <Chip x={298} y={146} w={140} text="runTransaction()" accent />
+
+      {adapters.map(([name], i) => (
+        <Node key={name} x={20 + i * 153} y={204} w={141} h={50} title={name.replace("source-", "")} sub="adapter" mono />
+      ))}
+      {adapters.map(([, driver], i) => (
+        <Node key={driver} x={20 + i * 153} y={284} w={141} h={50} title={driver} sub="driver" dashed />
+      ))}
+      {adapters.map((_, i) => (
+        <g key={i}>
+          <Arrow d={`M${90 + i * 153} 176 V202`} accent />
+          <Arrow d={`M${90 + i * 153} 254 V282`} />
+        </g>
+      ))}
+      <Arrow d="M320 58 V78" accent />
+      <text x={20} y={364} fontSize={11} fill={C.muted}>
+        Your database, your pool, your connection string: Flowblade wraps what you already configured.
+      </text>
+
+      <Node x={650} y={204} w={130} h={130} title="sqlduck" sub={["load, export,", "CrossQuery"]} accent mono />
+      <Arrow d="M650 262 C 640 262, 640 262, 614 262" accent />
+    </Frame>
+  );
+}
+
+/** Without / with Flowblade. */
+export function BeforeAfter() {
+  const drivers = ["Kysely", "Knex", "DuckDB", "Databricks"];
+  return (
+    <Frame
+      viewBox="0 0 800 300"
+      label="Without Flowblade the application handles each driver's own result, error, cancellation and transaction behaviour. With Flowblade it handles one result shape."
+      caption="The glue that every service rewrites, written once."
+    >
+      <text x={190} y={24} textAnchor="middle" fontSize={11} fill={C.muted} letterSpacing={1}>WITHOUT</text>
+      <text x={610} y={24} textAnchor="middle" fontSize={11} fill={C.accent} letterSpacing={1}>WITH FLOWBLADE</text>
+      <Node x={20} y={110} w={110} h={64} title="Your code" sub="4 code paths" />
+      {drivers.map((d, i) => (
+        <g key={d}>
+          <Node x={220} y={40 + i * 62} w={140} h={50} title={d} sub="own result · errors · tx" dashed />
+          <Arrow d={`M130 142 C 170 142, 180 ${65 + i * 62}, 218 ${65 + i * 62}`} />
+        </g>
+      ))}
+      <path d="M400 30 V280" stroke={C.border} strokeDasharray="3 4" />
+      <Node x={440} y={110} w={110} h={64} title="Your code" sub="1 code path" />
+      <Node x={600} y={96} w={180} h={92} title="{ data, error, meta }" sub={["same codes, same meta,", "same transactions"]} accent mono />
+      <Arrow d="M550 142 H598" accent />
+      <text x={690} y={222} textAnchor="middle" fontSize={11} fill={C.muted}>Kysely · Knex · DuckDB · Databricks</text>
+    </Frame>
+  );
+}
+
+/** QResult anatomy. */
+export function QResultAnatomy() {
+  return (
+    <Frame
+      viewBox="0 0 780 260"
+      label="A QResult holds either data or an error, and always meta. Checking error narrows the type of data."
+      caption="Checking error narrows data, even after destructuring."
+    >
+      <Node x={20} y={96} w={140} h={64} title="await ds.query()" sub="never throws" mono />
+      <Node x={230} y={22} w={290} h={96} title="success" sub={["data: TData[]", "error: undefined", "meta: QMeta"]} accent mono />
+      <Node x={230} y={142} w={290} h={96} title="failure" sub={["data: undefined", "error: { code, message, cause }", "meta: QMeta"]} mono />
+      <Arrow d="M160 120 C 195 120, 195 70, 228 70" accent />
+      <Arrow d="M160 136 C 195 136, 195 190, 228 190" />
+      <Node x={570} y={22} w={190} h={96} title="data.map()" sub={["toJsonifiable()", "meta.getTotalTimeMs()"]} mono />
+      <Node x={570} y={142} w={190} h={96} title="error.code" sub={["error.cause", "(left out by toJsonifiable)"]} mono />
+      <Arrow d="M520 70 H568" accent />
+      <Arrow d="M520 190 H568" />
+    </Frame>
+  );
+}
+
+/** Error codes and thrown classes. */
+export function ErrorCodes() {
+  const query: [string, string][] = [
+    ["QUERY_FAILED", "QErrors.QueryFailed"],
+    ["ABORTED", "QErrors.Aborted"],
+    ["TOO_MANY_RESULTS", "QErrors.TooManyResults"],
+    ["MAP_FAILED", "(result.map only)"],
+  ];
+  const tx: [string, string][] = [
+    ["ROLLED_BACK", "callback threw, tx.rollback()"],
+    ["DOMAIN_ROLLBACK", "QErrors.DomainRollback"],
+    ["TRANSACTION_FAILED", "QErrors.TransactionFailed"],
+    ["TRANSACTION_CONFLICT", "QErrors.TransactionConflict"],
+  ];
+  return (
+    <Frame
+      viewBox="0 0 800 250"
+      label="Error codes of queries and of transactions, with the exception class that the OrThrow variants throw."
+      caption="query() returns the code in error.code, queryOrThrow() throws the matching class."
+    >
+      <text x={20} y={22} fontSize={11} fill={C.muted} letterSpacing={1}>QUERIES</text>
+      <text x={420} y={22} fontSize={11} fill={C.muted} letterSpacing={1}>TRANSACTIONS</text>
+      {query.map(([code, cls], i) => (
+        <g key={code}>
+          <Chip x={20} y={36 + i * 46} w={190} text={code} accent />
+          <Arrow d={`M212 ${48 + i * 46} H246`} />
+          <text x={254} y={52 + i * 46} fontSize={12} fill={C.muted} fontFamily="var(--font-mono), monospace">{cls}</text>
+        </g>
+      ))}
+      {tx.map(([code, cls], i) => (
+        <g key={code}>
+          <Chip x={420} y={36 + i * 46} w={190} text={code} accent />
+          <Arrow d={`M612 ${48 + i * 46} H636`} />
+          <text x={644} y={52 + i * 46} fontSize={11} fill={C.muted}>{cls}</text>
+        </g>
+      ))}
+      <text x={20} y={232} fontSize={11} fill={C.muted}>
+        queryOneOrThrow() also throws QErrors.NoResult when there is no row.
+      </text>
+    </Frame>
+  );
+}
+
+/** The method family: throws or not, one or many. */
+export function MethodGrid() {
+  return (
+    <Frame
+      viewBox="0 0 780 250"
+      label="query and queryOne return a QResult and never throw. queryOrThrow and queryOneOrThrow return data and throw. stream yields rows and throws during iteration."
+      caption="Pick the style per call site: the two columns do the same work."
+    >
+      <text x={290} y={24} textAnchor="middle" fontSize={11} fill={C.accent} letterSpacing={1}>RETURNS A RESULT</text>
+      <text x={590} y={24} textAnchor="middle" fontSize={11} fill={C.muted} letterSpacing={1}>THROWS</text>
+      <text x={20} y={76} fontSize={12} fill={C.muted}>many rows</text>
+      <text x={20} y={146} fontSize={12} fill={C.muted}>one row</text>
+      <Node x={120} y={42} w={340} h={50} title="query()" sub="{ data: rows[], error, meta }" accent mono />
+      <Node x={470} y={42} w={290} h={50} title="queryOrThrow()" sub="{ data: rows[], meta } or throws" mono />
+      <Node x={120} y={112} w={340} h={50} title="queryOne()" sub="row | null, TOO_MANY_RESULTS" accent mono />
+      <Node x={470} y={112} w={290} h={50} title="queryOneOrThrow()" sub="exactly one row, or NoResult" mono />
+      <Node x={120} y={182} w={640} h={50} title="stream()" sub="async iterator of rows, failures thrown during iteration" dashed mono />
+    </Frame>
+  );
+}
+
+/** Shape of QMeta. */
+export function MetaShape() {
+  return (
+    <Frame
+      viewBox="0 0 780 270"
+      label="QMeta holds a name, a list of spans (SQL, transaction, savepoint) and optionally the column model of the result."
+      caption="Every result carries its own diagnostics."
+    >
+      <Group x={20} y={14} w={740} h={240} label="QMETA" />
+      <Node x={40} y={44} w={200} h={50} title="name" sub="the query name option" mono />
+      <Node x={40} y={110} w={200} h={50} title="columnModel?" sub="when the adapter can tell" mono />
+      <Node x={40} y={176} w={200} h={50} title="getTotalTimeMs()" sub="sum of the spans" mono />
+      <Node x={290} y={44} w={450} h={50} title="spans[]" sub="in execution order" accent mono />
+      <Node x={290} y={120} w={140} h={100} title="sql" sub={["sql", "params", "timeMs", "affectedRows"]} mono />
+      <Node x={440} y={120} w={140} h={100} title="transaction" sub={["status", "isolation level", "access mode", "retries"]} mono />
+      <Node x={590} y={120} w={150} h={100} title="savepoint" sub={["status", "timeMs"]} mono />
+      <Arrow d="M360 94 V118" accent />
+      <Arrow d="M510 94 V118" accent />
+      <Arrow d="M665 94 V118" accent />
+    </Frame>
+  );
+}
+
+/** What happens to a transaction. */
+export function TransactionLifecycle() {
+  const ys = [20, 105, 190, 275, 375];
+  const mid = 215;
+  const triggers: [string, string][] = [
+    ["the callback returns", "in-flight queries awaited"],
+    ["throws or rollback()", "expected or not"],
+    ["a query fails", "onFailedQuery: rollback"],
+    ["a conflict", "serialization, deadlock"],
+    ["the signal aborts", "before the commit"],
+  ];
+  const outcomes: [string, string][] = [
+    ["COMMIT", "data"],
+    ["ROLLBACK", "ROLLED_BACK · DOMAIN_ROLLBACK"],
+    ["ROLLBACK", "TRANSACTION_FAILED"],
+    ["ROLLBACK", "TRANSACTION_CONFLICT"],
+    ["ROLLBACK", "ABORTED"],
+  ];
+  return (
+    <Frame
+      viewBox="0 0 800 440"
+      label="A transaction begins, runs the callback, and commits on return. A throw, a rollback, a failed query or an abort rolls back. A recognized conflict rolls back, waits with backoff and runs the callback again when retry is configured."
+      caption="Every path ends in a commit or a rollback, never in a dangling transaction."
+    >
+      <Node x={10} y={mid - 27} w={110} h={54} title="BEGIN" sub="isolation · mode" mono />
+      <Node x={170} y={mid - 27} w={150} h={54} title="callback(tx)" sub="queries on tx only" accent mono />
+      <Arrow d={`M120 ${mid} H168`} accent />
+      {ys.map((y, i) => (
+        <g key={y}>
+          <Node x={380} y={y} w={170} h={50} title={triggers[i][0]} sub={triggers[i][1]} />
+          <Node x={605} y={y} w={190} h={50} title={outcomes[i][0]} sub={outcomes[i][1]} accent={i === 0} mono />
+          <Arrow d={`M320 ${mid} C 350 ${mid}, 350 ${y + 25}, 378 ${y + 25}`} accent={i === 0} />
+          <Arrow d={`M550 ${y + 25} H603`} accent={i === 0} />
+        </g>
+      ))}
+      <path
+        d={`M700 325 V345 H95 V${mid + 29}`}
+        fill="none"
+        stroke={C.accent}
+        strokeDasharray="5 4"
+        strokeWidth={1.4}
+        markerEnd="url(#fb-arrow-accent)"
+      />
+      <text x={400} y={339} textAnchor="middle" fontSize={10.5} fill={C.accent} fontStyle="italic">
+        retry: {"{ maxRetries }"} · exponential backoff, the callback runs again
+      </text>
+    </Frame>
+  );
+}
+
+/** Savepoint timeline. */
+export function SavepointTimeline() {
+  const steps = [
+    ["BEGIN", false],
+    ["insert A", false],
+    ["SAVEPOINT", true],
+    ["insert B (fails)", true],
+    ["ROLLBACK TO", true],
+    ["insert C", false],
+    ["COMMIT", false],
+  ] as const;
+  return (
+    <Frame
+      viewBox="0 0 800 190"
+      label="Inside a transaction, a savepoint isolates a statement that fails. Rolling back to the savepoint discards its work while the transaction continues, so A and C are committed."
+      caption="A failed statement rolls back to its savepoint only: A and C are committed."
+    >
+      <path d="M40 100 H760" stroke={C.border} strokeWidth={2} />
+      <rect x={250} y={58} width={330} height={84} rx={6} fill="none" stroke={C.accent} strokeOpacity={0.6} strokeDasharray="5 4" />
+      <text x={262} y={74} fontSize={10.5} fontWeight={600} letterSpacing={1} fill={C.accent}>tx.savepoint()</text>
+      {steps.map(([label, inSp], i) => {
+        const x = 70 + i * 110;
+        const failed = label.includes("fails");
+        return (
+          <g key={label}>
+            <circle cx={x} cy={100} r={7} fill={failed ? C.card : C.accent} stroke={failed ? C.muted : C.accent} strokeWidth={1.5} />
+            <text x={x} y={inSp ? 128 : 76} textAnchor="middle" fontSize={11} fill={C.fg} fontFamily="var(--font-mono), monospace">{label}</text>
+          </g>
+        );
+      })}
+      <text x={400} y={176} textAnchor="middle" fontSize={11} fill={C.muted}>
+        kept: A, C · discarded: B
+      </text>
+    </Frame>
+  );
+}
+
+/** What you write vs what core gives you. */
+export function ImplementSplit() {
+  const rows: [string, string][] = [
+    ["Compile the query, call the driver", "createQResultSuccess() · createQResultError()"],
+    ["Time it and describe it", "createSqlSpan() · QMeta · span logger"],
+    ["Map driver errors and aborts", "createQueryFailure() · combineSignals()"],
+    ["Begin, commit, roll back", "runTransaction(): retries, abort, tracking"],
+    ["Create and release savepoints", "runSavepoint() · createSavepointName()"],
+  ];
+  return (
+    <Frame
+      viewBox="0 0 800 290"
+      label="An adapter writes the driver specific parts, and core provides the result, span, error, transaction and savepoint helpers."
+      caption="An adapter is mostly the left column."
+    >
+      <text x={20} y={22} fontSize={11} fill={C.muted} letterSpacing={1}>YOU WRITE (DRIVER SPECIFIC)</text>
+      <text x={430} y={22} fontSize={11} fill={C.accent} letterSpacing={1}>CORE PROVIDES</text>
+      {rows.map(([a, b], i) => (
+        <g key={a}>
+          <Node x={20} y={36 + i * 50} w={340} h={40} title={a} />
+          <Node x={430} y={36 + i * 50} w={350} h={40} title={b} accent mono />
+          <Arrow d={`M360 ${56 + i * 50} H428`} accent />
+        </g>
+      ))}
     </Frame>
   );
 }

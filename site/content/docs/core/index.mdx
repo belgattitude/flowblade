@@ -1,5 +1,5 @@
 ---
-title: Core
+title: Core overview
 description: What @flowblade/core provides (results, errors, metadata, column model, transactions) and how the source adapters build on it.
 ---
 
@@ -32,23 +32,8 @@ Two entry points:
 
 ## Core and the adapters
 
-```text
- your application
-        │  ds.query(...)  ds.transaction(...)  ds.stream(...)
-        ▼
- ┌──────────────────────────────────────────────────────────┐
- │ @flowblade/core                                          │
- │ DatasourceInterface · QResult · QErrors · QMeta          │
- │ QColumnModel · transaction and savepoint contracts       │
- └──────────────────────────────────────────────────────────┘
-        ▲ implemented by                 ▲ used by
- ┌──────────────┬──────────────┬─────────────────┐   ┌──────────────┐
- │ source-kysely│ source-knex  │ source-duckdb   │◀──│ sqlduck      │
- │ Kysely       │ Knex         │ @duckdb/node-api│   │ load, export,│
- └──────────────┴──────────────┴─────────────────┘   │ CrossQuery   │
-        ▼               ▼               ▼              └──────────────┘
-   your database   your database   DuckDB
-```
+<CoreArchitecture />
+
 
 **What core decides** (identical for every adapter):
 - the shape of the result: `{ data, error, meta }`, and what `queryOne()` does with zero or several rows

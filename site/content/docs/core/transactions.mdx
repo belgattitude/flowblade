@@ -23,6 +23,8 @@ so using them is a type error rather than a runtime surprise.
 
 ## The shape of a transaction
 
+<TransactionLifecycle />
+
 ```typescript
 const { data: orderId, error } = await ds.transaction(
   async (tx) => {
@@ -86,6 +88,8 @@ Some adapters support savepoints through `tx.savepoint()` and
 `tx.savepointOrThrow()`. A failed savepoint can roll back its own work while
 allowing the outer transaction to continue; support and database semantics
 depend on the adapter.
+
+<SavepointTimeline />
 
 ## Domain rollbacks
 

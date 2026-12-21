@@ -3,11 +3,15 @@ title: "Results and errors"
 description: "QResult, the error codes, the QErrors classes and how to handle failures with or without exceptions."
 ---
 
+<QResultAnatomy />
+
 `QResult<TData>` is a discriminated result: it contains either `data` or
 `error`, and always has `meta`. Checking `error` narrows the type of `data`.
 `result.map(mapper)` transforms successful rows and returns a new result;
 mapper failures become `MAP_FAILED`. `result.toJsonifiable()` omits the
 original `cause`, so driver internals are not serialized.
+
+<ErrorCodes />
 
 | Error code | Meaning |
 | --- | --- |
