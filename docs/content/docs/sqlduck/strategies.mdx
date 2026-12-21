@@ -87,7 +87,7 @@ default `ChunkAppenderStrategy`:
     { label: "disk, periodic checkpoint", values: { "Node.js": 433.09, Bun: 452.51 } },
     { label: "disk, small flushes (20 480)", values: { "Node.js": 474.33, Bun: 490.2 } },
   ]}
-  note="Flushing every 20 480 rows (WAL path) costs about 9% against the default of 204 800 rows. The other profiles are within noise."
+  note="Flushing every 20 480 rows (WAL path) costs about 9% against the default of 204 800 rows (11 to 13% when re-measured in isolation). The other profiles are within noise."
 />
 
 ## `ChunkAppenderStrategy`
@@ -106,7 +106,9 @@ new ChunkAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
 
 `flushEveryRows` controls when buffered rows reach the table, it is not a
 database checkpoint. Each flush has a fixed cost, so frequent flushes slow the
-load down (see the chart above). If the load runs in a transaction, other
+load down: on 1M rows, flushing every 20 480 rows is about 11% slower than every
+204 800, and after every chunk about 38% slower. The chunk size itself hardly
+matters (512, 1024 and 2048 rows are within 2%). If the load runs in a transaction, other
 connections can't see the flushed rows until it commits. The appender is always
 flushed and closed at the end of the load.
 

@@ -299,11 +299,13 @@ new ChunkAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
 | `chunkSize`      | `2048`    | Rows per DuckDB data chunk, 1 to 2048                       |
 | `flushEveryRows` | `204_800` | Flush the appender each time N more rows are appended       |
 
-Each flush has a fixed cost: frequent flushes slow down inserts (about 30%
-slower every 20_480 rows than every 204_800 on a file database). Smaller
-chunks are slower too: loading 1M rows with chunks of 2048 is about 1.6x
-faster than with 1024 (`bench/appender.bench.mitata.ts`). The appender is
-always flushed and closed at the end of the load.
+Each flush has a fixed cost: frequent flushes slow down loads. On 1M rows of 5
+columns (file database, 4 threads, Node 26), flushing every 20_480 rows is
+about 11% slower than every 204_800 (about 13% in memory), and flushing after
+every chunk (2048 rows) is about 38% slower. Flushing only once, at the end, is
+no faster than the default. The size of the chunks hardly matters: 512, 1024
+and 2048 rows load 1M rows within 2% of each other. The appender is always
+flushed and closed at the end of the load.
 
 ### `NativeChunkAppenderStrategy` (experimental)
 
