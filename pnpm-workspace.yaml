@@ -35,6 +35,7 @@ trustPolicyExclude:
   - "undici-types@6.21.0"
   - "prisma"
   - "reselect"
+  - "jose@4.15.9"
 
 verifyDepsBeforeRun: install
 
@@ -112,6 +113,7 @@ overrides:
   glob@<14.0.6: 15.0.9
   minimatch@>=7.4.0 <=11.0.9: 11.0.13
   tar@<8.0.2: 8.1.9
+  basic-ftp@<6.2.4: 6.2.6
 
 minimumReleaseAge: 2880
 minimumReleaseAgeExcludePrune: true

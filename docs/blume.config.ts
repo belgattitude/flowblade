@@ -24,6 +24,10 @@ export default defineConfig({
           { label: "@flowblade/source-kysely", path: "/docs/source-kysely" },
           { label: "@flowblade/source-knex", path: "/docs/source-knex" },
           { label: "@flowblade/source-duckdb", path: "/docs/source-duckdb" },
+          {
+            label: "@flowblade/source-databricks-sql",
+            path: "/docs/source-databricks-sql",
+          },
           { label: "@flowblade/sqlduck", path: "/docs/sqlduck" },
           { label: "@flowblade/sql-tag", path: "/docs/sql-tag" },
         ],

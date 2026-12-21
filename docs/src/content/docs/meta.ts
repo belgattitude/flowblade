@@ -8,6 +8,7 @@ export default defineMeta({
     "source-kysely",
     "source-knex",
     "source-duckdb",
+    "source-databricks-sql",
     "sqlduck",
     "sqlduck-cross-query",
     "sql-tag",
