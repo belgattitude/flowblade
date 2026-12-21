@@ -67,12 +67,12 @@ export default function HomePage() {
             Flowblade
           </h1>
           <p className="mt-4 text-xl text-fd-foreground md:text-2xl">
-            Typed SQL datasources for TypeScript.
+            One contract for every database.
           </p>
           <p className="mt-4 max-w-2xl text-fd-muted-foreground">
-            One result, one error model and one transaction contract for every
-            database. Plus SQLDuck, a DuckDB toolkit to load, export and join
-            data across databases.
+            Typed results, typed errors and real transactions for TypeScript,
+            on Kysely, Knex, DuckDB and Databricks SQL. Plus SQLDuck, a DuckDB
+            toolkit to load, export and join data across databases.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link

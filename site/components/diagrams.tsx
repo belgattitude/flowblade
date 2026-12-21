@@ -315,29 +315,31 @@ export function ExportFlow() {
 
 /** CrossQuery: the lifecycle of one call. */
 export function CrossQueryFlow() {
-  const sources: [string, string, string, string][] = [
-    ["Postgres", "user", "SELECT id, name ...", "user"],
-    ["SQL Server", "customer", "SELECT id, user_id ...", "customer"],
-    ["Databricks", "orders_stats", "SELECT customer_id, total ...", "orders_stats"],
-  ];
-  const ys = [40, 140, 240];
   return (
     <Frame
       viewBox="0 0 800 420"
-      label="CrossQuery runs each source query on its own database (users on Postgres, customers on SQL Server, order statistics on Databricks), streams the rows into temporary DuckDB tables, runs one DuckDB query joining them, returns the result and drops the tables."
-      caption="One call to cross.query(): each database does its own work, DuckDB does the join."
+      label="CrossQuery runs the Kysely queries of Postgres (user) and SQL Server (customer) and streams the rows into temporary DuckDB tables. The Databricks order statistics are loaded into a DuckDB table beforehand. One DuckDB query joins them, the result is returned and the temporary tables are dropped."
+      caption="One call to cross.query(): the sources are streamed in, DuckDB does the join. The Databricks table is loaded beforehand, and kept."
     >
       <Group x={230} y={14} w={400} h={372} label="DUCKDB (memory or file)" />
-      {sources.map(([db, table, select, tmp], i) => (
-        <g key={db}>
-          <Node x={10} y={ys[i]} w={170} h={64} title={db} sub={[table, select]} />
-          <Node x={255} y={ys[i]} w={150} h={64} title="temp table" sub={tmp} mono accent />
-          <Arrow d={`M180 ${ys[i] + 32} H253`} accent label="streamed" lx={216} ly={ys[i] + 24} />
-          <Arrow d={`M405 ${ys[i] + 32} C 430 ${ys[i] + 32}, 430 ${172 + i * 22}, 448 ${172 + i * 22}`} accent />
-        </g>
-      ))}
-      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["SELECT ... FROM user u", "JOIN customer c ...", "JOIN orders_stats s ..."]} mono accent />
-      <Node x={255} y={328} w={360} h={44} title="DROP the tables" sub="always, whatever the outcome" dashed />
+
+      <Node x={10} y={40} w={170} h={64} title="Postgres" sub={["user", "SELECT id, name ..."]} />
+      <Node x={255} y={40} w={150} h={64} title="temp table" sub="user" mono accent />
+      <Arrow d="M180 72 H253" accent label="streamed" lx={216} ly={64} />
+      <Arrow d="M405 72 C 430 72, 430 172, 448 172" accent />
+
+      <Node x={10} y={140} w={170} h={64} title="SQL Server" sub={["customer", "SELECT id, user_id ..."]} />
+      <Node x={255} y={140} w={150} h={64} title="temp table" sub="customer" mono accent />
+      <Arrow d="M180 172 H253" accent label="streamed" lx={216} ly={164} />
+      <Arrow d="M405 172 H448" accent />
+
+      <Node x={10} y={240} w={170} h={64} title="Databricks" sub={["orders_stats", "SELECT customer_id, total ..."]} />
+      <Node x={255} y={240} w={150} h={64} title="orders_stats" sub="loaded beforehand, kept" mono />
+      <Arrow d="M180 272 H253" label="loader" lx={216} ly={264} />
+      <Arrow d="M405 272 C 430 272, 430 194, 448 194" />
+
+      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["FROM user u", "JOIN customer c ...", "JOIN orders_stats s ..."]} mono accent />
+      <Node x={255} y={328} w={360} h={44} title="DROP the temp tables" sub="always, whatever the outcome" dashed />
       <Arrow d="M532 234 V326" />
 
       <Node x={672} y={140} w={118} h={84} title="QResult" sub={["data, error, meta", "one span per step"]} />

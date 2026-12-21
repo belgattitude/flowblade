@@ -1,5 +1,5 @@
 export const siteName = "Flowblade";
-export const siteTagline = "Typed SQL datasources for TypeScript";
+export const siteTagline = "One contract for every database";
 export const siteDescription =
   "One result, one error model and one transaction contract for every database. Flowblade core, its adapters (Kysely, Knex, DuckDB, Databricks SQL) and SQLDuck, the DuckDB data toolkit.";
 export const gitConfig = {
