@@ -10,7 +10,7 @@
 pnpm add @flowblade/source-knex knex
 ```
 
-Install the driver of your database (`pg`, `mysql2`, `tedious`, `better-sqlite3`...). Streaming a Postgres query also requires `pg-query-stream`. Node.js 22.18 or newer.
+Install the driver of your database (`pg`, `mysql2`, `tedious`, `better-sqlite3`...). Streaming a Postgres query also requires `pg-query-stream`. Node.js 22.23 or newer.
 
 ## Quick start
 
