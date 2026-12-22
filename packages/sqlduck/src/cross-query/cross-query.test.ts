@@ -20,6 +20,7 @@ import { createDuckTest } from "#tests/utils/duck-test.ts";
 import { QueryExporter } from "../export/query-exporter.ts";
 import { DuckMemory } from "../helpers/duck-memory.ts";
 import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { getStatementInternals } from "./cross-query-statement.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
@@ -379,13 +380,9 @@ describe("CrossQuery", () => {
       ).rejects.toMatchObject({ code: "ABORTED", cause: reason });
     });
 
-    it.each([
-      [false, false],
-      [true, false],
-      [false, true],
-    ])(
-      "doesn't wait long to drop the tables (dedupe: %s), but close() does (%s)",
-      async (dedupeConcurrentLoads, isClosing) => {
+    it.each([false, true])(
+      "doesn't wait long to drop the tables (dedupe: %s)",
+      async (dedupeConcurrentLoads) => {
         const instance = await DuckDBInstance.create();
         const conn = await instance.connect();
         const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads });
@@ -409,11 +406,7 @@ describe("CrossQuery", () => {
         const pending = cross.query(statement, { signal: controller.signal });
 
         const first = await Promise.race([pending, sleep(3500, "stuck")]);
-        const closing = isClosing ? cross.close() : sleep(50, "not closing");
-        const beforeDrop = await Promise.race([closing, sleep(50, "waiting")]);
         held.resolve(undefined);
-        await closing;
-        const isDropped = (await countMaterializedTables(conn)) === 0;
         await transaction;
         const { error, meta } = await pending;
 
@@ -424,11 +417,6 @@ describe("CrossQuery", () => {
           expect.objectContaining({ affectedRows: 0 }),
         ]);
 
-        if (isClosing) {
-          expect(beforeDrop).toBe("waiting");
-          expect(isDropped).toBe(true);
-        }
-
         await expect
           .poll(async () => await countMaterializedTables(conn))
           .toBe(0);
@@ -437,6 +425,50 @@ describe("CrossQuery", () => {
         instance.closeSync();
       }
     );
+
+    it("waits for the tables of an aborted call to close, but not for long", async ({
+      conn,
+    }) => {
+      const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
+      const cross = new CrossQuery({ duckdb: conn });
+      const held = Promise.withResolvers<undefined>();
+      const controller = new AbortController();
+      let transaction: Promise<unknown> | undefined;
+      const statement = cross.queryBuilder
+        .with(createSources(createDatasources()))
+        .sql(() => {
+          transaction = new DuckdbDatasource({ connection: conn }).transaction(
+            async () => {
+              await held.promise;
+            }
+          );
+          controller.abort(new Error("stop"));
+          return sql`SELECT 1 AS one`;
+        });
+      await cross.query(statement, { signal: controller.signal });
+
+      await expect(
+        Promise.race([cross.close(), sleep(3500, "stuck")])
+      ).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("still to drop"),
+        { count: 2 }
+      );
+
+      const closing = cross.close();
+
+      await expect(Promise.race([closing, sleep(50, "waiting")])).resolves.toBe(
+        "waiting"
+      );
+
+      held.resolve(undefined);
+      await closing;
+
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+      await transaction;
+      warn.mockRestore();
+    });
 
     it("doesn't wait for a transaction to attach the file of the storage", async ({
       conn,
