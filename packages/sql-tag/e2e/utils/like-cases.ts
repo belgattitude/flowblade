@@ -1,4 +1,4 @@
-import type { LikeOptions } from "../src";
+import type { LikeOptions } from "../../src";
 
 export const names = [
   "Ada",

@@ -349,7 +349,7 @@ query.compile({ dialect: "databricks" });
 | `sqlite` | `?` | `"users"` |
 | `sqlserver` | `@p1` | `[users]` |
 
-A dialect changes the placeholders, the quotes and `sql.like`. The rest of the SQL is sent as you wrote it.
+A dialect changes the placeholders, the quotes and `sql.like`. The rest of the SQL is sent as you wrote it. Every dialect is tested on a real database, except Databricks and Snowflake.
 
 - **SQL Server**: name the parameters `p1`, `p2`... in the driver, ie: `request.input("p1", value)` with mssql.
 - **Oracle and Snowflake**: a table created without quotes has an uppercase name. Write `sql.identifier("USERS")`, and the same for the columns of `sql.insert` and `sql.set`.
