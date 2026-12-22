@@ -197,7 +197,17 @@ describe("invalid inputs", () => {
     // One character: as many strings as sql-template-tag expects
     ["a call with a string", () => sql("a" as never), /template tag/],
     ["a call with an array", () => sql(["DROP"] as never), /template tag/],
-    ["an identifier without name", () => sql.identifier(), /can't be empty/],
+    [
+      "an identifier without name", // @ts-expect-error at least one part
+      () => sql.identifier(),
+      /1 to 3 parts, but got 0/,
+    ],
+    [
+      "an identifier of 4 parts",
+      // @ts-expect-error at most three parts
+      () => sql.identifier("a", "b", "c", "d"),
+      /1 to 3 parts, but got 4/,
+    ],
     ["an empty identifier", () => sql.identifier("a", ""), /non-empty/],
     ["a NUL in an identifier", () => sql.identifier("a\0"), /NUL/],
     [
@@ -279,6 +289,17 @@ describe("compile", () => {
       );
     }
   );
+
+  it("accepts identifiers of 1 to 3 parts", () => {
+    const query = sql`${sql.identifier("t")} ${sql.identifier("s", "t")} ${sql.identifier("db", "s", "t")}`;
+
+    expect(query.compile({ dialect: "duckdb" }).sql).toBe(
+      '"t" "s"."t" "db"."s"."t"'
+    );
+    expect(query.compile({ dialect: "databricks" }).sql).toBe(
+      "`t` `s`.`t` `db`.`s`.`t`"
+    );
+  });
 
   it("gives new values on each call", () => {
     query.compile({ dialect: "duckdb" }).values.push("changed");

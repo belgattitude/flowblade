@@ -86,8 +86,22 @@ const appendColumnValue = (
   appendValue(parts, value);
 };
 
-const identifier = (...names: readonly string[]): SqlTag<unknown> => {
-  assertNotEmpty(names, "An identifier");
+/** One to three levels, ie: `table`, `schema.table` or `database.schema.table`. */
+type IdentifierNames =
+  | readonly [name: string]
+  | readonly [parent: string, name: string]
+  | readonly [root: string, parent: string, name: string];
+
+const maxIdentifierLevels = 3;
+
+const identifier = (...names: IdentifierNames): SqlTag<unknown> => {
+  // The types don't protect a JavaScript caller, or a cast list of names
+  const levels: number = names.length;
+  if (levels === 0 || levels > maxIdentifierLevels) {
+    throw new TypeError(
+      `An identifier must have 1 to ${maxIdentifierLevels} parts, but got ${levels}`
+    );
+  }
   for (const name of names) {
     if (typeof name !== "string" || name === "" || name.includes("\0")) {
       throw new TypeError(
@@ -314,7 +328,8 @@ export const sql = Object.assign(
 
     /**
      * Name of a table, a column... quoted when the query is compiled. Each
-     * argument is one part of a qualified name.
+     * argument is one part of a qualified name, from 1 to 3 parts (ie:
+     * database, schema and table).
      *
      * Quoting prevents sql injection, it doesn't restrict which table or
      * column is reached: check the names given by a user.
@@ -329,7 +344,7 @@ export const sql = Object.assign(
      * query.compile({ dialect: 'databricks' }).sql; // SELECT * FROM `main`.`users`
      * ```
      *
-     * @throws {TypeError} If a part is missing, empty or contains a NUL character.
+     * @throws {TypeError} If there isn't 1 to 3 parts, or one is empty or contains a NUL character.
      */
     identifier,
 

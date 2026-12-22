@@ -182,6 +182,8 @@ query.compile({ dialect: "databricks" });
 // { sql: 'SELECT * FROM `main`.`users` WHERE id = ?', values: [1] }
 ```
 
+An identifier has 1 to 3 parts: `sql.identifier("table")`, `sql.identifier("schema", "table")` or `sql.identifier("database", "schema", "table")`.
+
 `query.sql` (`?`), `query.text` (`$1`) and `query.statement` (`:1`) don't know the database: they throw when the query contains an identifier (`sql.identifier`, `sql.insert` or `sql.set`), use `compile()`.
 
 ### Optional filters
