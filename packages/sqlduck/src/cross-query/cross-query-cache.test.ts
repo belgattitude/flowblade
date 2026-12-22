@@ -347,30 +347,34 @@ describe("CrossQuery on a DuckdbConnectionManager", () => {
     await manager.close();
   });
 
-  it("finds a cached table whatever the current database", async ({ conn }) => {
-    await conn.run("ATTACH ':memory:' AS scratch");
-    const manager = new DuckdbConnectionManager({ instance: conn.instance });
-    const ds = new DuckdbDatasource({ connection: manager });
-    const cross = new CrossQuery({ duckdb: ds });
-    const datasource = createDatasource();
-    await ds.withConnection(async (held) => {
-      await held.getConnection().run("USE scratch");
-      await cross.queryOrThrow(statement(cross, cached(datasource)));
-    });
-    const { data } = await ds.withConnection(
-      async () => await cross.queryOrThrow(statement(cross, cached(datasource)))
-    );
+  it.for(["scratch", '"scratch-db"', '"select"'])(
+    "finds a cached table whatever the current database (%s)",
+    async (database, { conn }) => {
+      await conn.run(`ATTACH ':memory:' AS ${database}`);
+      const manager = new DuckdbConnectionManager({ instance: conn.instance });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const cross = new CrossQuery({ duckdb: ds });
+      const datasource = createDatasource();
+      await ds.withConnection(async (held) => {
+        await held.getConnection().run(`USE ${database}`);
+        await cross.queryOrThrow(statement(cross, cached(datasource)));
+      });
+      const { data } = await ds.withConnection(
+        async () =>
+          await cross.queryOrThrow(statement(cross, cached(datasource)))
+      );
 
-    expect(data).toStrictEqual([{ id: 1 }, { id: 2 }]);
-    expect(datasource.stream).toHaveBeenCalledOnce();
+      expect(data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+      expect(datasource.stream).toHaveBeenCalledOnce();
 
-    await cross.close();
+      await cross.close();
 
-    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
 
-    await manager.close();
-    await conn.run("DETACH scratch");
-  });
+      await manager.close();
+      await conn.run(`DETACH ${database}`);
+    }
+  );
 
   it("shares its file between concurrent instances", async ({ conn }) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
