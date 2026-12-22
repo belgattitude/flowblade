@@ -418,6 +418,43 @@ const query = sql<{ id: number; name: string }>`
 `;
 ```
 
+## Comparison
+
+Helpers of the libraries with a `sql` template tag, checked in December 2026 with `sql-template-tag` 5.2, [Bun SQL](https://bun.com/docs/runtime/sql) 1.5, [`typed-sql`](https://github.com/Lojhan/typed-sql) 3.0 (`@typed-sql/postgres`) and [Prisma](https://www.prisma.io/docs/orm/reference/raw-queries) 8.0 (release candidate). A dash means that no helper is documented.
+
+Prisma 8 has few helpers in its raw tag (`db.raw.sql`): they are in its [query builder](https://www.prisma.io/docs/orm/reference/sql-query-builder), marked with 🔧 below.
+
+| Helper | `@flowblade/sql-tag` | `sql-template-tag` | Bun SQL | `typed-sql` | Prisma 8 |
+| --- | --- | --- | --- | --- | --- |
+| Nested query | `${query}` | `${query}` | `${query}` | `${sql.fragment}` | `${query}` |
+| List of values | `sql.join(ids)` | `join(ids)` | `sql(ids)` | `sql.join(values)` | 🔧 `fns.in(col, ids)` |
+| Empty list | Throws | Throws | `IN (NULL)` or `IN ()` | Renders nothing | - |
+| Table or column name | `sql.identifier("a", "b")` | - | `sql("a.b")` | `sql.ident("a")`, one part | 🔧 Typed from the schema |
+| `AND`, `OR` | `sql.and`, `sql.or` | - | - | `sql.and`, `sql.or` | 🔧 `fns.and`, `fns.or` |
+| Skip the absent filters | ✅ | - | - | ✅ | - |
+| Optional `WHERE` | `sql.where([...])` | - | - | `sql.where(query, filter)`, `WHERE TRUE` without filter | 🔧 `.where()` |
+| Optional part | `sql.if`, `sql.empty` | `empty` | Empty `sql` tag | `sql.empty`, `sql.append` | - |
+| Literal text search | `sql.like`, wildcards escaped | - | - | - | 🔧 `fns.ilike` (Postgres), wildcards not escaped |
+| Insert objects | `sql.insert(rows, columns)` | - | `sql(rows)` | - | 🔧 `.insert(rows)` |
+| Insert arrays | `sql.bulk(rows)` | `bulk(rows)` | - | An array of fragments | - |
+| Update from an object | `sql.set(row, columns)` | - | `sql(row)` | - | 🔧 `.update(row)` |
+| `GROUP BY`, `ORDER BY` | - | - | - | - | 🔧 `.groupBy()`, `.orderBy()` |
+| Inline number | `sql.number(10)` | - | - | - | - |
+| Raw SQL | `sql.raw` | `raw` | `sql.unsafe` | `sql.raw` | - |
+| JSON value | - | - | `sql.json` | `sql.json` | `param(value, { codecId })` |
+| Postgres array | `${ids}`, sent as is | `${ids}`, sent as is | `sql.array(ids)` | `${ids}`, sent as is | - |
+
+And beyond the helpers:
+
+| | `@flowblade/sql-tag` | `sql-template-tag` | Bun SQL | `typed-sql` | Prisma 8 |
+| --- | --- | --- | --- | --- | --- |
+| Databases | 8 [dialects](#dialects) | Any with `?`, `$1` or `:1` | Postgres, MySQL, MariaDB, SQLite | Postgres, MySQL, SQLite, SQL Server, DuckDB | Postgres. Early access: MySQL, MariaDB, SQLite |
+| Type of the rows | Given by you, not checked | - | Given by you, not checked | Inferred from the SQL and the schema | From the schema, or declared by column |
+| Runs the query | No, with a datasource or your client | No | Yes | Yes, with an adapter | Yes |
+| Setup | None | None | Bun only | Schema and compiler | Schema and generated contract |
+
+In short: `typed-sql` and Prisma check the SQL or the columns against your schema, which this library doesn't do. Bun is the simplest choice if you only run on Bun. This library fits when the same helpers must work with several databases and clients, without a build step.
+
 ## Bundle size
 
 Bundle size is tracked by a
