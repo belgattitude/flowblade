@@ -28,6 +28,13 @@ type Params = {
 const CANCEL_WAIT_MS = 1000;
 
 /**
+ * Time given to the query to end before cancelling it again. The database
+ * ignores a cancellation received while the query isn't running yet: Postgres
+ * prepares a cursor and runs it in two steps.
+ */
+const CANCEL_RETRY_DELAYS_MS = [50, 100, 200, 400, 800, 1600, 3200] as const;
+
+/**
  * `killSession` is only used when asked for, and as a last resort: killing the
  * session of a stream isn't safe on Postgres: the cursor waits
  * forever for an answer, and the lost connection throws an uncaught error.
@@ -36,7 +43,7 @@ const CANCEL_WAIT_MS = 1000;
 const getAbortHandler = (
   connection: DatabaseConnection,
   strategy: InflightQueryAbortStrategy
-) =>
+): DatabaseConnection["cancelQuery"] =>
   connection.cancelQuery?.bind(connection) ??
   (strategy === "kill session"
     ? connection.killSession?.bind(connection)
@@ -58,6 +65,9 @@ const waitAtMost = async (
 type CancelState = {
   /** The query has ended, nothing to cancel anymore. */
   ended: boolean;
+  whenEnded: Promise<undefined>;
+  /** Waiting for rows. Not while the consumer has some: it might never come back. */
+  isReading: boolean;
   /** Waiting for a connection of the pool to cancel the query. */
   isWaiting: boolean;
 };
@@ -108,15 +118,32 @@ export const streamWithAbortStrategy = ({
       return;
     }
     try {
-      await handler(async (consumer) => {
-        assertRunning(state);
-        state.isWaiting = true;
-        return await executor.provideConnection(async (control) => {
-          state.isWaiting = false;
+      for (const delayMs of CANCEL_RETRY_DELAYS_MS) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await handler(async (consumer) => {
           assertRunning(state);
-          return await consumer(control);
+          state.isWaiting = true;
+          return await executor.provideConnection(async (control) => {
+            state.isWaiting = false;
+            assertRunning(state);
+            return await consumer(control);
+          });
         });
-      });
+        if (
+          // refused: a transaction has no other connection
+          state.isWaiting ||
+          // the session is killed
+          connection.cancelQuery === undefined
+        ) {
+          return;
+        }
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await waitAtMost(state.whenEnded, delayMs);
+        if (state.ended || !state.isReading) {
+          return;
+        }
+      }
+      onCancelFailed(new Error("the query is still running"));
     } catch (error) {
       if (error instanceof QueryEndedError) {
         onGivenUp?.();
@@ -133,7 +160,14 @@ export const streamWithAbortStrategy = ({
           // the session id has to be known before the query runs
           await connection.collectSessionInfo?.();
           let cancelling: Promise<void> | undefined;
-          const state: CancelState = { ended: false, isWaiting: false };
+          const { promise: whenEnded, resolve: end } =
+            Promise.withResolvers<undefined>();
+          const state: CancelState = {
+            ended: false,
+            whenEnded,
+            isReading: false,
+            isWaiting: false,
+          };
           const onAbort = () => {
             cancelling = cancel(connection, state);
           };
@@ -144,7 +178,16 @@ export const streamWithAbortStrategy = ({
                 await connection.executeQuery(query, queryOptions),
               async *streamQuery(query, size, queryOptions) {
                 try {
-                  yield* connection.streamQuery(query, size, queryOptions);
+                  state.isReading = true;
+                  for await (const result of connection.streamQuery<never>(
+                    query,
+                    size,
+                    queryOptions
+                  )) {
+                    state.isReading = false;
+                    yield result;
+                    state.isReading = true;
+                  }
                 } catch (error) {
                   // The query failed as it was cancelled: nobody waits for it
                   // anymore, Kysely would print the error on the console
@@ -157,6 +200,7 @@ export const streamWithAbortStrategy = ({
           } finally {
             signal.removeEventListener("abort", onAbort);
             state.ended = true;
+            end(undefined);
             if (!state.isWaiting) {
               await waitAtMost(cancelling, CANCEL_WAIT_MS);
             }

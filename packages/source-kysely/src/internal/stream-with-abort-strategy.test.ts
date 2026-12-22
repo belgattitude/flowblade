@@ -190,6 +190,73 @@ describe(streamWithAbortStrategy, () => {
     expect(onCancelFailed).toHaveBeenCalledExactlyOnceWith(error);
   });
 
+  it("should cancel again a query that wasn't running yet", async () => {
+    const cancel = vi.fn<() => Promise<void>>();
+    const fake = createFakeDb({ cancel });
+    cancel.mockImplementation(async () => {
+      if (cancel.mock.calls.length === 3) {
+        fake.finish();
+      }
+    });
+
+    const { onCancelFailed } = await streamAndAbort(fake, "cancel query");
+    await vi.waitFor(() => {
+      expect(fake.events).toContain("release");
+    });
+    // time for another one, if it didn't stop
+    await sleep(300);
+
+    expect(cancel).toHaveBeenCalledTimes(3);
+    expect(onCancelFailed).not.toHaveBeenCalled();
+  });
+
+  it("should report a query still running after several cancellations", async () => {
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    try {
+      const cancel = vi.fn<() => Promise<void>>(() => Promise.resolve());
+      const fake = createFakeDb({ cancel });
+
+      const { onCancelFailed } = await streamAndAbort(fake, "cancel query");
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(cancel).toHaveBeenCalledTimes(7);
+      expect(onCancelFailed).toHaveBeenCalledExactlyOnceWith(
+        new Error("the query is still running")
+      );
+
+      fake.finish();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("should cancel once a stream left unread", async () => {
+    const cancel = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const fake = createFakeDb({ cancel });
+    const controller = new AbortController();
+    const stream = streamWithAbortStrategy({
+      executor: fake.db.getExecutor(),
+      compiled: fake.compiled,
+      chunkSize: 1,
+      signal: controller.signal,
+      strategy: "cancel query",
+      onCancelFailed: vi.fn<(error: unknown) => void>(),
+    });
+    await stream.next();
+    controller.abort();
+    await sleep(300);
+
+    expect(cancel).toHaveBeenCalledOnce();
+
+    await stream.return?.();
+    await vi.waitFor(() => {
+      expect(fake.events).toContain("release");
+    });
+  });
+
   it("should not wait forever for a control connection of the same pool", async () => {
     const sent = vi.fn<() => void>();
     // like MySQL: cancels with another connection of the pool, which has one
