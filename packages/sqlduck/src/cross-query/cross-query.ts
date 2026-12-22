@@ -118,6 +118,18 @@ type MaterializeOptions = {
 const ABORTED_CLEANUP_MS = 1000;
 
 /**
+ * The timeout of the load of an item: the ones with different timeouts aren't
+ * shared, the calls waiting for a load get its failure.
+ */
+const getLoadTimeout = ({ source, hasTimeout }: Item): string | number => {
+  if (hasTimeout) {
+    return "call";
+  }
+  const { timeout } = source.streamOptions ?? {};
+  return typeof timeout === "number" ? timeout : "default";
+};
+
+/**
  * The timeout of a `CrossQuery` call is in its signal, and covers everything:
  * it replaces the default timeouts of the datasources running it.
  */
@@ -1406,8 +1418,7 @@ export class CrossQuery implements DatasourceInterface {
     }
     const { entry, hit } = await this.#getRegistry(cache).acquire({
       key: cache.key,
-      // a load has the default timeout of its source, or not: not shared by both
-      loadKey: `${cache.key}:${item.hasTimeout ? "call" : "default"}`,
+      loadKey: `${cache.key}:${getLoadTimeout(item)}`,
       options: cache.options,
       maxAgeMs: cache.maxAgeMs,
       signal,
