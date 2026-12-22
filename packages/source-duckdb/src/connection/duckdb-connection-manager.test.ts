@@ -549,15 +549,17 @@ describe("DuckdbConnectionManager", () => {
         const manager = createManager({ maxConnections: 2 });
         const ds = await createTable(manager);
         const unlock = await lockRow(ds);
-        const delayMs = vi.fn<(retry: number) => number>(() => 30);
+        const delayMs = vi.fn<(retry: number) => number>(() => 300);
 
         const retried = ds.query(update, { retry: { maxRetries: 5, delayMs } });
-        await vi.waitFor(() => {
-          expect(delayMs).toHaveBeenCalledWith(1);
-        });
-
-        // only the transaction
-        expect(manager.getStats().active).toBe(1);
+        await vi.waitFor(
+          () => {
+            expect(delayMs).toHaveBeenCalledWith(1);
+            // only the transaction
+            expect(manager.getStats().active).toBe(1);
+          },
+          { interval: 5 }
+        );
 
         await unlock();
 
@@ -831,8 +833,9 @@ describe("DuckdbConnectionManager", () => {
       const rows = sql`SELECT * FROM range(1000000)`;
       const own = new AbortController();
       // busy with something else when aborted: it can't be committed
+      const gate = createGate();
       const busy = async () => {
-        await sleep(400);
+        await gate.paused;
       };
       const afterClose: unknown[] = [];
       const calls = [
@@ -853,6 +856,7 @@ describe("DuckdbConnectionManager", () => {
       await sleep(20);
 
       await manager.close({ gracePeriodMs: 20 });
+      gate.resume();
       const results = await Promise.all(calls);
 
       const aborted = {
