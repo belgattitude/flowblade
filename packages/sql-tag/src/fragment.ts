@@ -1,4 +1,3 @@
-import { hashText } from "./hash";
 import type { CompiledSql, CompileOptions, SqlDialect, SqlTag } from "./types";
 
 /**
@@ -154,15 +153,8 @@ const getValues = (
   return values;
 };
 
-/**
- * NUL as prefix and quote: a parameter or an identifier differs from the same
- * characters written in the SQL text, for every dialect.
- */
-const fingerprintDialect = { quotes: ["\0", "\0"], ilike: "ILIKE" } as const;
-
 class Fragment {
   readonly [fragmentKey]: FragmentData;
-  #fingerprint: string | undefined;
 
   constructor(parts: readonly SqlPart[]) {
     this[fragmentKey] = { version: fragmentVersion, packageVersion, parts };
@@ -182,13 +174,6 @@ class Fragment {
 
   get values(): unknown[] {
     return getValues(this[fragmentKey].parts);
-  }
-
-  get fingerprint(): string {
-    this.#fingerprint ??= hashText(
-      render(this[fragmentKey].parts, "\0", fingerprintDialect)
-    );
-    return this.#fingerprint;
   }
 
   compile({ dialect }: CompileOptions): CompiledSql {

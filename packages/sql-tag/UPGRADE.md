@@ -74,4 +74,4 @@ The messages of the errors thrown by an empty `sql.join` or `sql.bulk`, and by r
 
 ### Bundle size
 
-About 3 kB instead of 0.9 kB (minified and compressed).
+About 2.6 kB instead of 0.9 kB (minified and compressed).

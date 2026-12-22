@@ -71,23 +71,6 @@ export type SqlTag<T> = {
   /** The parameters, in the order of the placeholders. */
   readonly values: unknown[];
   /**
-   * Identifies the queries with the same SQL and different values, ie: to group
-   * logs or metrics. It is the same for every dialect, and computed on the
-   * first access only.
-   *
-   * The values are not part of it: don't use it alone as the key of a cached
-   * result. The number of parameters is, `IN (?, ?)` and `IN (?)` differ. It
-   * isn't a cryptographic hash.
-   *
-   * @example
-   * ```typescript
-   * const getUser = (id: number) => sql`SELECT * FROM users WHERE id = ${id}`;
-   *
-   * getUser(1).fingerprint === getUser(2).fingerprint; // true
-   * ```
-   */
-  readonly fingerprint: string;
-  /**
    * Render the query for a dialect.
    *
    * @example
