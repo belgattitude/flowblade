@@ -40,6 +40,7 @@ describe("InferZodRelaxedDataSchema", () => {
       coerced: z.coerce.number(),
       piped: z.string().pipe(z.string()),
     });
+
     expectTypeOf<InferZodRelaxedDataSchema<typeof _schema>>().toEqualTypeOf<{
       big: bigint | string;
       bigNullable: bigint | string | null;
@@ -81,6 +82,7 @@ describe("InferZodRelaxedDataSchema", () => {
       // @ts-expect-error VARIANT rows cannot be bare objects
       payload: { a: 1 },
     };
+
     expectTypeOf(invalidRecord).toEqualTypeOf<Row>();
   });
 
@@ -93,9 +95,12 @@ describe("InferZodRelaxedDataSchema", () => {
     });
     type Row = InferZodRelaxedDataSchema<typeof schema>;
     const record: Row = { nested: { name: "a" } };
+
     expectTypeOf(record.nested.label).toEqualTypeOf<string | undefined>();
+
     // @ts-expect-error required nested fields stay required
     const invalid: Row = { nested: { label: "a" } };
+
     expectTypeOf(invalid).toEqualTypeOf<Row>();
   });
 
@@ -110,6 +115,7 @@ describe("InferZodRelaxedDataSchema", () => {
         }),
       })
     );
+
     expectTypeOf<z.output<typeof schema>>().toEqualTypeOf<{
       nested: { name: string; tags: string[] };
     }>();

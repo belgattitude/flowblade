@@ -94,6 +94,7 @@ describe(getTableCreateFromZod, () => {
           optional_payload: z.nullable(zodCodecs.variant),
         }),
       });
+
       expect(ddl).toContain("payload VARIANT NOT NULL");
       expect(ddl).toMatch(/optional_payload VARIANT\n/);
       expect(columnTypes.get("payload")).toBe(VARIANT);
@@ -107,6 +108,7 @@ describe(getTableCreateFromZod, () => {
           payload: z.string().meta(duckMeta({ duckdbType: "VARIANT" })),
         }),
       });
+
       expect(ddl).toContain("payload VARIANT NOT NULL");
     });
 
@@ -117,6 +119,7 @@ describe(getTableCreateFromZod, () => {
           payloads: z.array(zodCodecs.variant),
         }),
       });
+
       expect(columnTypes.get("payloads")).toStrictEqual(LIST(VARIANT));
     });
   });
@@ -127,6 +130,7 @@ describe(getTableCreateFromZod, () => {
         table: new Table("test"),
         schema: testFullSupportedColumnsZodSchema,
       });
+
       expectTypeOf(columnTypes).toEqualTypeOf<
         Map<keyof z.infer<typeof testFullSupportedColumnsZodSchema>, DuckDBType>
       >();
@@ -136,6 +140,7 @@ describe(getTableCreateFromZod, () => {
       );
 
       expectTypeOf(columnTypes.get("id")!).toEqualTypeOf<DuckDBType>();
+
       expect(columnTypes.get("js_number")).toBe(BIGINT);
       expect(columnTypes.get("name")).toBe(VARCHAR);
 
@@ -175,11 +180,13 @@ describe(getTableCreateFromZod, () => {
       );
     });
   });
+
   describe("When zod schema contains unsupported schemas", () => {
     it("should fail with an error", () => {
       const schema = z.object({
         mixed: z.union([z.string(), z.number()]),
       });
+
       expect(() =>
         getTableCreateFromZod({
           table: new Table("test_case"),
@@ -198,6 +205,7 @@ describe(getTableCreateFromZod, () => {
       ).toThrow("The inferred duckdb array for 'matrix' is not supported");
     });
   });
+
   describe("When zod schema contains objects", () => {
     it("should create STRUCT columns, nested and in lists", () => {
       const { ddl, columnTypes } = getTableCreateFromZod({
@@ -216,6 +224,7 @@ describe(getTableCreateFromZod, () => {
           tags: z.strictObject({ labels: z.array(z.string()) }),
         }),
       });
+
       expect(columnTypes.get("address")).toStrictEqual(
         STRUCT({
           street: VARCHAR,
@@ -248,6 +257,7 @@ describe(getTableCreateFromZod, () => {
           }),
         }),
       });
+
       expect(columnTypes.get("price")).toStrictEqual(
         STRUCT({ amount: DECIMAL(10, 2), id: UUID })
       );
@@ -293,6 +303,7 @@ describe(getTableCreateFromZod, () => {
           data: z.strictObject({ ["__proto__"]: z.string() }),
         }),
       });
+
       expect(columnTypes.get("data")).toStrictEqual(
         STRUCT({ ["__proto__"]: VARCHAR })
       );
@@ -305,6 +316,7 @@ describe(getTableCreateFromZod, () => {
           data: z.strictObject({ name: z.string() }).meta({ id: "Data" }),
         }),
       });
+
       expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
     });
 
@@ -317,6 +329,7 @@ describe(getTableCreateFromZod, () => {
           ),
         }),
       });
+
       expect(columnTypes.get("data")).toStrictEqual(STRUCT({ name: VARCHAR }));
       expect(ddl).not.toContain("NOT NULL");
     });
@@ -329,6 +342,7 @@ describe(getTableCreateFromZod, () => {
           return z.optional(node);
         },
       });
+
       expect(() =>
         getTableCreateFromZod({
           table: new Table("test"),
@@ -345,10 +359,12 @@ describe(getTableCreateFromZod, () => {
           big_values: z.array(zodCodecs.variant),
         }),
       });
+
       expect(columnTypes.get("values")).toStrictEqual(LIST(DOUBLE));
       expect(columnTypes.get("big_values")).toStrictEqual(LIST(VARIANT));
     });
   });
+
   describe("When duckdbType is an explicit DECIMAL(width,scale)", () => {
     it("should use the provided width and scale", () => {
       const { ddl, columnTypes } = getTableCreateFromZod({
@@ -359,6 +375,7 @@ describe(getTableCreateFromZod, () => {
           amount: z.number().meta({ duckdbType: "DECIMAL" }),
         }),
       });
+
       expect(columnTypes.get("price")).toStrictEqual(DECIMAL(10, 2));
       expect(columnTypes.get("rate")).toStrictEqual(DECIMAL(38, 10));
       expect(columnTypes.get("amount")).toStrictEqual(DECIMAL(18, 3));
@@ -380,6 +397,7 @@ describe(getTableCreateFromZod, () => {
       }
     );
   });
+
   describe("When duckdbCollate is set in the meta", () => {
     it("should add the COLLATE clause on VARCHAR columns", () => {
       const { ddl, columnTypes } = getTableCreateFromZod({
@@ -393,6 +411,7 @@ describe(getTableCreateFromZod, () => {
           id: z.string().meta({ duckdbCollate: "en_US", primaryKey: true }),
         }),
       });
+
       expect(ddl).toContain("name VARCHAR COLLATE NOCASE NOT NULL");
       expect(ddl).toContain("code VARCHAR COLLATE NOCASE.NOACCENT");
       expect(ddl).toContain("id VARCHAR COLLATE en_US PRIMARY KEY");
@@ -406,6 +425,7 @@ describe(getTableCreateFromZod, () => {
           name: z.string().meta(duckMeta({ duckdbCollate: "NOCASE" })),
         }),
       });
+
       expect(ddl).toContain("name VARCHAR COLLATE NOCASE NOT NULL");
     });
 
@@ -442,6 +462,7 @@ describe(getTableCreateFromZod, () => {
       ).toThrow(/only supported on VARCHAR/);
     });
   });
+
   describe("When the zod schema uses multipleOf", () => {
     it("should infer the DECIMAL width and scale", () => {
       const { columnTypes } = getTableCreateFromZod({
@@ -453,6 +474,7 @@ describe(getTableCreateFromZod, () => {
           list: z.array(z.number().multipleOf(0.5)),
         }),
       });
+
       expect(columnTypes.get("price")).toStrictEqual(DECIMAL(18, 2));
       expect(columnTypes.get("tiny")).toStrictEqual(DECIMAL(18, 7));
       expect(columnTypes.get("huge")).toStrictEqual(DECIMAL(28, 2));

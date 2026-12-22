@@ -51,6 +51,7 @@ describe("MSSQL e2e tests", () => {
         expect(result.meta).toBeDefined();
         expect.assert(result.data);
         expect(result.data).toStrictEqual([{ one: 1 }]);
+
         expectTypeOf(result.data).toEqualTypeOf<Row[]>();
       });
 
@@ -73,9 +74,13 @@ describe("MSSQL e2e tests", () => {
           // 156: incorrect syntax near a keyword
           cause: expect.objectContaining({ number: 156 }),
         });
+
         const [firstSpan] = result.meta.getSpans();
+
         expect.assert(firstSpan);
+
         const { timeMs: _t, ...restFirstSpan } = firstSpan;
+
         expect(restFirstSpan).toMatchObject({
           affectedRows: expect.any(Number),
           params: [],
@@ -105,10 +110,15 @@ describe("MSSQL e2e tests", () => {
         expect(result.isOk()).toBe(true);
         expect.assert(result.data);
         expect(result.data).toStrictEqual([{ one: 1 }]);
+
         expectTypeOf(result.data).toEqualTypeOf<Row[]>();
+
         const [firstSpan] = result.meta.getSpans();
+
         expect.assert(firstSpan);
+
         const { timeMs: _t, ...restFirstSpan } = firstSpan;
+
         expect(restFirstSpan).toMatchObject({
           affectedRows: expect.any(Number),
           params: [1, "Hello"],
@@ -124,6 +134,7 @@ describe("MSSQL e2e tests", () => {
         `;
         const result = await ds.query(qRaw);
         const { error } = result;
+
         expect(error).toStrictEqual({
           message: "Incorrect syntax near 'qsqdfqsldkjf'.",
           code: "QUERY_FAILED",
@@ -151,6 +162,7 @@ describe("MSSQL e2e tests", () => {
       `;
         const result = await ds.query(qRaw);
         const { error, data } = result;
+
         expect(error).toBeUndefined();
         expect(data).toStrictEqual(params);
       });
@@ -179,15 +191,20 @@ describe("MSSQL e2e tests", () => {
           id: expect.any(Number),
           created_at: expect.any(Date),
         });
+
         const [firstSpan] = result.meta.getSpans();
+
         expect.assert(firstSpan);
+
         const { timeMs: _t, ...restFirstSpan } = firstSpan;
+
         expect(restFirstSpan).toMatchObject({
           affectedRows: expect.any(Number),
           params: [pastDate],
           type: "sql",
           sql: 'select "t"."id", "t"."created_at" from "TestTable" as "t" left join "TestTableLinked" as "tt" on "t"."id" = "tt"."test_table_id" where "t"."created_at" > @1 order by "t"."name" desc',
         });
+
         expectTypeOf(data).toEqualTypeOf<InferResult<typeof query>>();
       });
     });
@@ -200,6 +217,7 @@ describe("MSSQL e2e tests", () => {
 
         const result = ds.stream(query);
         const data = await Array.fromAsync(result);
+
         expect(data[0]).toMatchObject({
           id: expect.any(Number),
         });
@@ -221,6 +239,7 @@ describe("MSSQL e2e tests", () => {
         const { data } = await ds.queryOrThrow(
           sql<{ ok: number }>`SELECT 1 as ok`
         );
+
         expect(data).toStrictEqual([{ ok: 1 }]);
       });
     });
@@ -228,6 +247,7 @@ describe("MSSQL e2e tests", () => {
     describe("Error cause", () => {
       it("should keep the sql server error as the error cause", async () => {
         const result = await ds.query(sql`SELECT FROM 1 as invalid_query`);
+
         expect(result.error?.message).toBe(
           "Incorrect syntax near the keyword 'FROM'."
         );
@@ -243,6 +263,7 @@ describe("MSSQL e2e tests", () => {
           sql`WAITFOR DELAY '00:00:03'; SELECT 1 as one`,
           { signal: AbortSignal.timeout(200) }
         );
+
         expect(result.isError()).toBe(true);
         expect(result.error?.code).toBe("ABORTED");
         expect(Date.now() - start).toBeLessThan(2000);
@@ -262,6 +283,7 @@ describe("MSSQL e2e tests", () => {
               inflightQueryAbortStrategy: strategy,
             }
           );
+
           expect(result.isError()).toBe(true);
 
           // Let an ignored query complete on the server
@@ -271,6 +293,7 @@ describe("MSSQL e2e tests", () => {
               count: number;
             }>`SELECT count(*) as count FROM TestTableLinked WHERE id = ${id}`
           );
+
           expect(data).toStrictEqual([{ count: insertedRows }]);
         }
       );
@@ -279,6 +302,7 @@ describe("MSSQL e2e tests", () => {
         const query = ds.queryBuilder
           .selectFrom("TestTable as t")
           .select(["t.id"]);
+
         await expect(
           Array.fromAsync(ds.stream(query, { signal: AbortSignal.abort() }))
         ).rejects.toThrow(
@@ -294,11 +318,13 @@ describe("MSSQL e2e tests", () => {
       it("should not throw when the query is ok", async () => {
         const rawSql = sql<{ ok: number }>`SELECT 1 as ok`;
         const { data } = await ds.queryOrThrow(rawSql);
+
         expect(data).toStrictEqual([{ ok: 1 }]);
       });
 
       it("should throw when the query couldn't be executed", async () => {
         const rawSql = sql<{ ok: number }>`SELECT FRM 1`;
+
         await expect(
           ds.queryOrThrow(rawSql, {
             name: "nok query",
@@ -316,6 +342,7 @@ describe("MSSQL e2e tests", () => {
 
   describe("Logger", () => {
     let logBuffer: LogRecord[] = [];
+
     beforeEach(async () => {
       await configure({
         sinks: {
@@ -354,6 +381,7 @@ describe("MSSQL e2e tests", () => {
       const { meta } = await ds.query(sql`SELECT 'test'`, {
         name: "TEST",
       });
+
       expect(logBuffer[0]).toMatchObject({
         category: flowbladeLogtapeKyselyConfig.categories,
         level: "debug",
@@ -393,6 +421,7 @@ describe("MSSQL e2e tests", () => {
       const { meta } = await ds.query(sql`SELECT err`, {
         name: "ERROR",
       });
+
       expect(logBuffer[0]).toMatchObject({
         category: flowbladeLogtapeKyselyConfig.categories,
         level: "debug",

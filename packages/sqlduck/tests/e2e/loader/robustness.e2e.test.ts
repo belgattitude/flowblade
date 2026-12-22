@@ -59,6 +59,7 @@ describe.each(loadStrategies)("robustness with %s", (name, createStrategy) => {
     const reader = await conn.runAndReadAll(
       `SELECT id, name, tags FROM ${table.getFullName()} ORDER BY id`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual(data);
   });
 
@@ -80,6 +81,7 @@ describe.each(loadStrategies)("robustness with %s", (name, createStrategy) => {
         mode: "createOrReplace",
         progress: { intervalMs: 0, onProgress },
       });
+
       // 3 chunks of 10 rows, reported after each one
       expect(settled).toBe(3);
     });
@@ -129,6 +131,7 @@ describe.each(loadStrategies)("robustness with %s", (name, createStrategy) => {
           signal: controller.signal,
         })
         .catch((error: unknown) => error);
+
       expect(error).toBe(controller.signal.reason);
       expect(error).toMatchObject({ name: "AbortError" });
       expect(closed).toBe(true);
@@ -142,6 +145,7 @@ describe.each(loadStrategies)("robustness with %s", (name, createStrategy) => {
     }) => {
       const table = tableOf("abort_before_start");
       const reason = new Error("cancelled");
+
       await expect(
         loaderOf(conn, 10).load({
           table,
@@ -151,9 +155,11 @@ describe.each(loadStrategies)("robustness with %s", (name, createStrategy) => {
           signal: AbortSignal.abort(reason),
         })
       ).rejects.toBe(reason);
+
       const reader = await conn.runAndReadAll(
         `SELECT count(*)::INTEGER AS count FROM duckdb_tables() WHERE table_name = '${table.tableName}'`
       );
+
       expect(reader.getRowObjects()).toStrictEqual([{ count: 0 }]);
     });
   });

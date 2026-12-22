@@ -85,6 +85,7 @@ describe(duckdbTypeToColumnType, () => {
       const connection = ds.getConnection();
       await connection.run(`CREATE TEMP TABLE t (c ${sqlType})`);
       const result = await connection.runAndReadAll("SELECT c FROM t");
+
       expect(duckdbTypeToColumnType(result.columnTypes()[0]!)).toStrictEqual(
         expected
       );
@@ -95,6 +96,7 @@ describe(duckdbTypeToColumnType, () => {
     const result = await ds
       .getConnection()
       .runAndReadAll("SELECT row(1, 'x') AS c");
+
     expect(duckdbTypeToColumnType(result.columnTypes()[0]!)).toStrictEqual({
       kind: "unknown",
     });
@@ -102,6 +104,7 @@ describe(duckdbTypeToColumnType, () => {
 
   it("should map the types without equivalent to unknown", async ({ ds }) => {
     const result = await ds.getConnection().runAndReadAll("SELECT NULL AS c");
+
     expect(duckdbTypeToColumnType(result.columnTypes()[0]!)).toStrictEqual({
       kind: "unknown",
     });

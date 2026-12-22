@@ -9,8 +9,8 @@ let DB: Promise<AsyncDuckDB> | undefined;
 /**
  * Initialize DuckDB, ensuring we only initialize it once.
  *
- * @param debug If true, log DuckDB logs and elapsed times to the console.
- * @param config An optional DuckDBConfig object.
+ * @param debug - If true, log DuckDB logs and elapsed times to the console.
+ * @param config - An optional DuckDBConfig object.
  */
 export default async function initializeDuckDb(options?: {
   debug?: boolean;

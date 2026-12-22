@@ -6,6 +6,7 @@ describe("duckDsnParserZodSchema", () => {
   it("should parse a memory DSN", () => {
     const dsn = "duckdb://memory/memory_db?compress=true";
     const result = duckDsnZodSchema.safeParse(dsn);
+
     expect(result.success).toBe(true);
     expect(result.data).toStrictEqual({
       type: "memory",
@@ -20,6 +21,7 @@ describe("duckDsnParserZodSchema", () => {
     const dsn =
       "duckdb://filesystem/main_db?path=/tmp/duckdb.db&accessMode=READ_WRITE&rowGroupSize=8192&blockSize=16384&encryptionKey=A2345678&encryptionCipher=CBC";
     const result = duckDsnZodSchema.safeParse(dsn);
+
     expect(result.success).toBe(true);
     expect(result.data).toStrictEqual({
       type: "filesystem",
@@ -38,6 +40,7 @@ describe("duckDsnParserZodSchema", () => {
   it("should fail on invalid DSN format", () => {
     const dsn = "invalid-dsn";
     const result = duckDsnZodSchema.safeParse(dsn);
+
     expect(result.success).toBe(false);
     expect(result.error?.issues).toStrictEqual([
       {
@@ -51,6 +54,7 @@ describe("duckDsnParserZodSchema", () => {
   it("should fail on wrong option", () => {
     const dsn = "duckdb://memory/memory_db?compress=AHAH";
     const result = duckDsnZodSchema.safeParse(dsn);
+
     expect(result.success).toBe(false);
     expect(result.error?.issues).toStrictEqual([
       {

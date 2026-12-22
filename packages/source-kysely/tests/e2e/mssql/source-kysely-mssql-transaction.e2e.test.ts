@@ -73,6 +73,7 @@ describe("MSSQL e2e transactions", () => {
       },
       { name: "insertLinked", isolationLevel: "serializable" }
     );
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBe(2);
     await expect(getLinkedIds()).resolves.toStrictEqual([firstId, firstId + 1]);
@@ -98,9 +99,11 @@ describe("MSSQL e2e transactions", () => {
     });
 
     expect(result.error?.code).toBe("DOMAIN_ROLLBACK");
+
     if (result.error?.code !== "DOMAIN_ROLLBACK") {
       throw new Error("Expected a domain rollback");
     }
+
     expect(result.error.reason).toBe("OUT_OF_STOCK");
     expect(result.error.details).toStrictEqual({ productId: firstId });
     expect(result.error.cause).toBe(domainError);
@@ -117,6 +120,7 @@ describe("MSSQL e2e transactions", () => {
       // primary key violation
       await insertLinked(tx, firstId);
     });
+
     expect(result.error?.code).toBe("ROLLED_BACK");
     expect(result.error?.cause).toBeInstanceOf(QErrors.QueryFailed);
     // 2627: violation of primary key constraint
@@ -138,6 +142,7 @@ describe("MSSQL e2e transactions", () => {
       );
       return error?.code;
     });
+
     expect(result.error?.code).toBe("TRANSACTION_FAILED");
     expect(result.error?.cause).toHaveProperty("number", 2627);
     await expect(getLinkedIds()).resolves.toStrictEqual([]);
@@ -158,6 +163,7 @@ describe("MSSQL e2e transactions", () => {
       },
       { onFailedQuery: "commit" }
     );
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBe("QUERY_FAILED");
     await expect(getLinkedIds()).resolves.toStrictEqual([firstId, firstId + 1]);
@@ -174,6 +180,7 @@ describe("MSSQL e2e transactions", () => {
       await insertLinked(tx, firstId + 2);
       return duplicate.error?.code;
     });
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBe("ROLLED_BACK");
     // the savepoint inserts are rolled back, firstId + 1 included
@@ -185,6 +192,7 @@ describe("MSSQL e2e transactions", () => {
       await tx.savepointOrThrow((sp) => insertLinked(sp, firstId));
       await insertLinked(tx, firstId + 1);
     });
+
     await expect(getLinkedIds()).resolves.toStrictEqual([firstId, firstId + 1]);
   });
 
@@ -214,6 +222,7 @@ describe("MSSQL e2e transactions", () => {
       }
       return rows;
     });
+
     expect(names).toStrictEqual([`linked-${firstId}`]);
     // the insert and the stream
     expect(meta.getSpans().map((span) => span.type)).toStrictEqual([
@@ -245,6 +254,7 @@ describe("MSSQL e2e transactions", () => {
         }
       )
     );
+
     expect(levels).toStrictEqual([1, 4]);
   });
 
@@ -314,6 +324,7 @@ describe("MSSQL e2e transactions", () => {
         (tx) => updateAfterConcurrentChange(tx, true)(),
         { isolationLevel: "snapshot" }
       );
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(result.error?.cause).toBeInstanceOf(QErrors.QueryFailed);
       // 3960: snapshot isolation update conflict
@@ -333,6 +344,7 @@ describe("MSSQL e2e transactions", () => {
         },
         { isolationLevel: "snapshot", retry: { maxRetries: 2, delayMs: 0 } }
       );
+
       expect(result.error).toBeUndefined();
       expect(attempts).toBe(2);
       expect(result.meta.getSpans()[0]).toMatchObject({

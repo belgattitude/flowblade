@@ -50,6 +50,7 @@ describe("Sql tag formatter", () => {
       const formatted = sqlFormatter.formatOrThrow(
         sql`SELECT * FROM table WHERE id = 1`
       );
+
       expect(formatted).toMatchSnapshot("formatOrNull");
     });
 
@@ -59,19 +60,24 @@ describe("Sql tag formatter", () => {
         const formatted = sqlFormatter.formatOrThrow(
           sql`SELECT * FROM table WHERE id = 1`
         );
+
         expect(formatted).toMatchSnapshot("formatOrThrow");
       });
     });
   });
+
   describe("Invalid query", () => {
     const invalidSql = sql`SELECT [A] FROM TABLE WHERE 1 = TABLE`;
+
     describe("formatOrNull", () => {
       it("should return null when the query is invalid", () => {
         const sqlFormatter = new SqlFormatter("sql", formatterOptions);
         const formatted = sqlFormatter.formatOrNull(invalidSql);
+
         expect(formatted).toBeNull();
       });
     });
+
     describe("formatOrThrow", () => {
       it("should return null when the query is invalid", () => {
         const sqlFormatter = new SqlFormatter("sql", formatterOptions);
@@ -82,6 +88,7 @@ describe("Sql tag formatter", () => {
       });
     });
   });
+
   describe("Complex transact sql query", () => {
     it("should format the query", () => {
       const sqlFormatter = new SqlFormatter("transactsql", formatterOptions);

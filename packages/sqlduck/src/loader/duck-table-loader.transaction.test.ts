@@ -61,6 +61,7 @@ describe("DuckTableLoader with DuckdbDatasource transactions", () => {
         return data;
       });
     const [, count] = await Promise.all([load, transaction]);
+
     expect(events).toStrictEqual(["load", "transaction"]);
     expect(count).toBe(3);
   });
@@ -77,14 +78,17 @@ describe("DuckTableLoader with DuckdbDatasource transactions", () => {
       });
       tx.rollback(`loaded ${totalRows}`);
     });
+
     expect(result.error?.message).toBe("Transaction rolled back: loaded 2");
     // both rolled back
     await expect(countRows(conn, "tx_cb_kept")).resolves.toBe(0);
+
     const { data: tables } = await ds.queryOrThrow(
       sql<{
         name: string;
       }>`SELECT table_name as name FROM duckdb_tables() WHERE table_name = 'tx_cb_loaded'`
     );
+
     expect(tables).toStrictEqual([]);
   });
 
@@ -105,6 +109,7 @@ describe("DuckTableLoader with DuckdbDatasource transactions", () => {
         })
         .catch(() => undefined);
     });
+
     expect(result.error?.code).toBe("TRANSACTION_FAILED");
     await expect(countRows(conn, "tx_fail_kept")).resolves.toBe(0);
   });
@@ -134,6 +139,7 @@ describe("DuckTableLoader with DuckdbDatasource transactions", () => {
       });
       return totalRows;
     });
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBe(3);
     await expect(countRows(fileConn, "tx_file_loaded")).resolves.toBe(3);

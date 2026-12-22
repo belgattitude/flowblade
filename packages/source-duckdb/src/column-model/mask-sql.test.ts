@@ -6,6 +6,7 @@ describe(maskSql, () => {
   it("should keep the length and blank comments and literals", () => {
     const sql = "SELECT 'a;b' AS c, \"d;\" /* x ; */ -- y ;\n, $$ ; $$ FROM t";
     const masked = maskSql(sql);
+
     expect(masked).toHaveLength(sql.length);
     expect(masked).not.toContain(";");
     expect(masked).toContain("SELECT");

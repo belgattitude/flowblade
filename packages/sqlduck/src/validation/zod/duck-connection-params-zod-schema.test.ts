@@ -38,6 +38,7 @@ describe("duckConnectionParamsZodSchema", () => {
       const result = duckConnectionParamsZodSchema.safeParse(
         filesystemParams("/tmp/../etc/duckdb.db")
       );
+
       expect(result.error?.issues[0]?.message).toBe(
         "Invalid database pathname - it must not contain path traversal (..)"
       );

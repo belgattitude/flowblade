@@ -128,9 +128,11 @@ describe("CrossQuery export to Azure Blob Storage e2e tests", () => {
       rowCount: 2,
       timeMs: expect.any(Number),
     });
+
     const { data } = await datasource.queryOrThrow(
       sql`SELECT name, total::INTEGER AS total FROM read_parquet(${url}) ORDER BY name`
     );
+
     expect(data).toStrictEqual([
       { name: "a", total: 15 },
       { name: "b", total: 7 },
@@ -156,9 +158,11 @@ describe("CrossQuery export to Azure Blob Storage e2e tests", () => {
 
     expect(exported.rowCount).toBe(2);
     expect(exported.contentType).toBe("text/csv; charset=utf-8");
+
     const { data } = await datasource.queryOrThrow(
       sql`SELECT "Name", "Total"::INTEGER AS "Total" FROM read_csv(${url}) ORDER BY "Name"`
     );
+
     expect(data).toStrictEqual([
       { Name: "a", Total: 15 },
       { Name: "b", Total: 7 },

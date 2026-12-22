@@ -179,6 +179,7 @@ describe("KyselyDatasource transactions", () => {
         reason: "OUT_OF_STOCK",
         details: { productId: 1 },
       });
+
       if (result.error?.code === "DOMAIN_ROLLBACK") {
         expectTypeOf(result.error.reason).toEqualTypeOf<string>();
         expectTypeOf(result.error.details).toEqualTypeOf<unknown>();
@@ -186,6 +187,7 @@ describe("KyselyDatasource transactions", () => {
           QErrors.DomainRollback | undefined
         >();
       }
+
       expect(result.error?.cause).toBe(domainError);
       expect(calls.at(-1)).toBe("rollback");
       expect(calls).not.toContain("commit");
@@ -197,6 +199,7 @@ describe("KyselyDatasource transactions", () => {
     it("should rethrow a domain rollback from transactionOrThrow", async () => {
       const { ds } = createDatasource();
       const domainError = new QErrors.DomainRollback("OUT_OF_STOCK");
+
       await expect(
         ds.transactionOrThrow(async () => {
           throw domainError;
@@ -219,6 +222,7 @@ describe("KyselyDatasource transactions", () => {
         await tx.queryOrThrow(insertProduct(tx, 1));
       };
       const result = await ds.transaction(fn);
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(calls.filter((call) => call === "begin")).toHaveLength(3);
       expect(delayMs.mock.calls).toStrictEqual([[1], [2]]);
@@ -229,6 +233,7 @@ describe("KyselyDatasource transactions", () => {
       await ds
         .transactionOrThrow(fn, { retry: { maxRetries: 1 } })
         .catch(() => undefined);
+
       expect(calls.filter((call) => call === "begin")).toHaveLength(2);
       expect(delayMs).toHaveBeenCalledTimes(3);
     });
@@ -254,6 +259,7 @@ describe("KyselyDatasource transactions", () => {
           accessMode: "read write",
         }
       );
+
       expect(calls).toStrictEqual([
         "begin",
         'insert into "product" ("id", "name") values (?, ?)',
@@ -266,9 +272,11 @@ describe("KyselyDatasource transactions", () => {
       expect(getReleased()).toBe(1);
       expect(result.error).toBeUndefined();
       expect(result.data).toStrictEqual({ id: 1, name: "p1" });
+
       expectTypeOf(result.data).toEqualTypeOf<
         { id: number; name: string } | undefined
       >();
+
       expect(result.meta.name).toBe("createProduct");
       expect(result.meta.getSpans().map((s) => s.type)).toStrictEqual([
         "transaction",
@@ -293,6 +301,7 @@ describe("KyselyDatasource transactions", () => {
         // the parent datasource: not part of the transaction meta
         await ds.queryOrThrow(sql`select 1`);
       });
+
       expect(result.meta.getSpansByType("sql")).toHaveLength(0);
     });
 
@@ -314,6 +323,7 @@ describe("KyselyDatasource transactions", () => {
         },
         { name: "createProducts" }
       );
+
       expect(calls.at(-1)).toBe("rollback");
       expect(calls).not.toContain("commit");
       expect(calls).toHaveLength(4);
@@ -346,6 +356,7 @@ describe("KyselyDatasource transactions", () => {
         await tx.queryOrThrow(insertProduct(tx, 1));
         tx.rollback("out of stock");
       });
+
       expect(calls.at(-1)).toBe("rollback");
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(result.error?.message).toBe(
@@ -361,6 +372,7 @@ describe("KyselyDatasource transactions", () => {
       });
       const fn = vi.fn<() => Promise<void>>();
       const result = await ds.transaction(fn);
+
       expect(fn).not.toHaveBeenCalled();
       expect(getReleased()).toBe(1);
       expect(result.error).toMatchObject({
@@ -378,6 +390,7 @@ describe("KyselyDatasource transactions", () => {
         failOn: { commit: commitError },
       });
       const result = await ds.transaction(async () => 1);
+
       expect(calls).toStrictEqual(["begin", "commit", "rollback"]);
       expect(getReleased()).toBe(1);
       expect(result.error).toMatchObject({
@@ -452,6 +465,7 @@ describe("KyselyDatasource transactions", () => {
         },
         { signal: controller.signal }
       );
+
       expect(calls.at(-1)).toBe("rollback");
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toBe(controller.signal.reason);
@@ -472,6 +486,7 @@ describe("KyselyDatasource transactions", () => {
         },
         { signal: txController.signal }
       );
+
       expect(queryErrorCode).toBe("ABORTED");
       // a failed query, even handled, is never committed
       expect(calls.at(-1)).toBe("rollback");
@@ -499,6 +514,7 @@ describe("KyselyDatasource transactions", () => {
         },
         { signal: txController.signal }
       );
+
       expect(driverSignalAborted).toBe(true);
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toBe(txController.signal.reason);
@@ -518,13 +534,16 @@ describe("KyselyDatasource transactions", () => {
       await sleep(5);
       controller.abort(new Error("client gone"));
       const result = await transaction;
+
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toBe(controller.signal.reason);
+
       // the connection acquired late: rolled back, the callback never runs
       acquired.resolve(undefined);
       await vi.waitFor(() => {
         expect(getReleased()).toBe(1);
       });
+
       expect(calls).toStrictEqual(["begin", "rollback"]);
       expect(fn).not.toHaveBeenCalled();
     });
@@ -536,8 +555,10 @@ describe("KyselyDatasource transactions", () => {
         const rows = await Array.fromAsync(
           tx.stream(ds.queryBuilder.selectFrom("product").selectAll())
         );
+
         expect(rows).toStrictEqual([{ id: 1, name: "p1" }]);
       });
+
       expect(calls).toStrictEqual([
         "begin",
         'stream in transaction: select * from "product"',
@@ -561,6 +582,7 @@ describe("KyselyDatasource transactions", () => {
         const { error } = await tx.query(insertProduct(tx, 2));
         return error?.code;
       });
+
       expect(calls).not.toContain("commit");
       expect(calls.at(-1)).toBe("rollback");
       expect(getReleased()).toBe(1);
@@ -588,6 +610,7 @@ describe("KyselyDatasource transactions", () => {
         kept = tx;
       });
       const { error } = await kept!.query(insertProduct(kept!, 1));
+
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.message).toBe(
         "The transaction has ended, run its queries in the callback and await them"
@@ -606,6 +629,7 @@ describe("KyselyDatasource transactions", () => {
         // not awaited (a bug): the commit still waits for it
         void tx.query(insertProduct(tx, 1));
       });
+
       expect(result.error).toBeUndefined();
       expect(calls).toStrictEqual([
         "begin",
@@ -624,6 +648,7 @@ describe("KyselyDatasource transactions", () => {
         );
         return nested.error;
       });
+
       expect(result.data).toMatchObject({
         code: "TRANSACTION_FAILED",
         message: expect.stringContaining("Nested transactions"),
@@ -642,9 +667,12 @@ describe("KyselyDatasource transactions", () => {
           },
           { name: "insertProduct" }
         );
+
         expectTypeOf(sp.data).toEqualTypeOf<number | undefined>();
+
         return sp;
       });
+
       expect(result.error).toBeUndefined();
       expect(calls).toStrictEqual([
         "begin",
@@ -678,6 +706,7 @@ describe("KyselyDatasource transactions", () => {
         await tx.queryOrThrow(insertProduct(tx, 2));
         return error;
       });
+
       // the transaction goes on and commits
       expect(result.error).toBeUndefined();
       expect(result.data).toMatchObject({ code: "ROLLED_BACK" });
@@ -702,6 +731,7 @@ describe("KyselyDatasource transactions", () => {
           ).rejects.toBeInstanceOf(QErrors.NoResult);
         });
       });
+
       expect(calls).toStrictEqual([
         "begin",
         "savepoint",
@@ -721,6 +751,7 @@ describe("KyselyDatasource transactions", () => {
         const sp = await tx.savepoint(async () => 1);
         savepointMessage = sp.error?.message;
       });
+
       expect(savepointMessage).toBe(
         "The `savepoint` method is not supported by this driver"
       );
@@ -737,6 +768,7 @@ describe("KyselyDatasource transactions", () => {
         const sp = await tx.savepoint(async () => 1);
         return sp.data;
       });
+
       expect(result.error).toBeUndefined();
       expect(result.data).toBe(1);
       expect(calls).toStrictEqual(["begin", "savepoint", "commit"]);
@@ -744,7 +776,9 @@ describe("KyselyDatasource transactions", () => {
 
     it("should not be available outside of a transaction", () => {
       const { ds } = createDatasource();
+
       expect(ds).not.toHaveProperty("savepoint");
+
       // @ts-expect-error - transactions only
       expectTypeOf(ds.savepoint).toBeUndefined();
     });
@@ -760,6 +794,7 @@ describe("KyselyDatasource transactions", () => {
     ) =>
       await ds.transactionOrThrow(async (tx) => {
         expectTypeOf(tx).toEqualTypeOf<TransactionDatasourceInterface>();
+
         for (const query of queries) {
           // oxlint-disable-next-line no-await-in-loop -- sequential on purpose
           await tx.queryOrThrow(query);
@@ -769,8 +804,11 @@ describe("KyselyDatasource transactions", () => {
 
     it("should be implemented by the datasource", async () => {
       const { ds, calls } = createDatasource();
+
       expectTypeOf(ds).toExtend<TransactionalDatasourceInterface>();
+
       const { data } = await runAll(ds, [sql`select 1`, sql`select 2`]);
+
       expect(data).toBe(2);
       expect(calls).toStrictEqual(["begin", "select 1", "select 2", "commit"]);
     });
@@ -784,14 +822,18 @@ describe("KyselyDatasource transactions", () => {
           id: 1,
         };
       });
+
       expect(data).toStrictEqual({ id: 1 });
+
       expectTypeOf(data).toEqualTypeOf<{ id: number }>();
+
       expect(meta.getSpans()[0]).toMatchObject({ status: "committed" });
     });
 
     it("should rethrow the error thrown by the callback as is", async () => {
       const { ds, calls } = createDatasource();
       const thrown = new QErrors.NoResult();
+
       await expect(
         ds.transactionOrThrow(async () => {
           throw thrown;
@@ -802,6 +844,7 @@ describe("KyselyDatasource transactions", () => {
 
     it("should throw a RolledBack on tx.rollback()", async () => {
       const { ds } = createDatasource();
+
       await expect(
         ds.transactionOrThrow(async (tx) => tx.rollback("nope"))
       ).rejects.toThrow(new QErrors.RolledBack("nope"));
@@ -811,6 +854,7 @@ describe("KyselyDatasource transactions", () => {
       const { ds } = createDatasource({
         failOn: { commit: new Error("deadlock") },
       });
+
       await expect(ds.transactionOrThrow(async () => 1)).rejects.toThrow(
         QErrors.TransactionFailed
       );
@@ -820,6 +864,7 @@ describe("KyselyDatasource transactions", () => {
       const { ds } = createDatasource({
         failOn: { commit: new Error("deadlock") },
       });
+
       await expect(
         ds.transactionOrThrow(async () => 1, {
           onError: ({ qError }) => new Error(`custom: ${qError.code}`),

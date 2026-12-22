@@ -89,11 +89,13 @@ describe.each(loadStrategies)(
         ],
         mode: "createOrReplace",
       });
+
       expect(totalRows).toBe(2);
 
       const types = await conn.runAndReadAll(
         `SELECT column_name, column_type FROM (DESCRIBE ${table.getFullName()}) WHERE column_name IN ('address','contacts') ORDER BY column_name`
       );
+
       expect(types.getRowObjects()).toStrictEqual([
         {
           column_name: "address",
@@ -121,6 +123,7 @@ describe.each(loadStrategies)(
               extras.uid::VARCHAR AS uid
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(rows.getRowObjects()).toStrictEqual([
         {
           id: 1,
@@ -155,6 +158,7 @@ describe.each(loadStrategies)(
 
     it("should reject a value that is not an object", async ({ conn }) => {
       const table = new Table(strategyTableName("struct_reject", name));
+
       await expect(
         loaderOf(conn).load({
           table,
@@ -204,6 +208,7 @@ describe.each(loadStrategies)(
       const rows = await conn.runAndReadAll(
         `SELECT data."__proto__" AS special, data.constructor AS inherited_name FROM ${table.getFullName()}`
       );
+
       expect(rows.getRowObjects()).toStrictEqual([
         { special: "preserved", inherited_name: null },
       ]);

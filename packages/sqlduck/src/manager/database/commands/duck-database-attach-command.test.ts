@@ -44,6 +44,7 @@ describe("DuckDataBaseManagerAttachCommand", () => {
         const cmd = new DuckDatabaseAttachCommand(params, {
           behaviour,
         });
+
         expect(cmd.getRawSql()).toStrictEqual(expectedSql);
       }
     );
@@ -74,6 +75,7 @@ describe("DuckDataBaseManagerAttachCommand", () => {
         const cmd = new DuckDatabaseAttachCommand(params, {
           behaviour,
         });
+
         expect(cmd.getRawSql()).toStrictEqual(expectedSql);
       }
     );
@@ -88,6 +90,7 @@ describe("DuckDataBaseManagerAttachCommand", () => {
         },
         {}
       );
+
       expect(cmd.getRawSql()).toBe(
         "ATTACH '/tmp/it''s/duckdb.db' AS my_db (ENCRYPTION_KEY 'key''); DROP TABLE x; --')"
       );

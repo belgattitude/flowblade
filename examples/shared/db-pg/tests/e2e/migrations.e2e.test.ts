@@ -46,35 +46,43 @@ describe("migrations on postgres", () => {
     const migrator = createMigrator(db);
 
     const up = await migrator.migrateToLatest();
+
     expect(up.error).toBeUndefined();
     expect(up.results?.map((r) => [r.migrationName, r.status])).toStrictEqual([
       ["20261214120000_create-product", "Success"],
       ["20261214130000_add-brand-and-category", "Success"],
     ]);
+
     for (const table of ["product", "brand", "category", "product_category"]) {
       await expect(tableExists(table)).resolves.toBe(true);
     }
 
     // already up to date
     const again = await migrator.migrateToLatest();
+
     expect(again.results).toStrictEqual([]);
 
     // down reverts the last migration only: the brands and categories go,
     // the products stay
     const down = await migrator.migrateDown();
+
     expect(down.error).toBeUndefined();
+
     for (const table of ["brand", "category", "product_category"]) {
       await expect(tableExists(table)).resolves.toBe(false);
     }
+
     await expect(tableExists("product")).resolves.toBe(true);
     await expect(columnExists("product", "brand_id")).resolves.toBe(false);
 
     const downFirst = await migrator.migrateDown();
+
     expect(downFirst.error).toBeUndefined();
     await expect(tableExists("product")).resolves.toBe(false);
 
     // and up again, the migrations are repeatable
     const upAgain = await migrator.migrateToLatest();
+
     expect(upAgain.error).toBeUndefined();
     await expect(tableExists("product")).resolves.toBe(true);
     await expect(columnExists("product", "brand_id")).resolves.toBe(true);
@@ -104,6 +112,7 @@ describe("migrations on postgres", () => {
       .select(["id", "name"])
       .where("code", "=", "CHOC-1")
       .execute();
+
     expect(found).toStrictEqual([{ id: inserted.id, name: "Chocolate" }]);
   });
 
@@ -119,11 +128,13 @@ describe("migrations on postgres", () => {
     await expect(
       sql`INSERT INTO product (code) VALUES ('NO-NAME')`.execute(db)
     ).rejects.toThrow(/null value in column "name"/);
+
     // several products without code, reference or barcode are fine
     await db
       .insertInto("product")
       .values([{ name: "a" }, { name: "b" }])
       .execute();
+
     // the identity can't be set
     await expect(
       sql`INSERT INTO product (id, name) VALUES (999, 'x')`.execute(db)
@@ -137,6 +148,7 @@ describe("migrations on postgres", () => {
         .values({ name: "Acme" })
         .returningAll()
         .executeTakeFirstOrThrow();
+
       expect(brand.created_at).toBeInstanceOf(Date);
 
       const product = await db
@@ -144,6 +156,7 @@ describe("migrations on postgres", () => {
         .values({ name: "Acme bar", brand_id: brand.id })
         .returning(["id", "brand_id"])
         .executeTakeFirstOrThrow();
+
       expect(product.brand_id).toBe(brand.id);
 
       const joined = await db
@@ -152,6 +165,7 @@ describe("migrations on postgres", () => {
         .select(["product.name as product", "brand.name as brand"])
         .where("product.id", "=", product.id)
         .execute();
+
       expect(joined).toStrictEqual([{ product: "Acme bar", brand: "Acme" }]);
     });
 
@@ -161,6 +175,7 @@ describe("migrations on postgres", () => {
         .values({ name: "No brand" })
         .returning("brand_id")
         .executeTakeFirstOrThrow();
+
       expect(product.brand_id).toBeNull();
     });
 
@@ -213,6 +228,7 @@ describe("migrations on postgres", () => {
           FROM category c JOIN tree ON c.parent_id = tree.id
         )
         SELECT path, depth FROM tree ORDER BY path`.execute(db);
+
       expect(rows).toStrictEqual([
         { path: "Food", depth: 0 },
         { path: "Food > Drinks", depth: 1 },
@@ -258,6 +274,7 @@ describe("migrations on postgres", () => {
           .where("id", "=", food.id)
           .execute()
       ).rejects.toThrow(/can not be its own ancestor/);
+
       // moving a branch elsewhere is fine
       await db
         .updateTable("category")
@@ -311,6 +328,7 @@ describe("migrations on postgres", () => {
         .where("product_id", "=", pa)
         .orderBy("category.name")
         .execute();
+
       expect(ofProduct.map((c) => c.name)).toStrictEqual([
         "Chocolate",
         "Drinks",
@@ -323,6 +341,7 @@ describe("migrations on postgres", () => {
         .where("category_id", "=", chocolate.id)
         .orderBy("product.name")
         .execute();
+
       expect(ofCategory.map((p) => p.name)).toStrictEqual([
         "Chocolate bar",
         "Cocoa drink",
@@ -346,6 +365,7 @@ describe("migrations on postgres", () => {
         .selectFrom("product_category")
         .select("product_id")
         .execute();
+
       expect(remaining.every((r) => r.product_id === pb)).toBe(true);
       await expect(
         db

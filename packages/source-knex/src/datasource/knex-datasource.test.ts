@@ -41,6 +41,7 @@ describe("KnexDatasource", () => {
         ds.queryBuilder<Brand>("brand").select("id", "name").orderBy("id"),
         { name: "getBrands" }
       );
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual([
         { id: 1, name: "a" },
@@ -48,7 +49,9 @@ describe("KnexDatasource", () => {
         { id: 3, name: "c" },
       ]);
       expect(meta.name).toBe("getBrands");
+
       const [span] = meta.getSpansByType("sql");
+
       expect(span?.sql).toBe(
         "select `id`, `name` from `brand` order by `id` asc"
       );
@@ -58,6 +61,7 @@ describe("KnexDatasource", () => {
       const { data } = await ds.query(
         ds.queryBuilder<Brand>("brand").first().where("id", 2)
       );
+
       expect(data).toStrictEqual([{ id: 2, name: "b" }]);
     });
 
@@ -65,6 +69,7 @@ describe("KnexDatasource", () => {
       const { data } = await ds.query(
         ds.queryBuilder<Brand>("brand").first().where("id", 99)
       );
+
       expect(data).toStrictEqual([]);
     });
 
@@ -72,6 +77,7 @@ describe("KnexDatasource", () => {
       const { data, meta } = await ds.query(
         ds.queryBuilder("brand").update({ name: "z" }).where("id", "<", 3)
       );
+
       expect(data).toStrictEqual([]);
       expect(meta.getSpansByType("sql")[0]?.affectedRows).toBe(2);
     });
@@ -80,6 +86,7 @@ describe("KnexDatasource", () => {
       const { data } = await ds.query(
         ds.queryBuilder("brand").insert({ name: "d" }).returning("id")
       );
+
       expect(data).toStrictEqual([{ id: 4 }]);
     });
 
@@ -87,12 +94,14 @@ describe("KnexDatasource", () => {
       const select = await ds.query<ReturnType<typeof db.raw>, Brand[]>(
         db.raw("select * from brand where id = ?", [1])
       );
+
       expect(select.data).toStrictEqual([{ id: 1, name: "a" }]);
       expect(select.meta.getSpansByType("sql")[0]?.params).toStrictEqual([1]);
 
       const write = await ds.query(
         db.raw("update brand set name = ? where id > ?", ["x", 1])
       );
+
       expect(write.data).toStrictEqual([]);
       expect(write.meta.getSpansByType("sql")[0]?.affectedRows).toBe(2);
     });
@@ -102,6 +111,7 @@ describe("KnexDatasource", () => {
         ds.queryBuilder("nope").select("*"),
         { name: "failing" }
       );
+
       expect(data).toBeUndefined();
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.message).toContain("no such table: nope");
@@ -118,10 +128,13 @@ describe("KnexDatasource", () => {
       });
       controller.abort(reason);
       const { error } = await promise;
+
       expect(error?.code).toBe("ABORTED");
       expect(error?.cause).toBe(reason);
+
       // the connection is still usable once the ignored query settled
       const { data } = await ds.query(ds.queryBuilder("brand").select("id"));
+
       expect(data).toHaveLength(3);
     });
 
@@ -131,10 +144,13 @@ describe("KnexDatasource", () => {
         ds.queryBuilder("brand").insert({ name: "once" }),
         { signal: new AbortController().signal }
       );
+
       expect(error).toBeUndefined();
+
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("brand").select("id").where("name", "once")
       );
+
       expect(data).toHaveLength(1);
     });
 
@@ -142,6 +158,7 @@ describe("KnexDatasource", () => {
       const { error } = await ds.query(ds.queryBuilder("brand").select("*"), {
         signal: AbortSignal.abort(),
       });
+
       expect(error?.code).toBe("ABORTED");
     });
   });
@@ -151,6 +168,7 @@ describe("KnexDatasource", () => {
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder<Brand>("brand").select("name").orderBy("id")
       );
+
       expect(data).toStrictEqual([{ name: "a" }, { name: "b" }, { name: "c" }]);
     });
 
@@ -167,6 +185,7 @@ describe("KnexDatasource", () => {
           queryOrThrow: { onError: () => new RangeError("custom") },
         },
       });
+
       await expect(
         custom.queryOrThrow(custom.queryBuilder("nope").select("*"))
       ).rejects.toThrow(RangeError);
@@ -178,6 +197,7 @@ describe("KnexDatasource", () => {
       const { data, error } = await ds.queryOne(
         ds.queryBuilder<Brand>("brand").select("*").where("id", 1)
       );
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual({ id: 1, name: "a" });
     });
@@ -186,6 +206,7 @@ describe("KnexDatasource", () => {
       const { data, error } = await ds.queryOne(
         ds.queryBuilder<Brand>("brand").select("*").where("id", 99)
       );
+
       expect(error).toBeUndefined();
       expect(data).toBeNull();
     });
@@ -194,6 +215,7 @@ describe("KnexDatasource", () => {
       const { error } = await ds.queryOne(
         ds.queryBuilder<Brand>("brand").select("*")
       );
+
       expect(error?.code).toBe("TOO_MANY_RESULTS");
     });
 
@@ -215,6 +237,7 @@ describe("KnexDatasource", () => {
       const { data } = await ds.queryOneOrThrow(
         ds.queryBuilder<Brand>("brand").first().where("id", 3)
       );
+
       expect(data).toStrictEqual({ id: 3, name: "c" });
     });
   });
@@ -227,6 +250,7 @@ describe("KnexDatasource", () => {
       )) {
         ids.push(row.id);
       }
+
       expect(ids).toStrictEqual([1, 2, 3]);
     });
 
@@ -238,6 +262,7 @@ describe("KnexDatasource", () => {
       )) {
         ids.push(row.id);
       }
+
       expect(ids).toStrictEqual([1, 2, 3]);
     });
 
@@ -246,10 +271,12 @@ describe("KnexDatasource", () => {
         ds.queryBuilder<Brand>("brand").select("id").orderBy("id")
       )) {
         expect(row.id).toBe(1);
+
         break;
       }
       // would hang (single connection pool) if the stream kept it
       const { data } = await ds.query(ds.queryBuilder("brand").select("id"));
+
       expect(data).toHaveLength(3);
     });
 
@@ -261,6 +288,7 @@ describe("KnexDatasource", () => {
           // nothing
         }
       };
+
       await expect(consume()).rejects.toThrow(/no such table: nope/);
       await expect(consume()).rejects.toBeInstanceOf(QErrors.QueryFailed);
     });
@@ -276,6 +304,7 @@ describe("KnexDatasource", () => {
           // nothing
         }
       };
+
       await expect(consume()).rejects.toThrow(/stop/);
       await expect(consume()).rejects.toBeInstanceOf(QErrors.Aborted);
     });
@@ -294,6 +323,7 @@ describe("KnexDatasource", () => {
       } catch (error_) {
         error = error_;
       }
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
     });
@@ -304,6 +334,7 @@ describe("KnexDatasource", () => {
       const { meta } = await ds.query(
         ds.queryBuilder("brand").select("*").where("id", 2)
       );
+
       expect(meta.getSpansByType("sql")[0]?.params).toStrictEqual([2]);
     });
 
@@ -334,6 +365,7 @@ describe("KnexDatasource", () => {
         const { error, meta } = await safeDs.query(
           safeDs.queryBuilder("brand").insert({ id: 50, name: secret })
         );
+
         expect(error?.code).toBe("QUERY_FAILED");
         expect(error?.message).not.toContain(secret);
         expect(logs.join("\n")).not.toContain(secret);
@@ -350,6 +382,7 @@ describe("KnexDatasource", () => {
             tx.queryBuilder("brand").insert({ id: 50, name: secret })
           );
         });
+
         expect(result.error).toBeDefined();
         expect(result.error?.message).not.toContain(secret);
         expect(logs.join("\n")).not.toContain(secret);

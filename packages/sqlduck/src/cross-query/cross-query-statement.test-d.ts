@@ -67,6 +67,7 @@ describe("statement.kysely()", () => {
       >();
       expectTypeOf(ref).toHaveProperty("users");
       expectTypeOf(tables).toHaveProperty("orders");
+
       return db.selectFrom("users").select("id");
     });
   });
@@ -117,6 +118,7 @@ describe("statement.sql()", () => {
       expectTypeOf(ref).toHaveProperty("users");
       expectTypeOf(tables).toHaveProperty("users");
       expectTypeOf(ref).not.toHaveProperty("orders");
+
       return sqlOfAnything;
     });
   });
@@ -133,7 +135,9 @@ describe("datasource methods", () => {
       expectTypeOf(result.data).toEqualTypeOf<{ id: number; name: string }[]>();
     }
     const { data } = await cross.queryOrThrow(statement);
+
     expectTypeOf(data).toEqualTypeOf<{ id: number; name: string }[]>();
+
     const one = await cross.queryOne(statement);
     if (one.error === undefined) {
       expectTypeOf(one.data).toEqualTypeOf<{

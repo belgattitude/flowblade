@@ -21,6 +21,7 @@ describe("DuckMemory tests", () => {
       async ({ conn }) => {
         const duckMem = new DuckMemory(conn);
         const rows = await duckMem.getAll();
+
         expect(rows).toHaveLength(duckMemoryTags.length);
         expect(rows[0]).toMatchObject({
           tag: expect.any(String),
@@ -38,6 +39,7 @@ describe("DuckMemory tests", () => {
         const rows = await duckMem.getAll({
           orderBy: "tag_desc",
         });
+
         expect(rows?.[0]?.tag).toBe("WINDOW");
       }
     );
@@ -50,6 +52,7 @@ describe("DuckMemory tests", () => {
       async (tag, { conn }) => {
         const duckMem = new DuckMemory(conn);
         const mem = await duckMem.getByTag(tag);
+
         expect(mem).toMatchObject({
           tag,
           memory_usage_bytes: 0n,
@@ -66,6 +69,7 @@ describe("DuckMemory tests", () => {
       async ({ conn }) => {
         const duckMem = new DuckMemory(conn);
         const summary = await duckMem.getSummary();
+
         expect(summary).toStrictEqual({
           totalMB: 0,
           totalTempMB: 0,

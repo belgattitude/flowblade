@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "bench": {
+      "env": ["SQLDUCK_BENCH_SLOW_DISK_DIR"],
+    },
+    "test-unit": {
+      "env": ["DUCKDB_TEST_EXTENSION_DIRECTORY"],
+    },
+  },
+}

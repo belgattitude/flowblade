@@ -42,6 +42,7 @@ describe(normalizeKnexBuilderResponse, () => {
 
   it("should keep a first() row looking like an envelope", () => {
     const row = { command: "x", rows: [], rowCount: 3 };
+
     expect(normalizeKnexBuilderResponse(row, "first")).toStrictEqual({
       rows: [row],
       affectedRows: 0,

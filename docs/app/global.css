@@ -13,6 +13,7 @@
 :root {
   --fb-accent: hsl(190, 95%, 28%);
   --fb-accent-fill: hsl(190, 95%, 46%);
+  --fb-shine: hsl(190, 95%, 48%);
   --fb-plate: hsl(0 0% 97.5%);
   --fb-plate-bar: hsl(0 0% 94.5%);
 
@@ -31,6 +32,7 @@
 .dark {
   --fb-accent: hsl(190, 95%, 55%);
   --fb-accent-fill: hsl(190, 95%, 55%);
+  --fb-shine: hsl(190, 100%, 88%);
   --fb-plate: #09090c;
   --fb-plate-bar: #111115;
 
@@ -76,6 +78,114 @@
     transparent 70%
   );
   pointer-events: none;
+}
+
+/* Hero text: rises in on load, one element after the other. */
+.fb-rise {
+  animation: fb-rise 0.7s cubic-bezier(0.2, 0.7, 0.2, 1) backwards;
+  animation-delay: calc(var(--i, 0) * 90ms);
+}
+.fb-shine {
+  color: transparent;
+  background: linear-gradient(100deg, var(--fb-accent) 35%, var(--fb-shine) 50%, var(--fb-accent) 65%) 100% 0 / 300% 100%;
+  background-clip: text;
+  -webkit-background-clip: text;
+  animation: fb-shine 7s ease-in-out infinite;
+}
+
+/* Hero illustration (components/hero-flow.tsx). */
+.fb-flow-line {
+  stroke: var(--color-fd-border);
+  stroke-width: 2;
+}
+.fb-flow-pulse {
+  stroke: var(--fb-accent-fill);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 14 200;
+  stroke-dashoffset: 16;
+  filter: drop-shadow(0 0 4px var(--fb-accent-fill));
+  animation: fb-pulse 3.8s linear infinite;
+}
+.fb-flow-out {
+  stroke-dasharray: 34 200;
+  stroke-dashoffset: 38;
+  animation: fb-pulse-out 0.95s linear infinite;
+}
+.fb-flow-chip {
+  fill: var(--color-fd-background);
+  stroke: var(--color-fd-border);
+}
+.fb-flow-label {
+  fill: var(--color-fd-foreground);
+  font-size: 15px;
+  font-weight: 500;
+}
+.fb-flow-disc {
+  fill: var(--fb-accent);
+}
+.fb-flow-mark {
+  fill: var(--color-fd-background);
+}
+.fb-flow-mark path {
+  fill: none;
+  stroke: var(--color-fd-background);
+}
+.fb-flow-ring {
+  stroke: var(--fb-accent-fill);
+  stroke-width: 1.5;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fb-ring 3.8s ease-out infinite;
+}
+.fb-flow-ring-late {
+  animation-delay: -1.9s;
+}
+.fb-flow-ok,
+.fb-flow-ko {
+  grid-area: 1 / 1;
+}
+.fb-flow-ok {
+  animation: fb-swap 9s ease-in-out infinite;
+}
+.fb-flow-ko {
+  opacity: 0;
+  animation: fb-swap 9s ease-in-out -4.5s infinite;
+}
+.fb-code .e { color: hsl(0 65% 45%); }
+.dark .fb-code .e { color: hsl(0 80% 72%); }
+
+@keyframes fb-rise {
+  from { opacity: 0; transform: translateY(14px); }
+}
+@keyframes fb-shine {
+  0%, 30% { background-position: 100% 0; }
+  70%, 100% { background-position: 0 0; }
+}
+@keyframes fb-pulse {
+  from { stroke-dashoffset: 16; }
+  60%, to { stroke-dashoffset: -102; }
+}
+@keyframes fb-pulse-out {
+  from { stroke-dashoffset: 38; }
+  to { stroke-dashoffset: -104; }
+}
+@keyframes fb-ring {
+  from { opacity: 0.6; transform: scale(1); }
+  70%, to { opacity: 0; transform: scale(1.9); }
+}
+@keyframes fb-swap {
+  0%, 45% { opacity: 1; }
+  50%, 95% { opacity: 0; }
+  to { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-rise,
+  .fb-shine,
+  .fb-flow * {
+    animation: none;
+  }
 }
 
 /* Docs polish: quiet tables and accent links. */

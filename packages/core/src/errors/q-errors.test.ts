@@ -46,8 +46,10 @@ describe("QErrors", () => {
 
   it("should work with instanceof and narrow the type", () => {
     const error: unknown = new QErrors.TooManyResults(3);
+
     expect(error).toBeInstanceOf(QErrors.TooManyResults);
     expect(error).not.toBeInstanceOf(QErrors.NoResult);
+
     if (error instanceof QErrors.TooManyResults) {
       expectTypeOf(error.rowCount).toEqualTypeOf<number>();
     }
@@ -59,9 +61,12 @@ describe("QErrors", () => {
       details: { productId: 7 },
       cause,
     });
+
     expect(error).toBeInstanceOf(QErrors.DomainRollback);
     expect(error.reason).toBe("OUT_OF_STOCK");
+
     expectTypeOf(error.reason).toEqualTypeOf<string>();
+
     expect(error.details).toStrictEqual({ productId: 7 });
     expect(error.cause).toBe(cause);
   });
@@ -83,6 +88,7 @@ describe("QErrors", () => {
       details: { productId: 7 },
       cause,
     });
+
     expectTypeOf(error.cause).toEqualTypeOf<
       QErrors.DomainRollback | undefined
     >();
@@ -90,12 +96,15 @@ describe("QErrors", () => {
 
   it("should be usable as types", () => {
     const getRowCount = (e: QErrors.TooManyResults) => e.rowCount;
+
     expect(getRowCount(new QErrors.TooManyResults(2))).toBe(2);
+
     expectTypeOf<QErrors.NoResult>().toEqualTypeOf<QNoResultError>();
   });
 
   it("should keep the error names and codes", () => {
     const cause = new Error("not found in cache");
+
     expect(new QErrors.NoResult({ cause })).toMatchObject({
       name: "QNoResultError",
       code: "NO_RESULT",
@@ -111,13 +120,16 @@ describe("QErrors", () => {
 
   it("should keep the query failed and aborted names, codes and causes", () => {
     const cause = new Error("driver error");
+
     expect(new QErrors.QueryFailed("driver error", { cause })).toMatchObject({
       name: "QQueryFailedError",
       code: "QUERY_FAILED",
       message: "Query failed: driver error",
       cause,
     });
+
     const reason = new DOMException("aborted", "AbortError");
+
     expect(new QErrors.Aborted("aborted", { cause: reason })).toMatchObject({
       name: "QAbortedError",
       code: "ABORTED",
@@ -128,6 +140,7 @@ describe("QErrors", () => {
 
   it("should keep the transaction errors names, codes and causes", () => {
     const cause = new Error("driver error");
+
     expect(new QErrors.RolledBack("insufficient funds")).toMatchObject({
       name: "QRolledBackError",
       code: "ROLLED_BACK",
@@ -156,6 +169,7 @@ describe("QErrors", () => {
 
   it("should suggest 504 for timeouts and 499 for other aborts", () => {
     const timeoutReason = new DOMException("timed out", "TimeoutError");
+
     expect(new QErrors.Aborted("x", { cause: timeoutReason }).statusCode).toBe(
       504
     );
@@ -166,6 +180,7 @@ describe("QErrors", () => {
     ).toBe(499);
     expect(new QErrors.Aborted("x").statusCode).toBe(499);
     expect(new QErrors.Aborted("x", { cause: "reason" }).statusCode).toBe(499);
+
     expectTypeOf(new QErrors.Aborted("x").statusCode).toEqualTypeOf<
       499 | 504
     >();
@@ -174,9 +189,11 @@ describe("QErrors", () => {
   it("should expose a suggested http statusCode", () => {
     const noResult = new QErrors.NoResult();
     const tooMany = new QErrors.TooManyResults(2);
+
     expect(noResult.statusCode).toBe(404);
     expect(tooMany.statusCode).toBe(500);
     expect(new QErrors.QueryFailed("x").statusCode).toBe(500);
+
     expectTypeOf(new QErrors.QueryFailed("x").statusCode).toEqualTypeOf<500>();
     expectTypeOf(noResult.statusCode).toEqualTypeOf<404>();
     expectTypeOf(tooMany.statusCode).toEqualTypeOf<500>();

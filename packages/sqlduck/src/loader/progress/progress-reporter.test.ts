@@ -7,6 +7,7 @@ describe(createProgressReporter, () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
+
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -16,9 +17,11 @@ describe(createProgressReporter, () => {
       const reporter = createProgressReporter(undefined);
       reporter.start();
       vi.advanceTimersByTime(10_000);
+
       expect(reporter.yieldRequest.requested).toBe(false);
       expect(reporter.isDue(0, 5000)).toBe(false);
       expect(reporter.hasUnreportedRows(5000)).toBe(false);
+
       await reporter.report(5000);
       reporter.stop();
     });
@@ -32,11 +35,13 @@ describe(createProgressReporter, () => {
       });
       reporter.start();
       vi.advanceTimersByTime(10_000);
+
       expect(reporter.yieldRequest.requested).toBe(false);
       expect(reporter.isDue(0, 999)).toBe(false);
       expect(reporter.isDue(0, 1000)).toBe(true);
       expect(reporter.isDue(1000, 1999)).toBe(false);
       expect(reporter.isDue(1999, 2048)).toBe(true);
+
       reporter.stop();
     });
   });
@@ -48,19 +53,24 @@ describe(createProgressReporter, () => {
         onProgress: () => {},
       });
       reporter.start();
+
       expect(reporter.yieldRequest.requested).toBe(false);
       expect(reporter.isDue(0, 100)).toBe(false);
 
       vi.advanceTimersByTime(500);
+
       expect(reporter.yieldRequest.requested).toBe(true);
       expect(reporter.isDue(0, 100)).toBe(true);
 
       await reporter.report(100);
+
       expect(reporter.yieldRequest.requested).toBe(false);
       expect(reporter.isDue(100, 200)).toBe(false);
 
       vi.advanceTimersByTime(500);
+
       expect(reporter.yieldRequest.requested).toBe(true);
+
       reporter.stop();
     });
 
@@ -68,9 +78,13 @@ describe(createProgressReporter, () => {
       const reporter = createProgressReporter({ onProgress: () => {} });
       reporter.start();
       vi.advanceTimersByTime(999);
+
       expect(reporter.yieldRequest.requested).toBe(false);
+
       vi.advanceTimersByTime(1);
+
       expect(reporter.yieldRequest.requested).toBe(true);
+
       reporter.stop();
     });
 
@@ -80,8 +94,10 @@ describe(createProgressReporter, () => {
         onProgress: () => {},
       });
       reporter.start();
+
       expect(reporter.yieldRequest.requested).toBe(false);
       expect(reporter.isDue(0, 10)).toBe(true);
+
       reporter.stop();
     });
 
@@ -93,6 +109,7 @@ describe(createProgressReporter, () => {
       reporter.start();
       reporter.stop();
       vi.advanceTimersByTime(5000);
+
       expect(reporter.yieldRequest.requested).toBe(false);
     });
   });
@@ -111,6 +128,7 @@ describe(createProgressReporter, () => {
       });
       reporter.start();
       await reporter.report(42);
+
       expect(finished).toBe(true);
       expect(calls).toHaveLength(1);
       expect(calls[0]?.totalRows).toBe(42);
@@ -124,6 +142,7 @@ describe(createProgressReporter, () => {
         },
       });
       reporter.start();
+
       await expect(reporter.report(10)).rejects.toThrow("boom");
     });
   });
@@ -135,8 +154,11 @@ describe(createProgressReporter, () => {
         onProgress: () => {},
       });
       reporter.start();
+
       expect(reporter.hasUnreportedRows(10)).toBe(true);
+
       await reporter.report(10);
+
       expect(reporter.hasUnreportedRows(10)).toBe(false);
       expect(reporter.hasUnreportedRows(20)).toBe(true);
     });

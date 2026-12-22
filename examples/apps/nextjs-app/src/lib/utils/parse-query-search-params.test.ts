@@ -13,6 +13,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "comma-delimited",
     });
+
     expect(out).toStrictEqual({ b: "ok" });
   });
 
@@ -24,6 +25,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "comma-delimited",
     });
+
     expect(out).toStrictEqual({ tags: "a,b,c" });
   });
 
@@ -35,6 +37,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "pipe-delimited",
     });
+
     expect(out).toStrictEqual({ tags: "a|b|c" });
   });
 
@@ -46,6 +49,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "comma-delimited",
     });
+
     expect(out).toStrictEqual({ mixed: "1,true,z" });
   });
 
@@ -59,6 +63,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "comma-delimited",
     });
+
     expect(out).toStrictEqual({ bool: false, foo: "bar", num: 42 });
   });
 
@@ -70,6 +75,7 @@ describe(parseQuerySearchParams, () => {
       searchParams: input,
       serializeArrayStyle: "comma-delimited",
     });
+
     expect(out).toStrictEqual({ tags: "a,b" });
   });
 });

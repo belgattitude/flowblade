@@ -54,8 +54,8 @@ export class QAbortedError extends Error {
   readonly statusCode: 499 | 504;
 
   /**
-   * @param message the error message, prefixed with "Query aborted: "
-   * @param options the abort reason as `cause`
+   * @param message - the error message, prefixed with "Query aborted: "
+   * @param options - the abort reason as `cause`
    */
   constructor(message: string, options?: ErrorOptions) {
     super(`Query aborted: ${message}`, options);

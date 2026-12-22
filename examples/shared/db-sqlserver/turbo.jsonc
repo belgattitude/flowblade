@@ -1,0 +1,12 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "codegen": {
+      "env": ["DB_FLOWBLADE_SQLSERVER_JDBC"],
+    },
+    "prisma-generate": {
+      "env": ["DB_FLOWBLADE_SQLSERVER_JDBC"],
+    },
+  },
+}

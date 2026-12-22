@@ -8,6 +8,7 @@ describe("TediousConnUtils", () => {
       const jdbcDsn =
         "sqlserver://localhost:1433;database=db;user=sa;password=pwd;trustServerCertificate=true;encrypt=false;packetSize=4096";
       const tediousConfig = TediousConnUtils.fromJdbcDsn(jdbcDsn);
+
       expect(tediousConfig).toStrictEqual({
         authentication: {
           options: {
@@ -46,6 +47,7 @@ describe("TediousConnUtils", () => {
       },
     ])("should error when packetSize $reason", ({ packetSize, error }) => {
       const jdbcDsn = `sqlserver://localhost:1433;database=db;user=sa;password=pwd;trustServerCertificate=true;encrypt=false;packetSize=${packetSize}`;
+
       expect(() => TediousConnUtils.fromJdbcDsn(jdbcDsn)).toThrow(error);
     });
   });

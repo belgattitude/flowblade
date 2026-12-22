@@ -23,13 +23,18 @@ const getResult = (fail: boolean): QResult<Row[], QError> =>
 describe("QResult discriminated union", () => {
   it("should narrow data after destructuring", () => {
     const { data, error } = getResult(false);
+
     expectTypeOf(data).toEqualTypeOf<Row[] | undefined>();
+
     if (error) {
       expectTypeOf(error).toEqualTypeOf<QError>();
       expectTypeOf(data).toEqualTypeOf<undefined>();
+
       throw new Error("Should not fail");
     }
+
     expectTypeOf(data).toEqualTypeOf<Row[]>();
+
     expect(data).toStrictEqual([{ id: 1 }]);
   });
 
@@ -37,9 +42,12 @@ describe("QResult discriminated union", () => {
     const { data, error } = getResult(true);
     if (data !== undefined) {
       expectTypeOf(error).toEqualTypeOf<undefined>();
+
       throw new Error("Should fail");
     }
+
     expectTypeOf(error).toEqualTypeOf<QError>();
+
     expect(error.message).toBe("failed");
   });
 
@@ -48,7 +56,9 @@ describe("QResult discriminated union", () => {
     if (result.error !== undefined) {
       throw new Error("Should not fail");
     }
+
     expectTypeOf(result.data).toEqualTypeOf<Row[]>();
+
     expect(result).toBeInstanceOf(QResult);
   });
 
@@ -56,19 +66,25 @@ describe("QResult discriminated union", () => {
     const success = getResult(false);
     if (!success.isOk()) {
       expectTypeOf(success.error).toEqualTypeOf<QError>();
+
       throw new Error("Should not fail");
     }
+
     expectTypeOf(success.data).toEqualTypeOf<Row[]>();
     expectTypeOf(success.error).toEqualTypeOf<undefined>();
+
     expect(success.data).toStrictEqual([{ id: 1 }]);
 
     const failure = getResult(true);
     if (!failure.isError()) {
       expectTypeOf(failure.data).toEqualTypeOf<Row[]>();
+
       throw new Error("Should fail");
     }
+
     expectTypeOf(failure.error).toEqualTypeOf<QError>();
     expectTypeOf(failure.data).toEqualTypeOf<undefined>();
+
     expect(failure.error.code).toBe("QUERY_FAILED");
     // the result methods are still available after narrowing
     expect(failure.toJsonifiable().error?.code).toBe("QUERY_FAILED");
@@ -81,12 +97,15 @@ describe("QResult discriminated union", () => {
     if (error) {
       throw new Error("Should not fail");
     }
+
     expectTypeOf(data).toEqualTypeOf<{ id: string }[]>();
+
     expect(data).toStrictEqual([{ id: "1" }]);
   });
 
   it("should only have a success variant without error type", () => {
     const { data } = createQResultSuccess<Row[]>([{ id: 1 }], new QMeta({}));
+
     expectTypeOf(data).toEqualTypeOf<Row[]>();
   });
 
@@ -96,17 +115,20 @@ describe("QResult discriminated union", () => {
     if (error) {
       throw new Error("Should not fail");
     }
+
     expectTypeOf(data).toEqualTypeOf<Row[]>();
 
     const one = await ds.queryOne(sql<Row>`SELECT 1 as id`);
     if (one.error) {
       expectTypeOf(one.error).toEqualTypeOf<QueryOneQError>();
+
       if (one.error.code === "ABORTED") {
         expectTypeOf(one.error).toEqualTypeOf<AbortedQError>();
         expectTypeOf(one.error.cause).toEqualTypeOf<unknown>();
       }
       return;
     }
+
     expectTypeOf(one.data).toEqualTypeOf<Row | null>();
   });
 
@@ -121,8 +143,10 @@ describe("QResult discriminated union", () => {
     if (aborted.error?.code !== "ABORTED") {
       throw new Error("Expected an aborted result");
     }
+
     expectTypeOf(aborted.error).toEqualTypeOf<AbortedQError>();
     expectTypeOf(aborted.error.cause).toEqualTypeOf<unknown>();
+
     expect(aborted.error.cause).toBe("cancelled by caller");
   });
 });

@@ -31,6 +31,7 @@ describe("NativeChunkAppenderStrategy", () => {
       });
       const names = [...columnTypes.keys()];
       const flags = getNativeWriterColumns([...columnTypes.values()]);
+
       // Guards against a silent fallback to node-api, which would make the
       // other e2e tests pass without testing the native path
       expect(names.filter((_, i) => !flags[i])).toStrictEqual([
@@ -53,6 +54,7 @@ describe("NativeChunkAppenderStrategy", () => {
       rows: createFullSupportedRows(1000),
       mode: "createOrReplace",
     });
+
     expect(result).toMatchObject({
       strategy: "nativeChunkAppender",
       totalRows: 1000,
@@ -63,6 +65,7 @@ describe("NativeChunkAppenderStrategy", () => {
     conn,
   }) => {
     const table = new Table("native_out_of_range");
+
     await expect(
       new DuckTableLoader({
         conn,
@@ -86,6 +89,7 @@ describe("NativeChunkAppenderStrategy", () => {
     const reader = await conn.runAndReadAll(
       `SELECT count(*)::INTEGER AS count FROM ${table.getFullName()}`
     );
+
     expect(reader.getRowObjects()).toStrictEqual([{ count: 2 }]);
   });
 

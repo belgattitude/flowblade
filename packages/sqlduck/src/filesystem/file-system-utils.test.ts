@@ -33,6 +33,7 @@ describe(FileSystemUtils, () => {
       expect(fsUtils.isSamePathAndExists("/", currentFile)).toBe(false);
     });
   });
+
   describe("join", () => {
     const fsUtils = new FileSystemUtils();
     const abs = fsUtils.join({
@@ -44,6 +45,7 @@ describe(FileSystemUtils, () => {
       expect(abs).toStrictEqual(path.resolve("/tmp/hello.txt"));
     });
   });
+
   describe("getFileSize", () => {
     const fsUtils = new FileSystemUtils();
     const currentFile = import.meta.filename;

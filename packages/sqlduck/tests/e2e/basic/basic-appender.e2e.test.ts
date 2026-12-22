@@ -67,6 +67,7 @@ describe("basic appender", () => {
           },
         },
       });
+
       expect(result).toStrictEqual({
         timeMs: expect.any(Number),
         totalRows: 2,
@@ -76,6 +77,7 @@ describe("basic appender", () => {
       });
 
       const reader = await conn.runAndReadAll("select * from mydb.user");
+
       expect(reader.getRowObjectsJS()).toStrictEqual([
         {
           decimal_18_3: 1.001,

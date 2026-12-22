@@ -1,7 +1,7 @@
 export const siteName = "Flowblade";
-export const siteTagline = "One contract for every database";
+export const siteTagline = "The thin layer between your app and your databases";
 export const siteDescription =
-  "One result, one error model and one transaction contract for every database. Flowblade core, its adapters (Kysely, Knex, DuckDB, Databricks SQL) and SQLDuck, the DuckDB data toolkit.";
+  "A thin, typed layer over Kysely, Knex, DuckDB and Databricks SQL for TypeScript: the same results, errors and metadata for every query. With SQLDuck, an optional DuckDB data toolkit.";
 export const gitConfig = {
   user: "belgattitude",
   repo: "flowblade",

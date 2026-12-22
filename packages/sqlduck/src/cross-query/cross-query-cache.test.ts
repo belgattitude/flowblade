@@ -89,11 +89,15 @@ describe("CrossQuery cache", () => {
     expect(ds.stream).toHaveBeenCalledOnce();
     expect(cross.cache.size()).toBe(1);
     await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
     // a miss loads and keeps the table, a hit has no ddl and no load time
     const [missed] = first.meta.getSpansByType("materialization");
+
     expect(missed).toMatchObject({ alias: "users", origin: "cache-miss" });
     expect(missed?.ddl).not.toBe("");
+
     const [hit] = second.meta.getSpansByType("materialization");
+
     expect(hit).toMatchObject({
       alias: "users",
       origin: "cache-hit",
@@ -101,11 +105,14 @@ describe("CrossQuery cache", () => {
       timeMs: 0,
       affectedRows: 2,
     });
+
     // cached tables are given back, not dropped
     const [cleanup] = second.meta.getSpansByType("cross-query:cleanup");
+
     expect(cleanup?.affectedRows).toBe(0);
 
     await cross.close();
+
     await expect(countTables(conn, "_cache_")).resolves.toBe(0);
   });
 
@@ -145,6 +152,7 @@ describe("CrossQuery cache", () => {
       2
     );
     expect(cross.cache.entries()[0]?.rows).toBe(2);
+
     await cross.close();
   });
 
@@ -169,6 +177,7 @@ describe("CrossQuery cache", () => {
 
     expect(result.error?.code).toBe("ABORTED");
     expect(callbackCalled).toBe(false);
+
     await cross.close();
   });
 
@@ -182,17 +191,22 @@ describe("CrossQuery cache", () => {
 
     const transaction = await dsDuck.transaction(async () => {
       const result = await run(cross, source);
+
       expect(result.error).toBeUndefined();
+
       throw new Error("force rollback");
     });
 
     expect(transaction.error).toBeDefined();
     expect(cross.cache.size()).toBe(0);
     await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+
     const afterRollback = await run(cross, source);
+
     expect(afterRollback.error).toBeUndefined();
     expect(ds.stream).toHaveBeenCalledTimes(2);
     expect(cross.cache.size()).toBe(1);
+
     await cross.close();
   });
 
@@ -208,7 +222,9 @@ describe("CrossQuery cache", () => {
 
     const transaction = await dsDuck.transaction(async () => {
       const result = await run(cross, source);
+
       expect(result.error).toBeUndefined();
+
       throw new Error("force rollback");
     });
 
@@ -217,9 +233,11 @@ describe("CrossQuery cache", () => {
     await expect(countTables(conn, "_cache_")).resolves.toBe(1);
 
     const afterRollback = await run(cross, source);
+
     expect(afterRollback.error).toBeUndefined();
     expect(ds.stream).toHaveBeenCalledTimes(3);
     await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
     await cross.close();
   });
 
@@ -238,12 +256,14 @@ describe("CrossQuery cache", () => {
       await expect(cross.cache.clear()).rejects.toThrow(
         /outside.*transaction/i
       );
+
       throw new Error("force rollback");
     });
 
     expect(transaction.error).toBeDefined();
     expect(cross.cache.size()).toBe(1);
     await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
     await cross.close();
   });
 
@@ -385,10 +405,15 @@ describe("CrossQuery cache", () => {
         closeFinished = true;
       })();
       await Promise.resolve();
+
       expect(closeFinished).toBe(false);
+
       paused.resolve(undefined);
+
       await expect(queryPromise).resolves.toStrictEqual([{ id: 1 }, { id: 2 }]);
+
       await closing;
+
       expect(closeFinished).toBe(true);
     } finally {
       paused.resolve(undefined);
@@ -425,7 +450,9 @@ describe("CrossQuery cache", () => {
       // a close in progress can make it reject, it is asserted where it matters
       queryPromise.catch(() => undefined);
       await started.promise;
+
       await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
       return { queryPromise, paused };
     };
 
@@ -437,10 +464,13 @@ describe("CrossQuery cache", () => {
       try {
         // doesn't wait for the paused query
         await cross.close();
+
         await expect(countTables(conn, "_cache_")).resolves.toBe(0);
         await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+
         paused.resolve(undefined);
         await queryPromise.catch(() => undefined);
+
         await expect(countTables(conn, "_cache_")).resolves.toBe(0);
         await expect(countTables(conn, "_mat_")).resolves.toBe(0);
       } finally {
@@ -464,9 +494,13 @@ describe("CrossQuery cache", () => {
       );
       queryPromise.catch(() => undefined);
       const signal = await started.promise;
+
       expect(signal?.aborted).toBe(false);
+
       await cross.close();
+
       expect(signal?.aborted).toBe(true);
+
       paused.resolve(undefined);
       await queryPromise.catch(() => undefined);
     });
@@ -479,9 +513,12 @@ describe("CrossQuery cache", () => {
       const source = usersSource(ds);
       const closing = cross.close({ graceful: true });
       const rejected = await run(cross, source);
+
       expect(rejected.error?.message).toContain("closing");
+
       await closing;
       const result = await run(cross, source);
+
       expect(result.error).toBeUndefined();
     });
 
@@ -494,6 +531,7 @@ describe("CrossQuery cache", () => {
         const start = Date.now();
         await cross.close({ graceful: { timeout: 100 } });
         const elapsed = Date.now() - start;
+
         expect(elapsed).toBeGreaterThanOrEqual(90);
         expect(elapsed).toBeLessThan(2000);
         await expect(countTables(conn, "_cache_")).resolves.toBe(0);
@@ -512,12 +550,15 @@ describe("CrossQuery cache", () => {
       const closing = cross.close({ graceful: { timeout: "5s" } });
       await setTimeout(50);
       paused.resolve(undefined);
+
       await expect(queryPromise).resolves.toStrictEqual([{ id: 1 }, { id: 2 }]);
+
       await closing;
     });
 
     it("rejects an invalid graceful timeout", async ({ conn }) => {
       const cross = new CrossQuery({ duckdb: conn });
+
       await expect(
         cross.close({ graceful: { timeout: "abc" as "1s" } })
       ).rejects.toThrow("Invalid cache ttl");
@@ -539,6 +580,7 @@ describe("CrossQuery cache", () => {
       // tables can't be dropped, but close() must not wait for the consumer
       await cross.close();
       await iterator.return?.();
+
       await expect(countTables(conn, "_mat_")).resolves.toBeLessThanOrEqual(1);
     });
   });
@@ -549,6 +591,7 @@ describe("CrossQuery cache", () => {
     const source = usersSource(ds);
     await run(cross, source);
     await run(cross, source);
+
     expect(ds.stream).toHaveBeenCalledTimes(2);
     await expect(countTables(conn, "_mat_")).resolves.toBe(0);
   });
@@ -562,6 +605,7 @@ describe("CrossQuery cache", () => {
       run(cross, source),
       run(cross, source),
     ]);
+
     expect(results.every((r) => r.error === undefined)).toBe(true);
     // one run loaded, the others waited for it
     expect(
@@ -570,6 +614,7 @@ describe("CrossQuery cache", () => {
         .toSorted((a, b) => String(a).localeCompare(String(b)))
     ).toStrictEqual(["cache-miss", "cache-shared", "cache-shared"]);
     expect(ds.stream).toHaveBeenCalledOnce();
+
     await cross.close();
   });
 
@@ -597,25 +642,31 @@ describe("CrossQuery cache", () => {
     await vi.waitFor(() => {
       expect(reads).toBe(1);
     });
+
     // the data changes, the application invalidates: the load is in progress
     expect(cross.cache.invalidate({ tags: ["users"] })).toBe(1);
+
     gate.resolve(undefined);
 
     const firstResult = await first;
+
     expect(firstResult.data).toStrictEqual([{ id: 1 }]);
     // used by its run only, not reported as kept
     expect(firstResult.meta.getSpansByType("materialization")[0]?.origin).toBe(
       "loaded"
     );
     expect(cross.cache.size()).toBe(0);
+
     await vi.waitFor(async () => {
       await expect(countTables(conn, "_cache_")).resolves.toBe(0);
     });
 
     // the next run reads again, and keeps it
     const second = await run(cross, source);
+
     expect(second.data).toStrictEqual([{ id: 2 }]);
     expect(cross.cache.size()).toBe(1);
+
     await cross.close();
   });
 
@@ -633,9 +684,11 @@ describe("CrossQuery cache", () => {
       cross,
       usersSource(dsB, { namespace: "tenant:b", ttl: "60s" })
     );
+
     expect(a.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
     expect(b.data).toStrictEqual([{ id: 9 }]);
     expect(cross.cache.size()).toBe(2);
+
     await cross.close();
   });
 
@@ -648,14 +701,18 @@ describe("CrossQuery cache", () => {
       tags: ["users"],
     });
     await run(cross, source);
+
     expect(cross.cache.invalidate({ tags: ["other"] })).toBe(0);
     expect(cross.cache.invalidate({ tags: ["users"] })).toBe(1);
+
     // the unused table is dropped right away (not awaited)
     await vi.waitFor(async () => {
       await expect(countTables(conn, "_cache_")).resolves.toBe(0);
     });
     await run(cross, source);
+
     expect(ds.stream).toHaveBeenCalledTimes(2);
+
     await cross.close();
   });
 
@@ -670,7 +727,9 @@ describe("CrossQuery cache", () => {
       await run(cross, source);
       vi.setSystemTime(Date.now() + 1500);
       await run(cross, source);
+
       expect(ds.stream).toHaveBeenCalledTimes(2);
+
       await vi.waitFor(async () => {
         await expect(countTables(conn, "_cache_")).resolves.toBe(1);
       });
@@ -690,6 +749,7 @@ describe("CrossQuery cache", () => {
       cross,
       usersSource(ds, { namespace: "pg", ttl: "60s" })
     );
+
     expect(result.error?.code).toBe("QUERY_FAILED");
     expect(cross.cache.size()).toBe(0);
     await expect(countTables(conn, "_cache_")).resolves.toBe(0);
@@ -712,6 +772,7 @@ describe("CrossQuery cache", () => {
       );
 
       const [entry, ...others] = cross.cache.entries();
+
       expect(others).toHaveLength(0);
       expect(entry).toMatchObject({
         namespace: "pg",
@@ -748,6 +809,7 @@ describe("CrossQuery cache", () => {
       expect(cross.cache.entries()[0]?.sourceDatabase).toBe(
         "kysely/pg:reporting"
       );
+
       // a hit reports it too
       for (const result of [first, second]) {
         expect(result.meta.getSpansByType("materialization")[0]).toMatchObject({
@@ -772,6 +834,7 @@ describe("CrossQuery cache", () => {
       const second = await run(cross, source);
 
       const [span] = first.meta.getSpansByType("materialization");
+
       expect(loaded?.loadTimeMs).toBeGreaterThanOrEqual(40);
       expect(loaded?.loadTimeMs).toBe(span?.timeMs);
       // a hit has no load time in its span (0), the entry still has the real one
@@ -784,6 +847,7 @@ describe("CrossQuery cache", () => {
     }) => {
       const cross = new CrossQuery({ duckdb: conn });
       await run(cross, usersSource(createDatasource()));
+
       expect(cross.cache.entries()).toStrictEqual([]);
 
       const cached = usersSource(createDatasource(), {
@@ -792,13 +856,19 @@ describe("CrossQuery cache", () => {
         tags: ["users"],
       });
       await run(cross, cached);
+
       expect(cross.cache.entries()).toHaveLength(1);
+
       cross.cache.invalidate({ tags: ["users"] });
+
       expect(cross.cache.entries()).toStrictEqual([]);
 
       await run(cross, cached);
+
       expect(cross.cache.entries()).toHaveLength(1);
+
       await cross.cache.clear();
+
       expect(cross.cache.entries()).toStrictEqual([]);
     });
 
@@ -852,10 +922,12 @@ describe("CrossQuery cache", () => {
       // the cached table is valid, it is kept for the next call
       await expect(countTables(conn, "_cache_")).resolves.toBe(1);
       expect(cross.cache.size()).toBe(1);
+
       const next = await run(
         cross,
         usersSource(cached, { namespace: "pg", ttl: "60s" })
       );
+
       expect(next.data).toStrictEqual([{ id: 1 }, { id: 2 }]);
       expect(cached.stream).toHaveBeenCalledOnce();
     });
@@ -928,6 +1000,7 @@ describe("CrossQuery cache", () => {
       for (const result of results) {
         expect(result.error?.code).toBe("QUERY_FAILED");
       }
+
       expect(cross.cache.size()).toBe(0);
       await expect(countTables(conn, "_cache_")).resolves.toBe(0);
       await expect(countTables(conn, "_mat_")).resolves.toBe(0);
@@ -955,10 +1028,14 @@ describe("CrossQuery cache", () => {
         await run(cross, source);
         at(59_000);
         await run(cross, source);
+
         expect(ds.stream).toHaveBeenCalledOnce();
+
         at(61_000);
         await run(cross, source);
+
         expect(ds.stream).toHaveBeenCalledTimes(2);
+
         await cross.close();
       } finally {
         vi.useRealTimers();
@@ -1076,9 +1153,11 @@ describe("CrossQuery cache", () => {
           cache: { ttl: "20ms", pruneInterval: "10ms" },
         });
         await run(cross, usersSource(createDatasource(), { namespace: "pg" }));
+
         expect(cross.cache.size()).toBe(1);
 
         await expect.poll(() => cross.cache.size(), { timeout: 2000 }).toBe(0);
+
         await cross.close();
       });
 
@@ -1089,6 +1168,7 @@ describe("CrossQuery cache", () => {
         await setTimeout(60);
 
         expect(cross.cache.size()).toBe(1);
+
         await cross.close();
       });
 
@@ -1102,10 +1182,13 @@ describe("CrossQuery cache", () => {
         const source = usersSource(createDatasource(), { namespace: "pg" });
         await run(cross, source);
         await cross.close();
+
         expect(cross.cache.size()).toBe(0);
 
         await run(cross, source);
+
         await expect.poll(() => cross.cache.size(), { timeout: 2000 }).toBe(0);
+
         await cross.close();
       });
 
@@ -1136,7 +1219,9 @@ describe("CrossQuery cache", () => {
         await run(cross, source);
         at(5 * 60_000);
         await run(cross, source);
+
         expect(ds.stream).toHaveBeenCalledOnce();
+
         await cross.close();
       } finally {
         vi.useRealTimers();
@@ -1162,6 +1247,7 @@ describe("CrossQuery cache", () => {
             .cache({ ttl: "1m" })
             .sql(({ ref }) => sql`SELECT id FROM ${ref.users}`)
         );
+
         expect(strict.meta.getSpansByType("materialization")[0]?.origin).toBe(
           "cache-miss"
         );
@@ -1170,7 +1256,9 @@ describe("CrossQuery cache", () => {
         // the table loaded by the call expires after the ttl of the call
         at(120_000 + 61_000);
         await run(cross, source);
+
         expect(ds.stream).toHaveBeenCalledTimes(3);
+
         await cross.close();
       } finally {
         vi.useRealTimers();
@@ -1192,13 +1280,17 @@ describe("CrossQuery cache", () => {
           .cache({ ttl: "1h" })
           .sql(({ ref }) => sql`SELECT id FROM ${ref.users}`);
         const first = await cross.query(statement);
+
         expect(first.error).toBeUndefined();
+
         at(30 * 60_000);
         const second = await cross.query(statement);
+
         expect(second.meta.getSpansByType("materialization")[0]?.origin).toBe(
           "cache-hit"
         );
         expect(ds.stream).toHaveBeenCalledOnce();
+
         await cross.close();
       } finally {
         vi.useRealTimers();
@@ -1224,8 +1316,10 @@ describe("CrossQuery cache", () => {
         )) {
           rows.push(row);
         }
+
         expect(rows).toHaveLength(2);
         expect(ds.stream).toHaveBeenCalledTimes(2);
+
         await cross.close();
       } finally {
         vi.useRealTimers();
@@ -1238,6 +1332,7 @@ describe("CrossQuery cache", () => {
       const source = usersSource(ds);
       await run(cross, source);
       await run(cross, source);
+
       expect(ds.stream).toHaveBeenCalledTimes(2);
       expect(cross.cache.size()).toBe(0);
     });
@@ -1248,10 +1343,12 @@ describe("CrossQuery cache", () => {
         cross,
         usersSource(createDatasource(), { namespace: "pg" })
       );
+
       expect(result.error?.code).toBe("QUERY_FAILED");
       expect(result.error?.message).toMatch(
         /No cache ttl for the namespace 'pg'/
       );
+
       // a call ttl is enough
       const withCallTtl = await cross.query(
         cross.queryBuilder
@@ -1261,7 +1358,9 @@ describe("CrossQuery cache", () => {
           .cache({ ttl: "1m" })
           .sql(({ ref }) => sql`SELECT id FROM ${ref.users}`)
       );
+
       expect(withCallTtl.error).toBeUndefined();
+
       await cross.close();
     });
 
@@ -1269,6 +1368,7 @@ describe("CrossQuery cache", () => {
       expect(() => new CrossQuery({ duckdb: conn, cache: { ttl: 0 } })).toThrow(
         "ttl"
       );
+
       const cross = new CrossQuery({ duckdb: conn });
       const withSources = cross.queryBuilder.with({
         users: usersSource(createDatasource(), {
@@ -1276,6 +1376,7 @@ describe("CrossQuery cache", () => {
           ttl: "1m",
         }),
       });
+
       // validated when the statement is built, not when it runs
       expect(() => withSources.cache({ ttl: "abc" as "1m" })).toThrow(
         /Invalid cache ttl 'abc'/
@@ -1290,6 +1391,7 @@ describe("CrossQuery cache", () => {
 
   it("validates the cache options", () => {
     const ds = createDatasource();
+
     expect(() => usersSource(ds, { namespace: "", ttl: "1s" })).toThrow(
       "namespace"
     );

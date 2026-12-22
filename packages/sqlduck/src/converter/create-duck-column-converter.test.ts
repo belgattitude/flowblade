@@ -23,6 +23,7 @@ describe("createDuckColumnConverter", () => {
   it("should create a converter", () => {
     const map = createDuckColumnConverters(colDef);
     const converter = map.one!;
+
     expect(converter).toBeInstanceOf(Function);
     expect(converter(10n)).toBe(10n);
   });
@@ -32,6 +33,7 @@ describe("createDuckColumnConverter", () => {
       bigints: LIST(BIGINT),
       uuids: LIST(UUID),
     });
+
     expect(map.bigints!([1, "2", null])).toStrictEqual(
       new DuckDBListValue([1n, 2n, null])
     );
@@ -47,6 +49,7 @@ describe("createDuckColumnConverter", () => {
       ints: LIST(INTEGER),
       strings: LIST(VARCHAR),
     });
+
     expect(map.ints!([1, 2])).toStrictEqual(new DuckDBListValue([1, 2]));
     expect(map.strings!(["a"])).toStrictEqual(new DuckDBListValue(["a"]));
   });
@@ -57,6 +60,7 @@ describe("createDuckColumnConverter", () => {
       d10_2: DECIMAL(10, 2),
       d38_10: DECIMAL(38, 10),
     });
+
     expect(map.d18_3!(1.2345)).toStrictEqual(
       new DuckDBDecimalValue(1235n, 18, 3)
     );
@@ -73,6 +77,7 @@ describe("createDuckColumnConverter", () => {
 
   it("should convert VARIANT columns", () => {
     const map = createDuckColumnConverters({ v: VARIANT });
+
     expect(map.v!("text")).toBeInstanceOf(DuckDBVariantValue);
     expect(map.v!(null)).toBeNull();
     expect(() => {

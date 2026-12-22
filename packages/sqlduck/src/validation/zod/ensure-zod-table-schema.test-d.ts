@@ -43,6 +43,7 @@ describe("createZodTableSchema", () => {
     );
 
     type TSchema = z.infer<typeof _validSchema>;
+
     expectTypeOf(row).toEqualTypeOf<TSchema>();
   });
 

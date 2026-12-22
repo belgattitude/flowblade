@@ -17,6 +17,7 @@ const createForeignError = (brands: string[], code: string) => {
 describe(QNoResultError, () => {
   it("should be an Error with the NO_RESULT code", () => {
     const error = new QNoResultError();
+
     expect(error).toBeInstanceOf(Error);
     expect(error).toBeInstanceOf(QNoResultError);
     expect(error.name).toBe("QNoResultError");
@@ -35,6 +36,7 @@ describe(QNoResultError, () => {
 describe(QTooManyResultsError, () => {
   it("should be an Error with the TOO_MANY_RESULTS code and row count", () => {
     const error = new QTooManyResultsError(3);
+
     expect(error).toBeInstanceOf(Error);
     expect(error).toBeInstanceOf(QTooManyResultsError);
     expect(error.name).toBe("QTooManyResultsError");
@@ -62,6 +64,7 @@ describe("brand", () => {
 
   it("should not leak the brand in serialization", () => {
     const error = new QTooManyResultsError(2);
+
     expect(Object.getOwnPropertyDescriptor(error, brandKey)?.enumerable).toBe(
       false
     );

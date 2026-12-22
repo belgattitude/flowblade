@@ -30,6 +30,7 @@ describe("filesystem.utils", () => {
   describe(createDirectory, () => {
     it("should create a directory recursively", () => {
       createDirectory("/some/path");
+
       expect(fs.mkdirSync).toHaveBeenCalledWith("/some/path", {
         recursive: true,
       });

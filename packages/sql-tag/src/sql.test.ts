@@ -92,10 +92,13 @@ describe("sql tests", () => {
           ids.length > 0,
           () => sql`AND id IN (${sql.join(ids)})`
         );
+
         expect(conditional.sql).toBe("AND id IN (?, ?)");
+
         expectTypeOf(conditional).toEqualTypeOf<SqlTag<unknown>>();
       });
     });
+
     describe("when condition is false", () => {
       it("should return an sql.empty with SqlTag unknown type", () => {
         const emptyIds: string[] = [];
@@ -104,7 +107,9 @@ describe("sql tests", () => {
           () => sql`AND id IN (${sql.join(emptyIds)})`,
           () => sql.empty
         );
+
         expect(conditional.sql).toBe("");
+
         expectTypeOf(conditional).toEqualTypeOf<SqlTag<unknown>>();
       });
     });
@@ -127,6 +132,7 @@ describe("sql tests", () => {
         WHERE username IN (${join(params.users)})    
         ${params.ids.length > 0 ? sql`AND id IN (${join(params.ids)})` : empty}          
       `;
+
       expect(formatPostresql(sqlTag.sql)).toStrictEqual(
         formatPostresql(sqlTemplateTag.sql)
       );

@@ -30,6 +30,7 @@ const it = createDuckTest({ threads: 1 }).extend<{ directory: string }>({
 
 describe("QueryExporter logging", () => {
   let logBuffer: LogRecord[] = [];
+
   beforeEach(async () => {
     await configureTestLogger(logBuffer);
   });
@@ -145,6 +146,7 @@ describe("QueryExporter logging", () => {
     const exporter = new QueryExporter({
       datasource: new DuckdbDatasource({ connection: conn }),
     });
+
     await expect(
       exporter.toFile({
         sql: sql`SELECT * FROM missing_export_table WHERE secret = ${"s3cret"}`,
@@ -156,6 +158,7 @@ describe("QueryExporter logging", () => {
     const record = findRecord(
       "Failed to export query to {format} after {timeMs}ms - {errorMessage}"
     );
+
     expect(record).toMatchObject({
       level: "error",
       properties: {
@@ -180,6 +183,7 @@ describe("QueryExporter logging", () => {
     const exporter = new QueryExporter({
       datasource: new DuckdbDatasource({ connection: conn }),
     });
+
     await expect(
       exporter.toFile({
         source,
@@ -206,6 +210,7 @@ describe("QueryExporter logging", () => {
       datasource: new DuckdbDatasource({ connection: conn }),
     });
     const controller = new AbortController();
+
     await expect(
       exporter.toFile({
         sql: sql`SELECT 1`,

@@ -57,6 +57,7 @@ describe(getDuckdbNumberColumnType, () => {
         });
 
         const decimal = DECIMAL(18, expectedScale);
+
         expect(colType.typeId).toStrictEqual(decimal.typeId);
         expect((colType as DuckDBDecimalType).scale).toStrictEqual(
           decimal.scale

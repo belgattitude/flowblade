@@ -41,8 +41,8 @@ export class QQueryFailedError extends Error {
   readonly statusCode = 500 as const;
 
   /**
-   * @param message the driver error message, prefixed with "Query failed: "
-   * @param options the driver error as `cause`
+   * @param message - the driver error message, prefixed with "Query failed: "
+   * @param options - the driver error as `cause`
    */
   constructor(message: string, options?: ErrorOptions) {
     super(`Query failed: ${message}`, options);

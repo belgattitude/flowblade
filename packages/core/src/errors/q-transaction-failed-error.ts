@@ -44,8 +44,8 @@ export class QTransactionFailedError extends Error {
   readonly statusCode = 500 as const;
 
   /**
-   * @param message the error message, prefixed with "Transaction failed: "
-   * @param options the driver error as `cause`
+   * @param message - the error message, prefixed with "Transaction failed: "
+   * @param options - the driver error as `cause`
    */
   constructor(message: string, options?: ErrorOptions) {
     super(`Transaction failed: ${message}`, options);

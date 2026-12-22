@@ -71,6 +71,7 @@ describe(isDriverTransactionConflict, () => {
 describe(combineSignals, () => {
   it("should return the defined signal, or undefined", () => {
     const { signal } = new AbortController();
+
     expect(combineSignals(undefined, undefined)).toBeUndefined();
     expect(combineSignals(signal, undefined)).toBe(signal);
     expect(combineSignals(undefined, signal)).toBe(signal);
@@ -80,8 +81,11 @@ describe(combineSignals, () => {
     const query = new AbortController();
     const transaction = new AbortController();
     const combined = combineSignals(query.signal, transaction.signal);
+
     expect(combined?.aborted).toBe(false);
+
     transaction.abort("tx");
+
     expect(combined?.aborted).toBe(true);
     expect(combined?.reason).toBe("tx");
   });
@@ -98,6 +102,7 @@ describe(createQueryFailure, () => {
       signal: undefined,
       meta,
     });
+
     expect(result.error).toStrictEqual({
       message: "driver",
       code: "QUERY_FAILED",
@@ -115,6 +120,7 @@ describe(createQueryFailure, () => {
       signal: controller.signal,
       meta,
     });
+
     expect(result.error).toStrictEqual({
       message: "interrupted",
       code: "ABORTED",
@@ -127,12 +133,14 @@ describe(createStreamError, () => {
   it("should be a QueryFailed, or an Aborted when the signal is aborted", () => {
     const error = new Error("driver");
     const failed = createStreamError(error, "driver", undefined);
+
     expect(failed).toBeInstanceOf(QQueryFailedError);
     expect(failed.cause).toBe(error);
 
     const controller = new AbortController();
     controller.abort("stop");
     const aborted = createStreamError(error, "driver", controller.signal);
+
     expect(aborted).toBeInstanceOf(QAbortedError);
     expect(aborted.cause).toBe("stop");
   });
@@ -162,6 +170,7 @@ describe(createSpanLogger, () => {
       source: "kysely",
       logParams: true,
     });
+
     expect(props("q", span, "query")).toStrictEqual({
       queryName: "q",
       source: "kysely",
@@ -180,6 +189,7 @@ describe(createSpanLogger, () => {
       source: "kysely",
       logParams: false,
     });
+
     expect(props("q", span, "query")).not.toHaveProperty("params");
   });
 
@@ -189,6 +199,7 @@ describe(createSpanLogger, () => {
       source: "knex",
       logParams: true,
     });
+
     expect(props("q", undefined, "query")).toStrictEqual({
       queryName: "q",
       source: "knex",
@@ -205,14 +216,21 @@ describe(createSpanLogger, () => {
     });
     const meta = new QMeta({ name: "q", spans: span });
     logRowCount(meta, 1);
+
     expect(logger.warn).not.toHaveBeenCalled();
     expect(logger.debug).not.toHaveBeenCalled();
+
     logRowCount(meta, 2);
+
     expect(logger.warn).toHaveBeenCalledOnce();
+
     logRowCount(meta, 0);
+
     expect(logger.debug).toHaveBeenCalledOnce();
+
     // no sql span: nothing to log
     logRowCount(new QMeta({ name: "q" }), 2);
+
     expect(logger.warn).toHaveBeenCalledOnce();
   });
 });

@@ -53,12 +53,16 @@ describe("withMaterializedKyselyQuery", () => {
     expect(result.isError()).toBe(false);
 
     const { data, meta, error } = result;
+
     expect(error).toBeUndefined();
 
     const spans = meta.getSpans();
+
     expect(spans).toHaveLength(2);
+
     const [materializationSpan, ...otherSpans] =
       meta.getSpansByType("materialization");
+
     expect(otherSpans).toHaveLength(0);
     expect(materializationSpan).toMatchObject({
       type: "materialization",
@@ -67,8 +71,10 @@ describe("withMaterializedKyselyQuery", () => {
       affectedRows: expect.any(Number),
       timeMs: expect.any(Number),
     });
+
     // spans must survive a map (QMeta.withSpan) and JSON serialization
     const mapped = result.map((row) => row);
+
     expect(mapped.meta.getSpans().map((span) => span.type)).toStrictEqual([
       "materialization",
       "sql",
@@ -170,6 +176,7 @@ describe("withMaterializedKyselyQuery", () => {
           );
         },
       });
+
       expect(result.isError()).toBe(false);
       expect(existedDuringQuery).toBe(true);
       await expect(tableExists(duckConn, tableName)).resolves.toBe(false);
@@ -207,9 +214,11 @@ describe("withMaterializedKyselyQuery", () => {
       expect(result.error?.cause).toMatchObject({
         cause: expect.objectContaining({ message: "stream boom" }),
       });
+
       const leftovers = await duckConn.runAndReadAll(
         `SELECT count(*) AS count FROM duckdb_tables() WHERE table_name LIKE '_materialized%'`
       );
+
       expect(Number(leftovers.getRowObjectsJS()[0]?.count)).toBe(0);
     });
 
@@ -225,6 +234,7 @@ describe("withMaterializedKyselyQuery", () => {
           return await dsDuck.query(sql`SELECT * FROM does_not_exist`);
         },
       });
+
       expect(result.isError()).toBe(true);
       await expect(tableExists(duckConn, tableName)).resolves.toBe(false);
     });
@@ -233,6 +243,7 @@ describe("withMaterializedKyselyQuery", () => {
       conn: duckConn,
     }) => {
       let tableName = "";
+
       await expect(
         withMaterializedKyselyQuery({
           duckConn,
@@ -265,12 +276,15 @@ describe("withMaterializedKyselyQuery", () => {
           return createQResultSuccess([], new QMeta({}));
         },
       });
+
       expect(queryCalled).toBe(false);
       expect(result.isError()).toBe(true);
       expect(result.error?.cause).toMatchObject({ name: "AbortError" });
+
       const leftovers = await duckConn.runAndReadAll(
         `SELECT count(*) AS count FROM duckdb_tables() WHERE table_name LIKE '_materialized%'`
       );
+
       expect(Number(leftovers.getRowObjectsJS()[0]?.count)).toBe(0);
     });
 
@@ -302,6 +316,7 @@ describe("withMaterializedKyselyQuery", () => {
           return createQResultSuccess([], new QMeta({}));
         },
       });
+
       expect(result.isError()).toBe(false);
       expect(streamOptions).toStrictEqual({ chunkSize: 2048, signal });
       expect(querySignal).toBe(signal);
@@ -379,6 +394,7 @@ describe("withMaterializedKyselyQuery", () => {
             return createQResultSuccess([], new QMeta({}));
           },
         });
+
         expect(queryCalled).toBe(false);
         expect(result.error?.message).toMatch(
           new RegExp(`^Invalid ${kind} name`)

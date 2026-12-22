@@ -118,6 +118,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
 
     for (let i = 0; i < 5; i++) {
       const result = await joinCount(cross);
+
       expect(result.error).toBeUndefined();
     }
 
@@ -139,6 +140,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
 
     expect(result.error?.code).toBe("ABORTED");
     await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+
     await cross.close();
   });
 
@@ -168,10 +170,12 @@ describe("MSSQL CrossQuery e2e tests", () => {
 
       expect(exported.rowCount).toBe(testDataCount);
       expect(existsSync(out)).toBe(true);
+
       // the file is readable and has every row
       const reader = await duckConn.runAndReadAll(
         `SELECT count(*) AS count FROM read_parquet('${out}')`
       );
+
       expect(Number(reader.getRowObjectsJS()[0]?.count)).toBe(testDataCount);
       await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
     });
@@ -189,10 +193,13 @@ describe("MSSQL CrossQuery e2e tests", () => {
 
       // dropped as soon as the export is done, before the body is read
       await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+
       const body = await response.text();
       const lines = body.trim().split("\n");
+
       expect(lines[0]).toBe("id,name,decimal_18_3");
       expect(lines).toHaveLength(testDataCount + 1);
+
       // the temporary file is removed once the body is read
       await vi.waitFor(async () => {
         await expect(readdir(responseDir)).resolves.toStrictEqual([]);
@@ -220,6 +227,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
       expect(error).toBe(reason);
       expect(existsSync(out)).toBe(false);
       await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+
       await cross.close();
     });
   });
@@ -255,10 +263,12 @@ describe("MSSQL CrossQuery e2e tests", () => {
           database = tables.names.databaseName;
           // the tables are really in the file
           const inFile = await getMaterializedTables(duckConn);
+
           expect(inFile.map((row) => row.database_name)).toStrictEqual([
             database,
             database,
           ]);
+
           const { data: rows } = await dsDuck.queryOrThrow(sql<{ n: number }>`
             SELECT CAST(count(*) AS INTEGER) AS n
             FROM ${ref.names} a JOIN ${ref.decimals} b ON a.id = b.id`);
@@ -273,6 +283,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
       const attached = await duckConn.runAndReadAll(
         `SELECT count(*) AS count FROM duckdb_databases() WHERE database_name = '${database}'`
       );
+
       expect(Number(attached.getRowObjectsJS()[0]?.count)).toBe(0);
 
       // the file is kept (close only detaches it) without any table or wal

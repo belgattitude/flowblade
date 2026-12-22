@@ -45,15 +45,18 @@ describe("DuckTableLoader", () => {
       rows: rows(5),
       mode: "createOrReplace",
     });
+
     expect(result).toMatchObject({
       totalRows: 5,
       strategy: "chunkAppender",
       mode: "createOrReplace",
     });
     expect(result.createTableDDL).toContain("CREATE OR REPLACE TABLE");
+
     const reader = await conn.runAndReadAll(
       "SELECT count(*)::INTEGER AS count FROM test_loader_default"
     );
+
     expect(reader.getRowObjects()).toStrictEqual([{ count: 5 }]);
   });
 
@@ -84,6 +87,7 @@ describe("DuckTableLoader", () => {
       rows: rows(5),
       mode: "createOrReplace",
     });
+
     expect(result).toMatchObject({ totalRows: 5, strategy: "recorder" });
     expect(calls).toStrictEqual(["open:2", "complete"]);
     expect(received.map((columns) => columns[0])).toStrictEqual([
@@ -115,6 +119,7 @@ describe("DuckTableLoader", () => {
         };
       },
     };
+
     await expect(
       new DuckTableLoader({ conn, strategy }).load({
         table: new Table("test_loader_failing"),
@@ -157,6 +162,7 @@ describe("DuckTableLoader", () => {
         rows: rows(3),
         mode: "createOrReplace",
       });
+
       expect(countCheckpoints()).toBe(1);
     });
 
@@ -181,6 +187,7 @@ describe("DuckTableLoader", () => {
           mode: "createOrReplace",
         });
       }
+
       expect(countCheckpoints()).toBe(0);
     });
 
@@ -202,6 +209,7 @@ describe("DuckTableLoader", () => {
         schema,
         rows: rows(3),
       });
+
       expect(countCheckpoints()).toBe(1);
     });
 
@@ -217,6 +225,7 @@ describe("DuckTableLoader", () => {
         mode: "createOrReplace",
         checkpoint: { onComplete: true },
       });
+
       expect(countCheckpoints()).toBe(1);
     });
 
@@ -248,6 +257,7 @@ describe("DuckTableLoader", () => {
       }) => {
         const countCheckpoints = spyCheckpoints(conn, onTestFinished);
         await load(conn, { onComplete: true });
+
         expect(countCheckpoints()).toBe(1);
       });
 
@@ -257,6 +267,7 @@ describe("DuckTableLoader", () => {
       }) => {
         const countCheckpoints = spyCheckpoints(conn, onTestFinished);
         await load(conn, { onComplete: true }, { onComplete: false });
+
         expect(countCheckpoints()).toBe(0);
       });
 
@@ -266,6 +277,7 @@ describe("DuckTableLoader", () => {
       }) => {
         const countCheckpoints = spyCheckpoints(conn, onTestFinished);
         await load(conn, {});
+
         expect(countCheckpoints()).toBe(0);
       });
 
@@ -293,6 +305,7 @@ describe("DuckTableLoader", () => {
           rows: rows(2),
           mode: "createOrReplace",
         });
+
         expect(countCheckpoints()).toBe(1);
       });
 
@@ -344,6 +357,7 @@ describe("DuckTableLoader", () => {
         rows: rows(2),
         mode: "createOrReplace",
       });
+
       expect(result.totalRows).toBe(2);
     });
 
@@ -369,6 +383,7 @@ describe("DuckTableLoader options", () => {
       rows: [...rows(3)],
       mode: "createOrReplace",
     });
+
     expect(result.totalRows).toBe(3);
   });
 
@@ -383,6 +398,7 @@ describe("DuckTableLoader options", () => {
     const reader = await conn.runAndReadAll(
       "SELECT big::VARCHAR AS big FROM test_loader_codec ORDER BY big"
     );
+
     expect(reader.getRowObjects()).toStrictEqual([
       { big: "-1" },
       { big: "9223372036854775807" },
@@ -449,6 +465,7 @@ describe("DuckTableLoader options", () => {
         progress: { onProgress },
       });
       const [[progress]] = onProgress.mock.calls as [[LoadProgress]];
+
       expect(Number.isFinite(progress.rowsPerSecond)).toBe(true);
       expect(progress.totalRows).toBe(1);
     });
@@ -478,7 +495,9 @@ describe("DuckTableLoader options", () => {
 
     const expectAllCleared = (timers: ReturnType<typeof spyProgressTimers>) => {
       const armed = timers.armed();
+
       expect(armed.length).toBeGreaterThan(0);
+
       const cleared = new Set(timers.cleared());
       for (const handle of armed) {
         expect(cleared.has(handle)).toBe(true);
@@ -509,15 +528,18 @@ describe("DuckTableLoader options", () => {
           },
         },
       });
+
       expect(result.totalRows).toBe(30);
       // Reported during the load, not only the final total
       expect(reported.length).toBeGreaterThanOrEqual(3);
       expect(reported.at(-1)).toBe(30);
       expect(reported).toStrictEqual(reported.toSorted((a, b) => a - b));
+
       // Rows reported were loaded: the chunks were yielded early
       const reader = await conn.runAndReadAll(
         "SELECT count(*)::INTEGER AS count FROM test_loader_slow"
       );
+
       expect(reader.getRowObjects()).toStrictEqual([{ count: 30 }]);
     });
 
@@ -547,6 +569,7 @@ describe("DuckTableLoader options", () => {
           },
         },
       });
+
       // A timer armed before the callback would fire during it, then make
       // each following chunk a single row (~400 calls)
       expect(reported.length).toBeLessThan(40);
@@ -569,6 +592,7 @@ describe("DuckTableLoader options", () => {
       conn,
     }) => {
       const timers = spyProgressTimers(60_000);
+
       await expect(
         new DuckTableLoader({ conn }).load({
           table: new Table("test_loader_timer_ko"),
@@ -587,6 +611,7 @@ describe("DuckTableLoader options", () => {
       expect(timers.armed()).toStrictEqual([]);
 
       const controller = new AbortController();
+
       await expect(
         new DuckTableLoader({ conn }).load({
           table: new Table("test_loader_timer_abort"),
@@ -601,6 +626,7 @@ describe("DuckTableLoader options", () => {
           signal: controller.signal,
         })
       ).rejects.toThrow(/abort/i);
+
       expectAllCleared(timers);
     });
   });
@@ -620,10 +646,13 @@ describe("DuckTableLoader options", () => {
         },
       },
     });
+
     expect(result.totalRows).toBe(3);
+
     const reader = await conn.runAndReadAll(
       "SELECT count(*)::INTEGER AS count FROM test_loader_final_progress"
     );
+
     expect(reader.getRowObjects()).toStrictEqual([{ count: 3 }]);
   });
 
@@ -652,6 +681,7 @@ describe("DuckTableLoader options", () => {
         // crossed at 6 and 9 (chunks end at 3, 6, 9, 10)
         checkpoint: { everyRows: 4, onComplete: false },
       });
+
       expect(
         spy.mock.calls.filter(([sql]) => sql.startsWith("CHECKPOINT"))
       ).toHaveLength(2);
@@ -674,10 +704,13 @@ describe("DuckTableLoader options", () => {
         rows: rows(3),
         mode: "append",
       });
+
       expect(result).toMatchObject({ totalRows: 3, createTableDDL: undefined });
+
       const reader = await conn.runAndReadAll(
         "SELECT count(*)::INTEGER AS count FROM test_loader_append"
       );
+
       expect(reader.getRowObjects()).toStrictEqual([{ count: 5 }]);
     });
 
@@ -703,6 +736,7 @@ describe("DuckTableLoader options", () => {
         await conn.run(
           "CREATE OR REPLACE TABLE test_loader_mismatch (name VARCHAR, id INTEGER)"
         );
+
         await expect(
           new DuckTableLoader({ conn }).load({
             table: new Table("test_loader_mismatch"),
@@ -747,6 +781,7 @@ describe("DuckTableLoader options", () => {
         chunkSize: 0,
         open: () => Promise.reject(new Error("never opened")),
       };
+
       await expect(
         new DuckTableLoader({ conn, strategy }).load({
           table: new Table("test_loader_bad_strategy"),
@@ -754,9 +789,11 @@ describe("DuckTableLoader options", () => {
           rows: rows(1),
         })
       ).rejects.toThrow("strategy.chunkSize must be a positive integer, got 0");
+
       const reader = await conn.runAndReadAll(
         "SELECT count(*)::INTEGER AS count FROM duckdb_tables() WHERE table_name = 'test_loader_bad_strategy'"
       );
+
       expect(reader.getRowObjects()).toStrictEqual([{ count: 0 }]);
     });
   });
@@ -781,6 +818,7 @@ describe("ChunkAppenderStrategy", () => {
 
 describe("DuckTableLoader logging", () => {
   let logBuffer: LogRecord[] = [];
+
   beforeEach(async () => {
     await configureTestLogger(logBuffer);
   });
@@ -806,6 +844,7 @@ describe("DuckTableLoader logging", () => {
       rows: [{ id: "test" }, { id: "test2" }],
       mode: "createOrReplace",
     });
+
     expect(logBuffer.at(-1)).toMatchObject({
       category: flowbladeLogtapeSqlduckConfig.categories,
       rawMessage: "Loaded {totalRows} rows into table '{table}' in {timeMs}ms",

@@ -74,6 +74,7 @@ describe("QueryExporter", () => {
       const { data } = await datasource.queryOrThrow(
         sql`SELECT answer FROM read_parquet(${exported.path})`
       );
+
       expect(data).toStrictEqual([{ answer: 42 }]);
       expect(exported.contentType).toBe("application/vnd.apache.parquet");
     });
@@ -108,6 +109,7 @@ describe("QueryExporter", () => {
         format: { type: "csv", header: true },
         file,
       });
+
       await expect(readFile(file, "utf8")).resolves.toBe("one\n1\n");
     });
 
@@ -196,6 +198,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toFile({
           sql: sql`SELECT 1`,
@@ -214,6 +217,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toFile({
           sql: sql`SELECT 1`,
@@ -244,6 +248,7 @@ describe("QueryExporter", () => {
         });
 
         const content = await readFile(exported.path);
+
         expect(content.subarray(0, 2).toString()).toBe("PK");
       }
     );
@@ -396,6 +401,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toFile({
           // oxlint-disable-next-line require-yield
@@ -419,6 +425,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toFile({
           source: createSource(users),
@@ -438,6 +445,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toFile({
           source: createSource(users),
@@ -598,6 +606,7 @@ describe("QueryExporter", () => {
       await expect(response.text()).resolves.toBe(
         "answer,greeting\n42,hello\n"
       );
+
       await expectEmptyDirectory(directory);
     });
 
@@ -634,7 +643,9 @@ describe("QueryExporter", () => {
       });
 
       controller.abort();
+
       await expect(response.text()).rejects.toThrow(/abort/i);
+
       await expectEmptyDirectory(directory);
     });
 
@@ -672,6 +683,7 @@ describe("QueryExporter", () => {
       });
 
       await expectEmptyDirectory(directory);
+
       await expect(response.text()).rejects.toThrow(
         "Export response left unread for 20ms"
       );
@@ -692,9 +704,11 @@ describe("QueryExporter", () => {
       });
       const reader = response.body?.getReader();
       const first = await reader?.read();
+
       expect(first?.value?.byteLength).toBe(64 * 1024);
 
       await expectEmptyDirectory(directory);
+
       await expect(reader?.read()).rejects.toThrow(
         "Export response left unread for 20ms"
       );
@@ -715,7 +729,9 @@ describe("QueryExporter", () => {
       });
       const length = Number(response.headers.get("content-length"));
       const body = await response.arrayBuffer();
+
       expect(body.byteLength).toBe(length);
+
       await expectEmptyDirectory(directory);
       // Past the timeout: nothing left to fail
       await setTimeout(250);
@@ -725,6 +741,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toResponse({
           sql: sql`SELECT 1`,
@@ -779,7 +796,9 @@ describe("QueryExporter", () => {
       expect(response.headers.get("content-disposition")).toContain(
         'filename="export.csv.gz"'
       );
+
       const body = new Uint8Array(await response.arrayBuffer());
+
       expect(gunzipSync(body).toString()).toBe("one\n1\n");
     });
 
@@ -790,6 +809,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toResponse({
           sql: sql`SELECT * FROM missing_export_table`,
@@ -804,6 +824,7 @@ describe("QueryExporter", () => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),
       });
+
       await expect(
         exporter.toResponse({
           sql: sql`SELECT 1`,

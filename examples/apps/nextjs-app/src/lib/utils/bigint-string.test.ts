@@ -13,13 +13,16 @@ const bigintsAsString = [
 
 describe("BigIntString", () => {
   const schema = BigintString.valibotSchema;
+
   describe("when strings are valid bigints", () => {
     describe("parsing", () => {
       it.each(bigintsAsString)(
         'should parse "%s" with valibot and brand the type',
         (value) => {
           const result = BigintString.parse(value);
+
           expect(result).toBe(value);
+
           expectTypeOf(result).toEqualTypeOf<TaggedBigintString>();
         }
       );
@@ -28,18 +31,23 @@ describe("BigIntString", () => {
         'should parse "%s" with BigIntString.parse and brand the type',
         (value) => {
           const result = v.parse(schema, value);
+
           expect(result).toBe(value);
+
           expectTypeOf(result).toEqualTypeOf<TaggedBigintString>();
         }
       );
     });
+
     describe("conversion to bigint", () => {
       it.each(bigintsAsString)(
         'should parse "%s" with BigIntString.parse and brand the type',
         (value) => {
           const brandedValue = BigintString.parse(value);
           const result = BigintString.toBigint(brandedValue);
+
           expect(result.toString(10)).toBe(value);
+
           expectTypeOf(result).toEqualTypeOf<bigint>();
         }
       );
@@ -65,6 +73,7 @@ describe("BigIntString", () => {
       );
     });
   });
+
   describe("fromBigint", () => {
     it("should return a bigint string from a bigint", () => {
       expect(BigintString.fromBigint(12_345_678_901_234_567_890n)).toBe(
@@ -80,11 +89,13 @@ describe("BigIntString", () => {
       expect(BigintString.fromBigint("12")).toBe("12");
     });
   });
+
   describe("toJsonSchema compatibility", () => {
     it("should not throw when converting to JSON schema", () => {
       const schema = toJsonSchema(BigintString.valibotSchema, {
         errorMode: "ignore",
       });
+
       expect(schema).toStrictEqual({
         $schema: "http://json-schema.org/draft-07/schema#",
         pattern: String.raw`^-?\d+$`,

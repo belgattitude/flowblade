@@ -20,6 +20,7 @@ const it = createDuckTest({
 describe(createTableFromZod, () => {
   describe("Logger", () => {
     let logBuffer: LogRecord[] = [];
+
     beforeEach(async () => {
       await configureTestLogger(logBuffer);
     });
@@ -40,6 +41,7 @@ describe(createTableFromZod, () => {
           create: "CREATE_OR_REPLACE",
         },
       });
+
       expect(logBuffer[0]).toMatchObject({
         category: flowbladeLogtapeSqlduckConfig.categories,
         rawMessage: "Generate DDL for table '{table}'",
@@ -66,6 +68,7 @@ describe(createTableFromZod, () => {
       const _res = await conn.run("CREATE OR REPLACE TABLE test(id STRING)");
       const errMessage =
         "Failed to create table 'test': Catalog Error: Table with name \"test\" already exists!";
+
       await expect(
         createTableFromZod({
           conn,

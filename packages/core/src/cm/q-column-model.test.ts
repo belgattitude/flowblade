@@ -20,6 +20,7 @@ describe(QColumnModel, () => {
       { id: "name", type: "string", display: { label: "Product name" } },
       { id: "price", type: { kind: "decimal", precision: 10, scale: 2 } },
     ]);
+
     expect(cm.columns).toStrictEqual([
       { id: "id", type: { kind: "number" }, nullable: false },
       {
@@ -47,6 +48,7 @@ describe(QColumnModel, () => {
 
   it("should expose the columns in order", () => {
     const cm = new QColumnModel({ columns });
+
     expect(cm.columns).toStrictEqual(columns);
     expect([...cm]).toStrictEqual(columns);
     expect(cm.ids()).toStrictEqual(["id", "name", "price"]);
@@ -56,6 +58,7 @@ describe(QColumnModel, () => {
 
   it("should find columns by id", () => {
     const cm = new QColumnModel({ columns });
+
     expect(cm.hasColumn("name")).toBe(true);
     expect(cm.hasColumn("nope")).toBe(false);
     expect(cm.getColumn("name")?.display?.label).toBe("Name");
@@ -74,14 +77,17 @@ describe(QColumnModel, () => {
     const input = structuredClone(columns);
     const cm = new QColumnModel({ columns: input });
     const column = cm.getColumn("id") as { display?: { hidden?: boolean } };
+
     expect(() => {
       column.display = { hidden: true };
     }).toThrow(TypeError);
     expect(() => {
       (cm.columns as unknown[]).push({});
     }).toThrow(TypeError);
+
     // not tied to the input
     input[0]!.display = { hidden: true };
+
     expect(cm.getColumn("id")?.display).toBeUndefined();
   });
 
@@ -125,6 +131,7 @@ describe(QColumnModel, () => {
     });
 
     const picked = cm.pick(["profile"]);
+
     expect(() => {
       (
         picked.getColumn("profile")!.meta!.grid as { colors: string[] }
@@ -153,7 +160,9 @@ describe(QColumnModel, () => {
       kind: "string",
       maxLength: 10,
     });
+
     const column = cm.getColumn("name");
+
     expect(column).not.toBeNull();
     expect(() => {
       (column!.type as { maxLength: number }).maxLength = 30;
@@ -177,22 +186,26 @@ describe(QColumnModel, () => {
     const meta = cm.getColumn("value")!.meta as unknown as {
       [iterator]: () => Iterable<number>;
     };
+
     expect([...(meta[iterator]?.() ?? [])]).toStrictEqual([1]);
   });
 
   describe("pick() and omit()", () => {
     it("should pick the columns, in the order asked", () => {
       const cm = new QColumnModel({ columns }).pick(["price", "id"]);
+
       expect(cm.ids()).toStrictEqual(["price", "id"]);
     });
 
     it("should omit the columns", () => {
       const cm = new QColumnModel({ columns }).omit(["name"]);
+
       expect(cm.ids()).toStrictEqual(["id", "price"]);
     });
 
     it("should throw on an unknown column", () => {
       const cm = new QColumnModel({ columns });
+
       expect(() => cm.pick(["nope"])).toThrow("Unknown column id: nope");
       expect(() => cm.omit(["nope"])).toThrow("Unknown column id: nope");
     });
@@ -205,6 +218,7 @@ describe(QColumnModel, () => {
         name: { display: { label: "Product name", hidden: true } },
         price: { display: { align: "right" } },
       });
+
       expect(next.getColumn("name")).toStrictEqual({
         id: "name",
         type: { kind: "string", maxLength: 50 },
@@ -257,6 +271,7 @@ describe(QColumnModel, () => {
 
   it("should be JSON serializable", () => {
     const cm = new QColumnModel({ columns });
+
     // the JSON round trip is the point, not a deep clone
     // oxlint-disable-next-line unicorn/prefer-structured-clone
     expect(JSON.parse(JSON.stringify(cm))).toStrictEqual(columns);
@@ -300,6 +315,7 @@ describe("column copy", () => {
     const column = new Column();
     const model = new QColumnModel({ columns: [column] });
     column.id = "b";
+
     expect(model.ids()).toStrictEqual(["a"]);
     expect(model.getColumn("a")?.id).toBe("a");
     expect(model.getColumn("b")).toBeNull();
@@ -310,6 +326,7 @@ describe("deep readonly types", () => {
   it("should not allow to modify an exposed column", () => {
     const cm = QColumnModel.from([{ id: "a", type: "string" }]);
     const column = cm.getColumn("a")!;
+
     expect(() => {
       // @ts-expect-error -- the type of a column is readonly
       column.type.kind = "number";
@@ -341,6 +358,7 @@ describe("column getters", () => {
       }
     }
     const model = new QColumnModel({ columns: [new Column()] });
+
     expect(model.columns).toStrictEqual([
       { id: "a", type: { kind: "string" }, nullable: true },
     ]);
@@ -372,6 +390,7 @@ describe("with() identity", () => {
     const model = new QColumnModel({ columns });
     const patch = { id: "renamed", display: { label: "X" } };
     const next = model.with({ name: patch });
+
     expect(next.ids()).toStrictEqual(["id", "name", "price"]);
     expect(next.getColumn("name")?.display?.label).toBe("X");
   });
@@ -410,7 +429,9 @@ describe("withRepresentations", () => {
     const next = recursiveModel.withRepresentations({});
 
     expect(next.getColumn("recursive")?.type.kind).toBe("object");
+
     const transformedType = next.getColumn("recursive")!.type;
+
     expect(
       (transformedType as Extract<QColumnType, { kind: "object" }>).fields.self
     ).toBe(transformedType);
@@ -426,6 +447,7 @@ describe("withRepresentations", () => {
       datetime: "date",
       bigint: "bigint",
     });
+
     expect(mapped.getJsType("id")).toBe("bigint");
     // the string format is dropped with the string representation
     expect(mapped.getColumn("at")?.type).toStrictEqual({
@@ -446,6 +468,7 @@ describe("withRepresentations", () => {
     const mapped = model.withRepresentations({
       datetime: { as: "number", format: "epoch-ms" },
     });
+
     expect(mapped.getColumn("at")?.type).toStrictEqual({
       kind: "datetime",
       as: "number",

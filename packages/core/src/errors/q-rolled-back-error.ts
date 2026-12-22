@@ -51,9 +51,9 @@ export class QRolledBackError extends Error {
   readonly statusCode = 500 as const;
 
   /**
-   * @param reason why the transaction was rolled back, appended to the
+   * @param reason - why the transaction was rolled back, appended to the
    *               message ("Transaction rolled back: <reason>")
-   * @param options ie: the value thrown by the callback as `cause`
+   * @param options - ie: the value thrown by the callback as `cause`
    */
   constructor(reason?: string, options?: ErrorOptions) {
     super(

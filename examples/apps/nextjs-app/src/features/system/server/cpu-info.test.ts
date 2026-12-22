@@ -29,6 +29,7 @@ describe("parseCgroupV1CpuQuota", () => {
 describe("getCpuInfo", () => {
   it("reads the running machine without throwing", () => {
     const info = getCpuInfo();
+
     expect(info.hostCpus).toBeGreaterThan(0);
     expect(info.availableParallelism).toBeGreaterThan(0);
   });

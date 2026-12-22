@@ -56,6 +56,7 @@ describe("MSSQL e2e tests", () => {
         ]);
 
       const { data, error } = await mssqlDs.query(query);
+
       expect(error).toBeUndefined();
       expect(data?.[0]).toStrictEqual({
         id: 0,
@@ -72,6 +73,7 @@ describe("MSSQL e2e tests", () => {
       });
     });
   });
+
   describe("DuckTableLoader", () => {
     it("should append the mssql query results into duckdb", async () => {
       const query = mssqlDs.queryBuilder
@@ -120,6 +122,7 @@ describe("MSSQL e2e tests", () => {
         schema: testSchema,
         rows: rowStream,
       });
+
       expect(totalRows).toBe(testDataCount);
 
       const duckDs = new DuckdbDatasource({
@@ -128,6 +131,7 @@ describe("MSSQL e2e tests", () => {
       const result = await duckDs.query(
         sqlt<mssqlE2eDb["TestTable"]>`select *from memory_db.test_table`
       );
+
       expect(result.error).toBeUndefined();
       expect(result.data).toStrictEqual(
         mssqlE2eData.map((row) => {

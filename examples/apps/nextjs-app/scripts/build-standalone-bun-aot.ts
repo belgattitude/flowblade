@@ -82,6 +82,7 @@ const findDuckdbSharedLibraries = (directory: string): string[] =>
 const totalStart = performance.now();
 
 try {
+  // oxlint-disable-next-line turbo/no-undeclared-env-vars -- this script is never run through turbo
   if (process.env.SKIP_NEXT_BUILD !== "1") {
     timed("clean .next", () =>
       rmSync(path.join(appDir, ".next"), { force: true, recursive: true })

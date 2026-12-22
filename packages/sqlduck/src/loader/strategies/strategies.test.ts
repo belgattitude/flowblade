@@ -97,6 +97,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
       rows: typesRows,
       mode: "createOrReplace",
     });
+
     expect(result.totalRows).toBe(3);
     await expect(selectAsText(conn, tableName)).resolves.toStrictEqual([
       {
@@ -138,6 +139,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     const rows = structuredClone(typesRows);
     // @ts-expect-error invalid on purpose
     rows[2].status = "deleted";
+
     await expect(
       new DuckTableLoader({ conn, strategy: createStrategy(2) }).load({
         table: new Table(`${tableName}_enum`),
@@ -185,6 +187,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
               bigs::VARCHAR AS bigs, days::VARCHAR AS days
        FROM ${table} ORDER BY id`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual(
       [0, 1, 2].map((id) => {
         return {
@@ -222,6 +225,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
       `SELECT "toString"::VARCHAR AS a, "constructor" AS b,
               "valueOf"::VARCHAR AS c FROM ${table}`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual([
       { a: "42", b: "c", c: "2025-01-02 03:04:05" },
     ]);
@@ -269,6 +273,7 @@ describe("NativeChunkAppenderStrategy", () => {
               price::VARCHAR AS price, uid::VARCHAR AS uid,
               list::VARCHAR AS list FROM test_native_session`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual([
       {
         d: "2025-01-02",
@@ -289,6 +294,7 @@ describe("RowAppenderStrategy", () => {
     const rows = structuredClone(typesRows);
     // @ts-expect-error invalid on purpose
     rows[2].status = "deleted";
+
     await expect(
       new DuckTableLoader({
         conn,
@@ -311,6 +317,7 @@ describe("RowAppenderStrategy", () => {
     // @ts-expect-error invalid on purpose
     rows[2].status = "deleted";
     const table = new Table("test_row_appender_flushed");
+
     await expect(
       new DuckTableLoader({
         conn,
@@ -323,9 +330,11 @@ describe("RowAppenderStrategy", () => {
         mode: "createOrReplace",
       })
     ).rejects.toThrow("Row 2, column 'status'");
+
     const reader = await conn.runAndReadAll(
       `SELECT id FROM ${table.getFullName()} ORDER BY id`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual([{ id: 1 }, { id: 2 }]);
   });
 
@@ -365,6 +374,7 @@ describe("PreparedInsertStrategy", () => {
   it("should fail on a primary key conflict by default", async ({ conn }) => {
     await conn.run(`DROP TABLE IF EXISTS ${table.getFullName()}`);
     await loadInto(conn, new PreparedInsertStrategy(), [{ id: 1, name: "a" }]);
+
     await expect(
       loadInto(conn, new PreparedInsertStrategy(), [{ id: 1, name: "b" }])
     ).rejects.toThrow(/Constraint Error/i);
@@ -377,6 +387,7 @@ describe("PreparedInsertStrategy", () => {
       { id: 1, name: "b" },
       { id: 2, name: "c" },
     ]);
+
     await expect(selectAll(conn)).resolves.toStrictEqual([
       { id: 1, name: "a" },
       { id: 2, name: "c" },
@@ -394,6 +405,7 @@ describe("PreparedInsertStrategy", () => {
         { id: 2, name: "c" },
       ]
     );
+
     await expect(selectAll(conn)).resolves.toStrictEqual([
       { id: 1, name: "b" },
       { id: 2, name: "c" },
@@ -414,6 +426,7 @@ describe("PreparedInsertStrategy", () => {
       rows: [{ id: 1, name: "a" }],
       mode: "append",
     });
+
     expect(result.totalRows).toBe(1);
   });
 
@@ -452,11 +465,14 @@ describe("PreparedInsertStrategy", () => {
         await session.appendChunk([ids, ids.map(String)]);
       }
       await session.complete();
+
       expect(prepared).toBe(1);
       expect(destroyed).toBe(1);
+
       const reader = await conn.runAndReadAll(
         "SELECT count(*)::INTEGER AS count FROM test_prepared_sizes"
       );
+
       expect(reader.getRowObjects()).toStrictEqual([{ count: id }]);
     } finally {
       spy.mockRestore();
@@ -477,6 +493,7 @@ describe("PreparedInsertStrategy", () => {
       });
       await session.appendChunk([[]]);
       await session.complete();
+
       expect(spy).not.toHaveBeenCalled();
     } finally {
       spy.mockRestore();
@@ -495,6 +512,7 @@ describe("PreparedInsertStrategy", () => {
         { id: 1, name: "middle" },
         { id: 1, name: "last" },
       ]);
+
       await expect(selectAll(conn)).resolves.toStrictEqual([
         { id: 1, name: "first" },
       ]);
@@ -518,6 +536,7 @@ describe("PreparedInsertStrategy", () => {
     const reader = await conn.runAndReadAll(
       `SELECT status::VARCHAR AS status, tags FROM ${enumTable.getFullName()}`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual([
       { status: "it's", tags: ["a'b", "c"] },
     ]);

@@ -156,7 +156,9 @@ describe("CrossQuery", () => {
       { name: "a", total: 15 },
       { name: "b", total: 7 },
     ]);
+
     const spans = result.meta.getSpansByType("materialization");
+
     expect(spans).toHaveLength(2);
     expect(spans.map((span) => span.affectedRows)).toStrictEqual([2, 3]);
     expect(spans[0]?.tableName).toMatch(/^_mat_users_/);
@@ -172,7 +174,9 @@ describe("CrossQuery", () => {
       ["users", "loaded"],
       ["orders", "loaded"],
     ]);
+
     const [cleanup] = result.meta.getSpansByType("cross-query:cleanup");
+
     expect(cleanup?.affectedRows).toBe(2);
     expect(ds.dsPg.stream).toHaveBeenCalledOnce();
     expect(ds.dsMssql.stream).toHaveBeenCalledOnce();
@@ -499,6 +503,7 @@ describe("CrossQuery", () => {
     // a stream left open blocks its connection ("Resource In Use Error")
     const expectConnectionUsable = async (conn: DuckDBConnection) => {
       const reader = await conn.runAndReadAll("SELECT 1 AS x");
+
       expect(reader.getRowObjectsJS()).toStrictEqual([{ x: 1 }]);
     };
 
@@ -509,10 +514,12 @@ describe("CrossQuery", () => {
 
       for await (const row of cross.stream(streamUsers(cross))) {
         expect(row).toStrictEqual({ id: 1 });
+
         break;
       }
 
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
       await expectConnectionUsable(conn);
     });
 
@@ -526,12 +533,14 @@ describe("CrossQuery", () => {
         (async () => {
           for await (const row of cross.stream(statement)) {
             expect(row).toStrictEqual({ id: 1 });
+
             throw new Error("consumer failed");
           }
         })()
       ).rejects.toThrow("consumer failed");
 
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
       await expectConnectionUsable(conn);
     });
 
@@ -590,9 +599,11 @@ describe("CrossQuery", () => {
         { sources },
         async ({ dsDuck, ref, tables, signal }) => {
           during = await countMaterializedTables(conn);
+
           expect(signal).toBeInstanceOf(AbortSignal);
           expect(tables.users.tableName).toMatch(/^_mat_users_/);
           expect(tables.orders.tableName).toMatch(/^_mat_orders_/);
+
           const users = await dsDuck.queryOrThrow(
             sql<{ id: number }>`SELECT id FROM ${ref.users} ORDER BY id`
           );
@@ -730,7 +741,9 @@ describe("CrossQuery", () => {
         "users",
         "orders",
       ]);
+
       const [users, orders] = compiled.sources;
+
       expect(users?.sql).toMatch(/select .*"id".*"name".* from "user"/i);
       expect(users?.parameters).toStrictEqual([]);
       expect(users?.sourceDatabase).toBe("kysely/pg");
@@ -789,11 +802,14 @@ describe("CrossQuery", () => {
       const empty = await cross.query(
         cross.queryBuilder.with({}).sql(build as never)
       );
+
       expect(empty.error?.code).toBe("QUERY_FAILED");
       expect(empty.error?.message).toBe("At least one source is required");
+
       const invalid = await cross.query(
         cross.queryBuilder.with({ "bad alias": users }).sql(build as never)
       );
+
       expect(invalid.error?.message).toMatch(
         /Invalid source alias 'bad alias'/
       );
@@ -802,6 +818,7 @@ describe("CrossQuery", () => {
       const streamed = await Array.fromAsync(
         cross.stream(cross.queryBuilder.with({}).sql(build as never))
       ).catch((error_: unknown) => error_);
+
       expect(streamed).toBeInstanceOf(QErrors.QueryFailed);
     });
   });
@@ -969,11 +986,13 @@ describe("CrossQuery", () => {
           directory,
           signal: controller.signal,
         });
+
         await expect(countMaterializedTables(conn)).resolves.toBe(0);
 
         controller.abort(reason);
 
         await expect(response.text()).rejects.toBe(reason);
+
         await vi.waitFor(async () => {
           await expect(readdir(directory)).resolves.toStrictEqual([]);
         });
@@ -1064,7 +1083,9 @@ describe("CrossQuery", () => {
             return await dsDuck.queryOrThrow(joinSql({ ref }));
           }
         );
+
         expect(result.data.length).toBeGreaterThan(0);
+
         return during;
       };
       // warms up the allocators and the lazily created structures
@@ -1220,6 +1241,7 @@ describe("CrossQuery", () => {
         const failedQuery = await cross.query(
           missingTableStatement(cross, createDatasources())
         );
+
         expect(failedSource.error?.code).toBe("QUERY_FAILED");
         expect(failedQuery.error?.code).toBe("QUERY_FAILED");
         await expect(countMaterializedTables(conn)).resolves.toBe(0);
@@ -1228,6 +1250,7 @@ describe("CrossQuery", () => {
       const result = await cross.query(
         joinStatement(cross, createDatasources())
       );
+
       expect(result.data).toStrictEqual([
         { name: "a", total: 15 },
         { name: "b", total: 7 },
@@ -1256,8 +1279,10 @@ describe("CrossQuery", () => {
 
       await expect(iterate()).rejects.toBeInstanceOf(QErrors.QueryFailed);
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
       // the connection is usable again
       const reader = await conn.runAndReadAll("SELECT 1 AS x");
+
       expect(reader.getRowObjectsJS()).toStrictEqual([{ x: 1 }]);
     });
 
@@ -1340,27 +1365,34 @@ describe("CrossQuery", () => {
         expect(result.data).toHaveLength(2);
         // the file is attached by the first run only
         expect(result.meta.getSpans()[0]?.type).toBe("cross-query:attach");
+
         const second = await cross.query(joinStatement(cross, ds));
+
         expect(second.meta.getSpansByType("cross-query:attach")).toHaveLength(
           0
         );
         expect(database).toMatch(/^crossquery_[a-z]{8}$/);
+
         const attached = async () => {
           const reader = await conn.runAndReadAll(
             `SELECT count(*) AS count FROM duckdb_databases() WHERE database_name = '${database}'`
           );
           return reader.getRowObjectsJS()[0]?.count;
         };
+
         expect(Number(await attached())).toBe(1);
 
         await cross.close();
+
         expect(Number(await attached())).toBe(0);
+
         // close is idempotent
         await cross.close();
 
         // the file is kept (close only detaches it), without wal nor table:
         // read by another instance, so what is read has really been persisted
         expect(existsSync(`${file}.wal`)).toBe(false);
+
         const instance = await DuckDBInstance.create(file, {
           access_mode: "READ_ONLY",
         });
@@ -1369,6 +1401,7 @@ describe("CrossQuery", () => {
           const reader = await fileConn.runAndReadAll(
             "SELECT count(*) AS count FROM duckdb_tables()"
           );
+
           expect(Number(reader.getRowObjectsJS()[0]?.count)).toBe(0);
         } finally {
           instance.closeSync();

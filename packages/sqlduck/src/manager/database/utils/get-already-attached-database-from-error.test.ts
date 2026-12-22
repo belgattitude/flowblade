@@ -68,6 +68,7 @@ describe(getAlreadyAttachedDatabaseFromError, () => {
 
   it("should handle non-Error objects", () => {
     const result = getAlreadyAttachedDatabaseFromError("just a string");
+
     expect(result).toStrictEqual({ isAlreadyAttached: false });
   });
 
@@ -83,6 +84,7 @@ describe(getAlreadyAttachedDatabaseFromError, () => {
   it("should return false for unrelated errors", () => {
     const error = new Error('Binder Error: Table "users" does not exist');
     const result = getAlreadyAttachedDatabaseFromError(error);
+
     expect(result).toStrictEqual({ isAlreadyAttached: false });
   });
 
@@ -90,6 +92,7 @@ describe(getAlreadyAttachedDatabaseFromError, () => {
     const msg =
       'Resource In Use Error: Unique file handle conflict: Cannot attach "duckdb_second_attached_file" - the database file "/home/sebastien/github/flowblade/packages/sqlduck/tests/tmp/duckdb_test_reattachable_file.db" is already attached by database "duckdb_first_attached_file"';
     const result = getAlreadyAttachedDatabaseFromError(new Error(msg));
+
     expect(result).toStrictEqual({
       isAlreadyAttached: true,
       dbAlias: "duckdb_first_attached_file",

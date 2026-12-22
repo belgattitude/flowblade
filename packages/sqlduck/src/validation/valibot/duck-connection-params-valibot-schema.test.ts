@@ -41,6 +41,7 @@ describe("duckConnectionParamsValibotSchema", () => {
         duckConnectionParamsValibotSchema,
         filesystemParams("/tmp/../etc/duckdb.db")
       );
+
       expect(result.issues?.[0]?.message).toBe(
         "Invalid database pathname - it must not contain path traversal (..)"
       );

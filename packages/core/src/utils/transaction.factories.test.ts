@@ -91,6 +91,7 @@ describe(runTransaction, () => {
       },
       { name: "createOrder", isolationLevel: "serializable" }
     );
+
     expect(driver.calls).toStrictEqual([
       "begin",
       "INSERT 1",
@@ -99,9 +100,13 @@ describe(runTransaction, () => {
     ]);
     expect(result.error).toBeUndefined();
     expect(result.data).toStrictEqual({ id: 1 });
+
     expectTypeOf(result.data).toEqualTypeOf<{ id: number } | undefined>();
+
     expect(result.meta.name).toBe("createOrder");
+
     const [txSpan, ...querySpans] = result.meta.getSpans();
+
     expect(txSpan).toMatchObject({
       type: "transaction",
       status: "committed",
@@ -117,6 +122,7 @@ describe(runTransaction, () => {
   it("should default the name to anonymous and support void callbacks", async () => {
     const { run } = createDriver();
     const result = await run(async () => {});
+
     expect(result.error).toBeUndefined();
     expect(result.isOk()).toBe(true);
     expect(result.meta.name).toBe("anonymous");
@@ -128,6 +134,7 @@ describe(runTransaction, () => {
     const { data } = result.map((row) => {
       return { key: `k${row.id}` };
     });
+
     expect(data).toStrictEqual([{ key: "k1" }, { key: "k2" }]);
   });
 
@@ -138,6 +145,7 @@ describe(runTransaction, () => {
       await tx.query("INSERT 1");
       throw thrown;
     });
+
     expect(driver.calls).toStrictEqual(["begin", "INSERT 1", "rollback"]);
     expect(result.data).toBeUndefined();
     expect(result.error).toMatchObject({
@@ -204,6 +212,7 @@ describe(runTransaction, () => {
       tx.failedQuery("INSERT 3", new Error("second error"));
       return 1;
     });
+
     expect(driver.calls).toStrictEqual([
       "begin",
       "INSERT 1",
@@ -234,6 +243,7 @@ describe(runTransaction, () => {
       },
       { onFailedQuery: "commit" }
     );
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBe(1);
     expect(driver.calls.at(-1)).toBe("commit");
@@ -254,6 +264,7 @@ describe(runTransaction, () => {
           (error as { code?: unknown }).code === "40001",
       }
     );
+
     expect(driver.commit).not.toHaveBeenCalled();
     expect(result.error).toMatchObject({
       code: "TRANSACTION_CONFLICT",
@@ -270,6 +281,7 @@ describe(runTransaction, () => {
     const result = await run(async (tx) => {
       tx.failedQuery("INSERT 1", queryError);
     });
+
     expect(result.error?.code).toBe("TRANSACTION_FAILED");
     expect(result.error?.message).toBe("Rollback failed: connection lost");
     expect(result.error?.cause).toHaveProperty("errors", [
@@ -285,6 +297,7 @@ describe(runTransaction, () => {
       tx.failedQuery("INSERT 1", new Error("query error"));
       throw thrown;
     });
+
     expect(result.error).toMatchObject({ code: "ROLLED_BACK", cause: thrown });
   });
 
@@ -295,6 +308,7 @@ describe(runTransaction, () => {
       kept = tx;
       await tx.query("INSERT 1");
     });
+
     expect(result.error).toBeUndefined();
     await expect(kept?.query("INSERT 2")).rejects.toThrow(
       "The transaction has ended"
@@ -309,6 +323,7 @@ describe(runTransaction, () => {
       kept = tx;
       throw new Error("thrown");
     });
+
     await expect(kept?.query("INSERT 1")).rejects.toThrow(
       "The transaction has ended"
     );
@@ -321,6 +336,7 @@ describe(runTransaction, () => {
       void tx.query("INSERT 1");
       void tx.query("INSERT 2");
     });
+
     expect(result.error).toBeUndefined();
     expect(driver.calls).toStrictEqual([
       "begin",
@@ -337,6 +353,7 @@ describe(runTransaction, () => {
       void tx.query("INSERT 1");
       throw new Error("thrown");
     });
+
     expect(result.error?.code).toBe("ROLLED_BACK");
     expect(driver.calls).toStrictEqual(["begin", "INSERT 1", "rollback"]);
   });
@@ -348,6 +365,7 @@ describe(runTransaction, () => {
     });
     const fn = vi.fn<() => Promise<void>>();
     const result = await run(fn);
+
     expect(fn).not.toHaveBeenCalled();
     expect(driver.commit).not.toHaveBeenCalled();
     expect(driver.rollback).not.toHaveBeenCalled();
@@ -367,6 +385,7 @@ describe(runTransaction, () => {
       rollback: () => Promise.reject(new Error("no transaction in progress")),
     });
     const result = await run(async () => 1);
+
     expect(driver.calls).toStrictEqual(["begin", "commit", "rollback"]);
     expect(result.error).toMatchObject({
       message: "could not serialize access",
@@ -383,6 +402,7 @@ describe(runTransaction, () => {
     });
     const thrown = new Error("callback error");
     const result = await run(() => Promise.reject(thrown));
+
     expect(result.error?.code).toBe("TRANSACTION_FAILED");
     expect(result.error?.message).toBe("Rollback failed: connection lost");
     expect(result.error?.cause).toBeInstanceOf(AggregateError);
@@ -397,6 +417,7 @@ describe(runTransaction, () => {
     const controller = new AbortController();
     controller.abort(new Error("client gone"));
     const result = await run(async () => 1, { signal: controller.signal });
+
     expect(driver.begin).not.toHaveBeenCalled();
     expect(result.error).toMatchObject({
       message: "client gone",
@@ -415,6 +436,7 @@ describe(runTransaction, () => {
       },
     });
     const result = await run(async () => 1, { signal: controller.signal });
+
     expect(driver.rollback).not.toHaveBeenCalled();
     expect(result.error).toMatchObject({
       message: "timeout",
@@ -443,6 +465,7 @@ describe(runTransaction, () => {
     });
     controller.abort(new Error("client gone"));
     const result = await transaction;
+
     expect(result.error).toMatchObject({
       message: "client gone",
       code: "ABORTED",
@@ -450,10 +473,12 @@ describe(runTransaction, () => {
     });
     expect(result.error).toBeInstanceOf(QErrors.Aborted);
     expect(result.meta.getSpans()[0]).toMatchObject({ status: "failed" });
+
     resolveBegin?.();
     await vi.waitFor(() => {
       expect(driver.rollback).toHaveBeenCalledOnce();
     });
+
     expect(fn).not.toHaveBeenCalled();
     expect(driver.commit).not.toHaveBeenCalled();
   });
@@ -468,10 +493,13 @@ describe(runTransaction, () => {
     });
     const fn = vi.fn<() => Promise<number>>(async () => 1);
     const result = await run(fn, { signal: controller.signal });
+
     expect(fn).not.toHaveBeenCalled();
+
     await vi.waitFor(() => {
       expect(driver.rollback).toHaveBeenCalledOnce();
     });
+
     expect(result.error?.code).toBe("ABORTED");
   });
 
@@ -491,12 +519,15 @@ describe(runTransaction, () => {
       commit: async () => {},
       rollback,
     });
+
     expect(result.error?.code).toBe("ABORTED");
+
     await vi.waitFor(() => {
       expect(rollback).toHaveBeenCalledWith({});
     });
     // never twice: by the late begin and after begin
     await sleep(5);
+
     expect(rollback).toHaveBeenCalledOnce();
     expect(fn).not.toHaveBeenCalled();
   });
@@ -512,6 +543,7 @@ describe(runTransaction, () => {
       },
       { signal: controller.signal }
     );
+
     expect(driver.calls).toStrictEqual(["begin", "INSERT 1", "rollback"]);
     expect(result.error?.code).toBe("ABORTED");
     expect(result.error?.cause).toBe(controller.signal.reason);
@@ -527,6 +559,7 @@ describe(runTransaction, () => {
       rollback: async () => {},
       getErrorMessage: () => "custom message",
     });
+
     expect(result.error?.message).toBe("custom message");
   });
 
@@ -535,9 +568,12 @@ describe(runTransaction, () => {
       const { run } = createDriver();
       const thrown = new QErrors.TooManyResults(2);
       const result = await run(() => Promise.reject(thrown));
+
       expect(() => getDataOrThrow(result)).toThrow(thrown);
+
       // a TooManyResults from the callback goes to onError, not onTooManyResults
       const onError = vi.fn<() => Error>(() => new Error("custom"));
+
       expect(() => getDataOrThrow(result, { onError })).toThrow("custom");
       expect(onError).toHaveBeenCalledWith(
         expect.objectContaining({ error: thrown })
@@ -548,6 +584,7 @@ describe(runTransaction, () => {
       const { run } = createDriver();
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- non Error thrown value
       const result = await run(() => Promise.reject("oops"));
+
       expect(() => getDataOrThrow(result)).toThrow(
         new QErrors.RolledBack("oops")
       );
@@ -565,6 +602,7 @@ describe(runTransaction, () => {
       } catch (error) {
         caught = error;
       }
+
       expect(caught).toBeInstanceOf(QErrors.TransactionFailed);
       expect(caught).toMatchObject({
         message: "Transaction failed: deadlock",
@@ -593,6 +631,7 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(result.error).toMatchObject({
         message: "could not serialize access",
         code: "TRANSACTION_CONFLICT",
@@ -602,12 +641,14 @@ describe(runTransaction, () => {
       expect(result.meta.getSpans()[0]).toMatchObject({
         status: "rolled back",
       });
+
       let caught: unknown;
       try {
         getDataOrThrow(result);
       } catch (error) {
         caught = error;
       }
+
       expect(caught).toBeInstanceOf(QErrors.TransactionConflict);
       expect(caught).toMatchObject({ statusCode: 409, cause: thrown });
     });
@@ -622,6 +663,7 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(result.error).toMatchObject({
         code: "TRANSACTION_CONFLICT",
         cause: conflictError,
@@ -648,6 +690,7 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(result.error).toMatchObject({
         code: "TRANSACTION_CONFLICT",
         cause: conflictError,
@@ -665,6 +708,7 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(result.error).toMatchObject({
         code: "TRANSACTION_FAILED",
         cause: first,
@@ -677,6 +721,7 @@ describe(runTransaction, () => {
         commit: () => Promise.reject(conflictError),
       });
       const result = await run(async () => 1, {}, { isConflictError });
+
       expect(driver.calls).toStrictEqual(["begin", "commit", "rollback"]);
       expect(result.error).toMatchObject({
         code: "TRANSACTION_CONFLICT",
@@ -697,10 +742,12 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(thrown.error).toMatchObject({
         code: "TRANSACTION_CONFLICT",
         cause: conflictError,
       });
+
       const handled = await run(
         async (tx) => {
           tx.failedQuery("UPDATE 1", conflictError);
@@ -708,6 +755,7 @@ describe(runTransaction, () => {
         {},
         { isConflictError }
       );
+
       expect(handled.error).toMatchObject({
         code: "TRANSACTION_CONFLICT",
         cause: conflictError,
@@ -717,6 +765,7 @@ describe(runTransaction, () => {
     it("should not report conflicts without isConflictError", async () => {
       const { run } = createDriver();
       const result = await run(() => Promise.reject(createConflict()));
+
       expect(result.error?.code).toBe("ROLLED_BACK");
     });
 
@@ -736,6 +785,7 @@ describe(runTransaction, () => {
         { retry: { maxRetries: 3, delayMs: 0 } },
         { isConflictError, onRetry }
       );
+
       expect(result.error).toBeUndefined();
       expect(result.data).toBe(3);
       expect(driver.begin).toHaveBeenCalledTimes(3);
@@ -767,6 +817,7 @@ describe(runTransaction, () => {
         { retry: { maxRetries: 2, delayMs: (retry) => retry } },
         { isConflictError }
       );
+
       expect(driver.begin).toHaveBeenCalledTimes(3);
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(result.meta.getSpans()[0]).toMatchObject({ retries: 2 });
@@ -783,11 +834,13 @@ describe(runTransaction, () => {
 
       const defaults = createDriver();
       await defaults.run(conflict, undefined, extra);
+
       expect(defaults.driver.begin).toHaveBeenCalledTimes(2);
 
       // the default delayMs is kept
       const perCall = createDriver();
       await perCall.run(conflict, { retry: { maxRetries: 2 } }, extra);
+
       expect(perCall.driver.begin).toHaveBeenCalledTimes(3);
       expect(onRetry.mock.calls.map(([info]) => info.delayMs)).toStrictEqual([
         7, 7, 7,
@@ -799,6 +852,7 @@ describe(runTransaction, () => {
         { retry: { maxRetries: 0 } },
         extra
       );
+
       expect(disabled.driver.begin).toHaveBeenCalledOnce();
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
     });
@@ -813,6 +867,7 @@ describe(runTransaction, () => {
           defaultRetry: { delayMs: 0 },
         }
       );
+
       expect(driver.begin).toHaveBeenCalledOnce();
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
     });
@@ -830,6 +885,7 @@ describe(runTransaction, () => {
       } finally {
         random.mockRestore();
       }
+
       expect(onRetry.mock.calls.map(([info]) => info.delayMs)).toStrictEqual([
         25, 50,
       ]);
@@ -839,10 +895,13 @@ describe(runTransaction, () => {
       const random = vi.spyOn(Math, "random");
       try {
         random.mockReturnValue(0);
+
         expect([1, 2, 3, 5, 6, 10].map(defaultRetryDelayMs)).toStrictEqual([
           25, 50, 100, 400, 500, 500,
         ]);
+
         random.mockReturnValue(0.999_999);
+
         expect([1, 2, 3, 5, 6, 10].map(defaultRetryDelayMs)).toStrictEqual([
           50, 100, 200, 800, 1000, 1000,
         ]);
@@ -851,6 +910,7 @@ describe(runTransaction, () => {
       }
       for (let i = 0; i < 1000; i++) {
         const delay = defaultRetryDelayMs(3);
+
         expect(Number.isInteger(delay)).toBe(true);
         expect(delay).toBeGreaterThanOrEqual(100);
         expect(delay).toBeLessThanOrEqual(200);
@@ -864,6 +924,7 @@ describe(runTransaction, () => {
         { retry: { maxRetries: 3, delayMs: 0 } },
         { isConflictError }
       );
+
       expect(driver.begin).toHaveBeenCalledOnce();
       expect(result.error?.code).toBe("ROLLED_BACK");
     });
@@ -884,6 +945,7 @@ describe(runTransaction, () => {
           },
         }
       );
+
       expect(driver.begin).toHaveBeenCalledOnce();
       expect(result.error).toMatchObject({ code: "ABORTED" });
     });
@@ -894,6 +956,7 @@ describe(runTransaction, () => {
         name: "invalid",
         retry: { maxRetries: -1 },
       });
+
       expect(driver.begin).not.toHaveBeenCalled();
       expect(result.error).toMatchObject({
         message: "retry.maxRetries must be a non-negative integer, got -1",
@@ -924,6 +987,7 @@ describe(runTransaction, () => {
         { name: "insert", isolationLevel: "serializable" },
         { log: { logger, source: "test" } }
       );
+
       expect(logger.debug).toHaveBeenCalledWith(
         'Beginning transaction "{transactionName}"',
         {
@@ -956,6 +1020,7 @@ describe(runTransaction, () => {
       const logger = createLogger();
       const { run } = createDriver();
       await run(fn, {}, { log: { logger, source: "test" } });
+
       expect(logger[level]).toHaveBeenCalledWith(
         expect.stringContaining(`{transactionName}" ${status}`),
         expect.objectContaining({ errorMessage: expect.any(String) })
@@ -978,6 +1043,7 @@ describe(runTransaction, () => {
             (error as { code?: unknown }).code === "40001",
         }
       );
+
       expect(logger.warn.mock.calls.map(([message]) => message)).toStrictEqual([
         'Transaction "{transactionName}" conflicts with a concurrent one, retry {retry} in {delayMs}ms: {errorMessage}',
         'Transaction "{transactionName}" conflicts with a concurrent one: {errorMessage}',
