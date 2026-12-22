@@ -388,6 +388,41 @@ export const sql = Object.assign(
     },
 
     /**
+     * WHERE clause of optional filters, combined with AND like `sql.and`.
+     * Renders nothing when no filter is left.
+     *
+     * ⚠️ Without filter, every row is returned, updated or deleted. Don't use
+     * it for a mandatory condition that could be missing.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const query = sql`
+     *   SELECT id FROM users
+     *   ${sql.where([
+     *     status !== undefined && sql`status = ${status}`,
+     *     minAge !== undefined && sql`age >= ${minAge}`,
+     *   ])}
+     * `;
+     * // both:    WHERE ((status = ?) AND (age >= ?))
+     * // status:  WHERE (status = ?)
+     * // neither: no WHERE
+     * ```
+     *
+     * @throws {TypeError} If a filter isn't a sql fragment.
+     */
+    where(filters: readonly Filter[]): SqlTag<unknown> {
+      const kept = getFilters(filters);
+      return kept.length === 0
+        ? emptyFragment
+        : createFragment([
+            "WHERE ",
+            ...(getFragmentParts(combineFilters(kept, " AND ")) ?? []),
+          ]);
+    },
+
+    /**
      * Combine filters with OR: false, null, undefined and empty fragments are
      * skipped.
      *

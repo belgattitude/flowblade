@@ -205,6 +205,7 @@ describe("invalid inputs", () => {
       /use sql\.join/,
     ],
     ["a like without text", () => sql.like({} as never), /needs one string/],
+    ["a value in where", () => sql.where(["a" as never]), /filter must be/],
     [
       "a like with two texts",
       // @ts-expect-error only one is accepted
@@ -443,6 +444,22 @@ describe("filters", () => {
     expect(query.values).toStrictEqual([1, 2]);
   });
 
+  it("writes the where clause only when a filter is left", () => {
+    const getQuery = (name?: string, minAge?: number) =>
+      sql`SELECT * FROM users ${sql.where([
+        name !== undefined && sql`name = ${name}`,
+        minAge !== undefined && sql`age >= ${minAge}`,
+      ])}`;
+
+    expect(getQuery("a", 18).sql).toBe(
+      "SELECT * FROM users WHERE ((name = ?) AND (age >= ?))"
+    );
+    expect(getQuery("a", 18).values).toStrictEqual(["a", 18]);
+    expect(getQuery("a").sql).toBe("SELECT * FROM users WHERE (name = ?)");
+    expect(getQuery().sql).toBe("SELECT * FROM users ");
+    expect(sql.where([sql.empty]).sql).toBe("");
+  });
+
   it("matches every row when no filter is left in and", () => {
     expect(sql.and([]).sql).toBe("1 = 1");
     expect(sql.and([false, sql.empty]).sql).toBe("1 = 1");
@@ -537,14 +554,14 @@ describe("fragments of another copy of the library", () => {
 
     const query = sql`
       ${table} ${filter} ${sql.join([filter, 1])} ${sql.bulk([[filter, 2]])}
-      ${sql.and([filter, false])} ${sql.or([filter])}
+      ${sql.and([filter, false])} ${sql.or([filter])} ${sql.where([filter])}
       ${sql.insert([{ a: filter }], ["a"])} ${sql.set({ a: filter }, ["a"])}`;
     const { sql: text, values } = query.compile({ dialect: "duckdb" });
 
     expect(text.trim().replaceAll(/\s+/g, " ")).toBe(
-      `"users" age > $1 age > $2, $3 (age > $4,$5) (age > $6) (age > $7) ("a") VALUES (age > $8) "a" = age > $9`
+      `"users" age > $1 age > $2, $3 (age > $4,$5) (age > $6) (age > $7) WHERE (age > $8) ("a") VALUES (age > $9) "a" = age > $10`
     );
-    expect(values).toStrictEqual([18, 18, 1, 18, 2, 18, 18, 18, 18]);
+    expect(values).toStrictEqual([18, 18, 1, 18, 2, 18, 18, 18, 18, 18]);
   });
 
   it("rejects the ones of an incompatible version", () => {

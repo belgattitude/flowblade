@@ -25,11 +25,12 @@ pnpm add @flowblade/sql-tag
 | Helpers | Description | Example |
 | --- | --- | --- |
 | sql.join | Join array values with optional separator | `AND id IN (${sql.join(['1', '3'])})` |
-| sql.if | Conditionally add a statement | `AND ${sql.if(true, () => sql'deleted_at is null')}` |
+| sql.if | Conditionally add a statement | `${sql.if(isDesc, () => sql'DESC')}` |
 | sql.bulk | Ease bulk inserts |  |
 | sql.raw | Allow to pass unsafe values in the query. | `ORDER BY ${sql.raw('name desc')}` |
-| sql.empty | Helper to represent empty string. | `${isTrue ? sql'1=1' : sql.empty}` |
+| sql.empty | Helper to represent empty string. | `${isDesc ? sql'DESC' : sql.empty}` |
 | sql.identifier | Name of a table or column, quoted when compiled | `FROM ${sql.identifier('main', 'users')}` |
+| sql.where | WHERE clause of optional filters, if any | `${sql.where([sql'a = 1', false])}` |
 | sql.and | Combine optional filters with AND | `WHERE ${sql.and([sql'a = 1', false])}` |
 | sql.or | Combine filters with OR | `AND ${sql.or([sql'a = 1', sql'b = 2'])}` |
 | sql.like | Search a text, without wildcards | `WHERE name ${sql.like({ contains: 'Ada' })}` |
@@ -65,33 +66,13 @@ const query = sql<{
 
 ### Conditionals
 
-```typescript
-import { sql } from "@flowblade/sql-tag";
+| For | Use |
+| --- | --- |
+| Optional filters | `sql.where`, `sql.and` and `sql.or` |
+| Another optional part (`LIMIT`, `JOIN`...) | `sql.if` |
+| A choice made by a user (ie: the sort) | A list of allowed fragments |
 
-// 👈 User provided parameters
-const userIds = [1, 2];
-const limit = 10;
-
-const query = sql<{
-  // 👈 optionally type the result
-  id: number;
-  username: string;
-}>`
-   SELECT id, username FROM users
-   WHERE 1=1
-   -- 👇 alternative 2: with ternary operator and sql.empty
-   ${userIds.length > 0 ? sql`AND id IN (${sql.join(userIds)})` : sql.empty}
-
-   -- 👇 alternative 2: with usage of sql.if helper
-   ${sql.if(userIds.length, () => sql`AND id IN (${sql.join(userIds)})`)}
-   LIMIT ${limit}
-`;
-
-// query.sql === "SELECT id, username FROM users WHERE 1=1 AND id IN (?, ?) LIMIT ?";
-// query.values === [1, 2, 10];
-```
-
-### Query composition
+#### Query composition
 
 You can nest any query into another one.
 
@@ -296,8 +277,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.27 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.19 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.29 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.21 kB |
 
 ## Compatibility
 

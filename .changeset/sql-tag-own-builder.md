@@ -14,7 +14,7 @@ New:
 
 - `query.compile({ dialect })` gives `{ sql, values }` with the placeholders and the quotes of `duckdb`, `postgres` or `databricks`.
 - `sql.identifier("main", "users")`: a name of 1 to 3 parts (or an array of them), quoted when the query is compiled.
-- `sql.and([...])` and `sql.or([...])`: combine filters, the absent ones are skipped.
+- `sql.and([...])` and `sql.or([...])`: combine filters, the absent ones are skipped. `sql.where([...])` writes the WHERE clause too, or nothing without filter.
 - `query.fingerprint`: identifies the queries with the same SQL and different values, computed on the first access and reused.
 - `sql.like({ contains })`, `startsWith` or `endsWith`, with `ignoreCase`: search a text literally, its wildcards are escaped.
 - `sql.insert(rows, columns)` and `sql.set(row, columns)`: INSERT and UPDATE from objects.

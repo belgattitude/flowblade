@@ -139,6 +139,14 @@ every row is expected from optional filters, not from a list of alternatives.
 A skipped filter widens the result, so don't rely on `and` alone for a
 mandatory condition (ie: a tenant) whose fragment could be missing.
 
+### `sql.where(filters)`
+
+Like `sql.and`, with the `WHERE` keyword, or nothing when no filter is left.
+
+A `false` or `null` interpolated directly in a query isn't skipped, these are
+values: `active = ${false}` must send `false`. Only the filter helpers skip
+them, use `sql.if` for the other optional parts of a query.
+
 ### `sql.like(options)`
 
 ```typescript
