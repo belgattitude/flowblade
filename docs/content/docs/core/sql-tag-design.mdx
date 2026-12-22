@@ -1,6 +1,6 @@
 ---
 title: "SQL tag design"
-description: "Proposal for a dependency-free, dialect-aware SQL fragment API for Flowblade."
+description: "Proposal for a dependency-free SQL fragment API for Flowblade, rendered for a dialect at compile time."
 ---
 
 > **Status: proposal.** This page describes a possible direction, not released
@@ -9,105 +9,158 @@ description: "Proposal for a dependency-free, dialect-aware SQL fragment API for
 
 ## Goal
 
-Replace the `sql-template-tag` implementation with a small Flowblade-owned
-fragment builder. Preserve the familiar tagged-template composition model while
-making target dialect rendering explicit and enabling future static tooling.
-Keep query execution, database connections, and schema introspection outside
-the SQL-tag package.
+Replace the `sql-template-tag` dependency with a small fragment builder owned
+by Flowblade:
 
-Use [`@typed-sql/postgres`](https://www.npmjs.com/package/@typed-sql/postgres)
-as a source of design ideas—not as a dependency or as a scope target. Its
-dialect-owned renderer, strict handling of unsupported syntax, query structure
-and runtime contracts provide useful lessons. Its PostgreSQL grammar,
-catalog introspection, schema inference and codecs are substantially broader
-than the Flowblade tag and should not be pulled into the initial rewrite.
+- keep the `sql` tag and its helpers as they are used today,
+- render for a dialect only when the query is compiled,
+- add safe identifiers and a few helpers for filters, inserts and updates.
 
-## Proposed API
+The package builds SQL, nothing else. Connections, `query()`, `stream()` and
+transactions stay in the datasources.
 
-A factory creates a tag whose render target is explicit:
+## Overview
 
 ```typescript
-import { createSqlTag } from "@flowblade/sql-tag";
-
-const sql = createSqlTag({ dialect: "postgres" });
+import { sql } from "@flowblade/sql-tag";
 
 const query = sql<{ id: number; name: string }>`
   SELECT id, name
-  FROM ${sql.identifier("person")}
-  WHERE id IN (${sql.join(ids)})
-  ${sql.if(name !== undefined, () => sql`AND name = ${name}`)}
+  FROM ${sql.identifier("main", "users")}
+  WHERE ${sql.and([
+    sql`id IN (${sql.join(ids)})`,
+    name !== undefined && sql`name = ${name}`,
+  ])}
 `;
 
-const compiled = query.compile();
-// { sql: "...", values: [...] }
+query.compile({ dialect: "duckdb" });
+// {
+//   sql: 'SELECT id, name FROM "main"."users" WHERE (id IN ($1, $2)) AND (name = $3)',
+//   values: [1, 2, "Ada"],
+// }
 ```
 
-The generic row type remains a compile-time declaration by the caller. It does
-not validate database results. Database-aware type inference and runtime row
-validation would need schema evidence and belong in a separate analyzer or
-adapter feature.
+(The whitespace of the template is kept, it is collapsed in the examples of
+this page.)
 
-The `dialect` option selects SQL rendering rules such as placeholders and
-identifier quoting; it does not parse or validate the SQL grammar. Initial
-dialects should be selected based on Flowblade adapter usage and verified
-against actual drivers. PostgreSQL, DuckDB, MySQL, SQLite and SQL Server are
-candidates, not a promise of immediate support for every engine/version.
+`sql<Row>` is a type assertion made by the caller: nothing checks it against
+the database.
 
-## Internal representation
+## The dialect belongs to `compile()`
 
-Represent a query as an immutable sequence of literal text and typed
-interpolation parts rather than pre-rendered SQL strings:
+There is no `createSqlTag({ dialect })` factory. A query is text, values and
+identifiers until it is rendered, so nothing needs the dialect earlier:
 
-- **Value parts** hold parameter values and are always bound, never stringified
-  into SQL.
-- **Nested fragment parts** compose other tagged queries without losing value
-  order.
-- **Identifier parts** are quoted by the selected dialect.
-- **Raw parts** are an explicit unsafe escape hatch and remain clearly marked
-  as trusted SQL text.
+- There is one `sql` tag, the import doesn't change.
+- A fragment can be shared by queries for different databases.
+- The datasource picks the dialect, as it knows its database. Application code
+  rarely calls `compile()`.
 
-Render the complete fragment sequence only at `compile()`. This lets nested
-fragments and helpers share one placeholder counter, avoids renumbering bugs,
-and creates a natural future boundary for validation, fingerprints or
-prepared-statement shape checks. It also avoids pretending that interpolated
-values can safely stand for table names, column names or SQL keywords.
+The trade-offs:
 
-## Safety and composition requirements
+- An error that depends on the dialect is thrown by `compile()`, not where the
+  query is written. Invalid inputs (ie: an empty `join`) still throw
+  immediately.
+- `sql` has no dialect specific helpers. They don't belong in this package.
 
-1. Interpolated JavaScript values are parameters by default. Rendering errors
-   for unsupported values should be explicit; never silently convert objects,
-   symbols or functions into SQL source.
-2. `identifier()` quotes each identifier component according to the selected
-   dialect. A qualified name should be represented as components rather than
-   quoted as one dotted string.
-3. `raw()` is documented as unsafe and reserved for trusted, application-owned
-   SQL fragments. It must not be presented as a way to bind values.
-4. `join()` composes values or fragments in order. Define and test empty-array
-   behavior so callers cannot accidentally generate malformed or broader SQL.
-5. `bulk()` produces a fragment with parameterized values and validates row
-   width consistently; define empty input behavior explicitly.
-6. `if()` evaluates only the selected branch. The current `empty` fragment and
-   conditional composition remain available.
+`dialect` is required. With a default, a query could silently get the
+placeholders or the quoting of another database.
 
-These features reduce accidental injection risks but cannot make arbitrary
-dynamic SQL safe. In particular, user input must not be passed to `raw()`.
+### Dialects
 
-## Dialect rendering
+| Dialect | Placeholders | Identifiers | Used by |
+| --- | --- | --- | --- |
+| `duckdb` | `$1`, `$2` | `"name"` | `source-duckdb`, `sqlduck` |
+| `postgres` | `$1`, `$2` | `"name"` | Postgres drivers |
+| `databricks` | `?` | `` `name` `` | `source-databricks-sql` |
 
-Each dialect renderer owns only the rules needed to compile fragments, at
-minimum:
+The quote character is escaped by doubling it. SQL Server (`@p1`, `[name]`),
+MySQL and SQLite can follow, each one once tested with its driver.
 
-- placeholder sequence and binding order;
-- identifier quoting and escaping;
-- any explicit dialect-specific rendering differences required by supported
-  adapters.
+A dialect only selects the placeholders and the quoting. It doesn't parse or
+validate the SQL, and it isn't the dialect option of a SQL formatter.
 
-Do not assume one placeholder style is interchangeable across drivers. Verify
-the rendered statement and values with each target driver. Keep rendering
-separate from formatting: a SQL formatter's dialect option is not a query
-parameter renderer.
+## API
 
-`compile()` should return one canonical result, initially proposed as:
+### Existing helpers
+
+| Helper | Behavior |
+| --- | --- |
+| `sql.join(items, separator?)` | Unchanged, throws on an empty array. |
+| `sql.bulk(rows)` | Unchanged, throws on empty input or rows of different lengths. |
+| `sql.if(condition, then, otherwise?)` | Unchanged, only the selected branch runs. |
+| `sql.empty` | Unchanged. |
+| `sql.raw(text)` | Unchanged. Unsafe: only for SQL owned by the application, never for user input. |
+
+### `sql.identifier(...parts)`
+
+A name, quoted only by `compile()`. The call stores the parts of the name, so
+the same fragment works for every dialect:
+
+```typescript
+const users = sql.identifier("main", "users");
+// Stored as the parts ["main", "users"], without quotes
+
+const query = sql`SELECT * FROM ${users}`;
+
+query.compile({ dialect: "duckdb" }).sql; // SELECT * FROM "main"."users"
+query.compile({ dialect: "databricks" }).sql; // SELECT * FROM `main`.`users`
+```
+
+Each argument is one part of a qualified name: `sql.identifier("a.b")` is a
+single name containing a dot, `"a.b"` once compiled for DuckDB.
+
+Names are always quoted, even when they don't need it: quoting on demand would
+need the reserved words of each database, and Postgres treats `Users` and
+`"Users"` as different names.
+
+An empty part, or one with a NUL character, throws when `identifier()` is
+called. Quoting prevents
+injection, it doesn't restrict which table or column is reached: check names
+coming from a user against an allowlist.
+
+### `sql.and(filters)` and `sql.or(filters)`
+
+Combine optional filters. `false`, `null` and `undefined` are skipped, the
+others are parenthesized:
+
+```typescript
+sql.and([
+  sql`status = ${status}`,
+  minAge !== undefined && sql`age >= ${minAge}`,
+]);
+```
+
+Without any filter left, `and` renders `1 = 1` and `or` throws: matching
+every row is expected from optional filters, not from a list of alternatives.
+A skipped filter widens the result, so don't rely on `and` alone for a
+mandatory condition (ie: a tenant) whose fragment could be missing.
+
+### `sql.insert(rows, columns)`
+
+```typescript
+sql`INSERT INTO users ${sql.insert(rows, ["name", "email"])}`;
+// Compiled for DuckDB:
+// INSERT INTO users ("name", "email") VALUES ($1, $2), ($3, $4)
+```
+
+### `sql.set(row, columns)`
+
+```typescript
+sql`UPDATE users SET ${sql.set(user, ["name"])} WHERE id = ${user.id}`;
+// Compiled for DuckDB:
+// UPDATE users SET "name" = $1 WHERE id = $2
+```
+
+For both:
+
+- The columns are required, and typed as keys of the row. An unexpected key of
+  a request body can't reach the database.
+- A value can be a fragment (ie: ``sql`now()` ``).
+- Empty rows or columns throw. An `undefined` or missing value throws, use
+  `null` for a SQL NULL.
+
+### `query.compile({ dialect })`
 
 ```typescript
 type CompiledSql = {
@@ -116,82 +169,119 @@ type CompiledSql = {
 };
 ```
 
-The current package exposes `sql`, `text`, `statement` and `values` through the
-upstream object. A migration must document which getters remain, what dialect
-they represent, and how they relate to `compile()`. Do not silently change
-their meanings. Keep the legacy default tag and output behavior during a
-deprecation period, or release a breaking major if equivalent compatibility
-cannot be maintained.
+## Values
 
-## Lessons from typed-sql/postgres
+- An interpolated value is always a parameter, never SQL text.
+- An array is one parameter, as today. Use `sql.join` for `IN (...)`.
+- Functions and symbols throw: they are never a valid parameter.
 
-The following ideas can improve Flowblade without copying its entire
-compiler/runtime:
+## Internal representation
 
-| typed-sql idea | Flowblade application |
-| --- | --- |
-| Dialect-owned semantics and rendering | A factory-selected renderer, independent from execution adapters. |
-| Structural query representation | Immutable fragments, ordered values and one render pass for nested composition. |
-| Fail-closed diagnostics | Explicit errors for malformed helper inputs and unsupported interpolation types. |
-| Prepared query shape checks | A later opt-in utility can check that a query factory keeps stable SQL structure as values vary. |
-| Driver-neutral core and optional adapters | Keep the tag free of Kysely, DuckDB and driver imports; let adapters consume compiled output. |
-| Redacted observability | If query fingerprints or instrumentation are later added, exclude SQL values by default and keep observation opt-in. |
-| Schema-aware type policy and codecs | Consider only as separate packages/features with explicit schema evidence; `sql<Row>` alone cannot provide these guarantees. |
+A query is an immutable sequence of parts: text, value, identifier. Nested
+fragments are flattened in it, in order. `raw()` gives a text part.
 
-`@typed-sql/postgres` also supports grammar-level analysis, catalog snapshots,
-live verification, plan inspection, and native bulk capabilities. These are
-valuable for a full typed query compiler, but are not requirements for this
-small SQL construction library.
+`compile()` renders the sequence in one pass, with one placeholder counter. A
+fragment never holds rendered SQL, so its placeholders don't need to be
+renumbered.
+
+### Fragments of another copy of the library
+
+A bundler can load the package several times, and `CrossQuery` passes
+fragments between copies. `instanceof` fails there, and the fragment would be
+bound as a value (`FROM $1`). Fragments are recognized by a
+`Symbol.for("@flowblade/sql-tag/fragment")` property instead, which replaces
+the current registry on `globalThis`:
+
+- it is the same symbol in every copy,
+- parsed JSON can't contain a symbol key, so user input can't pass for a
+  fragment.
+
+The marker holds a version of the representation: a fragment of an unsupported
+version throws rather than being bound. Every helper goes through the same
+check, `bulk` included (it has none today).
+
+## Compatibility
+
+| Property | Renders | After |
+| --- | --- | --- |
+| `.text` | `$1` | Unchanged |
+| `.sql` | `?` | Unchanged |
+| `.statement` | `:1` | Unchanged |
+| `.values` | | Unchanged |
+
+`.text`, `.sql` and `.statement` don't know the dialect: they throw when the
+query contains an identifier, `insert` and `set` included. Existing queries
+are not affected, as these helpers are new. They can be deprecated once the
+packages use `compile()`.
+
+Breaking: `SqlTag` no longer extends the `Sql` class of `sql-template-tag`.
+Code checking `instanceof Sql`, or passing a tag where that class is expected,
+must change.
+
+### Packages to update
+
+| Package | Reads today | Change |
+| --- | --- | --- |
+| `source-duckdb` | `.text`, `.values` | `compile({ dialect: "duckdb" })` |
+| `source-databricks-sql` | `.sql`, `.values` | `compile({ dialect: "databricks" })` |
+| `sqlduck` exports | `.text`, `.values` | Compile once, then append the parameters of `COPY` |
+| `sql-tag-format` | `.sql` | Needs a dialect to format a query with identifiers |
+
+Both datasources also accept a plain `{ text, values }` or `{ sql, values }`
+object, which must keep working.
+
+## What other libraries do
+
+| Library | Kept | Left out |
+| --- | --- | --- |
+| [Bun SQL](https://bun.com/docs/runtime/sql) | Inserts and updates from objects | `sql(x)` being a name, a list or a row depending on `x`: user input can end up in the wrong one |
+| [typed-sql](https://github.com/Lojhan/typed-sql) | `and` / `or` skipping absent filters, quoting owned by the dialect | Row types inferred from the SQL: needs a schema snapshot and a compiler |
+| [Reylo](https://reylo.dev) | Possibly named parameters, later | Typed `.sql` files: the types come from a running database |
 
 ## Delivery plan
 
-### Phase 1: Fragment builder
+### 1. Replace the dependency
 
-- Implement immutable literal/value/fragment/identifier/raw parts without an
-  external SQL-template dependency.
-- Preserve `sql`, `join`, `bulk`, `if`, `empty` and generic row typing.
-- Add `createSqlTag()` with a deliberately small, documented dialect set.
-- Add `compile()` returning SQL and ordered values.
-- Keep current imports and output properties working through compatibility
-  aliases where feasible.
+- The fragment builder, `identifier()` and `compile()` for the three dialects.
+- The existing helpers and properties on top of it.
+- `sql-template-tag` moves to the dev dependencies: tests compare the output
+  of both. It is also removed from `source-duckdb` and
+  `source-databricks-sql`, which don't import it.
+- The packages above use `compile()`.
 
-### Phase 2: Contract and security tests
+### 2. Add the helpers
 
-Test exact SQL and value order for basic templates, nested templates, multiple
-levels of composition, joins, conditionals, empty fragments and bulk rows.
-Test placeholder continuity across nested fragments, identifier escaping for
-each dialect, and rejection of invalid fragment inputs. Add driver-backed
-smoke coverage for every initially supported renderer, especially DuckDB,
-which consumes the tag today.
+`and`, `or`, `insert` and `set`.
 
-### Phase 3: Adoption and migration
+### Later, separately
 
-Update `source-duckdb` to construct or consume the DuckDB-targeted tag without
-changing query semantics. Audit other consumers for assumptions about
-`.sql`, `.text` and `.statement`. Document migration examples and deprecation
-timelines, then remove `sql-template-tag` only after no runtime or type
-dependency remains.
+Other dialects, named parameters, prepared query shapes, and anything needing
+the schema of a database (type inference, codecs).
 
-### Later, separately scoped work
+## Tests
 
-Evaluate typed table/column descriptors, schema-aware static checking,
-runtime codecs, query fingerprinting, and prepared-query shape validation as
-independent additions. Each requires its own public contract and evidence
-model; none should be implied by the base tag factory.
+- Same `.text`, `.sql`, `.statement` and `.values` as `sql-template-tag`.
+- Placeholder order across nested fragments and helpers.
+- Identifier escaping for each dialect, with quotes, dots and empty names.
+- Fragments of another copy in every helper, and look-alike objects staying
+  parameters.
+- Queries run on DuckDB and on Postgres (PGlite). Databricks has no local
+  engine: its output is tested as text, then checked by hand on a warehouse.
 
 ## Acceptance criteria
 
-- No runtime or declaration dependency on `sql-template-tag`.
-- Existing composition features and adapter behavior are covered by regression
-  tests.
-- Every factory-created query renders deterministically for its declared
-  dialect and returns values in matching placeholder order.
-- Values remain parameterized; identifiers are escaped; raw SQL is explicitly
-  unsafe.
-- `sql<Row>` is documented as a type assertion, not schema validation.
-- Compatibility behavior and breaking changes are explicit before release.
+- No runtime or type dependency on `sql-template-tag`.
+- The existing tests of every package pass without changing a query.
+- The size limits of the package are reviewed, any increase is explained.
+- The breaking change on the `SqlTag` type is in the changeset.
 
-See the current [SQL tag guide](../sql-tag) for released behavior and the
-[`@typed-sql/postgres` execution guide](https://github.com/Lojhan/typed-sql/blob/main/docs/guides/execution.md)
-for the driver-neutral execution and capability design that informed this
-proposal.
+## Open questions
+
+1. **`undefined` as an interpolated value.** It is bound today, and what
+   happens next depends on the driver. Throwing would catch mistakes, but can
+   break existing queries. Proposal: keep it in the first step, decide with
+   the next major.
+2. **`sql.identifier` or `sql.id`.** Proposal: `identifier`, it reads better
+   next to an `id` column.
+
+See the current [SQL tag guide](../sql-tag) for released behavior.
