@@ -617,7 +617,9 @@ export class QueryExporter {
     const materializedTable = createMaterializedTable(materialization ?? {});
     const tableName = materializedTable.getFullName();
     const release = async (): Promise<void> => {
-      await dropTableQuietly(this.#datasource, materializedTable, this.#logger);
+      await dropTableQuietly(this.#datasource, materializedTable, {
+        logger: this.#logger,
+      });
     };
     try {
       const loaded = await loadKyselyQueryIntoTable({

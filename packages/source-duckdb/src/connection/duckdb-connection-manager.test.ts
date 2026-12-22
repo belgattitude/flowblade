@@ -715,6 +715,30 @@ describe("DuckdbConnectionManager", () => {
       });
     });
 
+    it("retries a transaction whose table is altered meanwhile", async ({
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 0 AS n`);
+      let attempts = 0;
+      const { error } = await ds.transaction(
+        async (tx) => {
+          attempts++;
+          await tx.queryOrThrow(sql`UPDATE t SET n = n + 1`);
+          if (attempts === 1) {
+            await outside(
+              async () =>
+                await ds.queryOrThrow(sql`ALTER TABLE t ADD COLUMN z INTEGER`)
+            );
+          }
+        },
+        { retry: { maxRetries: 2 } }
+      );
+
+      expect(error).toBeUndefined();
+      expect(attempts).toBe(2);
+    });
+
     it("doesn't report a failed commit as QUERY_CONFLICT", async ({
       instance,
       createManager,

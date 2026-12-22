@@ -11,6 +11,7 @@ describe(isDuckdbTransactionConflict, () => {
     "TransactionContext Error: Conflict on tuple deletion!",
     'TransactionContext Error: Catalog write-write conflict on create with ""Schema\\0main\\0Table\\0main\\0x""',
     'TransactionContext Error: Transaction conflict: attempting to update table ""t"" but it has been altered by a different transaction',
+    'TransactionContext Error: Failed to commit: Attempting to modify table "t" but another transaction has altered this table',
   ])("should recognize %s", (message) => {
     expect(isDuckdbTransactionConflict(new Error(message))).toBe(true);
   });

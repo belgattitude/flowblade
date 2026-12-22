@@ -295,6 +295,7 @@ new CrossQuery({
 
 - The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded.
 - `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, then a file attached by the `CrossQuery` is **detached**. The file is not deleted. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
+- Several `CrossQuery` of the same DuckDB instance can use the same `file`: it's detached when the last one is closed.
 - `database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise the constructor throws.
 
 ## Load strategy and concurrency
