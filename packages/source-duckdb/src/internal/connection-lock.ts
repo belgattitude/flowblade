@@ -196,6 +196,11 @@ export type ConnectionHold = {
    * and still running then wait for the lock like any other.
    */
   released: boolean;
+  /**
+   * The callback still runs. Released meanwhile (its transaction is aborted),
+   * its context keeps the transaction, which refuses the queries.
+   */
+  running?: boolean;
   readonly transaction?: DuckdbTransactionContext;
   /** What the holder runs, the others can use the connection as well. */
   readonly activity?: Activity;
@@ -205,16 +210,19 @@ export type ConnectionHold = {
 
 const holdStorage = new AsyncLocalStorage<readonly ConnectionHold[]>();
 
+const isHeld = (hold: { released: boolean; running?: boolean }): boolean =>
+  !hold.released || hold.running === true;
+
 /**
  * Add a hold to the ones of the async context. Without the released ones: a
  * callback can start the next one (ie: a polling loop), forever.
  *
  * @internal
  */
-export const addHold = <T extends { released: boolean }>(
+export const addHold = <T extends { released: boolean; running?: boolean }>(
   holds: readonly T[] | undefined,
   hold: T
-): readonly T[] => [...(holds ?? []).filter((h) => !h.released), hold];
+): readonly T[] => [...(holds ?? []).filter(isHeld), hold];
 
 /**
  * Return the hold of the lock by the current async context, if any.
@@ -226,7 +234,7 @@ export const getContextHold = (
 ): ConnectionHold | undefined =>
   holdStorage
     .getStore()
-    ?.findLast((hold) => hold.lock === lock && !hold.released);
+    ?.findLast((hold) => hold.lock === lock && isHeld(hold));
 
 /**
  * Run `fn` in an async context holding the lock.
@@ -248,6 +256,8 @@ export type ProviderHold = {
   readonly connection: DuckDBConnection;
   /** Set when the connection is given back. */
   released: boolean;
+  /** The callback of the transaction still runs, see `ConnectionHold`. */
+  running?: boolean;
 };
 
 const providerHoldStorage = new AsyncLocalStorage<readonly ProviderHold[]>();
@@ -262,7 +272,7 @@ export const getHeldConnection = (
 ): DuckDBConnection | undefined =>
   providerHoldStorage
     .getStore()
-    ?.findLast((hold) => hold.provider === provider && !hold.released)
+    ?.findLast((hold) => hold.provider === provider && isHeld(hold))
     ?.connection;
 
 /**

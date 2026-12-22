@@ -316,6 +316,60 @@ describe("connection timeouts", () => {
     });
   });
 
+  it.for(["single", "manager"] as const)(
+    "refuses the late queries of an aborted transaction callback (%s)",
+    async (kind, { createSingle, createManaged }) => {
+      const ds = kind === "single" ? await createSingle({}) : createManaged({});
+      await ds.queryOrThrow(sql`CREATE TABLE t (id INTEGER)`);
+      const controller = new AbortController();
+      const insert = sql`INSERT INTO t VALUES (1)`;
+      const { promise: rolledBack, resolve } = Promise.withResolvers<boolean>();
+      const late = Promise.withResolvers<unknown>();
+      const { error } = await ds
+        .transaction(
+          async () => {
+            controller.abort(new Error("client left"));
+            // ignores the signal
+            await rolledBack;
+            late.resolve(
+              await Promise.all([
+                ds.query(insert),
+                ds.transaction(async (tx) => await tx.queryOrThrow(insert)),
+                Promise.allSettled([
+                  ds.stream(insert).next(),
+                  ds.withConnection(
+                    async (conn) => await conn.queryOrThrow(one)
+                  ),
+                ]),
+              ])
+            );
+          },
+          { signal: controller.signal }
+        )
+        .finally(() => {
+          resolve(true);
+        });
+
+      expect(error?.code).toBe("ABORTED");
+      await expect(late.promise).resolves.toMatchObject([
+        { error: expect.objectContaining({ code: "ABORTED" }) as unknown },
+        {
+          error: expect.objectContaining({
+            code: "TRANSACTION_FAILED",
+          }) as unknown,
+        },
+        [{ status: "rejected" }, { status: "rejected" }],
+      ]);
+      // nothing was written after the rollback, and the datasource still works
+      await expect(ds.queryOrThrow(sql`FROM t`)).resolves.toMatchObject({
+        data: [],
+      });
+      await expect(ds.query(insert)).resolves.toMatchObject({
+        error: undefined,
+      });
+    }
+  );
+
   it("watches the connections of a custom provider", async ({ instance }) => {
     const connection = await instance.connect();
     let released = 0;

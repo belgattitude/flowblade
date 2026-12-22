@@ -153,7 +153,7 @@ export const watchIdle = (params: {
           performance.now() - startMs
         );
         // a timer can fire a bit too early
-        if (idleMs + 1 < idleTimeoutMs) {
+        if (activity.isRunning() || idleMs + 1 < idleTimeoutMs) {
           schedule(idleTimeoutMs - idleMs);
           return;
         }

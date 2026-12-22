@@ -532,6 +532,8 @@ export class DuckdbDatasource
     };
     const scope = startConnectionScope(connection);
     try {
+      // aborted just after getting the connection
+      options?.signal?.throwIfAborted();
       // The callback might never end: don't wait for it once the manager needs
       // the connection back
       return await settleAfterAbort(
@@ -1055,6 +1057,7 @@ export class DuckdbDatasource
     // The consumer might never read again: don't wait for it. The next read
     // throws.
     const onAbort = () => {
+      clearInterval(idleTimer);
       if (isPaused) {
         try {
           releaseResult();
@@ -1662,15 +1665,29 @@ export class DuckdbDatasource
             provider === undefined
               ? undefined
               : { provider, connection, released: false };
+          const setRunning = (isRunning: boolean) => {
+            hold.running = isRunning;
+            if (providerHold !== undefined) {
+              providerHold.running = isRunning;
+            }
+          };
           return {
             tx,
             connection,
-            run: (runFn) =>
-              runWithHold(hold, () =>
-                providerHold === undefined
-                  ? runFn()
-                  : runWithProviderHold(providerHold, runFn)
-              ),
+            run: async (runFn) => {
+              // An aborted callback can go on after the rollback: its queries
+              // are refused, rather than run out of the transaction
+              setRunning(true);
+              try {
+                return await runWithHold(hold, () =>
+                  providerHold === undefined
+                    ? runFn()
+                    : runWithProviderHold(providerHold, runFn)
+                );
+              } finally {
+                setRunning(false);
+              }
+            },
             release: async () => {
               stopWatching?.();
               hold.released = true;

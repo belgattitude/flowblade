@@ -183,7 +183,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   /** One job per connection in use, pending until its release. */
   readonly #queue: PQueue;
   /** The connections in use, with what aborts their queries. */
-  readonly #leased = new Map<DuckDBConnection, AbortController>();
+  readonly #leased = new Map<
+    DuckDBConnection,
+    { closing: AbortController; release: () => void }
+  >();
   /** Aborted on close, to reject the waiting calls. */
   readonly #closed = new AbortController();
   #closing: Promise<void> | undefined;
@@ -341,15 +344,17 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     if (this.#leased.size === 0) {
       return;
     }
-    for (const controller of this.#leased.values()) {
-      controller.abort(this.#closed.signal.reason);
+    for (const { closing } of this.#leased.values()) {
+      closing.abort(this.#closed.signal.reason);
     }
     await this.#waitForIdle(ABORT_SETTLE_MS);
     // What doesn't end when aborted: a stream not read, a stuck callback...
-    for (const connection of this.#leased.keys()) {
+    for (const [connection, { release }] of this.#leased) {
       connection.interrupt();
-      this.#closeConnection(connection);
+      release();
     }
+    // the slots just released are counted by the queue a bit later
+    await this.#waitForIdle(ABORT_SETTLE_MS);
   };
 
   /**
@@ -360,16 +365,6 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     const timer = setTimeout(resolve, Math.min(maxMs, MAX_TIMER_MS), undefined);
     await Promise.race([this.#queue.onIdle(), promise]);
     clearTimeout(timer);
-  };
-
-  /**
-   * Close a connection once: `close()` might have done it already. A
-   * transaction left open is rolled back.
-   */
-  readonly #closeConnection = (connection: DuckDBConnection): void => {
-    if (this.#leased.delete(connection)) {
-      connection.closeSync();
-    }
   };
 
   /**
@@ -392,8 +387,27 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   ): Promise<DuckdbConnectionLease> => {
     const connection = await this.#connect(releaseSlot, signal);
     const closing = new AbortController();
+    let released = false;
+    let forced: NodeJS.Timeout | undefined;
+    const watching: { stop?: () => void } = {};
+    // Once: `close()` might have done it already. A transaction left open is
+    // rolled back.
+    const release = () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      watching.stop?.();
+      clearTimeout(forced);
+      this.#leased.delete(connection);
+      try {
+        connection.closeSync();
+      } finally {
+        releaseSlot();
+      }
+    };
+    this.#leased.set(connection, { closing, release });
     try {
-      this.#leased.set(connection, closing);
       setLeaseSignal(connection, closing.signal);
       setConnectionLimits(connection, {
         acquireTimeoutMs: this.#acquireTimeoutMs,
@@ -402,30 +416,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       await this.#setUp(connection, signal);
       signal.throwIfAborted();
     } catch (error) {
-      try {
-        this.#closeConnection(connection);
-      } finally {
-        releaseSlot();
-      }
+      release();
       throw error;
     }
-    let released = false;
-    let forced: NodeJS.Timeout | undefined;
-    const release = () => {
-      if (released) {
-        return;
-      }
-      released = true;
-      // oxlint-disable-next-line no-use-before-define -- mutual reference, only called later
-      stopWatching();
-      clearTimeout(forced);
-      try {
-        this.#closeConnection(connection);
-      } finally {
-        releaseSlot();
-      }
-    };
-    const stopWatching = watchIdle({
+    watching.stop = watchIdle({
       activity: getConnectionActivity(connection),
       idleTimeoutMs: this.#idleTimeoutMs,
       onIdle: (error) => {

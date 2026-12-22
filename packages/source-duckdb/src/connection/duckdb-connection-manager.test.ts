@@ -543,6 +543,33 @@ describe("DuckdbConnectionManager", () => {
       connection.closeSync();
     });
 
+    it("doesn't start withConnection() when aborted as the connection is given", async ({
+      instance,
+    }) => {
+      const connection = await instance.connect();
+      const controller = new AbortController();
+      const release = vi.fn<() => void>();
+      const fn = vi.fn<() => Promise<void>>().mockResolvedValue();
+      const ds = new DuckdbDatasource({
+        connection: {
+          acquire: async () => {
+            queueMicrotask(() => {
+              controller.abort(new Error("client left"));
+            });
+            return { connection, release };
+          },
+        },
+      });
+
+      await expect(
+        ds.withConnection(fn, { signal: controller.signal })
+      ).rejects.toThrow("client left");
+      expect(fn).not.toHaveBeenCalled();
+      expect(release).toHaveBeenCalledOnce();
+
+      connection.closeSync();
+    });
+
     it("waits for the queries still running after withConnection()", async ({
       createManager,
     }) => {
@@ -611,6 +638,27 @@ describe("DuckdbConnectionManager", () => {
         // oxlint-disable-next-line no-await-in-loop -- one at a time
         await expect(stream.next()).rejects.toBeInstanceOf(QErrors.Aborted);
       }
+    });
+
+    it("stops watching an aborted stream, even when not read", async ({
+      createManager,
+    }) => {
+      const setTimer = vi.spyOn(globalThis, "setInterval");
+      const clearTimer = vi.spyOn(globalThis, "clearInterval");
+      const controller = new AbortController();
+      const stream = new DuckdbDatasource({
+        connection: createManager(),
+      }).stream(sql`FROM range(100000)`, { signal: controller.signal });
+      await stream.next();
+      const timer = setTimer.mock.results.at(-1)?.value as NodeJS.Timeout;
+      controller.abort(new Error("client left"));
+      const cleared = clearTimer.mock.calls.map(([t]) => t);
+      setTimer.mockRestore();
+      clearTimer.mockRestore();
+
+      expect(timer).toBeDefined();
+      expect(cleared).toContain(timer);
+      await expect(stream.next()).rejects.toMatchObject({ code: "ABORTED" });
     });
 
     it("refuses invalid params", async ({ instance, createManager }) => {
@@ -1346,6 +1394,17 @@ describe("DuckdbConnectionManager", () => {
 
       await expect(settingUp).resolves.toMatchObject([closed]);
       await expect(running).resolves.toMatchObject([closed]);
+    });
+
+    it("counts no connection in use once closed, even when never released", async ({
+      createManager,
+    }) => {
+      const manager = createManager();
+      const { release } = await manager.acquire();
+      await manager.close({ gracePeriodMs: 0 });
+
+      expect(manager.getStats()).toMatchObject({ active: 0, waiting: 0 });
+      expect(release).not.toThrow();
     });
 
     it("aborts right away without grace period", async ({ createManager }) => {
