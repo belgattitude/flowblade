@@ -414,9 +414,9 @@ const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
 await reports.query(slowQuery);
 await reports.query(urgentQuery, { priority: "high" }); // the query wins
 
-// Before closing the instance: the running queries have 5 seconds to end by
+// Before closing the instance: the running queries have 10 seconds to end by
 // default, the remaining ones are then interrupted
-await manager.close({ gracePeriodMs: 10_000 });
+await manager.close();
 instance.closeSync();
 ```
 
@@ -436,6 +436,7 @@ Each query, stream and transaction holds a connection until it ends. When they a
 | `maxConnections` | `4` | Connections used at the same time, `1` for a plain queue |
 | `scheduling` | `"priority"` | The highest `priority` first, then the first to ask. `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` | Maximum wait for a connection, the query then fails with a `DuckdbAcquireTimeoutError` as `cause`. `Infinity` disables it |
+| `closeGracePeriodMs` | `10_000` | Time given by `close()` to the running queries before interrupting them, `0` for none. Keep it shorter than the shutdown delay of your platform, ie: 10 seconds for `docker stop` |
 | `onConnect` |  | Set up each connection (`USE`, `SET SESSION`...), it runs for every call |
 
 `signal` and `timeout` include the wait. `manager.getStats()` returns the number of connections in use and of waiting calls.
@@ -443,7 +444,7 @@ Each query, stream and transaction holds a connection until it ends. When they a
 - **An open connection costs almost nothing, running queries do.** `threads` and `max_memory` are limits of the instance, not of a connection: two connections don't double them. Two heavy queries running together share the threads, and each needs its own working memory. When they reach `max_memory` together, DuckDB spills to disk when it can, or fails with an out of memory error: lower `maxConnections` in that case.
 - **A low priority can wait** for as long as higher ones keep coming, up to `acquireTimeoutMs`.
 - **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`). Set `retry` to run it again, see below. In a transaction it's `TRANSACTION_CONFLICT`, set the `retry` option of the transaction.
-- **`close()` never blocks forever**: after `gracePeriodMs`, the connections still in use are interrupted and closed, ie: a stream that isn't read. `0` closes them right away.
+- **`close()` never blocks forever**: after `closeGracePeriodMs` (or `manager.close({ gracePeriodMs })`), the connections still in use are interrupted and closed, ie: a stream that isn't read. `0` closes them right away.
 - **Don't query the manager while iterating over a stream with `maxConnections: 1`**: the stream holds the only connection.
 
 Retry the write conflicts, per query or for the datasource. It's off by default:

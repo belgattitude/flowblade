@@ -10,7 +10,7 @@ import type {
 
 const DEFAULT_MAX_CONNECTIONS = 4;
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 30_000;
-const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
+const DEFAULT_CLOSE_GRACE_PERIOD_MS = 10_000;
 /** For p-queue, the highest first. */
 const PRIORITY_LEVELS: ReadonlyMap<DuckdbPriority, number> = new Map([
   ["low", -1],
@@ -53,6 +53,13 @@ export type DuckdbConnectionManagerParams = {
    */
   acquireTimeoutMs?: number;
   /**
+   * Default grace period of `close()` in milliseconds: the maximum time to wait
+   * for the connections in use before interrupting them, `0` interrupts them
+   * right away.
+   * @default 10_000
+   */
+  closeGracePeriodMs?: number;
+  /**
    * Set up each connection before its use, ie: `USE`, `SET SESSION`. It runs
    * for every query, stream and transaction: keep it short.
    *
@@ -83,6 +90,19 @@ const assertDelay = (name: string, value: number): void => {
   if (!(value > 0)) {
     throw new RangeError(
       `${name} must be a positive number or Infinity, got ${value}`
+    );
+  }
+};
+
+/**
+ * Check a grace period: no `Infinity`, it could wait forever.
+ *
+ * @throws {RangeError} when it isn't a finite number, or is negative
+ */
+const assertGracePeriod = (name: string, value: number): void => {
+  if (!Number.isFinite(value) || value < 0) {
+    throw new RangeError(
+      `${name} must be a non-negative finite number, got ${value}`
     );
   }
 };
@@ -132,6 +152,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #maxConnections: number;
   readonly #scheduling: "priority" | "fifo";
   readonly #acquireTimeoutMs: number;
+  readonly #closeGracePeriodMs: number;
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
   readonly #queue: PQueue;
@@ -141,7 +162,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   #closing: Promise<void> | undefined;
 
   /**
-   * @throws {RangeError} when `maxConnections` isn't a positive integer, or `acquireTimeoutMs` a positive number
+   * @throws {RangeError} when `maxConnections` isn't a positive integer, `acquireTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
    */
   constructor(params: DuckdbConnectionManagerParams) {
     const {
@@ -149,6 +170,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       maxConnections = DEFAULT_MAX_CONNECTIONS,
       scheduling = "priority",
       acquireTimeoutMs = DEFAULT_ACQUIRE_TIMEOUT_MS,
+      closeGracePeriodMs = DEFAULT_CLOSE_GRACE_PERIOD_MS,
       onConnect,
     } = params;
     if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
@@ -157,11 +179,13 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       );
     }
     assertDelay("acquireTimeoutMs", acquireTimeoutMs);
+    assertGracePeriod("closeGracePeriodMs", closeGracePeriodMs);
     this.#instance = instance;
     this.#maxConnections = maxConnections;
     this.#queue = new PQueue({ concurrency: maxConnections });
     this.#scheduling = scheduling;
     this.#acquireTimeoutMs = acquireTimeoutMs;
+    this.#closeGracePeriodMs = closeGracePeriodMs;
     this.#onConnect = onConnect;
   }
 
@@ -231,7 +255,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    * @example
    * ```typescript
    * process.on("SIGTERM", async () => {
-   *   await manager.close({ gracePeriodMs: 10_000 });
+   *   await manager.close();
    *   instance.closeSync();
    * });
    * ```
@@ -239,18 +263,13 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   close = async (options?: {
     /**
      * Maximum time in milliseconds to wait for the connections in use, `0`
-     * interrupts them right away.
-     * @default 5_000
+     * interrupts them right away. Defaults to the `closeGracePeriodMs` of the
+     * manager.
      */
     gracePeriodMs?: number;
   }): Promise<void> => {
-    const { gracePeriodMs = DEFAULT_CLOSE_GRACE_PERIOD_MS } = options ?? {};
-    // no Infinity: it could wait forever
-    if (!Number.isFinite(gracePeriodMs) || gracePeriodMs < 0) {
-      throw new RangeError(
-        `gracePeriodMs must be a non-negative finite number, got ${gracePeriodMs}`
-      );
-    }
+    const { gracePeriodMs = this.#closeGracePeriodMs } = options ?? {};
+    assertGracePeriod("gracePeriodMs", gracePeriodMs);
     this.#closing ??= this.#shutdown(gracePeriodMs);
     await this.#closing;
   };

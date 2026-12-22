@@ -690,10 +690,37 @@ describe("DuckdbConnectionManager", () => {
       });
     });
 
+    it("uses the grace period of the manager, the one of close() wins", async ({
+      createManager,
+    }) => {
+      const closeWhileUsed = async (
+        closeGracePeriodMs: number,
+        options?: { gracePeriodMs: number }
+      ) => {
+        const manager = createManager({ closeGracePeriodMs });
+        await manager.acquire();
+        const start = performance.now();
+        await manager.close(options);
+        return performance.now() - start;
+      };
+
+      const [byDefault, byCall] = await Promise.all([
+        closeWhileUsed(30),
+        closeWhileUsed(60_000, { gracePeriodMs: 30 }),
+      ]);
+
+      expect(byDefault).toBeGreaterThan(20);
+      expect(byDefault).toBeLessThan(1000);
+      expect(byCall).toBeLessThan(1000);
+    });
+
     it("refuses an infinite grace period", async ({ createManager }) => {
       const manager = createManager();
 
       for (const gracePeriodMs of [Infinity, Number.NaN, -1]) {
+        expect(() =>
+          createManager({ closeGracePeriodMs: gracePeriodMs })
+        ).toThrow("closeGracePeriodMs must be a non-negative finite number");
         await expect(manager.close({ gracePeriodMs })).rejects.toThrow(
           "gracePeriodMs must be a non-negative finite number"
         );
