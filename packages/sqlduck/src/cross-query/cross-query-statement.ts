@@ -212,7 +212,7 @@ const parseCallCache = (options: CrossQueryCallCacheOptions): void => {
 const compileSources = (sources: CrossQuerySources): CompiledCrossQuery => {
   return {
     sources: Object.entries(sources).map(([alias, item]) => {
-      const compiled = item.source.getQuery().compile();
+      const compiled = item.source.compile();
       return {
         alias,
         sql: compiled.sql,

@@ -65,16 +65,20 @@
   "devDependencies": {
     "@databricks/sql": "3.2.0",
     "@dotenvx/dotenvx": "2.38.2",
+    "@duckdb/node-api": "2.0.1-r.2",
     "@flowblade/core": "workspace:^",
     "@flowblade/dx": "workspace:*",
+    "@flowblade/source-duckdb": "workspace:^",
     "@flowblade/sql-tag": "workspace:^",
+    "@flowblade/sqlduck": "workspace:^",
     "@types/node": "26.6.12",
     "npm-run-all2": "9.1.0",
     "rimraf": "6.1.5",
     "typedoc": "0.28.20",
     "typedoc-plugin-markdown": "4.14.1",
     "typescript": "7.1.2",
-    "vitest": "5.1.2"
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
   },
   "peerDependencies": {
     "@databricks/sql": "^3.2.0"

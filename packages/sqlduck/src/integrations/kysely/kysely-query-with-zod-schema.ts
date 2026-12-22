@@ -34,4 +34,12 @@ export class KyselyQueryWithZodSchema<
    * Return the underlying kysely query
    */
   getQuery = () => this.#params.query;
+
+  /**
+   * Return the sql of the query, in the dialect of its database
+   */
+  compile = (): { sql: string; parameters: readonly unknown[] } => {
+    const { sql, parameters } = this.#params.query.compile();
+    return { sql, parameters };
+  };
 }

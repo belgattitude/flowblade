@@ -1310,9 +1310,18 @@ importers:
       '@dotenvx/dotenvx':
         specifier: 2.38.2
         version: 2.38.2
+      '@duckdb/node-api':
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@flowblade/dx':
         specifier: workspace:*
         version: link:../../tools/dx
+      '@flowblade/source-duckdb':
+        specifier: workspace:^
+        version: link:../source-duckdb
+      '@flowblade/sqlduck':
+        specifier: workspace:^
+        version: link:../sqlduck
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
@@ -1334,6 +1343,9 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+      zod:
+        specifier: 4.6.7
+        version: 4.6.7
 
   packages/source-duckdb:
     dependencies:

@@ -6,8 +6,8 @@ import type {
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type { sql } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
+import type { ZodObject } from "zod";
 
-import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import type { LoadStrategy } from "../loader/types.ts";
 import type { Table } from "../objects/table.ts";
 import type {
@@ -104,13 +104,26 @@ export type CrossQueryCloseOptions = {
 };
 
 /**
- * A query and the datasource that runs it, see `kyselySource()`.
+ * The query of a source and the schema of its table, ie: a
+ * `KyselyQueryWithZodSchema`.
+ */
+export type CrossQuerySourceQuery = {
+  /** The query, as the `stream()` of the datasource takes it. */
+  readonly getQuery: () => unknown;
+  readonly getSchema: () => ZodObject;
+  /** The query in the dialect of its database, for the cache key. */
+  readonly compile: () => { sql: string; parameters: readonly unknown[] };
+};
+
+/**
+ * A query and the datasource that runs it, see `kyselySource()` and
+ * `databricksSource()`.
  */
 export type CrossQuerySource<out TRow = unknown> = {
   /** Type of the rows of the source, not set at runtime. */
   readonly "~row"?: TRow;
   readonly datasource: DatasourceInterface;
-  readonly source: KyselyQueryWithZodSchema;
+  readonly source: CrossQuerySourceQuery;
   /**
    * The database the query reads, ie: `kysely/pg`, `kysely/mssql`. Reported in
    * the meta and in `cross.cache.entries()`.
