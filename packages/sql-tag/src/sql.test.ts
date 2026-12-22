@@ -490,17 +490,48 @@ describe("number", () => {
     expect(query.values).toStrictEqual([]);
   });
 
-  it.each([
-    Number.NaN,
-    Infinity,
-    -Infinity,
-    "1",
-    "1; DROP",
-    null,
-    undefined,
-    [1],
-  ])("rejects %s", (value) => {
-    expect(() => sql.number(value as never)).toThrow(/finite number/);
+  it.each<[string, unknown]>([
+    ["NaN", Number.NaN],
+    ["Infinity", Infinity],
+    ["-Infinity", -Infinity],
+    ["a numeric string", "1"],
+    ["an empty string", ""],
+    ["an injection", "1; DROP TABLE users"],
+    ["null", null],
+    ["undefined", undefined],
+    ["a boolean", true],
+    ["an array of one number", [1]],
+    ["a date", new Date(0)],
+    ["a boxed number", new Object(1)],
+    ["a boxed bigint", new Object(1n)],
+    ["a symbol", Symbol("1")],
+    ["a function", () => 1],
+    ["a fragment", sql`1`],
+    [
+      "an object converted to a number, then to another text",
+      { valueOf: () => 1, toString: () => "1; DROP TABLE users" },
+    ],
+    [
+      "an object inheriting from Number",
+      Object.assign(Object.create(Number.prototype) as object, {
+        valueOf: () => 1,
+        toString: () => "1; DROP TABLE users",
+      }),
+    ],
+  ])("rejects %s", (_name, value) => {
+    expect(() => sql.number(value as never)).toThrow(
+      new TypeError("sql.number needs a finite number or a bigint")
+    );
+  });
+
+  it("only writes digits, a sign, a dot or an exponent", () => {
+    const values = [Number.MAX_VALUE, Number.MIN_VALUE, 1e21, -1e-7, 0.1 + 0.2];
+    for (const value of values) {
+      const { sql: text } = sql`${sql.number(value)}`;
+
+      expect(text).toMatch(/^\(?-?\d+(?:\.\d+)?(?:e[+-]\d+)?\)?$/);
+      expect(Number(text.replaceAll(/[()]/g, ""))).toBe(value);
+    }
   });
 });
 
