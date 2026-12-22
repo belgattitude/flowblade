@@ -30,6 +30,7 @@ import type {
   ExportedFile,
   ExportedObject,
   ExportQueryParams,
+  QueryExporterDefaultOptions,
   QueryExporterParams,
   ToFileParams,
   ToObjectStorageParams,
@@ -92,8 +93,35 @@ const compressedContentTypes = {
   zstd: "application/zstd",
 } as const;
 
+type ResponseTimeouts = NonNullable<QueryExporterDefaultOptions["toResponse"]>;
+
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
-const DEFAULT_MAX_STREAM_TIME_MS = 60 * 60_000;
+const DEFAULT_MAX_STREAM_TIME_MS = 30 * 60_000;
+
+/**
+ * The timeouts of a response: the ones of the call, then the ones of the
+ * exporter.
+ *
+ * @throws {RangeError} when a timeout isn't a positive number
+ */
+const resolveResponseTimeouts = (
+  params?: ResponseTimeouts,
+  defaults?: ResponseTimeouts
+): Required<ResponseTimeouts> => {
+  const idleTimeoutMs =
+    params?.idleTimeoutMs ?? defaults?.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  if (!(idleTimeoutMs > 0)) {
+    throw new RangeError("idleTimeoutMs must be a positive number");
+  }
+  const maxStreamTimeMs =
+    params?.maxStreamTimeMs ??
+    defaults?.maxStreamTimeMs ??
+    DEFAULT_MAX_STREAM_TIME_MS;
+  if (!(maxStreamTimeMs > 0)) {
+    throw new RangeError("maxStreamTimeMs must be a positive number");
+  }
+  return { idleTimeoutMs, maxStreamTimeMs };
+};
 
 /**
  * Merge the `timeout` of an export into its `signal`.
@@ -200,12 +228,19 @@ const responseOutcomeLogLevels = {
 export class QueryExporter {
   readonly #datasource: DuckdbDatasource;
   readonly #logger: Logger;
+  readonly #responseTimeouts: Required<ResponseTimeouts>;
   // Extensions already installed and loaded through this exporter
   readonly #ensuredExtensions = new Set<string>();
 
+  /**
+   * @throws {RangeError} when a default timeout isn't a positive number
+   */
   constructor(params: QueryExporterParams) {
     this.#datasource = params.datasource;
     this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
+    this.#responseTimeouts = resolveResponseTimeouts(
+      params.defaultOptions?.toResponse
+    );
   }
 
   /**
@@ -353,8 +388,9 @@ export class QueryExporter {
    * fully read, is cancelled (ie: the client disconnects) or fails.
    *
    * As a safety net, a response left unread for `idleTimeoutMs` (60 seconds
-   * by default) or not fully read within `maxStreamTimeMs` (1 hour by default)
-   * fails and its temporary file is removed as well. The tables of a `source`
+   * by default) or not fully read within `maxStreamTimeMs` (30 minutes by
+   * default) fails and its temporary file is removed as well. Change them per
+   * call, or for all of them with the `defaultOptions` of the constructor. The tables of a `source`
    * are already dropped when the response is returned.
    *
    * The query runs before the response is returned: a failing query rejects
@@ -406,15 +442,10 @@ export class QueryExporter {
       "filename",
       params.filename ?? `export.${extension}`
     );
-    const idleTimeoutMs = params.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
-    if (!(idleTimeoutMs > 0)) {
-      throw new RangeError("idleTimeoutMs must be a positive number");
-    }
-    const maxStreamTimeMs =
-      params.maxStreamTimeMs ?? DEFAULT_MAX_STREAM_TIME_MS;
-    if (!(maxStreamTimeMs > 0)) {
-      throw new RangeError("maxStreamTimeMs must be a positive number");
-    }
+    const { idleTimeoutMs, maxStreamTimeMs } = resolveResponseTimeouts(
+      params,
+      this.#responseTimeouts
+    );
     // The body is streamed with the signal alone, the timeout is for the query
     const queryParams = withTimeoutSignal(params);
     signal?.throwIfAborted();

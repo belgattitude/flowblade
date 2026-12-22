@@ -169,9 +169,20 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` |  | Additional response headers, ie: `Cache-Control` |
 | `idleTimeoutMs` | `60_000` | Maximum time the body can wait to be read; `Infinity` disables it |
-| `maxStreamTimeMs` | `3_600_000` | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
+| `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
 | `signal` |  | Cancels the query, then the streaming of the response, read or not |
 | `timeout` |  | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
+
+Set your own defaults for all the responses in the constructor:
+
+```typescript
+const exporter = new QueryExporter({
+  datasource,
+  defaultOptions: {
+    toResponse: { idleTimeoutMs: 30_000, maxStreamTimeMs: 10 * 60_000 },
+  },
+});
+```
 
 A compressed CSV is sent as a compressed file (`application/gzip` or `application/zstd`, `export.csv.gz`), without `Content-Encoding`.
 
