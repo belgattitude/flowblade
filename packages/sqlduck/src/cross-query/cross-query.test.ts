@@ -328,6 +328,58 @@ describe("CrossQuery", () => {
       expect(error).toBeUndefined();
     });
 
+    it("replaces the default timeouts of the datasources", async ({ conn }) => {
+      const cross = new CrossQuery({
+        duckdb: new DuckdbDatasource({
+          connection: conn,
+          defaultOptions: { query: { timeout: 20 }, stream: { timeout: 20 } },
+        }),
+      });
+      const slow = cross.queryBuilder
+        .with(createSources(createDatasources()))
+        .sql(
+          () =>
+            sql<{
+              n: number;
+            }>`SELECT count(*) AS n FROM range(1000000000) t(i) WHERE i % 7 = 3`
+        );
+
+      const { error } = await cross.query(slow, { timeout: Infinity });
+      const streamed = await Array.fromAsync(
+        cross.stream(slow, { timeout: Infinity })
+      );
+      const byDatasource = await cross.query(slow);
+
+      expect(error).toBeUndefined();
+      expect(streamed).toHaveLength(1);
+      expect(byDatasource.error?.code).toBe("ABORTED");
+    });
+
+    it("doesn't wait for a transaction holding the connection", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const statement = joinStatement(cross, createDatasources());
+      const held = Promise.withResolvers<undefined>();
+      const transaction = new DuckdbDatasource({
+        connection: conn,
+      }).transaction(async () => {
+        await held.promise;
+      });
+      const start = Date.now();
+
+      const { error } = await cross.query(statement, { timeout: 20 });
+      const waitedMs = Date.now() - start;
+      held.resolve(undefined);
+      await transaction;
+
+      expect(error).toMatchObject(timeoutError);
+      expect(waitedMs).toBeLessThan(3000);
+      await expect
+        .poll(async () => await countMaterializedTables(conn))
+        .toBe(0);
+    });
+
     it("refuses an invalid timeout", async ({ conn }) => {
       const cross = new CrossQuery({ duckdb: conn });
 

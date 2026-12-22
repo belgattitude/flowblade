@@ -495,7 +495,9 @@ export class QueryExporter {
           output,
           selectColumns
         ),
-        { name: "sqlduck.export", signal: exportSignal }
+        // the default timeout of the datasource is for its queries, an export
+        // can be much longer
+        { name: "sqlduck.export", signal: exportSignal, timeout: Infinity }
       );
       const queryTimeMs = elapsedMs(queryTimeStart);
       exportSignal?.throwIfAborted();
