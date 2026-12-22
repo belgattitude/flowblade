@@ -383,7 +383,7 @@ export class CrossQuery implements DatasourceInterface {
   /** Aborted by a closing `close()`, stops the runs in progress. */
   #closeController = new AbortController();
   readonly #idleWaiters: (() => void)[] = [];
-  /** Drops in progress, `close()` waits for them. */
+  /** Drops in progress of the tables of the calls. */
   readonly #drops = new Set<Promise<unknown>>();
   /** Releases of the runs that hold materialized tables. */
   readonly #heldReleases = new Set<() => Promise<QMetaSpan>>();
@@ -792,8 +792,7 @@ export class CrossQuery implements DatasourceInterface {
       const attaching = this.#target;
       await this.#cache.clear();
       await this.#dedupe?.clear();
-      // the ones an aborted run didn't wait for
-      await Promise.allSettled(this.#drops);
+      await this.#settleDrops();
       await attaching?.catch(() => undefined);
       const alias = this.#attachedAlias;
       if (alias !== undefined) {
@@ -1241,10 +1240,7 @@ export class CrossQuery implements DatasourceInterface {
       const dropped = await Promise.all(
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
-            return await this.#waitForDrop(
-              dropTableQuietly(this.#dsDuck, table),
-              signal
-            );
+            return await this.#waitForDrop(this.#dropTable(table), signal);
           }
           if (entry === undefined) {
             return false;
@@ -1275,6 +1271,39 @@ export class CrossQuery implements DatasourceInterface {
     };
 
   /**
+   * Drop a table of a call. An aborted one might not wait for it, see
+   * `#settleDrops`.
+   */
+  readonly #dropTable = async (
+    table: Table
+  ): ReturnType<typeof dropTableQuietly> => {
+    const drop = dropTableQuietly(this.#dsDuck, table);
+    this.#drops.add(drop);
+    try {
+      return await drop;
+    } finally {
+      this.#drops.delete(drop);
+    }
+  };
+
+  /**
+   * Wait for the drops that the aborted calls didn't wait for. Not for long
+   * either: someone else's transaction might hold the connection.
+   */
+  readonly #settleDrops = async (): Promise<void> => {
+    if (this.#drops.size === 0) {
+      return;
+    }
+    const settled = Promise.allSettled(this.#drops);
+    if (!(await this.#waitForDrop(settled, AbortSignal.abort()))) {
+      this.#logger.warn(
+        "cross-query: closed with {count} table(s) still to drop, it's done when the connection is free",
+        { count: this.#drops.size }
+      );
+    }
+  };
+
+  /**
    * Wait for the drop of a table. An aborted call doesn't wait long for it:
    * when another transaction holds the connection, the table is dropped after
    * it.
@@ -1284,13 +1313,6 @@ export class CrossQuery implements DatasourceInterface {
     drop: Promise<unknown>,
     signal: AbortSignal
   ): Promise<boolean> => {
-    this.#drops.add(drop);
-    void drop
-      .finally(() => {
-        this.#drops.delete(drop);
-      })
-      // reported by the race below
-      .catch(() => undefined);
     const { promise, resolve } = Promise.withResolvers<false>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startTimer = () => {
@@ -1401,10 +1423,7 @@ export class CrossQuery implements DatasourceInterface {
             sourceDatabase: item.source.sourceDatabase,
           };
         } catch (error) {
-          await this.#waitForDrop(
-            dropTableQuietly(this.#dsDuck, table),
-            loadSignal
-          );
+          await this.#waitForDrop(this.#dropTable(table), loadSignal);
           throw error;
         }
       },
