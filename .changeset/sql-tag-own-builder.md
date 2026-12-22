@@ -13,7 +13,7 @@ feat(sql-tag): own fragment builder without `sql-template-tag`, `compile()` and 
 New:
 
 - `query.compile({ dialect })` gives `{ sql, values }` with the placeholders and the quotes of `duckdb`, `postgres` or `databricks`.
-- `sql.identifier("main", "users")`: a name of 1 to 3 parts, quoted when the query is compiled.
+- `sql.identifier("main", "users")`: a name of 1 to 3 parts (or an array of them), quoted when the query is compiled.
 - `sql.and([...])` and `sql.or([...])`: combine filters, the absent ones are skipped.
 - `sql.insert(rows, columns)` and `sql.set(row, columns)`: INSERT and UPDATE from objects.
 

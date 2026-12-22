@@ -94,12 +94,18 @@ type IdentifierNames =
 
 const maxIdentifierLevels = 3;
 
-const identifier = (...names: IdentifierNames): SqlTag<unknown> => {
-  // The types don't protect a JavaScript caller, or a cast list of names
-  const levels: number = names.length;
-  if (levels === 0 || levels > maxIdentifierLevels) {
+const identifier = (
+  ...args: IdentifierNames | readonly [names: readonly string[]]
+): SqlTag<unknown> => {
+  const [first] = args;
+  // A copy: the query must not change with the array of the caller
+  const names: readonly unknown[] = [
+    ...(args.length === 1 && Array.isArray(first) ? first : args),
+  ];
+  // An array has any length, and the types don't protect a JavaScript caller
+  if (names.length === 0 || names.length > maxIdentifierLevels) {
     throw new TypeError(
-      `An identifier must have 1 to ${maxIdentifierLevels} parts, but got ${levels}`
+      `An identifier must have 1 to ${maxIdentifierLevels} parts, but got ${names.length}`
     );
   }
   for (const name of names) {
@@ -109,7 +115,7 @@ const identifier = (...names: IdentifierNames): SqlTag<unknown> => {
       );
     }
   }
-  return createFragment([{ identifier: names }]);
+  return createFragment([{ identifier: names as readonly string[] }]);
 };
 
 const emptyFragment = createFragment<null>([]);
@@ -329,7 +335,7 @@ export const sql = Object.assign(
     /**
      * Name of a table, a column... quoted when the query is compiled. Each
      * argument is one part of a qualified name, from 1 to 3 parts (ie:
-     * database, schema and table).
+     * database, schema and table). They can be given as an array.
      *
      * Quoting prevents sql injection, it doesn't restrict which table or
      * column is reached: check the names given by a user.
@@ -342,6 +348,9 @@ export const sql = Object.assign(
      *
      * query.compile({ dialect: 'duckdb' }).sql;     // SELECT * FROM "main"."users"
      * query.compile({ dialect: 'databricks' }).sql; // SELECT * FROM `main`.`users`
+     *
+     * // The same, from an array
+     * sql.identifier(['main', 'users']);
      * ```
      *
      * @throws {TypeError} If there isn't 1 to 3 parts, or one is empty or contains a NUL character.

@@ -210,9 +210,21 @@ describe("invalid inputs", () => {
     ],
     ["an empty identifier", () => sql.identifier("a", ""), /non-empty/],
     ["a NUL in an identifier", () => sql.identifier("a\0"), /NUL/],
+    ["an empty array of names", () => sql.identifier([]), /but got 0/],
     [
-      "a list given as an identifier",
-      () => sql.identifier(["a"] as never),
+      "an array of 4 names",
+      () => sql.identifier(["a", "b", "c", "d"]),
+      /1 to 3 parts, but got 4/,
+    ],
+    [
+      "an array next to a name",
+      // @ts-expect-error an array is the only argument
+      () => sql.identifier(["a"], "b"),
+      /but got|non-empty strings/,
+    ],
+    [
+      "a nested array of names",
+      () => sql.identifier([["a"]] as never),
       /non-empty strings/,
     ],
     ["an empty or", () => sql.or([false, sql.empty]), /sql\.or can't be empty/],
@@ -298,6 +310,18 @@ describe("compile", () => {
     );
     expect(query.compile({ dialect: "databricks" }).sql).toBe(
       "`t` `s`.`t` `db`.`s`.`t`"
+    );
+  });
+
+  it("accepts the parts of an identifier as an array", () => {
+    const names: string[] = ["db", "s", "t"];
+    const table = sql.identifier(names);
+    // The fragment keeps its own copy
+    names.pop();
+
+    expect(table.compile({ dialect: "duckdb" }).sql).toBe('"db"."s"."t"');
+    expect(sql.identifier(["t"]).compile({ dialect: "duckdb" }).sql).toBe(
+      '"t"'
     );
   });
 

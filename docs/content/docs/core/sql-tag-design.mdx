@@ -107,8 +107,8 @@ query.compile({ dialect: "databricks" }).sql; // SELECT * FROM `main`.`users`
 ```
 
 Each argument is one part of a qualified name, from 1 to 3 parts:
-`sql.identifier("db", "schema", "table")` is the longest form, the types and the
-runtime reject more. `sql.identifier("a.b")` is a
+`sql.identifier("db", "schema", "table")` is the longest form, more throws. An
+array is accepted too: `sql.identifier(["schema", "table"])`. `sql.identifier("a.b")` is a
 single name containing a dot, `"a.b"` once compiled for DuckDB.
 
 Names are always quoted, even when they don't need it: quoting on demand would
