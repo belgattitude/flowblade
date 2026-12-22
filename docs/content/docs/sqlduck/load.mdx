@@ -8,6 +8,22 @@ description: "Stream the result of a query into a DuckDB table, fast, with one Z
 - **Fast**: the rows are streamed and appended by chunks of columns, without an `INSERT` per row. See the [benchmarks](/docs/sqlduck/strategies).
 - **Type-checked**: the same Zod schema creates the table and types the rows. A query with a missing column, or a nullable one the schema doesn't accept, doesn't compile.
 
+## Why it matters
+
+DuckDB can only join, aggregate or export the data it can read. `DuckTableLoader` is how SQLDuck brings it the rows of any other database: once they are in a table, DuckDB does the rest.
+
+| Used by | What it loads | Then |
+| --- | --- | --- |
+| [`CrossQuery`](/docs/sqlduck/cross-query) | The query of each source (Postgres, SQL Server...), into a temporary table | One DuckDB query joins them |
+| [`QueryExporter`](/docs/sqlduck/export#export-a-kysely-query) | A Kysely query of another database, into a temporary table | DuckDB writes the CSV, Parquet or Excel file |
+| Your code | Any query or iterator, into a table you keep | You query it like any other table |
+
+In the first two, you don't call the loader: you give the query and its schema, and the table is dropped afterwards, unless `CrossQuery` [caches](/docs/sqlduck/cross-query#caching-the-materialized-tables) it. Both accept another [load strategy](/docs/sqlduck/strategies), ie: a faster one.
+
+Use the loader directly when the table must stay, or for a source that isn't Kysely: load a Databricks query, then [join it by name](/docs/sqlduck/cross-query#sources-that-arent-kysely) in a `CrossQuery`. A query that already runs on DuckDB doesn't need it: `QueryExporter` exports it without loading anything.
+
+## Quick start
+
 Create a loader with a DuckDB connection, then pass it a table, a schema and the rows: a query, a generator or an array. The column types come from the schema, see [Zod to DuckDB types](/docs/sqlduck/schema-types).
 
 ```typescript
