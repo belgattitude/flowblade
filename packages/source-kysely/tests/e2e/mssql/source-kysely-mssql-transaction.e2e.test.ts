@@ -258,6 +258,37 @@ describe("MSSQL e2e transactions", () => {
     expect(levels).toStrictEqual([1, 4]);
   });
 
+  // the only connection of the pool, asked for by the cancellation as well
+  it.for([
+    { inflightQueryAbortStrategy: "cancel query", maxMs: 1800 },
+    { inflightQueryAbortStrategy: "ignore query", maxMs: 5000 },
+  ] as const)(
+    "should give the connection back after an aborted query with '$inflightQueryAbortStrategy'",
+    async ({ inflightQueryAbortStrategy, maxMs }) => {
+      const own = createMssqlDatasource<mssqlE2eDb>(inject("mssql"), {
+        max: 1,
+      });
+      const start = Date.now();
+      const result = await own.transaction(async (tx) => {
+        await insertLinked(tx, firstId);
+        await tx.queryOrThrow(sql`WAITFOR DELAY '00:00:02'; SELECT 1 AS one`, {
+          timeout: 200,
+          inflightQueryAbortStrategy,
+        });
+      });
+      const elapsedMs = Date.now() - start;
+      const next = await own.query(sql`SELECT 1 AS ok`, { timeout: 4000 });
+
+      expect(result.error?.code).toBe("ROLLED_BACK");
+      expect(next.error).toBeUndefined();
+      await expect(getLinkedIds()).resolves.toStrictEqual([]);
+      // the query runs for 2 seconds
+      expect(elapsedMs).toBeLessThan(maxMs);
+
+      await own.getConnection().destroy();
+    }
+  );
+
   describe("conflicts", () => {
     beforeAll(async () => {
       // already on for the master database
