@@ -17,10 +17,10 @@ const createStream = (options?: { idleTimeoutMs?: number }) => {
     return { type: "cross-query:cleanup", timeMs: 0, affectedRows: 0 };
   });
   const stream = createReleasableStream({
-    rows: (async function* rows() {
+    createRows: async function* rows() {
       yield 1;
       yield 2;
-    })(),
+    },
     idleTimeoutMs: options?.idleTimeoutMs ?? Infinity,
     signal: controller.signal,
     release,

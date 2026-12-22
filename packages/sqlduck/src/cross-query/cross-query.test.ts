@@ -23,6 +23,7 @@ import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-a
 import { getStatementInternals } from "./cross-query-statement.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
+import type { CrossQueryStreamOptions } from "./types.ts";
 
 const it = createDuckTest();
 
@@ -1031,6 +1032,63 @@ describe("CrossQuery", () => {
         await expect(byTimeout.next()).rejects.toMatchObject({
           code: "ABORTED",
           cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      describe("in a transaction", () => {
+        /** Insert a row, read one row of a stream, then end the stream. */
+        const insertAndStream = async (
+          conn: DuckDBConnection,
+          options: CrossQueryStreamOptions,
+          end: (stream: AsyncIterator<unknown>) => Promise<unknown>
+        ) => {
+          const ds = new DuckdbDatasource({ connection: conn });
+          await ds.queryOrThrow(sql`CREATE OR REPLACE TABLE audit (id INT)`);
+          const { error } = await ds.transaction(async (tx) => {
+            await tx.queryOrThrow(sql`INSERT INTO audit VALUES (1)`);
+            const cross = new CrossQuery({ duckdb: tx.getConnection() });
+            const stream = cross.stream(streamUsers(cross), options);
+            await stream.next();
+            await end(stream);
+          });
+          const { data } = await ds.queryOrThrow(sql`FROM audit`);
+          return { code: error?.code, committed: data.length };
+        };
+        /** The callback ignores the error of the stream. */
+        const readLater = async (stream: AsyncIterator<unknown>) => {
+          await sleep(100);
+          return await stream.next().catch((error: unknown) => error);
+        };
+
+        // like a query, or a stream of the datasource
+        it("prevents the commit when aborted while paused", async ({
+          conn,
+        }) => {
+          const controller = new AbortController();
+          const bySignal = await insertAndStream(
+            conn,
+            { signal: controller.signal },
+            async (stream) => {
+              controller.abort(new Error("client left"));
+              return await readLater(stream);
+            }
+          );
+          const byIdle = await insertAndStream(
+            conn,
+            { idleTimeoutMs: 20 },
+            readLater
+          );
+
+          expect([bySignal, byIdle]).toStrictEqual([
+            { code: "TRANSACTION_FAILED", committed: 0 },
+            { code: "TRANSACTION_FAILED", committed: 0 },
+          ]);
+        });
+
+        it("commits when the consumer stops reading", async ({ conn }) => {
+          await expect(
+            insertAndStream(conn, {}, async (stream) => await stream.return?.())
+          ).resolves.toStrictEqual({ code: undefined, committed: 1 });
         });
       });
 

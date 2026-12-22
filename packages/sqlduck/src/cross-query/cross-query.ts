@@ -672,12 +672,13 @@ export class CrossQuery implements DatasourceInterface {
               : undefined,
         }) ?? materialized.signal;
       const stream = createReleasableStream({
-        rows: dsDuck.stream<TData>(query, {
-          ...(name === undefined ? {} : { name }),
-          signal: streamSignal,
-          ...(chunkSize === undefined ? {} : { chunkSize }),
-          timeout: Infinity,
-        }),
+        createRows: (rowsSignal) =>
+          dsDuck.stream<TData>(query, {
+            ...(name === undefined ? {} : { name }),
+            signal: rowsSignal,
+            ...(chunkSize === undefined ? {} : { chunkSize }),
+            timeout: Infinity,
+          }),
         idleTimeoutMs,
         signal: streamSignal,
         release: async (isAborted) => {
