@@ -6,7 +6,7 @@ const config = createSizeLimitConfig(
       name: "Import * (ESM)",
       path: ["dist/index.mjs"],
       import: "*",
-      limit: "13 kB",
+      limit: "13.2 kB",
     },
   ],
   { browserslist: false }

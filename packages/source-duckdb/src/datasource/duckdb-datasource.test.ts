@@ -1302,6 +1302,142 @@ describe(DuckdbDatasource, () => {
     });
   });
 
+  describe("timeout", () => {
+    const slowQuery = sql<{
+      count: string;
+    }>`SELECT count(*) as count FROM range(100000000000) t1`;
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("should abort the query after the timeout", async ({ ds }) => {
+      const { error } = await ds.query(slowQuery, { timeout: 50 });
+
+      expect(error).toMatchObject(timeoutError);
+      await expect(
+        ds.queryOrThrow(slowQuery, { timeout: 50 })
+      ).rejects.toMatchObject({ ...timeoutError, statusCode: 504 });
+
+      // The connection is still usable
+      const { data } = await ds.queryOrThrow(sql`SELECT 1 as ok`, {
+        timeout: 5000,
+      });
+
+      expect(data).toStrictEqual([{ ok: 1 }]);
+    });
+
+    it("should abort with the first of the timeout and the signal", async ({
+      ds,
+    }) => {
+      const byTimeout = await ds.query(slowQuery, {
+        timeout: 50,
+        signal: new AbortController().signal,
+      });
+
+      expect(byTimeout.error).toMatchObject(timeoutError);
+
+      const controller = new AbortController();
+      const reason = new Error("client left");
+      setTimeout(() => {
+        controller.abort(reason);
+      }, 50);
+      const bySignal = await ds.query(slowQuery, {
+        timeout: 60_000,
+        signal: controller.signal,
+      });
+
+      expect(bySignal.error?.code).toBe("ABORTED");
+      expect(bySignal.error?.cause).toBe(reason);
+    });
+
+    it("should use the default of the datasource in all the query methods", async ({
+      ds,
+    }) => {
+      const dsTimeout = new DuckdbDatasource({
+        connection: ds.getConnection(),
+        defaultOptions: { query: { timeout: 50 } },
+      });
+
+      const results = [
+        await dsTimeout.query(slowQuery),
+        await dsTimeout.queryOne(slowQuery),
+      ];
+
+      expect(results.map((result) => result.error)).toStrictEqual([
+        expect.objectContaining(timeoutError),
+        expect.objectContaining(timeoutError),
+      ]);
+      await expect(dsTimeout.queryOrThrow(slowQuery)).rejects.toMatchObject(
+        timeoutError
+      );
+      await expect(dsTimeout.queryOneOrThrow(slowQuery)).rejects.toMatchObject(
+        timeoutError
+      );
+    });
+
+    it("should use the default of the datasource in a transaction", async ({
+      ds,
+    }) => {
+      const dsTimeout = new DuckdbDatasource({
+        connection: ds.getConnection(),
+        defaultOptions: { query: { timeout: 50 } },
+      });
+
+      const { error } = await dsTimeout.transaction(
+        async (tx) => await tx.queryOrThrow(slowQuery)
+      );
+
+      expect(error?.code).toBe("ROLLED_BACK");
+      expect(error?.cause).toMatchObject(timeoutError);
+    });
+
+    it("should abort a stream with its own default, not the query one", async ({
+      ds,
+    }) => {
+      const consume = async (defaultOptions: {
+        query?: { timeout: number };
+        stream?: { timeout: number };
+      }) => {
+        const dsTimeout = new DuckdbDatasource({
+          connection: ds.getConnection(),
+          defaultOptions,
+        });
+        let count = 0;
+        for await (const _row of dsTimeout.stream(
+          sql`SELECT * FROM range(5000)`
+        )) {
+          if (count === 0) {
+            await sleep(60);
+          }
+          count++;
+        }
+        return count;
+      };
+
+      await expect(consume({ query: { timeout: 20 } })).resolves.toBe(5000);
+      await expect(consume({ stream: { timeout: 20 } })).rejects.toMatchObject(
+        timeoutError
+      );
+    });
+
+    it("should return an error for an invalid timeout, and throw for a default", async ({
+      ds,
+    }) => {
+      const { error } = await ds.query(sql`SELECT 1`, { timeout: -1 });
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(error?.message).toMatch(/Invalid timeout '-1'/);
+      expect(
+        () =>
+          new DuckdbDatasource({
+            connection: ds.getConnection(),
+            defaultOptions: { query: { timeout: -1 } },
+          })
+      ).toThrow(/Invalid timeout '-1'/);
+    });
+  });
+
   describe("stream", () => {
     type Row = { id: number; name: string };
     // More rows than a DuckDB chunk (2048)

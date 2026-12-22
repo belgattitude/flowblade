@@ -12,8 +12,10 @@ import {
   type QueryStreamOptions,
 } from "@flowblade/core";
 import {
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSpanLogger,
   createSqlSpan,
   createStreamError,
@@ -56,7 +58,8 @@ const compileQuery = (
  */
 export type DatabricksQueryOptions = QueryOptions & {
   /**
-   * Number of seconds after which the statement times out on the server.
+   * Number of seconds after which the statement times out on the server,
+   * `timeout` (milliseconds) cancels it from the client.
    * Only effective on compute clusters, for a SQL warehouse set the
    * `STATEMENT_TIMEOUT` configuration instead.
    */
@@ -86,7 +89,8 @@ export type DatabricksDatasourceDefaultOptions = Omit<
   /**
    * Default options of `query()`, also used by the methods running it
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`) and by
-   * `stream()`, the options passed per query win.
+   * `stream()`, except the `timeout` (see `stream`). The options passed per
+   * query win.
    */
   query?: Pick<DatabricksQueryOptions, "queryTimeout" | "queryTags">;
 };
@@ -175,6 +179,7 @@ export class DatabricksDatasource implements DatasourceInterface {
   private readonly defaultOptions: DatabricksDatasourceDefaultOptions;
 
   constructor(params: DatabricksDatasourceParams) {
+    assertValidDefaultTimeouts(params.defaultOptions);
     this.session = params.connection;
     this.logger = params.logger ?? databricksDefaultLogtapeLogger;
     this.spanLogger = createSpanLogger({
@@ -243,7 +248,7 @@ export class DatabricksDatasource implements DatasourceInterface {
     options?: DatabricksQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = options?.signal;
+    let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();
@@ -253,6 +258,10 @@ export class DatabricksDatasource implements DatasourceInterface {
       void this.cancel(operation);
     };
     try {
+      signal = createQuerySignal({
+        options,
+        defaultTimeout: this.defaultOptions.query?.timeout,
+      });
       this.logger.debug(
         'Executing query "{queryName}"',
         this.spanLogger.props(name, span, "query")
@@ -430,7 +439,10 @@ export class DatabricksDatasource implements DatasourceInterface {
     options?: DatabricksQueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
-    const signal = options?.signal;
+    const signal = createQuerySignal({
+      options,
+      defaultTimeout: this.defaultOptions.stream?.timeout,
+    });
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();

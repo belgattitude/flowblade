@@ -20,9 +20,27 @@ export interface QueryOptions {
    */
   name?: string;
   /**
-   * Abort the query, support depends on the datasource.
+   * Abort the query, support depends on the datasource. Can be combined with
+   * `timeout`, the first one to abort wins.
    */
   signal?: AbortSignal;
+  /**
+   * Abort the query after this number of milliseconds, like a `signal` set
+   * to `AbortSignal.timeout()`: the error is "ABORTED" with a `TimeoutError`
+   * as `cause`. It covers the whole call, including the wait for a connection
+   * or a lock and, for `stream()`, the time taken to consume the rows.
+   *
+   * Defaults to the datasource `defaultOptions.query.timeout`
+   * (`defaultOptions.stream.timeout` for `stream()`), no timeout otherwise. Set
+   * `Infinity` to disable the default.
+   *
+   * @example
+   * ```typescript
+   * // aborted after 5 seconds, or when the client goes away
+   * await ds.query(query, { timeout: 5_000, signal: request.signal });
+   * ```
+   */
+  timeout?: number;
 }
 
 export type QueryStreamOptions = QueryOptions & {
@@ -56,13 +74,18 @@ export type QueryOneOrThrowOptions<TDefault = never> = QueryOptions &
 
 /**
  * Datasource level default options, keyed by method name. Only the named
- * method uses them, and the options passed per query win.
+ * method uses them (`query` is also used by the methods running it:
+ * `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`), and the options
+ * passed per query win.
  *
  * @example
  * ```typescript
  * import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
  *
  * const defaultOptions: DatasourceDefaultOptions = {
+ *   // Abort the queries after 30 seconds, the streams after 5 minutes
+ *   query: { timeout: 30_000 },
+ *   stream: { timeout: 300_000 },
  *   // Used by queryOrThrow() only, query() never throws
  *   queryOrThrow: {
  *     onError: ({ error }) => new HttpInternalServerError({ cause: error }),
@@ -82,6 +105,16 @@ export type QueryOneOrThrowOptions<TDefault = never> = QueryOptions &
  * ```
  */
 export type DatasourceDefaultOptions = {
+  /**
+   * Default options of `query()`, also used by the methods running it
+   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
+   */
+  query?: Pick<QueryOptions, "timeout">;
+  /**
+   * Default options of `stream()`. The `query` timeout isn't used: a stream
+   * lasts as long as its rows are consumed.
+   */
+  stream?: Pick<QueryStreamOptions, "timeout">;
   /**
    * Default error factory of `queryOrThrow()`, used when the query fails.
    */

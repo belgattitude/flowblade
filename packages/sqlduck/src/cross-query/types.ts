@@ -79,7 +79,8 @@ export type CrossQueryParams = {
   cache?: CrossQueryCacheDefaults;
   /**
    * Default options of the datasource methods, like the other datasources
-   * (`queryOrThrow` and `queryOneOrThrow` error factories).
+   * (`query` and `stream` timeouts, `queryOrThrow` and `queryOneOrThrow`
+   * error factories). The timeouts cover the sources and the DuckDB query.
    */
   defaultOptions?: DatasourceDefaultOptions;
   logger?: Logger;

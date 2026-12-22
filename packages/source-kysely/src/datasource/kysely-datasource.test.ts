@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { describe, expect, it, vi } from "vitest";
 
 import type { KyselyDatasourceDefaultOptions } from "../index.ts";
@@ -513,6 +515,73 @@ describe(KyselyDatasource, () => {
       await expect(
         ds.queryOneOrThrow(query, { onError: () => new Error("custom") })
       ).rejects.toThrow(QErrors.NoResult);
+    });
+  });
+
+  describe("timeout", () => {
+    const createSlowDatasource = (
+      defaultOptions?: ConstructorParameters<
+        typeof KyselyDatasource
+      >[0]["defaultOptions"]
+    ) => {
+      const fake = createQueryDatasource(
+        () => Promise.resolve({ rows: [] }),
+        defaultOptions === undefined ? {} : { defaultOptions }
+      );
+      // like Kysely: rejects with the abort reason
+      fake.executeQuery.mockImplementation(async (...args: unknown[]) => {
+        const { signal } = args[1] as { signal?: AbortSignal };
+        await sleep(200, undefined, signal === undefined ? {} : { signal });
+        return { rows: [] };
+      });
+      return fake;
+    };
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("should abort after the timeout of the query or the default one", async () => {
+      const { ds, query } = createSlowDatasource();
+      const withDefault = createSlowDatasource({ query: { timeout: 10 } });
+
+      const byOption = await ds.query(query, { timeout: 10 });
+      const byDefault = await withDefault.ds.query(withDefault.query);
+
+      expect(byOption.error).toMatchObject(timeoutError);
+      expect(byDefault.error).toMatchObject(timeoutError);
+    });
+
+    it("should prefer the timeout of the query, Infinity disables the default", async () => {
+      const { ds, query } = createSlowDatasource({ query: { timeout: 10 } });
+
+      const { error } = await ds.query(query, { timeout: Infinity });
+
+      expect(error).toBeUndefined();
+    });
+
+    it("should still abort with the custom signal", async () => {
+      const { ds, query } = createSlowDatasource({
+        query: { timeout: 60_000 },
+      });
+      const reason = new Error("client left");
+
+      const { error } = await ds.query(query, {
+        signal: AbortSignal.abort(reason),
+      });
+
+      expect(error?.code).toBe("ABORTED");
+    });
+
+    it("should return an error for an invalid timeout, and throw for a default", async () => {
+      const { ds, query } = createSlowDatasource();
+
+      const { error } = await ds.query(query, { timeout: Number.NaN });
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(() => createSlowDatasource({ stream: { timeout: -1 } })).toThrow(
+        /Invalid timeout '-1'/
+      );
     });
   });
 

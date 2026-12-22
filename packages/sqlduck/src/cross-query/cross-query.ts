@@ -14,7 +14,9 @@ import type {
 } from "@flowblade/core";
 import { QErrors, QMeta } from "@flowblade/core";
 import {
+  assertValidDefaultTimeouts,
   createQResultError,
+  createQuerySignal,
   getDataOrThrow,
   getOneRowOrThrow,
   toOneRowQResult,
@@ -381,12 +383,13 @@ export class CrossQuery implements DatasourceInterface {
   };
 
   /**
-   * @throws {Error} If `concurrency`, the database/schema target name or the
-   *   default cache TTL is invalid.
+   * @throws {Error} If `concurrency`, the database/schema target name, the
+   *   default cache TTL or a default timeout is invalid.
    */
   constructor(params: CrossQueryParams) {
     const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
     assertPositiveInteger(concurrency, "concurrency");
+    assertValidDefaultTimeouts(params.defaultOptions);
     if (storage !== "memory" && "database" in storage) {
       const invalid = getInvalidMaterializationTarget(storage);
       if (invalid !== null) {
@@ -454,8 +457,9 @@ export class CrossQuery implements DatasourceInterface {
    *
    * Like the other datasources, it never throws: a failed source or query is
    * returned as a `QResult` error (code "QUERY_FAILED", or "ABORTED" with the
-   * abort reason as `cause` when aborted with `signal`). The meta of the
-   * result has a `materialization` span per source.
+   * abort reason as `cause` when aborted with `signal` or by the `timeout`,
+   * which covers the sources and the DuckDB query). The meta of the result has
+   * a `materialization` span per source.
    *
    * @example
    * ```typescript
@@ -471,10 +475,15 @@ export class CrossQuery implements DatasourceInterface {
     statement: CrossQueryStatement<TData>,
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const { name, signal } = options ?? {};
+    const { name } = options ?? {};
     let internals: CrossQueryStatementInternals;
+    let signal: AbortSignal | undefined;
     try {
       internals = this.#getInternals(statement);
+      signal = createQuerySignal({
+        options,
+        defaultTimeout: this.#defaultOptions.query?.timeout,
+      });
     } catch (error) {
       return createFailedResult(error, undefined, new QMeta({}));
     }
@@ -571,8 +580,12 @@ export class CrossQuery implements DatasourceInterface {
     statement: CrossQueryStatement<TData>,
     options?: QueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
-    const { name, signal, chunkSize } = options ?? {};
+    const { name, chunkSize } = options ?? {};
     const internals = this.#getInternals(statement);
+    const signal = createQuerySignal({
+      options,
+      defaultTimeout: this.#defaultOptions.stream?.timeout,
+    });
     const materialized = await this.#materializeOrThrow(
       internals.sources,
       signal,

@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
@@ -272,6 +273,78 @@ describe("CrossQuery", () => {
       "sql",
       "cross-query:cleanup",
     ]);
+  });
+
+  describe("timeout", () => {
+    const slowOrders = (delayMs: number) =>
+      createDatasources({
+        orders: async function* orders() {
+          yield { user_id: 1, total: 10 };
+          await sleep(delayMs);
+          yield { user_id: 1, total: 5 };
+        },
+      });
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("covers the sources, and drops the tables", async ({ conn }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const withDefault = new CrossQuery({
+        duckdb: conn,
+        defaultOptions: { query: { timeout: 20 }, stream: { timeout: 20 } },
+      });
+
+      const byOption = await cross.query(joinStatement(cross, slowOrders(60)), {
+        timeout: 20,
+        signal: new AbortController().signal,
+      });
+      const byDefault = await withDefault.query(
+        joinStatement(withDefault, slowOrders(60))
+      );
+
+      expect(byOption.error).toMatchObject(timeoutError);
+      expect(byDefault.error).toMatchObject(timeoutError);
+      await expect(
+        Array.fromAsync(
+          withDefault.stream(joinStatement(withDefault, slowOrders(60)))
+        )
+      ).rejects.toMatchObject(timeoutError);
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("prefers the timeout of the call", async ({ conn }) => {
+      const cross = new CrossQuery({
+        duckdb: conn,
+        defaultOptions: { query: { timeout: 20 } },
+      });
+
+      const { error } = await cross.query(
+        joinStatement(cross, slowOrders(60)),
+        { timeout: Infinity }
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it("refuses an invalid timeout", async ({ conn }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+
+      const { error } = await cross.query(
+        joinStatement(cross, createDatasources()),
+        { timeout: -1 }
+      );
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(
+        () =>
+          new CrossQuery({
+            duckdb: conn,
+            defaultOptions: { query: { timeout: -1 } },
+          })
+      ).toThrow(/Invalid timeout '-1'/);
+    });
   });
 
   describe("abort", () => {

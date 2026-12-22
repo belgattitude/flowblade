@@ -138,6 +138,50 @@ describe("KnexDatasource", () => {
       expect(data).toHaveLength(3);
     });
 
+    it("should abort after the timeout of the query or the default one", async () => {
+      const timeoutError = {
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      };
+      // better-sqlite3 is synchronous: fake a query that takes 200ms
+      const slow = () =>
+        Object.assign(ds.queryBuilder("brand").select("*"), {
+          // oxlint-disable-next-line unicorn/no-thenable -- a Knex builder is a thenable
+          then: (resolve: (rows: unknown[]) => void) => {
+            setTimeout(() => {
+              resolve([]);
+            }, 200);
+          },
+        });
+      const withDefault = new KnexDatasource({
+        connection: db,
+        defaultOptions: { query: { timeout: 10 } },
+      });
+
+      const byOption = await ds.query(slow(), { timeout: 10 });
+      const byDefault = await withDefault.query(slow());
+      const disabled = await withDefault.query(slow(), { timeout: Infinity });
+
+      expect(byOption.error).toMatchObject(timeoutError);
+      expect(byDefault.error).toMatchObject(timeoutError);
+      expect(disabled.error).toBeUndefined();
+    });
+
+    it("should refuse an invalid timeout", async () => {
+      const { error } = await ds.query(ds.queryBuilder("brand").select("*"), {
+        timeout: -1,
+      });
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(
+        () =>
+          new KnexDatasource({
+            connection: db,
+            defaultOptions: { query: { timeout: -1 } },
+          })
+      ).toThrow(/Invalid timeout '-1'/);
+    });
+
     it("should run the query once when a signal is given", async () => {
       // Knex builders run their query on each `then()`
       const { error } = await ds.query(

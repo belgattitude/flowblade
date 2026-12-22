@@ -82,7 +82,9 @@ export const countMaterializedTableRows = async (
     sql<{ count: number | bigint }>`
       SELECT COUNT(*)::BIGINT AS count
       FROM ${sql.raw(table.getFullName())}
-    `
+    `,
+    // internal query: the default timeout of the datasource isn't for it
+    { timeout: Infinity }
   );
   return Number(data.count);
 };

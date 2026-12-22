@@ -220,6 +220,34 @@ describe("DatabricksDatasource", () => {
         expect(operation.close).toHaveBeenCalledOnce();
       });
 
+      it.each([
+        ["of the query", { timeout: 20 }, undefined],
+        ["by default", undefined, { query: { timeout: 20 } }],
+      ])(
+        "should cancel the statement after the timeout %s",
+        async (_name, options, defaultOptions) => {
+          let open!: () => void;
+          const fetchGate = new Promise<void>((resolve) => {
+            open = resolve;
+          });
+          const operation = createFakeOperation({ rows, fetchGate });
+          const ds = new DatabricksDatasource({
+            connection: createFakeSession(operation).session,
+            ...(defaultOptions === undefined ? {} : { defaultOptions }),
+          });
+
+          const pending = ds.query(sql`SELECT 1`, options);
+          await vi.waitFor(() => {
+            expect(operation.cancel).toHaveBeenCalledOnce();
+          });
+          open();
+          const { error } = await pending;
+
+          expect(error?.code).toBe("ABORTED");
+          expect(error?.cause).toMatchObject({ name: "TimeoutError" });
+        }
+      );
+
       it("should report ABORTED, not the driver error, when the cancellation fails the fetch", async () => {
         let open!: () => void;
         const fetchGate = new Promise<void>((resolve) => {

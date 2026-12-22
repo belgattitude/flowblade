@@ -99,7 +99,8 @@ Query methods and streams accept an `AbortSignal`:
 
 ```typescript
 const result = await ds.query(query, {
-  signal: AbortSignal.timeout(5_000),
+  signal: request.signal,
+  timeout: 5_000, // milliseconds, the first one to abort wins
 });
 ```
 

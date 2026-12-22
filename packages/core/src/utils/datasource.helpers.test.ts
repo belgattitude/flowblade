@@ -5,8 +5,10 @@ import { QQueryFailedError } from "../errors/q-query-failed-error";
 import { QMeta } from "../meta/q-meta";
 import { createSqlSpan } from "./datasource.factories";
 import {
+  assertValidDefaultTimeouts,
   combineSignals,
   createQueryFailure,
+  createQuerySignal,
   createSavepointName,
   createSpanLogger,
   createStreamError,
@@ -88,6 +90,113 @@ describe(combineSignals, () => {
 
     expect(combined?.aborted).toBe(true);
     expect(combined?.reason).toBe("tx");
+  });
+});
+
+const waitForAbort = async (
+  signal: AbortSignal | undefined
+): Promise<unknown> => {
+  await vi.waitFor(() => {
+    expect(signal?.aborted).toBe(true);
+  });
+  return signal?.reason;
+};
+
+describe(createQuerySignal, () => {
+  it("should be undefined without signal nor timeout", () => {
+    expect(
+      createQuerySignal({ options: undefined, defaultTimeout: undefined })
+    ).toBeUndefined();
+  });
+
+  it("should return the signal as is without timeout", () => {
+    const { signal } = new AbortController();
+
+    expect(
+      createQuerySignal({ options: { signal }, defaultTimeout: undefined })
+    ).toBe(signal);
+  });
+
+  it.each([
+    ["the timeout option", { timeout: 5 }, undefined],
+    ["the default timeout", undefined, 5],
+    ["the option rather than the default", { timeout: 5 }, 60_000],
+  ])(
+    "should abort with a TimeoutError after %s",
+    async (_name, options, defaultTimeout) => {
+      const signal = createQuerySignal({ options, defaultTimeout });
+
+      expect(signal?.aborted).toBe(false);
+      await expect(waitForAbort(signal)).resolves.toMatchObject({
+        name: "TimeoutError",
+      });
+    }
+  );
+
+  it("should disable the default timeout with Infinity", () => {
+    expect(
+      createQuerySignal({ options: { timeout: Infinity }, defaultTimeout: 5 })
+    ).toBeUndefined();
+  });
+
+  it("should abort with the reason of the custom signal when it's the first", () => {
+    const controller = new AbortController();
+    const signal = createQuerySignal({
+      options: { signal: controller.signal, timeout: 60_000 },
+      defaultTimeout: undefined,
+    });
+    controller.abort("client left");
+
+    expect(signal?.reason).toBe("client left");
+  });
+
+  it("should abort with the timeout when it's before the custom signals", async () => {
+    const signal = createQuerySignal({
+      options: { signal: new AbortController().signal, timeout: 5 },
+      defaultTimeout: undefined,
+      transactionSignal: new AbortController().signal,
+    });
+
+    await expect(waitForAbort(signal)).resolves.toMatchObject({
+      name: "TimeoutError",
+    });
+  });
+
+  it("should abort with the transaction signal", () => {
+    const transaction = new AbortController();
+    const signal = createQuerySignal({
+      options: { timeout: 60_000 },
+      defaultTimeout: undefined,
+      transactionSignal: transaction.signal,
+    });
+    transaction.abort("tx");
+
+    expect(signal?.reason).toBe("tx");
+  });
+
+  it.each([-1, 1.5, Number.NaN, 2_147_483_648])(
+    "should refuse the timeout %s",
+    (timeout) => {
+      expect(() =>
+        createQuerySignal({ options: { timeout }, defaultTimeout: undefined })
+      ).toThrow(/Invalid timeout/);
+      expect(() => {
+        assertValidDefaultTimeouts({ query: { timeout } });
+      }).toThrow(RangeError);
+      expect(() => {
+        assertValidDefaultTimeouts({ stream: { timeout } });
+      }).toThrow(RangeError);
+    }
+  );
+
+  it("should accept valid default timeouts", () => {
+    expect(() => {
+      assertValidDefaultTimeouts(undefined);
+      assertValidDefaultTimeouts({
+        query: { timeout: 0 },
+        stream: { timeout: Infinity },
+      });
+    }).not.toThrow();
   });
 });
 

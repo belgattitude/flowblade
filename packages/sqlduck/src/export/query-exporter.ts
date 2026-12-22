@@ -580,7 +580,8 @@ export class QueryExporter {
     for (const text of [`INSTALL ${extension}`, `LOAD ${extension}`]) {
       await this.#datasource.queryOrThrow(
         { text, values: [] },
-        { name: "sqlduck.export.extension", signal }
+        // may download it: only bounded by the signal
+        { name: "sqlduck.export.extension", signal, timeout: Infinity }
       );
     }
     this.#ensuredExtensions.add(extension);

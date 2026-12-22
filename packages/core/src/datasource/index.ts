@@ -34,8 +34,10 @@ export {
   toOneRowQResult,
 } from "../utils/datasource.factories";
 export {
+  assertValidDefaultTimeouts,
   combineSignals,
   createQueryFailure,
+  createQuerySignal,
   createSavepointName,
   createSpanLogger,
   createStreamError,

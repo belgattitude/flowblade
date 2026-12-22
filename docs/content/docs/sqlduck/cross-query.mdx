@@ -121,7 +121,7 @@ await exporter.toResponse({
 - `statement.compile()` returns the compiled source queries (SQL, parameters, cache key). The DuckDB query itself can't be compiled in advance: the names of the temporary tables are generated when it runs.
 - A statement can only be run by the `CrossQuery` that built it.
 
-The datasource methods take the standard options (`name`, `signal`, and `chunkSize` for `stream()`):
+The datasource methods take the standard options (`name`, `signal`, `timeout`, and `chunkSize` for `stream()`):
 
 | Method | Returns | On failure |
 | --- | --- | --- |
@@ -131,7 +131,7 @@ The datasource methods take the standard options (`name`, `signal`, and `chunkSi
 | `queryOneOrThrow(statement, options?)` | `{ data, meta }` of one row | throws, also with no row (unless `defaultValue`) or several |
 | `stream(statement, options?)` | async iterator of rows | throws while iterating |
 
-The error factories can also be set for the whole instance with the `defaultOptions` param of `CrossQuery` (`queryOrThrow`, `queryOneOrThrow`), like the other datasources. `getConnection()` returns the DuckDB connection.
+The error factories can also be set for the whole instance with the `defaultOptions` param of `CrossQuery` (`queryOrThrow`, `queryOneOrThrow`), like the other datasources. So can the [`timeout`](/docs/core/datasource-contract#timeout) of `query` and `stream`. `getConnection()` returns the DuckDB connection.
 
 ## Building the query with Kysely
 
@@ -564,13 +564,16 @@ Pass an `AbortSignal` in the options of `query()` and `stream()`, of the exports
 
 ```typescript
 const result = await cross.query(salesByUser, {
-  signal: AbortSignal.timeout(30_000),
+  signal: request.signal,
+  timeout: 30_000, // milliseconds, covers the sources and the DuckDB query
 });
 
 if (result.error?.code === "ABORTED") {
   console.log("aborted:", result.error.cause); // the abort reason, ie: a TimeoutError
 }
 ```
+
+With both, the first one to abort wins. The exports and `withTables()` only take a `signal`.
 
 The signal stops the source streams (support depends on the datasource), the loads and the DuckDB query. The temporary tables created so far are dropped.
 

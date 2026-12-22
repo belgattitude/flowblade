@@ -26,9 +26,10 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
-  combineSignals,
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSpanLogger,
   createSqlSpan,
   createStreamError,
@@ -220,6 +221,7 @@ export class DuckdbDatasource
   protected transactionContext: DuckdbTransactionContext | undefined;
 
   constructor(params: DuckdbDatasourceParams) {
+    assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
     this.logger = params.logger ?? duckdbDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
@@ -315,7 +317,7 @@ export class DuckdbDatasource
     { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = this.getSignal(options?.signal, txContext);
+    let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
@@ -326,6 +328,11 @@ export class DuckdbDatasource
     };
     let releaseLock: ReleaseLock | undefined;
     try {
+      signal = this.getSignal(
+        options,
+        txContext,
+        this.defaultOptions.query?.timeout
+      );
       this.logger.debug(
         'Executing query "{queryName}"',
         this.spanLogger.props(name, span, "query")
@@ -582,7 +589,11 @@ export class DuckdbDatasource
     const name = options?.name ?? "anonymous";
     // resolved once: the transaction the query runs in, and the lock to take
     const { txContext, lock } = this.resolveLockState();
-    const signal = this.getSignal(options?.signal, txContext);
+    const signal = this.getSignal(
+      options,
+      txContext,
+      this.defaultOptions.stream?.timeout
+    );
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
@@ -759,7 +770,7 @@ export class DuckdbDatasource
     { txContext, lock }: ReturnType<typeof this.resolveLockState>
   ): Promise<QColumnModel> => {
     const { sql, values: params } = compileQuery(rawQuery);
-    const signal = this.getSignal(options?.signal, txContext);
+    const signal = this.getSignal(options, txContext);
     let releaseLock: ReleaseLock | undefined;
     try {
       signal?.throwIfAborted();
@@ -1119,12 +1130,19 @@ export class DuckdbDatasource
     true;
 
   /**
-   * Combine the query signal with the transaction one, if any.
+   * Combine the query signal and timeout with the transaction signal, if any.
+   * @throws {RangeError} when the timeout is invalid
    */
   private readonly getSignal = (
-    signal: AbortSignal | undefined,
-    txContext: DuckdbTransactionContext | undefined
-  ): AbortSignal | undefined => combineSignals(signal, txContext?.signal);
+    options: Pick<QueryOptions, "signal" | "timeout"> | undefined,
+    txContext: DuckdbTransactionContext | undefined,
+    defaultTimeout?: number
+  ): AbortSignal | undefined =>
+    createQuerySignal({
+      options,
+      defaultTimeout,
+      transactionSignal: txContext?.signal,
+    });
 
   /**
    * Resolve in one pass the connection lock state of a query (the lock

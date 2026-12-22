@@ -21,9 +21,10 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
-  combineSignals,
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -87,14 +88,16 @@ type Params = {
   isTransactionConflict?: (error: unknown) => boolean;
   /**
    * Default options, keyed by method name, the options passed per query win
-   * (`queryOrThrow`, `queryOneOrThrow` error factories and the `transaction`
-   * retry policy).
+   * (`query` and `stream` timeouts, `queryOrThrow`, `queryOneOrThrow` error
+   * factories and the `transaction` retry policy).
    *
    * @example
    * ```typescript
    * import { createExponentialBackoff } from "@flowblade/core";
    *
    * defaultOptions: {
+   *   // Also used by queryOrThrow(), queryOne() and queryOneOrThrow()
+   *   query: { timeout: 30_000 },
    *   transaction: {
    *     retry: {
    *       maxRetries: 3,
@@ -275,6 +278,7 @@ export class KnexDatasource
   }
 
   constructor(params: Params) {
+    assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
     this.logger = params.logger ?? knexDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
@@ -352,11 +356,12 @@ export class KnexDatasource
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = this.getSignal(options?.signal);
     const start = Date.now();
+    let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
 
     try {
+      signal = this.getSignal(options, this.defaultOptions.query?.timeout);
       const { sql, bindings, method } = query.toSQL() as CompiledKnexQuery;
       // QMeta takes its own frozen copy of the params
       span = createSqlSpan({ sql, params: bindings });
@@ -543,7 +548,7 @@ export class KnexDatasource
     options?: QueryStreamOptions
   ): AsyncIterableIterator<TData[0]> {
     const { chunkSize } = options ?? {};
-    const signal = this.getSignal(options?.signal);
+    const signal = this.getSignal(options, this.defaultOptions.stream?.timeout);
     const name = options?.name ?? "anonymous";
 
     const { sql, bindings } = query.toSQL() as CompiledKnexQuery;
@@ -776,10 +781,19 @@ export class KnexDatasource
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;
 
+  /**
+   * Combine the query signal and timeout with the transaction signal, if any.
+   * @throws {RangeError} when the timeout is invalid
+   */
   private readonly getSignal = (
-    signal: AbortSignal | undefined
+    options: Pick<QueryOptions, "signal" | "timeout"> | undefined,
+    defaultTimeout: number | undefined
   ): AbortSignal | undefined =>
-    combineSignals(signal, this.transactionContext?.signal);
+    createQuerySignal({
+      options,
+      defaultTimeout,
+      transactionSignal: this.transactionContext?.signal,
+    });
 }
 
 /**

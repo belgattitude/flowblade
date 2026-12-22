@@ -9,7 +9,8 @@ description: "The helpers of @flowblade/core/datasource to build your own dataso
 `createQResultSuccess()`, `createQResultError()`, `createSqlSpan()`,
 `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`,
 `runTransaction()` and `runSavepoint()`, plus the abort and error helpers
-(`combineSignals()`, `createQueryFailure()`, `createStreamError()`,
+(`createQuerySignal()`, `combineSignals()`, `assertValidDefaultTimeouts()`,
+`createQueryFailure()`, `createStreamError()`,
 `createSpanLogger()`, `createSavepointName()`,
 `isDriverTransactionConflict()`).
 
@@ -20,7 +21,8 @@ already does for you:
 | --- | --- |
 | Compile the query and call the driver. | Result and error factories: `createQResultSuccess()`, `createQResultError()`. |
 | Time the call and describe it. | `createSqlSpan()`, `QMeta`, the span logger. |
-| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`, `combineSignals()`. |
+| Pass the abort signal to the driver. | `createQuerySignal()`: combines the `signal`, the `timeout` (or its default) and the transaction signal. |
+| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`. |
 | `queryOne()`, `queryOneOrThrow()`, `queryOrThrow()`. | `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`, the `QErrors` classes. |
 | Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. |
 | Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. |

@@ -21,9 +21,10 @@ import {
   type TransactionSavepointInterface,
 } from "@flowblade/core";
 import {
-  combineSignals,
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -95,6 +96,7 @@ type Params<TDatabase> = {
    * Default options, keyed by method name, the options passed per query win:
    * - `query`: options of `query()`, also used by the methods running it
    *   (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`),
+   * - `stream`: options of `stream()` (`timeout`),
    * - `queryOrThrow` / `queryOneOrThrow`: error factories, used by the named
    *   method only,
    * - `transaction`: options of `transaction()` and `transactionOrThrow()`
@@ -107,6 +109,8 @@ type Params<TDatabase> = {
    *
    * defaultOptions: {
    *   query: {
+   *     // Abort the queries after 30 seconds
+   *     timeout: 30_000,
    *     // Cancel aborted queries on the database (Kysely default: 'ignore query')
    *     inflightQueryAbortStrategy: "cancel query",
    *   },
@@ -260,6 +264,7 @@ export class KyselyDatasource<in out TDatabase>
       params.isTransactionConflict ?? isDriverTransactionConflict;
     // oxlint-disable-next-line typescript/no-deprecated -- still supported as an alias
     const { defaultOptions = {}, inflightQueryAbortStrategy } = params;
+    assertValidDefaultTimeouts(defaultOptions);
     this.defaultOptions = {
       ...defaultOptions,
       query: {
@@ -350,11 +355,12 @@ export class KyselyDatasource<in out TDatabase>
     options?: KyselyQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = this.getSignal(options?.signal);
     const start = Date.now();
+    let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
 
     try {
+      signal = this.getSignal(options, this.defaultOptions.query?.timeout);
       const compiled = query.compile(this.db);
       span = createSqlSpan({
         sql: compiled.sql,
@@ -626,7 +632,7 @@ export class KyselyDatasource<in out TDatabase>
       throw new Error("Query is not streamable, be sure to check usage");
     }
     const { chunkSize } = options ?? {};
-    const signal = this.getSignal(options?.signal);
+    const signal = this.getSignal(options, this.defaultOptions.stream?.timeout);
     const name = options?.name ?? "anonymous";
 
     const compiled = query.compile(this.db);
@@ -883,12 +889,18 @@ export class KyselyDatasource<in out TDatabase>
   };
 
   /**
-   * Combine the query signal with the transaction one, if any.
+   * Combine the query signal and timeout with the transaction signal, if any.
+   * @throws {RangeError} when the timeout is invalid
    */
   private readonly getSignal = (
-    signal: AbortSignal | undefined
+    options: Pick<QueryOptions, "signal" | "timeout"> | undefined,
+    defaultTimeout: number | undefined
   ): AbortSignal | undefined =>
-    combineSignals(signal, this.transactionContext?.signal);
+    createQuerySignal({
+      options,
+      defaultTimeout,
+      transactionSignal: this.transactionContext?.signal,
+    });
 }
 
 /**

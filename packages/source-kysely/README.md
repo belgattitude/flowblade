@@ -129,7 +129,7 @@ try {
 }
 ```
 
-The error factories can also be set once for the whole datasource with `defaultOptions`, keyed by method name (the options passed per query win):
+The error factories and the `timeout` can also be set once for the whole datasource with `defaultOptions`, keyed by method name (the options passed per query win):
 
 ```typescript
 import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
@@ -137,6 +137,8 @@ import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
+    // Abort the queries after 30 seconds, `{ timeout }` per query wins
+    query: { timeout: 30_000 },
     // Used by queryOneOrThrow() only, queryOne() never throws
     queryOneOrThrow: {
       // onError: ({ error }) => ..., for query failures
