@@ -1,7 +1,6 @@
 export { createDuckdbColumnModel } from "./column-model/create-duckdb-column-model.ts";
 export { duckdbTypeToColumnType } from "./column-model/duckdb-column-type.ts";
 export {
-  DuckdbAcquireTimeoutError,
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
   DuckdbManagerClosedError,
@@ -12,6 +11,10 @@ export type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "./connection/duckdb-connection-provider.ts";
+export {
+  DuckdbAcquireTimeoutError,
+  DuckdbIdleTimeoutError,
+} from "./connection/duckdb-timeout-errors.ts";
 export { flowbladeLogtapeDuckdbConfig } from "./config/flowblade-logtape-duckdb.config.ts";
 export type {
   DuckdbDatasourceDefaultOptions,

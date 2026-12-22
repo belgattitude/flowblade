@@ -1,4 +1,5 @@
 ---
+"@flowblade/core": minor
 "@flowblade/source-duckdb": minor
 "@flowblade/sqlduck": minor
 ---
@@ -24,4 +25,13 @@ await ds.query(query, { priority: "high" }); // the query wins
 - The `CrossQuery` instances using the same `storage: { file }` share it: it's detached with the last one.
 - For your own code, see `getConnectionLifecycle()`.
 
-A datasource on a single `DuckDBConnection` works as before. Adds the `p-queue` dependency.
+Nothing can hold a connection forever anymore, with a manager or a single `DuckDBConnection`:
+
+- `acquireTimeoutMs` (30 seconds by default) also applies to a single connection: a call waiting for a transaction, a stream or `withConnectionLock()` fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running. It ends the calls waiting for each other.
+- `idleTimeoutMs` (30 minutes by default): a stream, transaction, `withConnection()` or `withConnectionLock()` holding a connection without using it is aborted, with a `DuckdbIdleTimeoutError` as `cause`. The callback of `withConnectionLock()` receives a `signal`.
+- An aborted transaction rolls back after 1 second at most, even when its callback never ends. Same for Kysely and Knex.
+- `runOnConnection()` throws when called in the callback of another one on the same connection.
+
+The time waiting for a connection is in the meta: `acquireTimeMs` in the `sql` and `transaction` spans of DuckDB. It's no longer part of `timeMs`.
+
+Adds the `p-queue` dependency.

@@ -318,6 +318,9 @@ export const createSpanLogger = ({
           ...(logParams ? { params: span.params } : {}),
           affectedRows: span.affectedRows,
           timeMs: span.timeMs,
+          ...(span.acquireTimeMs === undefined
+            ? {}
+            : { acquireTimeMs: span.acquireTimeMs }),
         };
   return {
     props,

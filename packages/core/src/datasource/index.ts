@@ -46,6 +46,7 @@ export {
   type SpanLogger,
   type SpanLogMethod,
 } from "../utils/datasource.helpers";
+export { settleAfterAbort } from "../utils/settle-after-abort";
 export {
   runQueryWithRetry,
   type RunQueryWithRetryParams,

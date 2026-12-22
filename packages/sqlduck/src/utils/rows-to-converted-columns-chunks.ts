@@ -32,6 +32,11 @@ type RowsToConvertedColumnsChunksParams<
    * chunk is yielded. Checked after each row, a single property read.
    */
   yieldRequest?: ChunkYieldRequest;
+  /**
+   * Called for each row of an async source, which can take its time. Not for a
+   * sync one, read without waiting.
+   */
+  onAsyncRow?: () => void;
 };
 
 /**
@@ -146,6 +151,7 @@ export async function* rowsToConvertedColumnsChunks<
     compile = true,
     signal,
     yieldRequest = { requested: false },
+    onAsyncRow,
   } = params;
   if (!Number.isSafeInteger(chunkSize) || chunkSize <= 0) {
     throw new Error(`chunkSize must be a positive integer, got ${chunkSize}`);
@@ -255,6 +261,7 @@ export async function* rowsToConvertedColumnsChunks<
     for await (const row of rows) {
       // Throwing inside for-await closes rows
       signal?.throwIfAborted();
+      onAsyncRow?.();
       if (fillRow === null) {
         fillRowGeneric(row, rowsInChunk);
       } else {

@@ -1321,9 +1321,11 @@ describe("DuckdbConnectionManager", () => {
       const stuckCallback = createManager();
       const fromInside = createManager();
       const settingUp = Promise.allSettled([stuckSetup.acquire()]);
-      void new DuckdbDatasource({ connection: stuckCallback }).withConnection(
-        never
-      );
+      const running = Promise.allSettled([
+        new DuckdbDatasource({ connection: stuckCallback }).withConnection(
+          never
+        ),
+      ]);
       await sleep(5);
       const start = performance.now();
 
@@ -1336,9 +1338,14 @@ describe("DuckdbConnectionManager", () => {
       ]);
 
       expect(performance.now() - start).toBeLessThan(1000);
-      await expect(settingUp).resolves.toMatchObject([
-        { status: "rejected", reason: { name: "DuckdbManagerClosedError" } },
-      ]);
+
+      const closed = {
+        status: "rejected",
+        reason: { name: "DuckdbManagerClosedError" },
+      };
+
+      await expect(settingUp).resolves.toMatchObject([closed]);
+      await expect(running).resolves.toMatchObject([closed]);
     });
 
     it("aborts right away without grace period", async ({ createManager }) => {

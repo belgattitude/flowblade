@@ -138,6 +138,7 @@ export class DuckTableLoader {
    * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
    * @throws {Error} when the table database isn't attached, the existing table columns don't match the schema, or mode is 'append' and the table doesn't exist
    * @throws {unknown} the abort reason of `signal`, when aborted
+   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (30 minutes by default)
    */
   load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
@@ -149,17 +150,22 @@ export class DuckTableLoader {
       params.signal,
       getConnectionLifecycle(this.#conn).closeSignal
     );
+    let loadSignal = signal;
     try {
       return await withConnectionLock(
         this.#conn,
-        () => this.#load(signal === undefined ? params : { ...params, signal }),
+        async (lockSignal) => {
+          // also aborted when the rows stop coming: the lock is then released
+          loadSignal = combineSignals(signal, lockSignal);
+          return await this.#load({ ...params, signal: loadSignal });
+        },
         { signal }
       );
     } catch (error) {
       // ie: interrupted while creating the table
-      if (signal?.aborted === true) {
+      if (loadSignal?.aborted === true) {
         // oxlint-disable-next-line typescript/only-throw-error -- the abort reason, like signal.throwIfAborted()
-        throw signal.reason;
+        throw loadSignal.reason;
       }
       throw error;
     }
@@ -281,6 +287,8 @@ export class DuckTableLoader {
       converters,
       signal,
       yieldRequest: progressReporter.yieldRequest,
+      // a slow source fills a chunk before anything runs on the connection
+      onAsyncRow: getConnectionLifecycle(conn).markActive,
     });
 
     let totalRows = 0;

@@ -1,6 +1,15 @@
 import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import PQueue from "p-queue";
 
+import {
+  assertDelay,
+  DEFAULT_LIMITS,
+  getConnectionActivity,
+  MAX_TIMER_MS,
+  RELEASE_TIMEOUT_MS,
+  setConnectionLimits,
+  watchIdle,
+} from "../internal/connection-limits.ts";
 import { setLeaseSignal } from "../internal/connection-lock.ts";
 import { interruptQuery } from "../internal/interrupt-query.ts";
 import type {
@@ -9,13 +18,13 @@ import type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "./duckdb-connection-provider.ts";
+import { DuckdbAcquireTimeoutError } from "./duckdb-timeout-errors.ts";
 
 /**
  * Half of the default thread pool of Node.js: a running query keeps one of its
  * threads busy, the others are left to the rest of the process (files, dns...).
  */
 const DEFAULT_MAX_CONNECTIONS = 2;
-const DEFAULT_ACQUIRE_TIMEOUT_MS = 30_000;
 const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
 /** Time for the aborted queries to end, before closing their connection. */
 const ABORT_SETTLE_MS = 250;
@@ -25,8 +34,6 @@ const PRIORITY_LEVELS: ReadonlyMap<DuckdbPriority, number> = new Map([
   ["normal", 0],
   ["high", 1],
 ]);
-/** Longest delay of a timer, a longer one would fire immediately. */
-const MAX_TIMER_MS = 2_147_483_647;
 
 export type DuckdbConnectionManagerParams = {
   /**
@@ -66,6 +73,15 @@ export type DuckdbConnectionManagerParams = {
    */
   acquireTimeoutMs?: number;
   /**
+   * Maximum time in milliseconds to hold a connection without running anything
+   * on it, ie: a stream not read anymore, or a transaction whose callback never
+   * ends. It's then aborted with a `DuckdbIdleTimeoutError` as `cause`, and the
+   * connection is given back. The queries run directly on the connection aren't
+   * known, see `runOnConnection()`. `Infinity` disables it.
+   * @default 1_800_000 (30 minutes)
+   */
+  idleTimeoutMs?: number;
+  /**
    * Default grace period of `close()` in milliseconds: the maximum time to wait
    * for the connections in use before aborting their queries, `0` aborts them
    * right away.
@@ -87,14 +103,6 @@ export type DuckdbConnectionManagerParams = {
 };
 
 /**
- * No connection was available in time. `query()` returns it as the `cause` of
- * its "QUERY_FAILED" error.
- */
-export class DuckdbAcquireTimeoutError extends Error {
-  override readonly name = "DuckdbAcquireTimeoutError";
-}
-
-/**
  * The manager was closed. It's the `cause` of the error of a query:
  * - "ABORTED": it was running at the end of the grace period of `close()`,
  * - "QUERY_FAILED": it was waiting for a connection, or run after `close()`.
@@ -106,19 +114,6 @@ export class DuckdbManagerClosedError extends Error {
     super("DuckdbConnectionManager is closed");
   }
 }
-
-/**
- * Check a delay option.
- *
- * @throws {RangeError} when it isn't a positive number (or `Infinity`)
- */
-const assertDelay = (name: string, value: number): void => {
-  if (!(value > 0)) {
-    throw new RangeError(
-      `${name} must be a positive number or Infinity, got ${value}`
-    );
-  }
-};
 
 /**
  * Check a grace period: no `Infinity`, it could wait forever.
@@ -180,6 +175,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #maxConnections: number;
   readonly #scheduling: "priority" | "fifo";
   readonly #acquireTimeoutMs: number;
+  readonly #idleTimeoutMs: number;
   readonly #closeGracePeriodMs: number;
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
@@ -191,14 +187,15 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   #closing: Promise<void> | undefined;
 
   /**
-   * @throws {RangeError} when `maxConnections` isn't a positive integer, `acquireTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
+   * @throws {RangeError} when `maxConnections` isn't a positive integer, `acquireTimeoutMs` and `idleTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
    */
   constructor(params: DuckdbConnectionManagerParams) {
     const {
       instance,
       maxConnections = DEFAULT_MAX_CONNECTIONS,
       scheduling = "priority",
-      acquireTimeoutMs = DEFAULT_ACQUIRE_TIMEOUT_MS,
+      acquireTimeoutMs = DEFAULT_LIMITS.acquireTimeoutMs,
+      idleTimeoutMs = DEFAULT_LIMITS.idleTimeoutMs,
       closeGracePeriodMs = DEFAULT_CLOSE_GRACE_PERIOD_MS,
       onConnect,
     } = params;
@@ -208,12 +205,14 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       );
     }
     assertDelay("acquireTimeoutMs", acquireTimeoutMs);
+    assertDelay("idleTimeoutMs", idleTimeoutMs);
     assertGracePeriod("closeGracePeriodMs", closeGracePeriodMs);
     this.#instance = instance;
     this.#maxConnections = maxConnections;
     this.#queue = new PQueue({ concurrency: maxConnections });
     this.#scheduling = scheduling;
     this.#acquireTimeoutMs = acquireTimeoutMs;
+    this.#idleTimeoutMs = idleTimeoutMs;
     this.#closeGracePeriodMs = closeGracePeriodMs;
     this.#onConnect = onConnect;
   }
@@ -394,6 +393,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     try {
       this.#leased.set(connection, closing);
       setLeaseSignal(connection, closing.signal);
+      setConnectionLimits(connection, {
+        acquireTimeoutMs: this.#acquireTimeoutMs,
+        idleTimeoutMs: this.#idleTimeoutMs,
+      });
       await this.#setUp(connection, signal);
       signal.throwIfAborted();
     } catch (error) {
@@ -405,21 +408,32 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       throw error;
     }
     let released = false;
-    return {
-      connection,
-      signal: closing.signal,
-      release: () => {
-        if (released) {
-          return;
-        }
-        released = true;
-        try {
-          this.#closeConnection(connection);
-        } finally {
-          releaseSlot();
-        }
-      },
+    let forced: NodeJS.Timeout | undefined;
+    const release = () => {
+      if (released) {
+        return;
+      }
+      released = true;
+      // oxlint-disable-next-line no-use-before-define -- mutual reference, only called later
+      stopWatching();
+      clearTimeout(forced);
+      try {
+        this.#closeConnection(connection);
+      } finally {
+        releaseSlot();
+      }
     };
+    const stopWatching = watchIdle({
+      activity: getConnectionActivity(connection),
+      idleTimeoutMs: this.#idleTimeoutMs,
+      onIdle: (error) => {
+        // the holder gives it back, unless it's stuck
+        forced = setTimeout(release, RELEASE_TIMEOUT_MS);
+        forced.unref();
+        closing.abort(error);
+      },
+    });
+    return { connection, signal: closing.signal, release };
   };
 
   /**

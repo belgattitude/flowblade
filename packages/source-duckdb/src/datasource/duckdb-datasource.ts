@@ -11,6 +11,7 @@ import {
   type DatasourceInterface,
   QErrors,
   QMeta,
+  type QMetaSqlSpan,
   type DatasourceDefaultOptions,
   type QueryOneOrThrowOptions,
   type QueryOptions,
@@ -40,6 +41,7 @@ import {
   getOneRowOrThrow,
   runQueryWithRetry,
   runTransaction,
+  settleAfterAbort,
   type SpanLogger,
   toOneRowQResult,
 } from "@flowblade/core/datasource";
@@ -56,6 +58,15 @@ import type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "../connection/duckdb-connection-provider.ts";
+import { DuckdbIdleTimeoutError } from "../connection/duckdb-timeout-errors.ts";
+import {
+  getConnectionActivity,
+  getConnectionLimits,
+  MAX_TIMER_MS,
+  RELEASE_TIMEOUT_MS,
+  setConnectionLimits,
+  watchIdle,
+} from "../internal/connection-limits.ts";
 import {
   type ConnectionHold,
   type ConnectionScope,
@@ -97,6 +108,28 @@ export type DuckdbDatasourceParams = {
    * @default "normal"
    */
   priority?: DuckdbPriority;
+  /**
+   * With a single connection, the maximum time in milliseconds to wait for a
+   * transaction, a stream or a `withConnectionLock()` using it: a
+   * `DuckdbAcquireTimeoutError` is then the `cause` of the error. It prevents a
+   * call from waiting forever, ie: a query run while iterating over a stream,
+   * behind a transaction waiting for this stream. The wait goes on when a query
+   * is running then. `Infinity` disables it.
+   *
+   * Like `idleTimeoutMs`, it belongs to the connection: it's shared by all its
+   * datasources. With a `DuckdbConnectionManager`, set it on the manager.
+   * @default 30_000
+   */
+  acquireTimeoutMs?: number;
+  /**
+   * With a single connection, the maximum time in milliseconds that a stream, a
+   * transaction or a `withConnectionLock()` can hold it without running
+   * anything, ie: a stream not read anymore, or a callback that never ends.
+   * It's then aborted, with a `DuckdbIdleTimeoutError` as `cause`.
+   * `Infinity` disables it.
+   * @default 1_800_000 (30 minutes)
+   */
+  idleTimeoutMs?: number;
   /**
    * Optional logtape/logger to use for logging.
    * If not provided, a default logger will be used.
@@ -160,6 +193,29 @@ export type DuckdbDatasourceParams = {
    * ```
    */
   defaultOptions?: DuckdbDatasourceDefaultOptions;
+};
+
+/**
+ * Times the wait for the connection, then the query, in its span.
+ */
+const createQueryTimer = (span: QMetaSqlSpan) => {
+  const calledMs = Date.now();
+  let startMs: number | undefined;
+  return {
+    /** The query has its connection, and runs now. */
+    start: () => {
+      startMs = Date.now();
+      span.acquireTimeMs = startMs - calledMs;
+    },
+    /** The query has ended, or given up. */
+    stop: () => {
+      if (startMs === undefined) {
+        span.acquireTimeMs = Date.now() - calledMs;
+      } else {
+        span.timeMs = Date.now() - startMs;
+      }
+    },
+  };
 };
 
 type SqlTagInformation = {
@@ -364,8 +420,6 @@ type Session = {
 type AcquiredConnection = {
   connection: DuckDBConnection;
   release: ReleaseLock | undefined;
-  /** Whether it might have waited: the wait isn't part of the query time. */
-  waited: boolean;
   /** Aborted when the manager is closing. */
   closeSignal: AbortSignal | undefined;
 };
@@ -391,9 +445,22 @@ export class DuckdbDatasource
    */
   protected transactionContext: DuckdbTransactionContext | undefined;
 
+  /**
+   * @throws {RangeError} when a timeout isn't a positive number
+   */
   constructor(params: DuckdbDatasourceParams) {
+    const { acquireTimeoutMs, idleTimeoutMs } = params;
     assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
+    if (
+      !isConnectionProvider(params.connection) &&
+      (acquireTimeoutMs !== undefined || idleTimeoutMs !== undefined)
+    ) {
+      setConnectionLimits(params.connection, {
+        acquireTimeoutMs,
+        idleTimeoutMs,
+      });
+    }
     this.priority = params.priority;
     this.logger = params.logger ?? duckdbDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
@@ -485,8 +552,13 @@ export class DuckdbDatasource
     };
     const scope = startConnectionScope(connection);
     try {
-      return await runWithProviderHold(hold, () =>
-        fn(new DuckdbDatasource(this.getConnectionParams(connection)))
+      // The callback might never end: don't wait for it once the manager needs
+      // the connection back
+      return await settleAfterAbort(
+        runWithProviderHold(hold, () =>
+          fn(new DuckdbDatasource(this.getConnectionParams(connection)))
+        ),
+        lease.signal
       );
     } finally {
       // The queries not awaited still use the connection: like a transaction,
@@ -499,18 +571,30 @@ export class DuckdbDatasource
   };
 
   /**
-   * Give a connection back at the end of its scope, once nothing uses it.
+   * Give a connection back at the end of its scope, once nothing uses it. Even
+   * when something is stuck: it can't keep the connection.
    */
   private readonly giveBack = async (
     lease: DuckdbConnectionLease,
     scope: ConnectionScope
   ): Promise<void> => {
-    const unlock = await getConnectionLock(lease.connection).acquireExclusive();
+    let unlock: ReleaseLock | undefined;
+    try {
+      unlock = await getConnectionLock(lease.connection).acquireExclusive(
+        undefined,
+        RELEASE_TIMEOUT_MS
+      );
+    } catch (error) {
+      this.logger.warn(
+        "A connection was given back while still in use: {errorMessage}",
+        { errorMessage: getErrorMessage(error) }
+      );
+    }
     scope.clear();
     try {
       lease.release();
     } finally {
-      unlock();
+      unlock?.();
     }
   };
 
@@ -673,8 +757,7 @@ export class DuckdbDatasource
     let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
-    // reset once the lock is acquired: the span times the query only
-    let start = Date.now();
+    const timer = createQueryTimer(span);
     let acquired: AcquiredConnection | undefined;
     try {
       signal = this.getSignal(
@@ -702,26 +785,25 @@ export class DuckdbDatasource
           );
         },
       });
-      if (acquired.waited) {
-        start = Date.now();
-      }
       signal = combineSignals(signal, acquired.closeSignal);
       signal?.throwIfAborted();
       const { connection } = acquired;
-      const rows = await runOnConnection(connection, signal, () =>
-        withConflictCheck(
+      const rows = await runOnConnection(connection, signal, () => {
+        // its turn on the connection
+        timer.start();
+        return withConflictCheck(
           connection,
           async () =>
             await connection.runAndReadAll(sql, params as DuckDBValue[])
-        )
-      );
+        );
+      });
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
       const columnModel = this.shouldIncludeColumns(options)
         ? getResultColumnModel(rows)
         : undefined;
-      span.timeMs = Date.now() - start;
+      timer.stop();
 
       this.logger.info(
         'Query "{queryName}" executed in {timeMs}ms, affected {affectedRows} row(s)',
@@ -734,7 +816,7 @@ export class DuckdbDatasource
         new QMeta({ name, spans: span, columnModel })
       );
     } catch (error) {
-      span.timeMs = Date.now() - start;
+      timer.stop();
       const message = getErrorMessage(error);
       const isConflict =
         signal?.aborted !== true && this.isQueryConflict(error, sql, txContext);
@@ -967,8 +1049,7 @@ export class DuckdbDatasource
     );
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
-    // reset once the lock is acquired: the span times the query only
-    let start = Date.now();
+    const timer = createQueryTimer(span);
     let acquired: AcquiredConnection | undefined;
 
     this.logger.debug(
@@ -980,6 +1061,7 @@ export class DuckdbDatasource
     let failed = false;
     let result: DuckDBResult | undefined;
     let isPaused = false;
+    let idleTimer: NodeJS.Timeout | undefined;
     // Since DuckDB 2.0, a stream not read to the end (break / return / failure)
     // blocks the connection until closed. Both can be called twice.
     const releaseResult = () => {
@@ -1021,22 +1103,46 @@ export class DuckdbDatasource
           );
         },
       });
-      if (acquired.waited) {
-        start = Date.now();
-      }
       signal = combineSignals(
         combineSignals(signal, acquired.closeSignal),
         getStreamSignal(acquired.connection)
       );
+      const { idleTimeoutMs } = getConnectionLimits(acquired.connection);
+      if (idleTimeoutMs !== Infinity) {
+        // The consumer might never read again, nor close the stream
+        const idle = new AbortController();
+        signal = combineSignals(signal, idle.signal);
+        let lastRowCount = -1;
+        idleTimer = setInterval(
+          () => {
+            if (isPaused && rowCount === lastRowCount) {
+              idle.abort(
+                new DuckdbIdleTimeoutError(
+                  `The stream was left unread for more than ${idleTimeoutMs}ms`
+                )
+              );
+            }
+            lastRowCount = rowCount;
+          },
+          Math.min(idleTimeoutMs, MAX_TIMER_MS)
+        );
+        idleTimer.unref();
+      }
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
       const { connection } = acquired;
-      result = await runOnConnection(connection, signal, () =>
-        withConflictCheck(
+      // reading the rows already fetched is using the connection too
+      const activity = getConnectionActivity(connection);
+      const holderActivity = getContextHold(
+        getConnectionLock(connection)
+      )?.activity;
+      result = await runOnConnection(connection, signal, () => {
+        timer.start();
+        return withConflictCheck(
           connection,
           async () => await connection.stream(sql, params as DuckDBValue[])
-        )
-      );
+        );
+      });
       const chunks = result.yieldRowObjectJson();
       const fetchChunk = () =>
         withConflictCheck(
@@ -1052,6 +1158,8 @@ export class DuckdbDatasource
           // The rows already fetched aren't delivered after an abort
           signal?.throwIfAborted();
           rowCount++;
+          activity.markUsed();
+          holderActivity?.markUsed();
           isPaused = true;
           yield row as TData[number];
           isPaused = false;
@@ -1063,7 +1171,7 @@ export class DuckdbDatasource
       signal?.throwIfAborted();
     } catch (error) {
       failed = true;
-      span.timeMs = Date.now() - start;
+      timer.stop();
       span.affectedRows = rowCount;
       const message = getErrorMessage(error);
 
@@ -1085,12 +1193,13 @@ export class DuckdbDatasource
         signal?.aborted !== true && this.isQueryConflict(error, sql, txContext)
       );
     } finally {
+      clearInterval(idleTimer);
       signal?.removeEventListener("abort", onAbort);
       releaseResult();
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
       if (!failed) {
-        span.timeMs = Date.now() - start;
+        timer.stop();
         span.affectedRows = rowCount;
 
         this.logger.info(
@@ -1444,14 +1553,16 @@ export class DuckdbDatasource
     connectionInUse: DuckDBConnection | undefined
   ): AsyncQResult<TData, TransactionQError> => {
     const accessMode = options?.accessMode;
-    // Its connection isn't known yet: aborted with the signal of its lease
-    const closing =
-      connectionInUse === undefined ? new AbortController() : undefined;
+    // Undefined with a single connection, or when its connection isn't known
+    // yet: `closing` is then aborted with its lease, or when left idle
+    const inUseSignal =
+      connectionInUse === undefined
+        ? undefined
+        : getLeaseSignal(connectionInUse);
+    const closing = new AbortController();
     const signal = combineSignals(
       options?.signal,
-      connectionInUse === undefined
-        ? closing?.signal
-        : getLeaseSignal(connectionInUse)
+      inUseSignal ?? closing.signal
     );
 
     const result = await runTransaction<
@@ -1465,14 +1576,11 @@ export class DuckdbDatasource
     >({
       // DuckDB aborts the transaction on any failed query: a commit would
       // silently roll back
-      options:
-        options === undefined && signal === undefined
-          ? undefined
-          : {
-              ...options,
-              onFailedQuery: "rollback",
-              ...(signal === undefined ? {} : { signal }),
-            },
+      options: {
+        ...options,
+        onFailedQuery: "rollback",
+        ...(signal === undefined ? {} : { signal }),
+      },
       defaultRetry: this.defaultOptions.transaction?.retry,
       isConflictError: isDuckdbTransactionConflict,
       log: { logger: this.logger, source: "duckdb" },
@@ -1502,13 +1610,15 @@ export class DuckdbDatasource
         const lease =
           provider === undefined || getHeldConnection(provider) !== undefined
             ? undefined
-            : await this.acquireLease(
-                provider,
-                this.getAcquireOptions(options, signal)
+            : await context.timeAcquire(() =>
+                this.acquireLease(
+                  provider,
+                  this.getAcquireOptions(options, signal)
+                )
               );
         const leaseSignal = lease?.signal;
         const onLeaseAbort = () => {
-          closing?.abort(leaseSignal?.reason);
+          closing.abort(leaseSignal?.reason);
         };
         leaseSignal?.addEventListener("abort", onLeaseAbort, { once: true });
         if (leaseSignal?.aborted === true) {
@@ -1528,7 +1638,9 @@ export class DuckdbDatasource
               "Can't begin a transaction while the connection is held by this async context (ie: in a withConnectionLock() callback)"
             );
           }
-          const releaseLock = await lock.acquireExclusive(signal);
+          const releaseLock = await context.timeAcquire(() =>
+            lock.acquireExclusive(signal)
+          );
           const scope =
             lease === undefined ? undefined : startConnectionScope(connection);
           try {
@@ -1543,6 +1655,16 @@ export class DuckdbDatasource
             releaseLock();
             throw error;
           }
+          const stopWatching =
+            (inUseSignal ?? leaseSignal) === undefined
+              ? watchIdle({
+                  activity: getConnectionActivity(connection),
+                  idleTimeoutMs: getConnectionLimits(connection).idleTimeoutMs,
+                  onIdle: (error) => {
+                    closing.abort(error);
+                  },
+                })
+              : undefined;
           // oxlint-disable-next-line no-use-before-define -- subclass, defined after its parent
           const tx = new DuckdbTransactionDatasourceImpl(
             this.getConnectionParams(connection),
@@ -1570,6 +1692,7 @@ export class DuckdbDatasource
                   : runWithProviderHold(providerHold, runFn)
               ),
             release: async () => {
+              stopWatching?.();
               hold.released = true;
               if (providerHold !== undefined) {
                 providerHold.released = true;
@@ -1715,8 +1838,40 @@ export class DuckdbDatasource
     options: DuckdbAcquireOptions
   ): Promise<DuckdbConnectionLease> => {
     const lease = await provider.acquire(options);
-    setLeaseSignal(lease.connection, lease.signal);
-    return lease;
+    const { connection } = lease;
+    // What ran on the connection has succeeded, or has its own error
+    const release = () => {
+      try {
+        lease.release();
+      } catch (error) {
+        this.logger.warn("Could not release a connection: {errorMessage}", {
+          errorMessage: getErrorMessage(error),
+        });
+      }
+    };
+    if (lease.signal !== undefined) {
+      setLeaseSignal(connection, lease.signal);
+      return { connection, signal: lease.signal, release };
+    }
+    // A custom provider that never asks for its connection
+    const idle = new AbortController();
+    const stopWatching = watchIdle({
+      activity: getConnectionActivity(connection),
+      idleTimeoutMs: getConnectionLimits(connection).idleTimeoutMs,
+      onIdle: (error) => {
+        idle.abort(error);
+      },
+    });
+    setLeaseSignal(connection, idle.signal);
+    return {
+      connection,
+      signal: idle.signal,
+      release: () => {
+        stopWatching();
+        setLeaseSignal(connection, undefined);
+        release();
+      },
+    };
   };
 
   private readonly getAcquireOptions = (
@@ -1795,7 +1950,7 @@ export class DuckdbDatasource
       if (waitMs > 0) {
         logWait?.(waitMs, "connection");
       }
-      return { connection, release, waited: true, closeSignal };
+      return { connection, release, closeSignal };
     }
     const { connection, lock } = session;
     const waited = lock?.isSharedBusy() === true;
@@ -1806,7 +1961,6 @@ export class DuckdbDatasource
     return {
       connection,
       release,
-      waited,
       // already in the signal of the transaction
       closeSignal:
         session.txContext === undefined

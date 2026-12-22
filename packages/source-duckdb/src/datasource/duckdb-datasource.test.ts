@@ -80,6 +80,7 @@ describe(DuckdbDatasource, () => {
           return {
             ...span,
             timeMs: 0,
+            acquireTimeMs: 0,
           };
         })
       ).toMatchSnapshot();

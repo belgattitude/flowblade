@@ -78,6 +78,41 @@ describe("DuckTableLoader with a DuckdbConnectionManager", () => {
   });
 });
 
+describe("DuckTableLoader when its rows stop coming", () => {
+  it("should reject and give the connection back", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 100 });
+    async function* stalledRows() {
+      yield { id: 1 };
+      await Promise.withResolvers<never>().promise;
+    }
+    const load = new DuckTableLoader({ conn }).load({
+      table: new Table("load_stalled"),
+      schema,
+      rows: stalledRows(),
+    });
+
+    await expect(load).rejects.toMatchObject({
+      name: "DuckdbIdleTimeoutError",
+    });
+    // needs the connection for itself
+    await expect(ds.transaction(async () => "done")).resolves.toMatchObject({
+      data: "done",
+    });
+  });
+
+  it("should wait for slow rows", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 500 });
+    await new DuckTableLoader({ conn }).load({
+      table: new Table("load_slow"),
+      schema,
+      rows: slowRows(12, 80),
+    });
+    const { data } = await ds.queryOrThrow(sql`FROM load_slow`);
+
+    expect(data).toHaveLength(12);
+  });
+});
+
 describe("DuckTableLoader with DuckdbDatasource transactions", () => {
   it("should make a transaction on the same connection wait for the load", async ({
     conn,

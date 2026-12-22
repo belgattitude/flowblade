@@ -25,6 +25,7 @@ import type {
 import { isError } from "./brand";
 import { getErrorMessage as defaultGetErrorMessage } from "./datasource.helpers";
 import { createExponentialBackoff } from "./retry-backoff";
+import { settleAfterAbort } from "./settle-after-abort";
 
 const withTransactionErrorMessage = <TError extends Error>(
   error: TError,
@@ -64,6 +65,11 @@ export type TransactionBeginContext = {
    * the transaction rather than racing the commit.
    */
   trackQuery: <T>(query: Promise<T>) => Promise<T>;
+  /**
+   * Wait for the connection of the transaction: this time is reported as
+   * `acquireTimeMs`, rather than in the `timeMs` of the transaction.
+   */
+  timeAcquire: <T>(acquire: () => Promise<T>) => Promise<T>;
   /**
    * The transaction `onFailedQuery` option, applied to its savepoints too.
    */
@@ -225,6 +231,9 @@ const rolledBackError = (message: string, cause: unknown): QRolledBackError =>
 const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
   const spans: QMetaSpan[] = [];
   let timeMs = 0;
+  let acquireTimeMs: number | undefined;
+  /** Still waiting for the connection, since then. */
+  let acquireStart: number | undefined;
   let queryError: { error: unknown } | undefined;
   let ended = false;
   const pendingQueries = new Set<Promise<unknown>>();
@@ -232,15 +241,38 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
   return {
     spans,
     getTimeMs: (): number => timeMs,
+    getAcquireTimeMs: (): number | undefined => acquireTimeMs,
+    timeAcquire: async <T>(acquire: () => Promise<T>): Promise<T> => {
+      acquireStart = Date.now();
+      try {
+        return await acquire();
+      } finally {
+        // undefined once given up, see `timed()`
+        if (acquireStart !== undefined) {
+          acquireTimeMs = (acquireTimeMs ?? 0) + Date.now() - acquireStart;
+          acquireStart = undefined;
+        }
+      }
+    },
     /**
      * Add the time of an operation (begin, commit, rollback...) to the time spent.
      */
     timed: async <T>(operation: () => Promise<T>): Promise<T> => {
       const start = Date.now();
+      const acquiredBefore = acquireTimeMs ?? 0;
       try {
         return await operation();
       } finally {
-        timeMs += Date.now() - start;
+        const now = Date.now();
+        if (acquireStart !== undefined) {
+          // given up while waiting for the connection, ie: aborted
+          acquireTimeMs = (acquireTimeMs ?? 0) + now - acquireStart;
+          acquireStart = undefined;
+        }
+        timeMs += Math.max(
+          0,
+          now - start - ((acquireTimeMs ?? 0) - acquiredBefore)
+        );
       }
     },
     /**
@@ -457,6 +489,10 @@ const runAttempt = async <TTx, TData>(
       status,
       timeMs: tracker.getTimeMs(),
     };
+    const acquireTimeMs = tracker.getAcquireTimeMs();
+    if (acquireTimeMs !== undefined) {
+      span.acquireTimeMs = acquireTimeMs;
+    }
     if (isolationLevel !== undefined) {
       span.isolationLevel = isolationLevel;
     }
@@ -524,6 +560,7 @@ const runAttempt = async <TTx, TData>(
       onFailedQuery,
       isConflict,
       trackQuery: tracker.track,
+      timeAcquire: tracker.timeAcquire,
     });
     tx = await timed(() =>
       raceAbort(beginning, signal, (lateTx) => {
@@ -563,7 +600,8 @@ const runAttempt = async <TTx, TData>(
   let data: TData;
   try {
     try {
-      data = await fn(tx);
+      // an aborted callback might never end: don't hold the connection for it
+      data = await settleAfterAbort(fn(tx), signal);
     } finally {
       // queries not awaited by the callback: never end before them, new
       // queries are rejected (assertActive)
@@ -946,6 +984,7 @@ export const runSavepoint = async <TSp, TData>(
           tracker.assertNotEnded();
         },
         trackQuery: (query) => parent.trackQuery(tracker.track(query)),
+        timeAcquire: tracker.timeAcquire,
         onFailedQuery: parent.onFailedQuery,
         isConflict: parent.isConflict,
       })

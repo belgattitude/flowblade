@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DuckDBConnection } from "@duckdb/node-api";
+import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { describe, expect, it, vi } from "vitest";
 
 import { runOnConnection } from "./run-on-connection.ts";
@@ -78,5 +78,22 @@ describe(runOnConnection, () => {
     running.resolve("done");
 
     await expect(first).resolves.toBe("done");
+  });
+
+  it("should refuse a call that would wait for itself", async () => {
+    const instance = await DuckDBInstance.create();
+    const conn = await instance.connect();
+    const other = await instance.connect();
+    const select = (connection: DuckDBConnection) =>
+      runOnConnection(connection, undefined, () => connection.run("SELECT 1"));
+
+    await expect(
+      runOnConnection(conn, undefined, () => select(conn))
+    ).rejects.toThrow("wait for itself forever");
+    // another connection, and the next calls
+    await expect(
+      runOnConnection(conn, undefined, () => select(other))
+    ).resolves.toBeDefined();
+    await expect(select(conn)).resolves.toBeDefined();
   });
 });

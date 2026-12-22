@@ -458,6 +458,7 @@ exports[`DuckdbDatasource > query > should return expected data 1`] = `
 exports[`DuckdbDatasource > query > should return expected meta 1`] = `
 [
   {
+    "acquireTimeMs": 0,
     "affectedRows": 90,
     "params": [
       "test",

@@ -44,7 +44,17 @@ export interface QMetaSqlSpan {
   type: "sql";
   sql: string;
   params: readonly unknown[];
+  /**
+   * Time to run the query in milliseconds, without `acquireTimeMs` when set.
+   */
   timeMs: number;
+  /**
+   * Time in milliseconds the query waited for a connection before it could run,
+   * or until it gave up: for a free one of the pool, the end of a transaction,
+   * or its turn on a shared connection. Only set by the datasources able to
+   * tell (ie: DuckDB): it's otherwise part of `timeMs`.
+   */
+  acquireTimeMs?: number;
   affectedRows: number;
   /**
    * Columns (name and SQL type) of the result, in order, also set when the
@@ -115,6 +125,12 @@ export interface QMetaTransactionSpan {
    * milliseconds, the queries time is in their own spans.
    */
   timeMs: number;
+  /**
+   * Time in milliseconds the transaction waited for its connection before it
+   * could begin, or until it gave up. Only set by the datasources able to tell
+   * (ie: DuckDB): it's otherwise part of `timeMs`.
+   */
+  acquireTimeMs?: number;
   isolationLevel?: TransactionIsolationLevel;
   accessMode?: TransactionAccessMode;
   /**
@@ -377,7 +393,8 @@ export class QMeta {
       columnModel,
     });
   /**
-   * Return the total time of all spans.
+   * Return the total time of all spans, without the time waiting for a
+   * connection when it's reported (`acquireTimeMs`).
    *
    * @example
    * ```typescript
