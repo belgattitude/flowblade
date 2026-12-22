@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test-e2e": {
+      // Part of the cache key: they select the databases to test, see
+      // vitest.e2e.config.ts
+      "env": ["CI", "E2E_ALL_DATABASES"],
+    },
+  },
+}

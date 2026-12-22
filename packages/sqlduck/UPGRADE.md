@@ -2,6 +2,14 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## Unreleased
+
+### `QueryExporter` needs a query of the `sql` tag
+
+The query given as `sql`, or returned by `mapQuery`, is compiled for DuckDB. An object built by hand with `text` and `values`, or a query of an older `@flowblade/sql-tag`, fails with `compile is not a function`. The types already required a `SqlTag`.
+
+**Migrate**: write the query with `sql` from `@flowblade/sql-tag` or `@flowblade/source-duckdb`, and upgrade the Flowblade packages together. See the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#unreleased) for the other changes of the tag.
+
 ## 0.51.0
 
 ### Kysely materialization uses the default `ChunkAppenderStrategy`

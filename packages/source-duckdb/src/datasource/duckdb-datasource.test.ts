@@ -26,6 +26,7 @@ import {
   flowbladeLogtapeDuckdbConfig,
   QErrors,
   sql,
+  type SqlTag,
 } from "../index.ts";
 import { rowsOmitProtoKey } from "../internal/rows-omit-proto-key.ts";
 
@@ -819,6 +820,126 @@ describe(DuckdbDatasource, () => {
 
       expect(model.ids()).toStrictEqual(["other"]);
       expect(events).toStrictEqual(["transaction ended", "outside described"]);
+    });
+  });
+
+  describe("identifiers and helpers of the sql tag", () => {
+    it("should write numbers where a parameter is refused", async ({ ds }) => {
+      const { data } = await ds.queryOrThrow(sql`
+        SELECT
+          (1.239::DECIMAL(${sql.number(10)}, ${sql.number(2)}))::VARCHAR AS price,
+          (5 -${sql.number(-3)})::INTEGER AS total
+        FROM range(10) USING SAMPLE ${sql.number(1)} ROWS
+      `);
+
+      expect(data).toStrictEqual([{ price: "1.24", total: 8 }]);
+    });
+
+    it("should match a text literally with like", async ({ ds }) => {
+      type LikeOptions = Parameters<typeof sql.like>[0];
+      const select = async (query: SqlTag<unknown[]>) => {
+        const { data } = await ds.queryOrThrow(query);
+        return (data as { name: string }[]).map(({ name }) => name);
+      };
+      const names = [
+        "Ada",
+        "ADA",
+        "50%",
+        "500",
+        "a_b",
+        "aXb",
+        "a!b",
+        "a!%b",
+        "back\\slash",
+        "back\\%",
+        "",
+      ];
+      const texts = [
+        "Ada",
+        "ada",
+        "50%",
+        "_",
+        "a_b",
+        "!",
+        "!%",
+        "\\",
+        "\\%",
+        "%",
+        "",
+      ];
+      const matchers = [
+        ["contains", (name: string, text: string) => name.includes(text)],
+        ["startsWith", (name: string, text: string) => name.startsWith(text)],
+        ["endsWith", (name: string, text: string) => name.endsWith(text)],
+      ] as const;
+      const actual: Record<string, unknown> = {};
+      const expected: Record<string, unknown> = {};
+      for (const text of texts) {
+        for (const [method, matches] of matchers) {
+          for (const ignoreCase of [false, true]) {
+            const key = `${method} ${text} ${ignoreCase}`;
+            const normalize = (value: string) =>
+              ignoreCase ? value.toLowerCase() : value;
+            const like = sql.like({
+              [method]: text,
+              ignoreCase,
+            } as unknown as LikeOptions);
+            actual[key] = await select(
+              sql`SELECT name FROM (VALUES ${sql.bulk(names.map((name) => [name]))}) AS t(name) WHERE name ${like}`
+            );
+            expected[key] = names.filter((name) =>
+              matches(normalize(name), normalize(text))
+            );
+          }
+        }
+      }
+
+      expect(actual).toStrictEqual(expected);
+    });
+
+    it("should run them with query, stream and getColumnModel", async ({
+      ds,
+    }) => {
+      const table = sql.identifier("main", 'helpers "table"');
+      const rows = [
+        { id: 1, "first name": "Ada" },
+        { id: 2, "first name": "Alan" },
+        { id: 3, "first name": "Grace" },
+      ];
+      await ds.queryOrThrow(
+        sql`CREATE TEMP TABLE helpers_source AS SELECT 1 AS id, '' AS "first name" LIMIT 0`
+      );
+      await ds.queryOrThrow(
+        sql`CREATE OR REPLACE TABLE ${table} AS FROM helpers_source`
+      );
+      await ds.queryOrThrow(
+        sql`INSERT INTO ${table} ${sql.insert(rows, ["id", "first name"])}`
+      );
+      await ds.queryOrThrow(
+        sql`UPDATE ${table} SET ${sql.set({ "first name": "Alan T." }, ["first name"])} WHERE id = ${2}`
+      );
+      const query = sql<{ id: number; "first name": string }>`
+        SELECT * FROM ${table}
+        WHERE ${sql.and([sql`id > ${1}`, false])} ORDER BY id`;
+      const expected = [
+        { id: 2, "first name": "Alan T." },
+        { id: 3, "first name": "Grace" },
+      ];
+
+      const { data, meta } = await ds.queryOrThrow(query);
+      const streamed: unknown[] = [];
+      for await (const row of ds.stream(query)) {
+        streamed.push(row);
+      }
+      const columnModel = await ds.getColumnModel(query);
+      await ds.queryOrThrow(sql`DROP TABLE ${table}`);
+
+      expect(data).toStrictEqual(expected);
+      expect(streamed).toStrictEqual(expected);
+      expect(columnModel.ids()).toStrictEqual(["id", "first name"]);
+      expect(meta.getSpansByType("sql")[0]?.sql).toContain(
+        'FROM "main"."helpers ""table"""'
+      );
     });
   });
 

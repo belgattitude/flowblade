@@ -41,6 +41,103 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
     expect(data).toStrictEqual([{ a: 1, b: "x" }]);
   });
 
+  it("should quote the identifiers", async () => {
+    const table = sql.identifier("we`ird t");
+    const column = sql.identifier("na`me [x]");
+    const { data, error } = await ds.query(sql`
+      WITH ${table} AS (SELECT ${"a"} AS ${column})
+      SELECT ${column} FROM ${table}
+      ${sql.where([sql`${column} = ${"a"}`])}
+    `);
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ "na`me [x]": "a" }]);
+
+    const { error: schemaError } = await ds.query(
+      sql`SELECT 1 FROM ${sql.identifier("system", "information_schema", "schemata")} LIMIT 1`
+    );
+
+    expect(schemaError).toBeUndefined();
+  });
+
+  it("should match a list with sql.in, even when it is empty", async () => {
+    const id = sql`id`;
+    const { data, error } = await ds.query(sql<Record<string, number>>`
+      SELECT
+        count_if(${sql.in(id, [1, 2])}) AS a,
+        count_if(${sql.notIn(id, [1, 2])}) AS b,
+        count_if(${sql.in(id, [])}) AS c,
+        count_if(${sql.notIn(id, [])}) AS d
+      FROM range(0, 5)
+    `);
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ a: 2, b: 3, c: 0, d: 5 }]);
+  });
+
+  it("should match a text literally with sql.like", async () => {
+    const names = [
+      "Ada",
+      "ADA",
+      "50%",
+      "500",
+      "a_b",
+      "aXb",
+      "a!b",
+      "a!%b",
+      "[ab]",
+      "back\\slash",
+      "back\\%",
+    ];
+    const texts = ["Ada", "50%", "_", "!", "!%", "\\", "\\%", "%", "[ab]", "["];
+    const matchers = {
+      contains: (name: string, text: string) => name.includes(text),
+      startsWith: (name: string, text: string) => name.startsWith(text),
+      endsWith: (name: string, text: string) => name.endsWith(text),
+    };
+    const searches = texts.flatMap((text) =>
+      Object.entries(matchers).flatMap(([method, matches]) =>
+        [false, true].map((ignoreCase) => {
+          return {
+            label: `${method} ${text} ${ignoreCase}`,
+            like: sql.like({
+              [method]: text,
+              ignoreCase,
+            } as unknown as Parameters<typeof sql.like>[0]),
+            isMatch: (name: string) =>
+              ignoreCase
+                ? matches(name.toLowerCase(), text.toLowerCase())
+                : matches(name, text),
+          };
+        })
+      )
+    );
+    // A single query: one column by search
+    const { data, error } = await ds.query(sql<Record<string, unknown>>`
+      SELECT name, ${sql.join(
+        searches.map(
+          ({ like }, i) => sql`name ${like} AS ${sql.identifier(`s${i}`)}`
+        )
+      )}
+      FROM (VALUES ${sql.bulk(names.map((name) => [name]))}) AS t(name)
+    `);
+
+    expect(error).toBeUndefined();
+
+    const rows = new Map((data ?? []).map((row) => [row.name, row]));
+    const found = searches.map(({ label }, i) => [
+      label,
+      names.filter((name) => rows.get(name)?.[`s${i}`] === true),
+    ]);
+
+    expect(found).toStrictEqual(
+      searches.map(({ label, isMatch }) => [
+        label,
+        names.filter((name) => isMatch(name)),
+      ])
+    );
+  });
+
   it("should stream the rows", async () => {
     const rows = await Array.fromAsync(
       ds.stream(sql<{ id: number }>`SELECT id FROM range(0, 2500)`, {

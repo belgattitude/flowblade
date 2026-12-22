@@ -1322,9 +1322,6 @@ importers:
       rimraf:
         specifier: 6.1.5
         version: 6.1.5
-      sql-template-tag:
-        specifier: 5.2.1
-        version: 5.2.1
       typedoc:
         specifier: 0.28.20
         version: 0.28.20(typescript@7.1.2)
@@ -1374,9 +1371,6 @@ importers:
       rimraf:
         specifier: 6.1.5
         version: 6.1.5
-      sql-template-tag:
-        specifier: 5.2.1
-        version: 5.2.1
       tinybench:
         specifier: 6.2.5
         version: 6.2.5
@@ -1555,32 +1549,58 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/sql-tag:
-    dependencies:
-      sql-template-tag:
-        specifier: ^5.2.1
-        version: 5.2.1
     devDependencies:
+      '@duckdb/node-api':
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@electric-sql/pglite':
         specifier: 0.6.3
         version: 0.6.3
       '@flowblade/dx':
         specifier: workspace:*
         version: link:../../tools/dx
+      '@testcontainers/mariadb':
+        specifier: 12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+      '@testcontainers/mssqlserver':
+        specifier: 12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+      '@testcontainers/mysql':
+        specifier: 12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+      '@testcontainers/oraclefree':
+        specifier: 12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@types/oracledb':
+        specifier: 26.1.0
+        version: 26.1.0
       execa:
         specifier: 10.2.1
         version: 10.2.1
+      mysql2:
+        specifier: 3.27.0
+        version: 3.27.0(@types/node@26.6.12)
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
+      oracledb:
+        specifier: 26.1.0
+        version: 26.1.0
       rimraf:
         specifier: 6.1.5
         version: 6.1.5
       sql-formatter:
         specifier: 15.10.1
         version: 15.10.1
+      sql-template-tag:
+        specifier: 5.2.1
+        version: 5.2.1
+      tedious:
+        specifier: 20.6.0
+        version: 20.6.0(supports-color@7.2.0)
       tinybench:
         specifier: 6.2.5
         version: 6.2.5
@@ -6583,8 +6603,17 @@ packages:
   '@tediousjs/connection-string@1.1.3':
     resolution: {integrity: sha512-4UlubXOtRVckQUYno7diK+q/cLaZaU5BpCwTHu3eoghXjfq8mgpYGC6QpCn60G8W7C4B5NpYAw30vkL8qR8Xgg==}
 
+  '@testcontainers/mariadb@12.2.3':
+    resolution: {integrity: sha512-dUFhL4yEAMywqCdwBIszQyCIz2OeZDwj4tKbx/hkFwDz8unT5xZe4M/zp+t5gos3uyCD28JDO0wW1dKBw9PgHw==}
+
   '@testcontainers/mssqlserver@12.2.3':
     resolution: {integrity: sha512-uBwuXUQtM9r2tC+6F9FawSZ1X203B9cH9Ae+2IssYS0A823tYy7ZgJDnxCAeCbuEj4NNNOvEMwHkSZeCP22apQ==}
+
+  '@testcontainers/mysql@12.2.3':
+    resolution: {integrity: sha512-hQMvPkaLy1Il9dcXbCPJumgfWWbViri603k6tsKdhr+3MGQHqQUjNBVOuiLBEVj5hzgZDnbcGvFPAx3Z1bisUQ==}
+
+  '@testcontainers/oraclefree@12.2.3':
+    resolution: {integrity: sha512-e62a5LXnASMwIEGQuOL8CgQHWKWm9+6UyiJ7n0acmOL0qsdtXzYnEIBnSUqr2GKlUuomOmCQTdVlYWtqWOh4ug==}
 
   '@testcontainers/postgresql@12.2.3':
     resolution: {integrity: sha512-ZkC0iJeqavXLSAX80GdsBr4HXkTFNMmx4Xz96QZEVDTL69RoiCTQ3DqdApdgfUwaNtw19bBfbczJlMfuEWhLwQ==}
@@ -6807,6 +6836,9 @@ packages:
 
   '@types/node@26.6.12':
     resolution: {integrity: sha512-/+8LsEegmEIVtAI2bcA5YEYbDadsODOw+jbzx/6zVJPoanbQ+SU4/kuYvxJFnSYRF6sS2eYti9pZf/qHKB8cfA==}
+
+  '@types/oracledb@26.1.0':
+    resolution: {integrity: sha512-UeakTWDKf06VwiAwADhrIQtfjgOsymkUvFXH3ahGKRPHsfZ2+isJrUKMuzPmW1byqeW1q64t036GND/6eCiDzg==}
 
   '@types/pad-left@2.1.1':
     resolution: {integrity: sha512-ML56n5gcSrkbG1ScB3wwgseA1nD0vYNw69oee4/7IUWPE+pXsN6bcwztdAlfKM96YrrmyYxDJBftA8dz4EQcsQ==}
@@ -10798,6 +10830,10 @@ packages:
   ora@8.2.0:
     resolution: {integrity: sha512-d2wFolPDvBDgHpanZQX/7gST4UxQoB095nYp5BasXL7s4vHRV2D5pI3sv9qgBNfdIZVBKKiuH+Yoo5rm9yoYfQ==}
     engines: {node: '>=18'}
+
+  oracledb@26.1.0:
+    resolution: {integrity: sha512-+mWpTdoGnMNXXYHjvhgL+LcB6L+gYVYcJcZbiRgjWicujr4clAEP3xpZ6POQ0mvXn5pWxz/LBumZmMj5FrFtPA==}
+    engines: {node: '>=18.12'}
 
   orval@8.54.0:
     resolution: {integrity: sha512-b8LWE/9PwopMqA4ekgZz5gofj/oGBoGKgPstD81f7sboiuP3DN/O84AkSTJjcUqXlvML8Y9U3nGsWUhPTZbMpg==}
@@ -16768,7 +16804,46 @@ snapshots:
 
   '@tediousjs/connection-string@1.1.3': {}
 
+  '@testcontainers/mariadb@12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)':
+    dependencies:
+      testcontainers: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - '@types/bare-abort-controller'
+      - '@types/bare-buffer'
+      - '@types/bare-events'
+      - '@types/react-native-b4a'
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
   '@testcontainers/mssqlserver@12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)':
+    dependencies:
+      testcontainers: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - '@types/bare-abort-controller'
+      - '@types/bare-buffer'
+      - '@types/bare-events'
+      - '@types/react-native-b4a'
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
+  '@testcontainers/mysql@12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)':
+    dependencies:
+      testcontainers: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+    transitivePeerDependencies:
+      - '@types/bare-abort-controller'
+      - '@types/bare-buffer'
+      - '@types/bare-events'
+      - '@types/react-native-b4a'
+      - bare-abort-controller
+      - bare-buffer
+      - react-native-b4a
+      - supports-color
+
+  '@testcontainers/oraclefree@12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)':
     dependencies:
       testcontainers: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
     transitivePeerDependencies:
@@ -16991,6 +17066,10 @@ snapshots:
   '@types/node@26.6.12':
     dependencies:
       undici-types: 8.9.0
+
+  '@types/oracledb@26.1.0':
+    dependencies:
+      '@types/node': 26.6.12
 
   '@types/pad-left@2.1.1': {}
 
@@ -20941,6 +21020,8 @@ snapshots:
       stdin-discarder: 0.2.2
       string-width: 7.2.0
       strip-ansi: 7.2.0
+
+  oracledb@26.1.0: {}
 
   orval@8.54.0(@faker-js/faker@10.6.0)(@modelcontextprotocol/server@2.5.0)(@tanstack/react-query@5.108.9(@types/react@19.3.4)(react@19.3.1))(effect@3.22.6)(valibot@1.6.0(typescript@7.1.2))(zod@4.6.7):
     dependencies:

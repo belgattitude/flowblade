@@ -46,6 +46,11 @@ type SqlTagInformation = {
   values: unknown[];
 };
 
+const compileQuery = (
+  query: SqlTag<unknown> | SqlTagInformation
+): SqlTagInformation =>
+  "compile" in query ? query.compile({ dialect: "databricks" }) : query;
+
 /**
  * Options of a Databricks statement, on top of the core query options.
  */
@@ -239,7 +244,7 @@ export class DatabricksDatasource implements DatasourceInterface {
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
     const signal = options?.signal;
-    const { sql, values: params } = rawQuery;
+    const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();
     let operation: DatabricksOperation | undefined;
@@ -426,7 +431,7 @@ export class DatabricksDatasource implements DatasourceInterface {
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
     const signal = options?.signal;
-    const { sql, values: params } = rawQuery;
+    const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();
     let operation: DatabricksOperation | undefined;

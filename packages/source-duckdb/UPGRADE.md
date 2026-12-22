@@ -24,6 +24,10 @@ if (result.error?.code === "DOMAIN_ROLLBACK") {
 
 Most application code requires no changes because the result type is inferred. Update explicit result annotations and any custom datasource implementations to use `QueryQError`, `QueryOneQError`, and `TransactionQError`. Expected business rejections should throw `QErrors.DomainRollback`; see the core guide for subclassing and `instanceof` handling.
 
+### `@flowblade/sql-tag` doesn't use `sql-template-tag` any more
+
+Queries written with the `sql` tag don't change, and a plain `{ text, values }` object is still accepted. Upgrade the Flowblade packages together, and check the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#unreleased) if your code serializes a query, changes its `values` or mixes it with `sql-template-tag`.
+
 ## 0.34.0
 
 ### DuckDB 1.x is no longer supported

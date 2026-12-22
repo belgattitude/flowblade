@@ -1,2 +1,9 @@
 export { sql } from "./sql";
-export type { SqlTag } from "./types";
+export type {
+  CompiledSql,
+  CompileOptions,
+  LikeOptions,
+  SortItem,
+  SqlDialect,
+  SqlTag,
+} from "./types";
