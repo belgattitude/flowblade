@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~1.7kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.1kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -10,7 +10,7 @@ Fast and lightweight ([~1.7kB](#bundle-size)) sql template tag, without dependen
 - 🤲&nbsp; Facilitate [query composition](#query-composition) and [conditional clauses](#conditionals).
 - 🦄&nbsp; Separate actual sql from provided parameters.
 - ⚡️&nbsp; Minimal performance overhead.
-- 📐&nbsp; Lightweight (less than [~1.7kB](#bundle-size))
+- 📐&nbsp; Lightweight (less than [~2.1kB](#bundle-size))
 - ♾️️&nbsp; Tested on [node 20-24, bun, browser, workers and edge](#compatibility).
 - 🌍 &nbsp; Available in ESM and CJS formats.
 
@@ -170,6 +170,18 @@ An identifier has 1 to 3 parts: `sql.identifier("table")`, `sql.identifier("sche
 
 `query.sql` (`?`), `query.text` (`$1`) and `query.statement` (`:1`) don't know the database: they throw when the query contains an identifier (`sql.identifier`, `sql.insert` or `sql.set`), use `compile()`.
 
+### Query fingerprint
+
+`query.fingerprint` identifies the queries with the same SQL and different values, ie: to group logs or metrics. It is computed on the first access, then reused.
+
+```typescript
+const getUser = (id: number) => sql`SELECT * FROM users WHERE id = ${id}`;
+
+getUser(1).fingerprint === getUser(2).fingerprint; // true
+```
+
+It is the same for every dialect. The number of parameters counts: `IN (?)` and `IN (?, ?)` have different fingerprints. The values don't, so don't use it alone as the key of a cached result.
+
 ### Optional filters
 
 `sql.and` and `sql.or` skip `false`, `null`, `undefined` and empty fragments.
@@ -266,8 +278,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 1.68 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 1.61 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.09 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.02 kB |
 
 ## Compatibility
 

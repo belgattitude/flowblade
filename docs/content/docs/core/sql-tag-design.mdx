@@ -174,11 +174,20 @@ type CompiledSql = {
 
 `values` is a new array on each call, drivers often ask for a mutable one.
 
+### `query.fingerprint`
+
+A hash of the texts and identifiers, without the values: it groups the
+executions of the same query in logs or metrics. It is lazy and kept, a query
+is immutable. It is computed before rendering, so it doesn't depend on the
+dialect. The hash is synchronous and small, it isn't a cryptographic one.
+
 ## Values
 
 - An interpolated value is always a parameter, never SQL text.
 - An array is one parameter, as today. Use `sql.join` for `IN (...)`.
 - Functions and symbols throw: they are never a valid parameter.
+- An array containing a fragment throws: libraries disagree on the separator
+  (a comma for typed-sql, a space for Bun), `sql.join` makes it explicit.
 
 ## Internal representation
 

@@ -66,10 +66,11 @@ const values = [...query.values, limit];
 These throw a `TypeError`:
 
 - a function or a symbol as a value (it was sent to the driver),
+- an array containing fragments (it was bound as one parameter): use `sql.join(fragments)`,
 - `sql` called as a function with a string or a plain array. It must be used as a template tag, or receive a `TemplateStringsArray` (with its `raw` property).
 
 The messages of the errors thrown by an empty `sql.join` or `sql.bulk`, and by rows of different lengths, have changed. They are still `TypeError`s.
 
 ### Bundle size
 
-About 1.7 kB instead of 0.9 kB (minified and compressed).
+About 2.1 kB instead of 0.9 kB (minified and compressed).

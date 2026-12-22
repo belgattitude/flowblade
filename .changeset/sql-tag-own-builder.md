@@ -15,6 +15,7 @@ New:
 - `query.compile({ dialect })` gives `{ sql, values }` with the placeholders and the quotes of `duckdb`, `postgres` or `databricks`.
 - `sql.identifier("main", "users")`: a name of 1 to 3 parts (or an array of them), quoted when the query is compiled.
 - `sql.and([...])` and `sql.or([...])`: combine filters, the absent ones are skipped.
+- `query.fingerprint`: identifies the queries with the same SQL and different values, computed on the first access and reused.
 - `sql.insert(rows, columns)` and `sql.set(row, columns)`: INSERT and UPDATE from objects.
 
 The datasources, the sqlduck exports and `sql-tag-format` compile the query for their database, so these helpers work everywhere.
@@ -27,7 +28,7 @@ Breaking, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob
 - Fragments created with `sql-template-tag` are bound as parameters too, use the helpers of `sql`.
 - `SqlTag` isn't the `Sql` class of `sql-template-tag` any more: no `instanceof Sql`, `.strings` or `.inspect()`. `{ ...query }` and `JSON.stringify(query)` are empty, use the result of `compile()`.
 - `query.values` is a new array on each access, changing it doesn't change the query.
-- A function or a symbol as a value, and `sql` called as a function with a string or a plain array, throw.
+- A function, a symbol or an array of fragments (use `sql.join`) as a value, and `sql` called as a function with a string or a plain array, throw.
 - `QueryExporter` (sqlduck) only accepts a query of the `sql` tag, not an object with `text` and `values`.
 
-The bundle of `sql-tag` grows from about 0.9 kB to 1.7 kB (compressed), and the ones of the datasources that re-export `sql` by as much.
+The bundle of `sql-tag` grows from about 0.9 kB to 2.1 kB (compressed), and the ones of the datasources that re-export `sql` by as much.

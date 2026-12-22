@@ -3,7 +3,7 @@ title: "SQL tag"
 description: "Fast and lightweight sql template tag, without dependencies."
 ---
 
-Fast and lightweight ([~1.7kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.1kB](#bundle-size)) sql template tag, without dependencies.
 
 The design choices are explained in [SQL tag design](../sql-tag-design).
 
@@ -25,7 +25,7 @@ The design choices are explained in [SQL tag design](../sql-tag-design).
   [conditional clauses](#conditionals).
 - 🦄&nbsp; Separate actual sql from provided parameters.
 - ⚡️&nbsp; Minimal performance overhead.
-- 📐&nbsp; Lightweight (less than [~1.7kB](#bundle-size))
+- 📐&nbsp; Lightweight (less than [~2.1kB](#bundle-size))
 - ♾️️&nbsp; Tested on
   [node 22-26, bun, browser, workers and edge](#compatibility).
 - 🌍 &nbsp; Available in ESM and CJS formats.
@@ -186,6 +186,18 @@ An identifier has 1 to 3 parts: `sql.identifier("table")`, `sql.identifier("sche
 
 `query.sql` (`?`), `query.text` (`$1`) and `query.statement` (`:1`) don't know the database: they throw when the query contains an identifier (`sql.identifier`, `sql.insert` or `sql.set`), use `compile()`.
 
+### Query fingerprint
+
+`query.fingerprint` identifies the queries with the same SQL and different values, ie: to group logs or metrics. It is computed on the first access, then reused.
+
+```typescript
+const getUser = (id: number) => sql`SELECT * FROM users WHERE id = ${id}`;
+
+getUser(1).fingerprint === getUser(2).fingerprint; // true
+```
+
+It is the same for every dialect. The number of parameters counts: `IN (?)` and `IN (?, ?)` have different fingerprints. The values don't, so don't use it alone as the key of a cached result.
+
 ### Optional filters
 
 `sql.and` and `sql.or` skip `false`, `null`, `undefined` and empty fragments.
@@ -283,8 +295,8 @@ Bundle size is tracked by a
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |           ~ 1.68 kB |
-| `import { sql } from '@flowblade/sql-tag'` |           ~ 1.61 kB |
+| `import * from '@flowblade/sql-tag'`       |           ~ 2.09 kB |
+| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.02 kB |
 
 ## Compatibility
 

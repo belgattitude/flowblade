@@ -144,7 +144,7 @@ const emptyFragment = createFragment<null>([]);
  * ```
  *
  * @throws {TypeError} If it isn't called as a template tag, or if a value is a
- *   function or a symbol.
+ *   function, a symbol or an array of fragments (use `sql.join`).
  */
 export const sql = Object.assign(
   <T = unknown>(

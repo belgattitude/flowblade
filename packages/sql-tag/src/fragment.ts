@@ -1,3 +1,4 @@
+import { hashText } from "./hash";
 import type { CompiledSql, CompileOptions, SqlDialect, SqlTag } from "./types";
 
 /**
@@ -61,6 +62,7 @@ const render = (
 
 class Fragment {
   readonly [fragmentKey]: FragmentData;
+  #fingerprint: string | undefined;
 
   constructor(parts: readonly SqlPart[]) {
     this[fragmentKey] = { version: fragmentVersion, parts };
@@ -86,6 +88,13 @@ class Fragment {
       }
     }
     return values;
+  }
+
+  get fingerprint(): string {
+    // NUL as prefix and quote: a parameter or an identifier differs from the
+    // same characters written in the SQL text, for every dialect
+    this.#fingerprint ??= hashText(render(this[fragmentKey].parts, "\0", "\0"));
+    return this.#fingerprint;
   }
 
   compile({ dialect }: CompileOptions): CompiledSql {
@@ -128,7 +137,7 @@ export const getFragmentParts = (value: unknown): readonly SqlPart[] | null => {
 /**
  * Append an interpolated value: the parts of a fragment, or a parameter.
  *
- * @throws {TypeError} If the value is a function or a symbol.
+ * @throws {TypeError} If the value is a function, a symbol or an array of fragments.
  */
 export const appendValue = (parts: SqlPart[], value: unknown): void => {
   const nested = getFragmentParts(value);
@@ -141,6 +150,14 @@ export const appendValue = (parts: SqlPart[], value: unknown): void => {
   }
   if (typeof value === "function" || typeof value === "symbol") {
     throw new TypeError(`A ${typeof value} can't be a sql parameter`);
+  }
+  if (
+    Array.isArray(value) &&
+    value.some((item) => getFragmentParts(item) !== null)
+  ) {
+    throw new TypeError(
+      "An array of sql fragments can't be a sql parameter, use sql.join(fragments)"
+    );
   }
   parts.push({ value });
 };

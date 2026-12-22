@@ -194,6 +194,16 @@ describe("invalid inputs", () => {
     ],
     ["a function", () => sql`${() => 1}`, /function can't be a sql parameter/],
     ["a symbol", () => sql.join([Symbol("a")]), /symbol can't be/],
+    [
+      "an array of fragments",
+      () => sql`VALUES ${[1, 2].map((id) => sql`(${id})`)}`,
+      /use sql\.join/,
+    ],
+    [
+      "an array with a fragment in an insert",
+      () => sql.insert([{ a: [1, sql`now()`] }], ["a"]),
+      /use sql\.join/,
+    ],
     // One character: as many strings as sql-template-tag expects
     ["a call with a string", () => sql("a" as never), /template tag/],
     ["a call with an array", () => sql(["DROP"] as never), /template tag/],
@@ -338,6 +348,71 @@ describe("compile", () => {
       expect(query.values).toStrictEqual([1, 2, "a"]);
     }
   );
+});
+
+describe("fingerprint", () => {
+  const getUser = (table: string, id: unknown) =>
+    sql`SELECT * FROM ${sql.identifier(table)} WHERE id = ${id}`;
+
+  it("is the same for different values", () => {
+    const { fingerprint } = getUser("users", 1);
+
+    expect(fingerprint).toMatch(/^[\da-f]{16}$/);
+    expect(getUser("users", "secret").fingerprint).toBe(fingerprint);
+  });
+
+  it("doesn't depend on how the query is composed", () => {
+    expect(sql`SELECT ${sql.raw("a")} = ${sql`${1}`}`.fingerprint).toBe(
+      sql`SELECT a = ${2}`.fingerprint
+    );
+  });
+
+  it("differs when the SQL differs", () => {
+    const queries = [
+      getUser("users", 1),
+      getUser("orders", 1),
+      sql`SELECT * FROM "users" WHERE id = ${1}`,
+      sql`SELECT * FROM users WHERE id = ${1}`,
+      sql`SELECT * FROM users WHERE id = ?`,
+      sql`SELECT * FROM users WHERE id = $1`,
+      sql`SELECT * FROM users WHERE id IN (${sql.join([1])})`,
+      sql`SELECT * FROM users WHERE id IN (${sql.join([1, 2])})`,
+      sql.identifier("a", "b"),
+      sql.identifier("a.b"),
+      sql.empty,
+    ];
+
+    expect(new Set(queries.map((q) => q.fingerprint)).size).toBe(
+      queries.length
+    );
+  });
+
+  it("is computed once, on the first access", () => {
+    const hash = vi.spyOn(Math, "imul");
+    const query = getUser("users", 1);
+    query.compile({ dialect: "duckdb" });
+
+    expect(hash).not.toHaveBeenCalled();
+
+    const { fingerprint } = query;
+    const calls = hash.mock.calls.length;
+
+    expect(calls).toBeGreaterThan(0);
+    expect(query.fingerprint).toBe(fingerprint);
+    expect(hash).toHaveBeenCalledTimes(calls);
+
+    hash.mockRestore();
+  });
+
+  // Can be stored in logs and dashboards: a change is a breaking change
+  it("is stable", () => {
+    expect(getUser("users", 1).fingerprint).toMatchInlineSnapshot(
+      `"1c7555b0c8d6a4c7"`
+    );
+    expect(sql`SELECT 'é😀'`.fingerprint).toMatchInlineSnapshot(
+      `"ebd0d34913ebf751"`
+    );
+  });
 });
 
 describe("filters", () => {
