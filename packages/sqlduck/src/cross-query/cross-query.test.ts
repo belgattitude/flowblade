@@ -397,6 +397,75 @@ describe("CrossQuery", () => {
       expect(byDatasource.error?.code).toBe("ABORTED");
     });
 
+    it("returns ABORTED when a source is aborted by its default timeout", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const reason = new DOMException("timeout", "TimeoutError");
+      const statement = joinStatement(
+        cross,
+        createDatasources({
+          // oxlint-disable-next-line require-yield -- fails first
+          orders: async function* orders() {
+            throw new QErrors.Aborted("timeout", { cause: reason });
+          },
+        })
+      );
+
+      const { error } = await cross.query(statement);
+
+      expect(error?.code).toBe("ABORTED");
+      expect(error?.cause).toBe(reason);
+      await expect(
+        Array.fromAsync(cross.stream(statement))
+      ).rejects.toMatchObject({ code: "ABORTED", cause: reason });
+    });
+
+    it.each([false, true])(
+      "doesn't wait long to drop the tables (dedupe: %s)",
+      async (dedupeConcurrentLoads) => {
+        const instance = await DuckDBInstance.create();
+        const conn = await instance.connect();
+        const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads });
+        const held = Promise.withResolvers<undefined>();
+        const controller = new AbortController();
+        const other = new DuckdbDatasource({ connection: conn });
+        let transaction: Promise<unknown> | undefined;
+        const statement = cross.queryBuilder
+          .with(createSources(createDatasources()))
+          .sql(() => {
+            // takes the connection once the sources are loaded
+            transaction = other.transaction(async () => {
+              await held.promise;
+            });
+            setTimeout(() => {
+              controller.abort(new Error("stop"));
+            }, 20);
+            return sql`SELECT 1 AS one`;
+          });
+        // not the lock of the connection: its queries are run right away
+        const pending = cross.query(statement, { signal: controller.signal });
+
+        const first = await Promise.race([pending, sleep(3500, "stuck")]);
+        held.resolve(undefined);
+        await transaction;
+        const { error, meta } = await pending;
+
+        expect(first).not.toBe("stuck");
+        expect(error?.code).toBe("ABORTED");
+        // not dropped yet: not counted
+        expect(meta.getSpansByType("cross-query:cleanup")).toStrictEqual([
+          expect.objectContaining({ affectedRows: 0 }),
+        ]);
+        await expect
+          .poll(async () => await countMaterializedTables(conn))
+          .toBe(0);
+
+        conn.closeSync();
+        instance.closeSync();
+      }
+    );
+
     it("doesn't wait for a transaction holding the connection", async ({
       conn,
     }) => {
@@ -502,6 +571,32 @@ describe("CrossQuery", () => {
 
       expect(error?.code).toBe("QUERY_FAILED");
       expect(ds.dsPg.stream).not.toHaveBeenCalled();
+    });
+
+    it("doesn't cancel the queries of a transaction by default", async () => {
+      const db = createDummyKyselyDb<PgDB>("postgresql");
+      const params = {
+        query: (qb: Kysely<PgDB>) => qb.selectFrom("user").select(["id"]),
+        schema: z.strictObject({ id: z.int32() }),
+      };
+      const options = await db.transaction().execute(async (trx) => {
+        const ds = {
+          queryBuilder: trx as Kysely<PgDB>,
+        } as unknown as DatasourceInterface & { queryBuilder: Kysely<PgDB> };
+        await Promise.resolve();
+        return [
+          kyselySource(ds, params).streamOptions,
+          kyselySource(ds, {
+            ...params,
+            inflightQueryAbortStrategy: "cancel query",
+          }).streamOptions,
+        ];
+      });
+
+      expect(options).toStrictEqual([
+        { inflightQueryAbortStrategy: "ignore query" },
+        { inflightQueryAbortStrategy: "cancel query" },
+      ]);
     });
 
     it("asks kysely to cancel the query on the database, unless configured", async ({
@@ -877,9 +972,15 @@ describe("CrossQuery", () => {
           cause: reason,
         });
 
-        const byTimeout = cross.stream(streamUsers(cross), { timeout: 100 });
+        // long enough to read a first row on a slow machine
+        const byTimeout = cross.stream(streamUsers(cross), { timeout: 1000 });
         await byTimeout.next();
-        await expectReleased(conn);
+        await vi.waitFor(
+          async () => {
+            await expect(countMaterializedTables(conn)).resolves.toBe(0);
+          },
+          { timeout: 4000 }
+        );
 
         await expect(byTimeout.next()).rejects.toMatchObject({
           code: "ABORTED",
@@ -899,6 +1000,63 @@ describe("CrossQuery", () => {
         await expectConnectionUsable(conn);
 
         await expect(stream.next()).rejects.toThrow("CrossQuery closed");
+      });
+
+      it("releases after the default stream timeout of the DuckDB datasource", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({
+          duckdb: new DuckdbDatasource({
+            connection: conn,
+            defaultOptions: { stream: { timeout: 1000 } },
+          }),
+        });
+        const stream = cross.stream(streamUsers(cross), {
+          idleTimeoutMs: Infinity,
+        });
+        await stream.next();
+        await vi.waitFor(
+          async () => {
+            await expect(countMaterializedTables(conn)).resolves.toBe(0);
+          },
+          { timeout: 4000 }
+        );
+
+        await expect(stream.next()).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("doesn't wait for a transaction once left unread", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const stream = cross.stream(streamUsers(cross), { idleTimeoutMs: 50 });
+        await stream.next();
+        const held = Promise.withResolvers<undefined>();
+        const began = Promise.withResolvers<undefined>();
+        // takes the connection as soon as the stream is closed
+        const transaction = new DuckdbDatasource({
+          connection: conn,
+        }).transaction(async () => {
+          began.resolve(undefined);
+          await held.promise;
+        });
+        await began.promise;
+
+        const read = stream.next().catch((error_: unknown) => error_);
+        const first = await Promise.race([
+          Promise.all([read, cross.close()]),
+          sleep(3500, "stuck"),
+        ]);
+        held.resolve(undefined);
+        await transaction;
+
+        expect(first).not.toBe("stuck");
+        await expect(read).resolves.toBeInstanceOf(QErrors.Aborted);
+
+        await expectReleased(conn);
       });
 
       it("doesn't count the time to load the sources", async ({ conn }) => {
@@ -922,10 +1080,10 @@ describe("CrossQuery", () => {
         const rows: unknown[] = [];
         // longer than the timeout in total, not between two reads
         for await (const row of cross.stream(streamUsers(cross), {
-          idleTimeoutMs: 100,
+          idleTimeoutMs: 500,
         })) {
           rows.push(row);
-          await sleep(60);
+          await sleep(300);
         }
 
         expect(rows).toHaveLength(2);

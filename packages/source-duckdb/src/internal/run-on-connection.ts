@@ -25,11 +25,24 @@ const getExecutionLock = (
  * than in DuckDB: an abort only interrupts its own call, and a waiting one is
  * given up right away.
  *
- * `fn` must only wait for DuckDB, never for the code of the caller.
+ * `fn` must be a single DuckDB call, never the code of the caller or another
+ * `runOnConnection()`: it would wait for itself. Use `withConnectionLock()`
+ * to hold the connection for several calls.
+ *
+ * A call sent directly on the connection is unknown here: it can be
+ * interrupted by the abort of a query waiting behind it.
  *
  * @throws {unknown} the error of `fn`, or the abort reason when aborted while waiting
  *
- * @internal
+ * @example
+ * ```typescript
+ * import { runOnConnection } from "@flowblade/source-duckdb";
+ *
+ * const conn = ds.getConnection();
+ * await runOnConnection(conn, AbortSignal.timeout(5000), () =>
+ *   conn.run("CREATE TABLE product AS SELECT * FROM staging")
+ * );
+ * ```
  */
 export const runOnConnection = async <T>(
   connection: DuckDBConnection,

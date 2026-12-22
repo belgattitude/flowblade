@@ -52,6 +52,10 @@ export const detectKyselySourceDatabase = (queryBuilder: unknown): string => {
   return dialect === undefined ? "kysely" : `kysely/${dialect}`;
 };
 
+/** Whether the queries of a Kysely instance run in a transaction. */
+const isInTransaction = (queryBuilder: unknown): boolean =>
+  (queryBuilder as { isTransaction?: boolean } | null)?.isTransaction === true;
+
 type KyselyAdapterLike = {
   constructor?: { name?: string };
   supportsOutput?: boolean;
@@ -129,8 +133,9 @@ export const kyselySource = <
      * What happens to the running query when the source is aborted: another
      * source failed, the `signal` or the `timeout` of the call aborted, or the
      * `CrossQuery` is closed. Cancelled on the database by default, with a
-     * warning when the dialect can't (ie: SQLite).
-     * @default the one of the datasource `defaultOptions`, or "cancel query"
+     * warning when the dialect can't (ie: SQLite). Not in a transaction: with
+     * Postgres, the next queries of the transaction would fail.
+     * @default the one of the datasource `defaultOptions`, or "cancel query" ("ignore query" in a transaction)
      */
     inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
   }
@@ -149,7 +154,9 @@ export const kyselySource = <
       inflightQueryAbortStrategy:
         params.inflightQueryAbortStrategy ??
         datasource.getDefaultStreamAbortStrategy?.() ??
-        "cancel query",
+        (isInTransaction(datasource.queryBuilder)
+          ? "ignore query"
+          : "cancel query"),
     },
     source: new KyselyQueryWithZodSchema<TQuery>({
       query: params.query(datasource.queryBuilder),

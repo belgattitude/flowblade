@@ -226,6 +226,29 @@ export type DuckdbQueryOptions = QueryOptions & {
 export type DuckdbQueryStreamOptions = QueryStreamOptions &
   DuckdbPriorityOptions;
 
+/** Run a statement and read its rows, interrupted when `signal` aborts. */
+const readAll = async (
+  connection: DuckDBConnection,
+  sql: string,
+  params: unknown[],
+  signal: AbortSignal | undefined
+) =>
+  await runOnConnection(
+    connection,
+    signal,
+    async () => await connection.runAndReadAll(sql, params as DuckDBValue[])
+  );
+
+/** Run a statement of a transaction (ie: COMMIT), never interrupted. */
+const runStatement = async (
+  connection: DuckDBConnection,
+  sql: string
+): Promise<void> => {
+  await runOnConnection(connection, undefined, async () => {
+    await connection.run(sql);
+  });
+};
+
 /**
  * Datasource default options of the `DuckdbDatasource`: the core defaults
  * plus the `query()` options.
@@ -584,11 +607,7 @@ export class DuckdbDatasource
       signal = combineSignals(signal, acquired.closeSignal);
       signal?.throwIfAborted();
       const { connection } = acquired;
-      const rows = await runOnConnection(
-        connection,
-        signal,
-        async () => await connection.runAndReadAll(sql, params as DuckDBValue[])
-      );
+      const rows = await readAll(connection, sql, params, signal);
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
@@ -1016,8 +1035,7 @@ export class DuckdbDatasource
    * ```
    *
    * @throws {QErrors.QueryFailed} when the query can't be prepared
-   * @throws {QErrors.Aborted} when an aborted `signal` is observed; in-flight
-   *   DuckDB operations are not interrupted by the signal
+   * @throws {QErrors.Aborted} when aborted with `signal`
    */
   getColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
@@ -1040,6 +1058,13 @@ export class DuckdbDatasource
     return await (session.txContext?.trackQuery(described) ?? described);
   };
 
+  /**
+   * The timeout of `stream()` set in the `defaultOptions`, for the code
+   * running a stream to know when it ends.
+   */
+  readonly getDefaultStreamTimeout = (): number | undefined =>
+    this.defaultOptions.stream?.timeout;
+
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:
@@ -1059,13 +1084,18 @@ export class DuckdbDatasource
       signal = combineSignals(signal, acquired.closeSignal);
       signal?.throwIfAborted();
       const { connection } = acquired;
-      const prepared = await connection.prepare(sql);
+      const prepared = await runOnConnection(
+        connection,
+        signal,
+        async () => await connection.prepare(sql)
+      );
       try {
         const { names, types, described } = await this.readColumns(
           connection,
           prepared,
           sql,
-          params
+          params,
+          signal
         );
         signal?.throwIfAborted();
         const nullable =
@@ -1076,6 +1106,7 @@ export class DuckdbDatasource
                 sql,
                 params,
                 types.length,
+                signal,
                 described
               )
             : undefined;
@@ -1111,7 +1142,8 @@ export class DuckdbDatasource
     connection: DuckDBConnection,
     prepared: DuckDBPreparedStatement,
     sql: string,
-    params: unknown[]
+    params: unknown[],
+    signal: AbortSignal | undefined
   ): Promise<{
     names: string[];
     types: DuckDBType[];
@@ -1133,14 +1165,18 @@ export class DuckdbDatasource
     // A newline before the closing parenthesis: the query may end with a line
     // comment. A terminator (and what follows it) can't be in a subquery.
     const inner = stripStatementEnd(sql);
-    const result = await connection.runAndReadAll(
+    const result = await readAll(
+      connection,
       `SELECT * FROM (${inner}\n) LIMIT 0`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const types = result.columnTypes();
-    const describedResult = await connection.runAndReadAll(
+    const describedResult = await readAll(
+      connection,
       `DESCRIBE ${sql}`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const described = describedResult.getRowObjectsJson();
     if (described.length !== types.length) {
@@ -1167,14 +1203,17 @@ export class DuckdbDatasource
     sql: string,
     params: unknown[],
     columnCount: number,
+    signal: AbortSignal | undefined,
     described?: Record<string, unknown>[]
   ): Promise<(boolean | undefined)[] | undefined> => {
     let rows = described;
     if (rows === undefined) {
       try {
-        const result = await connection.runAndReadAll(
+        const result = await readAll(
+          connection,
           `DESCRIBE ${sql}`,
-          params as DuckDBValue[]
+          params,
+          signal
         );
         rows = result.getRowObjectsJson();
       } catch {
@@ -1355,7 +1394,8 @@ export class DuckdbDatasource
           }
           const releaseLock = await lock.acquireExclusive(signal);
           try {
-            await connection.run(
+            await runStatement(
+              connection,
               accessMode === "read only"
                 ? "BEGIN TRANSACTION READ ONLY"
                 : "BEGIN TRANSACTION"
@@ -1407,12 +1447,12 @@ export class DuckdbDatasource
       fn: ({ tx, run }) => run(() => fn(tx)),
       commit: async ({ connection, release }) => {
         // On failure, runTransaction() rolls back and releases the connection
-        await connection.run("COMMIT");
+        await runStatement(connection, "COMMIT");
         release();
       },
       rollback: async ({ connection, release }) => {
         try {
-          await connection.run("ROLLBACK");
+          await runStatement(connection, "ROLLBACK");
         } catch (error) {
           // The manager is closed: closing the connection rolls back
           if (getLeaseSignal(connection)?.aborted !== true) {

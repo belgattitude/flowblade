@@ -27,6 +27,7 @@ import {
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
+import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
 import { getDatabricksErrorMessage } from "../internal/get-databricks-error-message.ts";
 import { databricksDefaultLogtapeLogger } from "../logger/databricks-default-logtape-logger.ts";
 
@@ -275,10 +276,10 @@ export class DatabricksDatasource implements DatasourceInterface {
       );
       // The abort happened while submitting: nothing could be cancelled yet
       signal?.throwIfAborted();
-      const rows = (await operation.fetchAll()) as TData;
+      const rows = (await raceAbort(operation.fetchAll(), signal)) as TData;
       // Released before the last abort check: an abort during the cleanup
       // must not return the rows as complete
-      await this.close(operation);
+      await raceAbort(this.close(operation), signal);
       operation = undefined;
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
@@ -307,7 +308,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       });
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      await this.close(operation);
+      await this.release(operation, signal);
     }
   };
 
@@ -471,14 +472,14 @@ export class DatabricksDatasource implements DatasourceInterface {
       const rows = operation.iterateRows(
         options?.chunkSize === undefined ? {} : { maxRows: options.chunkSize }
       );
-      for await (const row of rows) {
+      for await (const row of iterateUntilAborted(rows, signal)) {
         // Also stops between rows, when the cancellation didn't hit a fetch
         signal?.throwIfAborted();
         rowCount++;
         yield row as TData[number];
       }
       // Released before the last abort check, see query()
-      await this.close(operation);
+      await raceAbort(this.close(operation), signal);
       operation = undefined;
       // A cancelled stream can end without error, never report it as complete
       signal?.throwIfAborted();
@@ -498,7 +499,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       throw createStreamError(error, message, signal);
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      await this.close(operation);
+      await this.release(operation, signal);
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
       if (!failed) {
@@ -544,24 +545,14 @@ export class DatabricksDatasource implements DatasourceInterface {
     signal: AbortSignal | undefined
   ): Promise<DatabricksOperation> => {
     const submitted = this.session.executeStatement(sql, statementOptions);
-    if (signal === undefined) {
-      return await submitted;
-    }
-    const aborted = Promise.withResolvers<"aborted">();
-    const onAbort = () => {
-      aborted.resolve("aborted");
-    };
-    signal.addEventListener("abort", onAbort, { once: true });
     try {
-      const operation = await Promise.race([submitted, aborted.promise]);
-      if (operation !== "aborted") {
-        return operation;
+      return await raceAbort(submitted, signal);
+    } catch (error) {
+      if (signal?.aborted === true) {
+        void this.discard(submitted);
       }
-    } finally {
-      signal.removeEventListener("abort", onAbort);
+      throw error;
     }
-    void this.discard(submitted);
-    throw signal.reason;
   };
 
   /** Cancel and release a statement nobody waits for anymore. */
@@ -592,6 +583,20 @@ export class DatabricksDatasource implements DatasourceInterface {
       this.logger.debug("Could not cancel the statement: {errorMessage}", {
         errorMessage: getDatabricksErrorMessage(error),
       });
+    }
+  };
+
+  /**
+   * Release the statement at the end of a call. Once aborted it's done in the
+   * background: the driver might not answer.
+   */
+  private readonly release = async (
+    operation: DatabricksOperation | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<void> => {
+    const closed = this.close(operation);
+    if (signal?.aborted !== true) {
+      await closed;
     }
   };
 

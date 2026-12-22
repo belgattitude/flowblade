@@ -18,8 +18,11 @@ type Params<TRow> = {
    */
   idleTimeoutMs: number;
   signal: AbortSignal;
-  /** Release what the rows are read from, called once `rows` is closed. */
-  release: () => Promise<QMetaSpan>;
+  /**
+   * Release what the rows are read from, called once `rows` is closed. It must
+   * not wait long when `isAborted` (or left unread).
+   */
+  release: (isAborted: boolean) => Promise<QMetaSpan>;
   /** The consumer took too long, the stream is being closed. */
   onIdleTimeout: () => void;
 };
@@ -66,9 +69,16 @@ export const createReleasableStream = <TRow>({
       } catch {
         // already reported to the consumer, the resources must be released
       }
-      return await release();
+      return await release(failure !== undefined || signal.aborted);
     });
     return await closing;
+  };
+
+  /** @throws {QErrors.Aborted} If aborted. */
+  const assertNotAborted = (): void => {
+    if (signal.aborted) {
+      throw createAbortedError(signal.reason);
+    }
   };
 
   /**
@@ -78,9 +88,7 @@ export const createReleasableStream = <TRow>({
    */
   const readNext = async (): Promise<IteratorResult<TRow>> => {
     const next = await rows.next();
-    if (signal.aborted) {
-      throw createAbortedError(signal.reason);
-    }
+    assertNotAborted();
     return next;
   };
 
@@ -138,6 +146,8 @@ export const createReleasableStream = <TRow>({
       let next = await readNext();
       while (next.done !== true) {
         pausedSince = performance.now();
+        // Since the check of readNext(): not seen by the listener, not paused yet
+        assertNotAborted();
         yield next.value;
         pausedSince = undefined;
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- set while paused

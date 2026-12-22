@@ -560,6 +560,7 @@ export class QueryExporter {
     if (isExportableQuery(params.source)) {
       return await params.source[EXPORTABLE_QUERY].open({
         signal: params.signal,
+        timeout: params.timeout,
       });
     }
     const { source, materialization, signal } = params;

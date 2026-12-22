@@ -31,7 +31,10 @@ export type CrossQueryStatementEngine = {
    */
   readonly open: (
     internals: CrossQueryStatementInternals,
-    signal: AbortSignal | undefined
+    options: {
+      signal?: AbortSignal | undefined;
+      timeout?: number | undefined;
+    }
   ) => Promise<{
     sql: SqlTag<unknown[]>;
     signal?: AbortSignal | undefined;
@@ -188,7 +191,7 @@ const createStatement = <TData extends unknown[]>(
   internals: CrossQueryStatementInternals
 ): CrossQueryStatement<TData> => {
   const handle: ExportableQueryHandle = {
-    open: async ({ signal }) => await internals.engine.open(internals, signal),
+    open: async (params) => await internals.engine.open(internals, params),
   };
   const statement: CrossQueryStatement<TData> = {
     sources: internals.sources,

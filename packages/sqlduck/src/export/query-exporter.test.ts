@@ -12,6 +12,7 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
+import { CrossQuery } from "../cross-query/cross-query.ts";
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
 import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
@@ -568,6 +569,110 @@ describe("QueryExporter", () => {
       expect(isExportableQuery({ open: () => undefined })).toBe(false);
       expect(isExportableQuery(null)).toBe(false);
       expect(isExportableQuery({ [EXPORTABLE_QUERY]: {} })).toBe(false);
+    });
+  });
+
+  describe("timeout", () => {
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+    /** A statement whose source gives a row, then waits to be aborted. */
+    const createStalledStatement = (conn: DuckDBConnection) => {
+      const stream = vi.fn<
+        (
+          query: unknown,
+          options: { signal: AbortSignal; timeout?: number }
+        ) => AsyncGenerator
+      >(async function* rows(_query, { signal }) {
+        yield { id: 1 };
+        await setTimeout(60_000, undefined, { signal });
+      });
+      const cross = new CrossQuery({ duckdb: conn });
+      const statement = cross.queryBuilder
+        .with({
+          users: {
+            datasource: { stream } as never,
+            source: new KyselyQueryWithZodSchema({
+              query: createDummyKyselyDb<{ user: { id: number } }>("postgresql")
+                .selectFrom("user")
+                .select("id"),
+              schema: z.strictObject({ id: z.int32() }),
+            }),
+          },
+        })
+        .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`);
+      return { statement, stream };
+    };
+
+    it("cancels the query of toFile and removes the partial file", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+
+      await expect(
+        exporter.toFile({
+          sql: sql`SELECT count(*) AS n FROM range(100000000000)`,
+          format: { type: "csv" },
+          file: path.join(directory, "slow.csv"),
+          timeout: 50,
+        })
+      ).rejects.toMatchObject(timeoutError);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("cancels a slow source, drops its tables and replaces its default timeout", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const { statement, stream } = createStalledStatement(conn);
+
+      await expect(
+        exporter.toFile({
+          source: statement,
+          format: { type: "csv" },
+          file: path.join(directory, "slow.csv"),
+          timeout: 200,
+        })
+      ).rejects.toMatchObject(timeoutError);
+
+      const [, options] = stream.mock.calls[0] ?? [];
+
+      expect(options?.signal.aborted).toBe(true);
+      expect(options?.timeout).toBe(Infinity);
+
+      const tables = await conn.runAndReadAll("SELECT * FROM duckdb_tables()");
+
+      expect(tables.currentRowCount).toBe(0);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("cancels a slow source of toObjectStorage", async ({ conn }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const exporter = new QueryExporter({ datasource });
+      const { queryOrThrow } = datasource;
+      // the extension would be downloaded
+      vi.spyOn(datasource, "queryOrThrow").mockImplementation(
+        async (query, options) =>
+          options?.name === "sqlduck.export.extension"
+            ? ({ data: [] } as never)
+            : await queryOrThrow(query, options)
+      );
+
+      await expect(
+        exporter.toObjectStorage({
+          source: createStalledStatement(conn).statement,
+          format: { type: "csv" },
+          url: "s3://bucket/slow.csv",
+          timeout: 200,
+        })
+      ).rejects.toMatchObject(timeoutError);
     });
   });
 

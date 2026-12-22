@@ -4,6 +4,7 @@ import { Kysely, SqliteDialect } from "kysely";
 import type { SqliteDatabase } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 
+import { isKysely028 } from "../../tests/utils/is-kysely-0-28.ts";
 import type { KyselyDatasourceDefaultOptions } from "../index.ts";
 import { QErrors } from "../index.ts";
 import { KyselyDatasource } from "./kysely-datasource.ts";
@@ -109,8 +110,9 @@ const createQueryDatasource = (
   const executeQueryMock = vi
     .fn<() => Promise<{ rows: unknown[] }>>()
     .mockImplementation(executeQuery);
+  const executor = { adapter: {} };
   // @ts-expect-error - access private to mock
-  ds.db = { executeQuery: executeQueryMock };
+  ds.db = { executeQuery: executeQueryMock, getExecutor: () => executor };
 
   return {
     ds,
@@ -207,7 +209,7 @@ describe(KyselyDatasource, () => {
         ds.queryOrThrow(query, { signal: controller.signal })
       ).rejects.toThrow(
         expect.objectContaining({
-          message: "Query aborted: driver aborted",
+          message: "Query aborted: timed out",
           code: "ABORTED",
           statusCode: 504,
           cause: reason,
@@ -571,6 +573,15 @@ describe(KyselyDatasource, () => {
       expect(byDefault.error).toMatchObject(timeoutError);
     });
 
+    it("should not run the query when already aborted", async () => {
+      const { ds, query, executeQuery } = createSlowDatasource();
+
+      const { error } = await ds.query(query, { signal: AbortSignal.abort() });
+
+      expect(error?.code).toBe("ABORTED");
+      expect(executeQuery).not.toHaveBeenCalled();
+    });
+
     it("should abort when Kysely ignores the signal (0.28)", async () => {
       const { ds, query } = createQueryDatasource(async () => {
         await sleep(300);
@@ -584,24 +595,41 @@ describe(KyselyDatasource, () => {
       expect(Date.now() - start).toBeLessThan(250);
     });
 
-    it("should run the query when the dialect can't cancel it", async () => {
-      const sqlite = new Kysely<{ brand: { id: number } }>({
-        dialect: new SqliteDialect({ database: createFakeSqlite() }),
-      });
-      const ds = new KyselyDatasource({
-        connection: sqlite,
-        defaultOptions: {
-          query: { timeout: 5000, inflightQueryAbortStrategy: "cancel query" },
-        },
-      });
+    // Kysely 0.28 has no abort strategy
+    it.skipIf(isKysely028)(
+      "should run the query when the dialect can't cancel it",
+      async () => {
+        const warn = vi.fn<(message: string) => void>();
+        const sqlite = new Kysely<{ brand: { id: number } }>({
+          dialect: new SqliteDialect({ database: createFakeSqlite() }),
+        });
+        const ds = new KyselyDatasource({
+          connection: sqlite,
+          defaultOptions: {
+            query: {
+              timeout: 5000,
+              inflightQueryAbortStrategy: "cancel query",
+            },
+          },
+          logger: {
+            debug: vi.fn<() => void>(),
+            info: vi.fn<() => void>(),
+            error: vi.fn<() => void>(),
+            warn,
+          } as never,
+        });
+        const query = ds.queryBuilder.selectFrom("brand").select("id");
 
-      const { data, error } = await ds.query(
-        ds.queryBuilder.selectFrom("brand").select("id")
-      );
+        const { data, error } = await ds.query(query);
+        const second = await ds.query(query);
 
-      expect(error).toBeUndefined();
-      expect(data).toStrictEqual([{ id: 1 }]);
-    });
+        expect(error).toBeUndefined();
+        expect(data).toStrictEqual([{ id: 1 }]);
+        expect(second.data).toStrictEqual([{ id: 1 }]);
+        // only warns once
+        expect(warn).toHaveBeenCalledOnce();
+      }
+    );
 
     it("should prefer the timeout of the query, Infinity disables the default", async () => {
       const { ds, query } = createSlowDatasource({ query: { timeout: 10 } });
@@ -633,6 +661,67 @@ describe(KyselyDatasource, () => {
       expect(() => createSlowDatasource({ stream: { timeout: -1 } })).toThrow(
         /Invalid timeout '-1'/
       );
+    });
+  });
+
+  describe("stream timeout", () => {
+    const createStalledDatasource = (
+      defaultOptions?: ConstructorParameters<
+        typeof KyselyDatasource
+      >[0]["defaultOptions"]
+    ) => {
+      const stalled = Promise.withResolvers<undefined>();
+      const ds = new KyselyDatasource({
+        connection: {} as never,
+        ...(defaultOptions === undefined ? {} : { defaultOptions }),
+      });
+      // like Kysely 0.28: ignores the signal
+      // @ts-expect-error - access private to mock
+      ds.db = {
+        getExecutor: () => {
+          return {
+            async *stream() {
+              yield { rows: [{ id: 1 }] };
+              await stalled.promise;
+              yield { rows: [{ id: 2 }] };
+            },
+          };
+        },
+      };
+      const query = {
+        compile: () => {
+          return { sql: "SELECT 1", parameters: [] };
+        },
+        stream: vi.fn<() => never>(),
+      } as never;
+      return { ds, query, end: () => stalled.resolve(undefined) };
+    };
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("should stop waiting for a stalled read, by option or by default", async () => {
+      const byOption = createStalledDatasource();
+      const byDefault = createStalledDatasource({ stream: { timeout: 100 } });
+
+      await expect(
+        Array.fromAsync(byOption.ds.stream(byOption.query, { timeout: 100 }))
+      ).rejects.toMatchObject(timeoutError);
+      await expect(
+        Array.fromAsync(byDefault.ds.stream(byDefault.query))
+      ).rejects.toMatchObject(timeoutError);
+    });
+
+    it("should not use the default timeout of the queries", async () => {
+      const { ds, query, end } = createStalledDatasource({
+        query: { timeout: 1 },
+      });
+      const rows = Array.fromAsync(ds.stream(query));
+      await sleep(30);
+      end();
+
+      await expect(rows).resolves.toStrictEqual([{ id: 1 }, { id: 2 }]);
     });
   });
 

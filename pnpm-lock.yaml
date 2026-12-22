@@ -1532,6 +1532,9 @@ importers:
       kysely:
         specifier: 0.29.10
         version: 0.29.10
+      kysely-0-28:
+        specifier: npm:kysely@0.28.10
+        version: kysely@0.28.10
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
@@ -10044,6 +10047,10 @@ packages:
         optional: true
       tedious:
         optional: true
+
+  kysely@0.28.10:
+    resolution: {integrity: sha512-DMYK37GjSYq2Q73kw5bI7wE1NSpAO9wrQC6MuPeMsGul0l6cnyhYYwp/pAtpBNxzt1O6ki/XPQJnNf6OA0LEMg==}
+    engines: {node: '>=20.0.0'}
 
   kysely@0.29.10:
     resolution: {integrity: sha512-LTvqcYotgz+d7kzxg6bkLl/HPIU7AqdhpGlDCGRXvf85g6xGtfbYN17eOXUWBi3idE4AFtdJWKDcOF1oqQecVA==}
@@ -20026,6 +20033,8 @@ snapshots:
     transitivePeerDependencies:
       - '@types/typescript'
       - typescript
+
+  kysely@0.28.10: {}
 
   kysely@0.29.10: {}
 

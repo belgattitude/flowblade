@@ -110,7 +110,8 @@ export const assertValidDefaultTimeouts = (
  * default timeout of the datasource and the signal of the transaction, if any.
  * The first one to abort gives the reason, a `TimeoutError` for the timeout.
  *
- * The timeout starts when it's called.
+ * The timeout starts when it's called. Its timer doesn't keep the process
+ * alive: a script with nothing else pending can exit before it fires.
  *
  * @throws {RangeError} when the timeout is invalid: call it in the `try` of a `query()`, which never throws
  *

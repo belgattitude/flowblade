@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { runOnConnection } from "@flowblade/source-duckdb";
 
 import type { Table } from "../../objects/table.ts";
 
@@ -11,20 +12,23 @@ import type { Table } from "../../objects/table.ts";
  */
 export const getExistingColumnNames = async (
   conn: DuckDBConnection,
-  table: Table
+  table: Table,
+  signal: AbortSignal | undefined
 ): Promise<string[] | undefined> => {
-  const reader = await conn.runAndReadAll(
-    `SELECT column_name
+  const reader = await runOnConnection(conn, signal, () =>
+    conn.runAndReadAll(
+      `SELECT column_name
      FROM duckdb_columns()
      WHERE lower(database_name) = lower(coalesce($database::VARCHAR, current_database()))
        AND lower(schema_name) = lower(coalesce($schema::VARCHAR, current_schema()))
        AND lower(table_name) = lower($table::VARCHAR)
      ORDER BY column_index`,
-    {
-      database: table.databaseName ?? null,
-      schema: table.schemaName ?? null,
-      table: table.tableName,
-    }
+      {
+        database: table.databaseName ?? null,
+        schema: table.schemaName ?? null,
+        table: table.tableName,
+      }
+    )
   );
   const names = reader.getRowObjects().map((row) => String(row.column_name));
   return names.length === 0 ? undefined : names;

@@ -7,6 +7,7 @@ import type {
 import {
   completeAppender,
   createTableAppender,
+  runOnAppender,
   resolveAppenderOptions,
 } from "../appender-session.ts";
 
@@ -67,33 +68,39 @@ export class RowAppenderStrategy implements LoadStrategy {
        *
        * @throws {Error} when a value can't be appended, with its row index and column name (original error as `cause`)
        */
-      appendChunk: (columns) => {
-        const rowCount = columns[0]?.length ?? 0;
-        for (let r = 0; r < rowCount; r++) {
-          for (let c = 0; c < columns.length; c++) {
-            // eslint-disable-next-line typescript/no-non-null-assertion
-            const value = columns[c]![r]!;
-            try {
-              appender.appendValue(value, columnTypes[c]);
-            } catch (error) {
-              throw new Error(
-                `Row ${rowIndex}, column '${columnNames[c]}' - ${getErrorMessage(error)}`,
-                { cause: error }
-              );
+      appendChunk: async (columns) => {
+        await runOnAppender(context, () => {
+          const rowCount = columns[0]?.length ?? 0;
+          for (let r = 0; r < rowCount; r++) {
+            for (let c = 0; c < columns.length; c++) {
+              // eslint-disable-next-line typescript/no-non-null-assertion
+              const value = columns[c]![r]!;
+              try {
+                appender.appendValue(value, columnTypes[c]);
+              } catch (error) {
+                throw new Error(
+                  `Row ${rowIndex}, column '${columnNames[c]}' - ${getErrorMessage(error)}`,
+                  { cause: error }
+                );
+              }
+            }
+            appender.endRow();
+            rowIndex += 1;
+            if (rowIndex % flushEveryRows === 0) {
+              appender.flushSync();
             }
           }
-          appender.endRow();
-          rowIndex += 1;
-          if (rowIndex % flushEveryRows === 0) {
-            appender.flushSync();
-          }
-        }
+        });
       },
-      complete: () => {
-        completeAppender(appender);
+      complete: async () => {
+        await runOnAppender(context, () => {
+          completeAppender(appender);
+        });
       },
-      abort: () => {
-        appender.closeSync();
+      abort: async () => {
+        await runOnAppender({ conn: context.conn }, () => {
+          appender.closeSync();
+        });
       },
     };
   };
