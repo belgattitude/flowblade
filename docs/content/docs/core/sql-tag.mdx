@@ -88,7 +88,105 @@ const query = sql<{
 | Another optional part (`LIMIT`, `JOIN`...) | `sql.if` |
 | A choice made by a user (ie: the sort) | A list of allowed fragments |
 
-#### Query composition
+#### Optional filters
+
+`sql.where` skips the filters that are `false`, `null`, `undefined` or empty, and combines the others with `AND`. Without any filter left, there is no `WHERE`.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+const getUsers = (params: { name?: string; minAge?: number }) => sql<{
+  id: number;
+  name: string;
+}>`
+  SELECT id, name FROM users
+  ${sql.where([
+    params.name !== undefined && sql`name = ${params.name}`,
+    params.minAge !== undefined && sql`age >= ${params.minAge}`,
+  ])}
+`;
+
+getUsers({ name: "Ada" }).sql; // SELECT id, name FROM users WHERE (name = ?)
+getUsers({}).sql; // SELECT id, name FROM users
+```
+
+Compare explicitly (`!== undefined`, `!== ""`, `.length > 0`): an empty string or `0` isn't a skipped filter, it throws.
+
+Use `sql.and` and `sql.or` to nest them, or after a mandatory condition:
+
+```typescript
+sql`
+  SELECT id FROM users
+  WHERE tenant_id = ${tenantId}
+  AND ${sql.and([
+    status !== undefined && sql`status = ${status}`,
+    search !== undefined &&
+      sql.or([sql`name = ${search}`, sql`email = ${search}`]),
+  ])}
+`;
+```
+
+Without any filter left, `sql.and` renders `1 = 1` and `sql.or` throws.
+
+⚠️ A skipped filter matches more rows. Write a mandatory condition (ie: a tenant) in the query as above, not in the list, and take care with `sql.where` in an `UPDATE` or a `DELETE`: without filter, it applies to every row.
+
+#### Share filters, not WHERE clauses
+
+`sql.where` writes the `WHERE` keyword, `sql.and` and `sql.or` never do:
+
+| Query | Use |
+| --- | --- |
+| All the filters are optional | `sql.where([...])`, without writing `WHERE` |
+| There is already a `WHERE` with a mandatory condition | `AND ${sql.and([...])}` |
+
+To reuse filters, share the list and call `sql.where` once, in the final query:
+
+```typescript
+const userFilters = (params: { name?: string; search?: string }) => [
+  params.name !== undefined && sql`name = ${params.name}`,
+  params.search !== undefined &&
+    sql`email ${sql.like({ contains: params.search })}`,
+];
+
+sql`
+  SELECT id, name FROM users
+  ${sql.where([
+    ...userFilters(params),
+    onlyActive && sql`active = ${true}`,
+  ])}
+`;
+```
+
+A `WHERE` written twice isn't detected when the query is built, the database rejects it with a syntax error.
+
+#### Other optional parts
+
+```typescript
+sql`
+  SELECT id, name FROM users
+  ${sql.if(limit !== undefined, () => sql`LIMIT ${limit}`)}
+`;
+```
+
+`sql.if` takes an optional third parameter for the other case. A ternary with `sql.empty` does the same: `${limit === undefined ? sql.empty : sql`LIMIT ${limit}`}`.
+
+A `false` or `null` written directly in a query isn't skipped, it is a value: `active = ${false}` sends `false`.
+
+#### Choices made by a user
+
+```typescript
+const sorts = {
+  name: sql`name ASC`,
+  newest: sql`created_at DESC`,
+};
+
+const getUsers = (sort: keyof typeof sorts) =>
+  sql`SELECT id, name FROM users ORDER BY ${sorts[sort]}`;
+```
+
+Check that the value received is one of the keys (ie: with a zod enum) before using it.
+
+### Query composition
 
 You can nest any query into another one.
 
@@ -179,26 +277,6 @@ getUser(1).fingerprint === getUser(2).fingerprint; // true
 ```
 
 It is the same for every dialect. The number of parameters counts: `IN (?)` and `IN (?, ?)` have different fingerprints. The values don't, so don't use it alone as the key of a cached result.
-
-### Optional filters
-
-`sql.and` and `sql.or` skip `false`, `null`, `undefined` and empty fragments.
-
-```typescript
-import { sql } from "@flowblade/sql-tag";
-
-const query = sql`
-  SELECT id FROM users
-  WHERE ${sql.and([
-    sql`status = ${status}`,
-    minAge !== undefined && sql`age >= ${minAge}`,
-    search !== undefined &&
-      sql.or([sql`name = ${search}`, sql`email = ${search}`]),
-  ])}
-`;
-```
-
-Without any filter left, `sql.and` renders `1 = 1` and `sql.or` throws. A skipped filter returns more rows: don't use `sql.and` for a mandatory condition (ie: a tenant) that could be missing.
 
 ### Search a text
 
