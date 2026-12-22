@@ -950,3 +950,80 @@ export function ZodToTable() {
     </Frame>
   );
 }
+
+type CodeSegment = readonly [text: string, tone?: "accent" | "muted"];
+
+function CodeLine({ x, y, segments }: { x: number; y: number; segments: readonly CodeSegment[] }) {
+  return (
+    <text x={x} y={y} fontSize={11.5} fill={C.fg} fontFamily="var(--font-mono), monospace">
+      {segments.map(([text, tone]) => (
+        <tspan key={text} fill={tone === undefined ? C.fg : C[tone]}>
+          {text}
+        </tspan>
+      ))}
+    </text>
+  );
+}
+
+/** sql-tag: one template, compiled for each database, and what it brings. */
+export function SqlTagOverview() {
+  const code: readonly { indent: number; segments: readonly CodeSegment[] }[] = [
+    { indent: 0, segments: [["sql"], ["<User>", "accent"], ["`"]] },
+    { indent: 1, segments: [["SELECT id, name"]] },
+    { indent: 1, segments: [["FROM "], ['${sql.identifier("users")}', "accent"]] },
+    { indent: 1, segments: [["${sql.where([", "accent"]] },
+    { indent: 2, segments: [["sql`country = "], ["${country}", "accent"], ["`,"]] },
+    { indent: 2, segments: [["age !== undefined && sql`age >= ${age}`,", "muted"]] },
+    { indent: 1, segments: [["])}", "accent"]] },
+    { indent: 0, segments: [["`"]] },
+  ];
+  const outputs = [
+    { dialect: "postgres", table: '"users"', placeholder: "$1" },
+    { dialect: "mysql", table: "`users`", placeholder: "?" },
+    { dialect: "sqlserver", table: "[users]", placeholder: "@p1" },
+  ];
+  const advantages = [
+    ["Injection safe", "values stay out", "of the SQL"],
+    ["Composable", "absent filters", "disappear"],
+    ["8 databases", "same query,", "same helpers"],
+    ["Typed rows", "the row type follows", "the query"],
+    ["~2.3 kB", "no dependency,", "no build step"],
+  ] as const;
+  return (
+    <Frame
+      viewBox="0 0 800 368"
+      label="One sql template, with a quoted table name, a country filter and an absent age filter, is compiled for Postgres, MySQL and SQL Server. Each one gets its own quotes and placeholders, the absent filter disappears, and the value BE is sent separately. Advantages: injection safe, composable, 8 databases, typed rows, about 2.3 kB without dependency."
+      caption="Here country is “BE” and age is undefined: its filter is not in the SQL."
+    >
+      <text x={20} y={24} fontSize={11} fill={C.muted} letterSpacing={1}>YOU WRITE</text>
+      <rect x={20} y={36} width={344} height={208} rx={4} fill={C.card} stroke={C.border} />
+      {code.map(({ indent, segments }, i) => (
+        <CodeLine key={i} x={36 + indent * 14} y={62 + i * 23} segments={segments} />
+      ))}
+
+      <Arrow d="M364 140 H420" accent label="compile()" lx={392} ly={130} />
+
+      <text x={424} y={24} fontSize={11} fill={C.accent} letterSpacing={1}>THE DATABASE RECEIVES</text>
+      {outputs.map(({ dialect, table, placeholder }, i) => (
+        <g key={dialect}>
+          <rect x={424} y={36 + i * 54} width={356} height={46} rx={4} fill={C.card} stroke={C.border} />
+          <text x={436} y={53 + i * 54} fontSize={10.5} fill={C.muted}>{dialect}</text>
+          <text x={436} y={71 + i * 54} fontSize={10.5} fill={C.fg} fontFamily="var(--font-mono), monospace">
+            {"SELECT id, name FROM "}
+            <tspan fill={C.accent}>{table}</tspan>
+            {" WHERE (country = "}
+            <tspan fill={C.accent}>{placeholder}</tspan>
+            {")"}
+          </text>
+        </g>
+      ))}
+      <rect x={424} y={198} width={356} height={46} rx={4} fill={C.card} stroke={C.accent} strokeWidth={1.6} />
+      <text x={436} y={215} fontSize={10.5} fill={C.muted}>values, sent separately</text>
+      <text x={436} y={233} fontSize={10.5} fill={C.fg} fontFamily="var(--font-mono), monospace">{'["BE"]'}</text>
+
+      {advantages.map(([title, ...sub], i) => (
+        <Node key={title} x={20 + i * 154} y={272} w={144} h={76} title={title} sub={sub} accent />
+      ))}
+    </Frame>
+  );
+}
