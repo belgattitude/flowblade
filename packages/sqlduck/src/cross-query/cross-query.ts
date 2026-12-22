@@ -150,7 +150,15 @@ type Materialized<out TSources extends CrossQuerySources> = {
   /** The steps done to materialize: attach and one span per source. */
   spans: QMetaSpan[];
   /** Drop or give back the tables, returns the span of the step. */
-  release: () => Promise<QMetaSpan>;
+  release: (options?: ReleaseOptions) => Promise<QMetaSpan>;
+};
+
+type ReleaseOptions = {
+  /**
+   * Don't wait long for the drop of the tables, as when the signal is aborted:
+   * the stream was left unread.
+   */
+  isAborted?: boolean;
 };
 
 const getCacheOrigin = (params: {
@@ -363,12 +371,12 @@ export class CrossQuery implements DatasourceInterface {
      * @throws {QErrors.Aborted} If aborted with `signal`.
      * @throws {unknown} The error of the `sql` callback, after releasing the tables.
      */
-    open: async (internals, signal) => {
+    open: async (internals, { signal, timeout }) => {
       const materialized = await this.#materializeOrThrow(
         internals.sources,
         signal,
         internals.cache,
-        { releaseOnClose: false }
+        { releaseOnClose: false, timeout }
       );
       try {
         const { ref, tables } = materialized.context;
@@ -654,18 +662,28 @@ export class CrossQuery implements DatasourceInterface {
     try {
       const { ref, tables, dsDuck } = materialized.context;
       const query = await internals.sql({ ref, tables });
+      // The default timeout of the datasource has to be known here, to release
+      // a paused stream
+      const streamSignal =
+        createQuerySignal({
+          options: { signal: materialized.signal },
+          defaultTimeout:
+            timeout === undefined
+              ? dsDuck.getDefaultStreamTimeout()
+              : undefined,
+        }) ?? materialized.signal;
       const stream = createReleasableStream({
         rows: dsDuck.stream<TData>(query, {
           ...(name === undefined ? {} : { name }),
-          signal: materialized.signal,
+          signal: streamSignal,
           ...(chunkSize === undefined ? {} : { chunkSize }),
-          ...toInnerTimeout(timeout),
+          timeout: Infinity,
         }),
         idleTimeoutMs,
-        signal: materialized.signal,
-        release: async () => {
+        signal: streamSignal,
+        release: async (isAborted) => {
           this.#heldReleases.delete(stream.close);
-          return await materialized.release();
+          return await materialized.release({ isAborted });
         },
         onIdleTimeout: () => {
           this.#logger.warn(
@@ -1070,10 +1088,12 @@ export class CrossQuery implements DatasourceInterface {
         throw error;
       }
       let releasePromise: Promise<QMetaSpan> | undefined;
-      const release = async (): Promise<QMetaSpan> => {
+      const release = async (
+        releaseOptions?: ReleaseOptions
+      ): Promise<QMetaSpan> => {
         releasePromise ??= (async () => {
           try {
-            return await materialized.release();
+            return await materialized.release(releaseOptions);
           } finally {
             this.#heldReleases.delete(release);
             finish();
@@ -1266,14 +1286,15 @@ export class CrossQuery implements DatasourceInterface {
    */
   readonly #createRelease =
     (items: readonly Item[], signal: AbortSignal) =>
-    async (): Promise<QMetaSpan> => {
+    async (options?: ReleaseOptions): Promise<QMetaSpan> => {
+      const isAborted = signal.aborted || options?.isAborted === true;
       const start = Date.now();
       const dropped = await Promise.all(
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
             return await this.#waitForDrop(
               dropTableQuietly(this.#dsDuck, table),
-              signal
+              isAborted
             );
           }
           if (entry === undefined) {
@@ -1282,7 +1303,7 @@ export class CrossQuery implements DatasourceInterface {
           if (cache.isDedupe) {
             return await this.#waitForDrop(
               this.#getRegistry(cache).releaseAndDrop(entry),
-              signal
+              isAborted
             );
           }
           // the drop of an expired cached table isn't part of the run
@@ -1312,9 +1333,9 @@ export class CrossQuery implements DatasourceInterface {
    */
   readonly #waitForDrop = async (
     drop: Promise<unknown>,
-    signal: AbortSignal
+    isAborted: boolean
   ): Promise<boolean> => {
-    if (!signal.aborted) {
+    if (!isAborted) {
       return (await drop) !== false;
     }
     const { promise, resolve } = Promise.withResolvers<false>();
@@ -1419,7 +1440,7 @@ export class CrossQuery implements DatasourceInterface {
         } catch (error) {
           await this.#waitForDrop(
             dropTableQuietly(this.#dsDuck, table),
-            loadSignal
+            loadSignal.aborted
           );
           throw error;
         }

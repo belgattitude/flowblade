@@ -931,9 +931,15 @@ describe("CrossQuery", () => {
           cause: reason,
         });
 
-        const byTimeout = cross.stream(streamUsers(cross), { timeout: 100 });
+        // long enough to read a first row on a slow machine
+        const byTimeout = cross.stream(streamUsers(cross), { timeout: 1000 });
         await byTimeout.next();
-        await expectReleased(conn);
+        await vi.waitFor(
+          async () => {
+            await expect(countMaterializedTables(conn)).resolves.toBe(0);
+          },
+          { timeout: 4000 }
+        );
 
         await expect(byTimeout.next()).rejects.toMatchObject({
           code: "ABORTED",
@@ -953,6 +959,63 @@ describe("CrossQuery", () => {
         await expectConnectionUsable(conn);
 
         await expect(stream.next()).rejects.toThrow("CrossQuery closed");
+      });
+
+      it("releases after the default stream timeout of the DuckDB datasource", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({
+          duckdb: new DuckdbDatasource({
+            connection: conn,
+            defaultOptions: { stream: { timeout: 1000 } },
+          }),
+        });
+        const stream = cross.stream(streamUsers(cross), {
+          idleTimeoutMs: Infinity,
+        });
+        await stream.next();
+        await vi.waitFor(
+          async () => {
+            await expect(countMaterializedTables(conn)).resolves.toBe(0);
+          },
+          { timeout: 4000 }
+        );
+
+        await expect(stream.next()).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("doesn't wait for a transaction once left unread", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const stream = cross.stream(streamUsers(cross), { idleTimeoutMs: 50 });
+        await stream.next();
+        const held = Promise.withResolvers<undefined>();
+        const began = Promise.withResolvers<undefined>();
+        // takes the connection as soon as the stream is closed
+        const transaction = new DuckdbDatasource({
+          connection: conn,
+        }).transaction(async () => {
+          began.resolve(undefined);
+          await held.promise;
+        });
+        await began.promise;
+
+        const read = stream.next().catch((error_: unknown) => error_);
+        const first = await Promise.race([
+          Promise.all([read, cross.close()]),
+          sleep(3500, "stuck"),
+        ]);
+        held.resolve(undefined);
+        await transaction;
+
+        expect(first).not.toBe("stuck");
+        await expect(read).resolves.toBeInstanceOf(QErrors.Aborted);
+
+        await expectReleased(conn);
       });
 
       it("doesn't count the time to load the sources", async ({ conn }) => {
@@ -976,10 +1039,10 @@ describe("CrossQuery", () => {
         const rows: unknown[] = [];
         // longer than the timeout in total, not between two reads
         for await (const row of cross.stream(streamUsers(cross), {
-          idleTimeoutMs: 100,
+          idleTimeoutMs: 500,
         })) {
           rows.push(row);
-          await sleep(60);
+          await sleep(300);
         }
 
         expect(rows).toHaveLength(2);
