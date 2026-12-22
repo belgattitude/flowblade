@@ -297,6 +297,11 @@ describe("compile", () => {
     ["duckdb", `"main"."users" WHERE id IN ($1, $2) AND name = $3`],
     ["postgres", `"main"."users" WHERE id IN ($1, $2) AND name = $3`],
     ["databricks", "`main`.`users` WHERE id IN (?, ?) AND name = ?"],
+    ["mysql", "`main`.`users` WHERE id IN (?, ?) AND name = ?"],
+    ["oracle", `"main"."users" WHERE id IN (:1, :2) AND name = :3`],
+    ["snowflake", `"main"."users" WHERE id IN (?, ?) AND name = ?`],
+    ["sqlite", `"main"."users" WHERE id IN (?, ?) AND name = ?`],
+    ["sqlserver", "[main].[users] WHERE id IN (@p1, @p2) AND name = @p3"],
   ])("renders the placeholders and identifiers of %s", (dialect, expected) => {
     const compiled = query.compile({ dialect });
 
@@ -307,11 +312,16 @@ describe("compile", () => {
   });
 
   it.each<[SqlDialect, string]>([
-    ["duckdb", `"a""b\`.c"`],
-    ["postgres", `"a""b\`.c"`],
-    ["databricks", `\`a"b\`\`.c\``],
+    ["duckdb", `"a""b\`.[c]"`],
+    ["postgres", `"a""b\`.[c]"`],
+    ["oracle", `"a""b\`.[c]"`],
+    ["snowflake", `"a""b\`.[c]"`],
+    ["sqlite", `"a""b\`.[c]"`],
+    ["databricks", `\`a"b\`\`.[c]\``],
+    ["mysql", `\`a"b\`\`.[c]\``],
+    ["sqlserver", `[a"b\`.[c]]]`],
   ])("escapes the identifiers of %s", (dialect, expected) => {
-    const compiled = sql.identifier('a"b`.c').compile({ dialect });
+    const compiled = sql.identifier('a"b`.[c]').compile({ dialect });
 
     expect(compiled.sql).toBe(expected);
   });
@@ -551,6 +561,48 @@ describe("like", () => {
 
     expect(query.sql).toBe(`name NOT ${text} AND ?`);
     expect(query.values).toStrictEqual([value, 1]);
+  });
+});
+
+describe("like by dialect", () => {
+  it.each<[SqlDialect, string, string]>([
+    ["databricks", "ILIKE ?", "?"],
+    ["duckdb", "ILIKE $1", "$2"],
+    ["mysql", "LIKE ?", "?"],
+    ["postgres", "ILIKE $1", "$2"],
+    ["snowflake", "ILIKE ?", "?"],
+    ["sqlite", "LIKE ?", "?"],
+    ["sqlserver", "LIKE @p1", "@p2"],
+  ])("ignores the case with %s", (dialect, operator, next) => {
+    const query = sql`a ${sql.like({ contains: "50%", ignoreCase: true })} AND b = ${1}`;
+
+    expect(query.compile({ dialect })).toStrictEqual({
+      sql: `a ${operator} ESCAPE '!' AND b = ${next}`,
+      values: ["%50!%%", 1],
+    });
+  });
+
+  it("throws when the case can't be ignored with oracle", () => {
+    const query = sql`a ${sql.like({ contains: "a", ignoreCase: true })}`;
+
+    expect(() => query.compile({ dialect: "oracle" })).toThrow(/UPPER/);
+    expect(
+      sql`a ${sql.like({ contains: "a_" })}`.compile({ dialect: "oracle" })
+    ).toStrictEqual({ sql: "a LIKE :1 ESCAPE '!'", values: ["%a!_%"] });
+  });
+
+  it("escapes a bracket for sqlserver only", () => {
+    const query = sql`a ${sql.like({ startsWith: "[a]!" })}`;
+
+    expect(query.compile({ dialect: "sqlserver" })).toStrictEqual({
+      sql: "a LIKE @p1 ESCAPE '!'",
+      values: ["![a]!!%"],
+    });
+    expect(query.compile({ dialect: "mysql" })).toStrictEqual({
+      sql: "a LIKE ?",
+      values: ["[a]!%"],
+    });
+    expect(query.values).toStrictEqual(["[a]!%"]);
   });
 });
 

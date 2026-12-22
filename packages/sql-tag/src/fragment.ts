@@ -8,7 +8,19 @@ import type { CompiledSql, CompileOptions, SqlDialect, SqlTag } from "./types";
 export type SqlPart =
   | string
   | { readonly value: unknown }
-  | { readonly identifier: readonly string[] };
+  | { readonly identifier: readonly string[] }
+  | LikePart;
+
+/**
+ * Operator and parameter of `sql.like`: both depend on the dialect.
+ */
+type LikePart = {
+  /** The text to search, not escaped. */
+  readonly like: string;
+  readonly before: "%" | "";
+  readonly after: "%" | "";
+  readonly ignoreCase: boolean;
+};
 
 /**
  * Marks the fragments. A bundler can load the library several times, and
@@ -26,39 +38,117 @@ type FragmentData = {
   readonly parts: readonly SqlPart[];
 };
 
-/** Prefix of the numbered placeholders (null: `?`) and quote character. */
-const dialects: Record<SqlDialect, readonly [string | null, string]> = {
-  databricks: [null, "`"],
-  duckdb: ["$", '"'],
-  postgres: ["$", '"'],
+type Dialect = {
+  /** Prefix of the numbered placeholders, null for `?`. */
+  readonly prefix: string | null;
+  /** Opening and closing quotes of an identifier. */
+  readonly quotes: readonly [string, string];
+  /** Operator of a case-insensitive LIKE, null when there isn't any. */
+  readonly ilike: "ILIKE" | "LIKE" | null;
+  /** Whether `[` is a wildcard of LIKE. */
+  readonly hasBracketWildcard?: boolean;
+};
+
+const dialects: Record<SqlDialect, Dialect> = {
+  databricks: { prefix: null, quotes: ["`", "`"], ilike: "ILIKE" },
+  duckdb: { prefix: "$", quotes: ['"', '"'], ilike: "ILIKE" },
+  // LIKE: the collation decides, the default one ignores the case
+  mysql: { prefix: null, quotes: ["`", "`"], ilike: "LIKE" },
+  oracle: { prefix: ":", quotes: ['"', '"'], ilike: null },
+  postgres: { prefix: "$", quotes: ['"', '"'], ilike: "ILIKE" },
+  snowflake: { prefix: null, quotes: ['"', '"'], ilike: "ILIKE" },
+  sqlite: { prefix: null, quotes: ['"', '"'], ilike: "LIKE" },
+  sqlserver: {
+    prefix: "@p",
+    quotes: ["[", "]"],
+    ilike: "LIKE",
+    hasBracketWildcard: true,
+  },
+};
+
+/**
+ * Whether a LIKE needs an ESCAPE clause. Not always written: DuckDB is several
+ * times slower with it. The backslash is the default escape character of
+ * Postgres, MySQL and Databricks.
+ */
+const needsEscape = (text: string, hasBracketWildcard = false): boolean =>
+  /[%\\_]/.test(text) || (hasBracketWildcard && text.includes("["));
+
+const getLikePattern = (
+  { like, before, after }: LikePart,
+  hasBracketWildcard = false
+): string => {
+  const text = needsEscape(like, hasBracketWildcard)
+    ? like.replaceAll(hasBracketWildcard ? /[!%[_]/g : /[!%_]/g, "!$&")
+    : like;
+  return before + text + after;
 };
 
 const render = (
   parts: readonly SqlPart[],
   prefix: string | null,
-  quote?: string
+  dialect?: Pick<Dialect, "quotes" | "ilike" | "hasBracketWildcard">
 ): string => {
   let text = "";
   let position = 0;
+  const addPlaceholder = (): void => {
+    position += 1;
+    text += prefix === null ? "?" : `${prefix}${position}`;
+  };
   for (const part of parts) {
     if (typeof part === "string") {
       text += part;
     } else if ("value" in part) {
-      position += 1;
-      text += prefix === null ? "?" : `${prefix}${position}`;
+      addPlaceholder();
+    } else if ("like" in part) {
+      const ilike = dialect === undefined ? "ILIKE" : dialect.ilike;
+      if (part.ignoreCase && ilike === null) {
+        throw new Error(
+          "The dialect has no case-insensitive LIKE: compare UPPER(column) with an uppercase text"
+        );
+      }
+      text += part.ignoreCase ? `${ilike} ` : "LIKE ";
+      addPlaceholder();
+      if (needsEscape(part.like, dialect?.hasBracketWildcard)) {
+        text += " ESCAPE '!'";
+      }
     } else {
-      if (quote === undefined) {
+      if (dialect === undefined) {
         throw new Error(
           "The quotes of an identifier depend on the database, use query.compile({ dialect })"
         );
       }
+      const [open, close] = dialect.quotes;
       text += part.identifier
-        .map((name) => quote + name.replaceAll(quote, quote + quote) + quote)
+        .map((name) => open + name.replaceAll(close, close + close) + close)
         .join(".");
     }
   }
   return text;
 };
+
+const getValues = (
+  parts: readonly SqlPart[],
+  hasBracketWildcard?: boolean
+): unknown[] => {
+  const values: unknown[] = [];
+  for (const part of parts) {
+    if (typeof part === "object") {
+      if ("value" in part) {
+        values.push(part.value);
+      } else if ("like" in part) {
+        values.push(getLikePattern(part, hasBracketWildcard));
+      }
+    }
+  }
+  return values;
+};
+
+/**
+ * NUL as prefix and quote: a parameter or an identifier differs from the same
+ * characters written in the SQL text, for every dialect.
+ */
+const fingerprintDialect = { quotes: ["\0", "\0"], ilike: "ILIKE" } as const;
 
 class Fragment {
   readonly [fragmentKey]: FragmentData;
@@ -81,19 +171,13 @@ class Fragment {
   }
 
   get values(): unknown[] {
-    const values: unknown[] = [];
-    for (const part of this[fragmentKey].parts) {
-      if (typeof part === "object" && "value" in part) {
-        values.push(part.value);
-      }
-    }
-    return values;
+    return getValues(this[fragmentKey].parts);
   }
 
   get fingerprint(): string {
-    // NUL as prefix and quote: a parameter or an identifier differs from the
-    // same characters written in the SQL text, for every dialect
-    this.#fingerprint ??= hashText(render(this[fragmentKey].parts, "\0", "\0"));
+    this.#fingerprint ??= hashText(
+      render(this[fragmentKey].parts, "\0", fingerprintDialect)
+    );
     return this.#fingerprint;
   }
 
@@ -101,10 +185,11 @@ class Fragment {
     if (!Object.hasOwn(dialects, dialect)) {
       throw new TypeError(`Unsupported sql dialect '${dialect}'`);
     }
-    const [prefix, quote] = dialects[dialect];
+    const { parts } = this[fragmentKey];
+    const options = dialects[dialect];
     return {
-      sql: render(this[fragmentKey].parts, prefix, quote),
-      values: this.values,
+      sql: render(parts, options.prefix, options),
+      values: getValues(parts, options.hasBracketWildcard),
     };
   }
 }

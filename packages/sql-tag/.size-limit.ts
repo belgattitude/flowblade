@@ -6,13 +6,13 @@ const config = createSizeLimitConfig(
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: "2450 B",
+      limit: "2750 B",
     },
     {
       name: "Only { sql } (ESM)",
       path: ["dist/index.js"],
       import: "{ sql }",
-      limit: "2350 B",
+      limit: "2650 B",
     },
   ],
   { browserslist: true }

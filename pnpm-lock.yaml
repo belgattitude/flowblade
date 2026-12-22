@@ -1550,6 +1550,9 @@ importers:
 
   packages/sql-tag:
     devDependencies:
+      '@duckdb/node-api':
+        specifier: 2.0.1-r.2
+        version: 2.0.1-r.2
       '@electric-sql/pglite':
         specifier: 0.6.3
         version: 0.6.3

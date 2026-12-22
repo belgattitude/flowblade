@@ -2,7 +2,15 @@
  * Database the SQL is rendered for: it selects the placeholders and the
  * quoting of the identifiers, the SQL itself isn't checked.
  */
-export type SqlDialect = "databricks" | "duckdb" | "postgres";
+export type SqlDialect =
+  | "databricks"
+  | "duckdb"
+  | "mysql"
+  | "oracle"
+  | "postgres"
+  | "snowflake"
+  | "sqlite"
+  | "sqlserver";
 
 export type CompileOptions = {
   dialect: SqlDialect;
@@ -24,7 +32,7 @@ export type LikeOptions = (
   | { startsWith: string; contains?: never; endsWith?: never }
   | { endsWith: string; contains?: never; startsWith?: never }
 ) & {
-  /** Use ILIKE. Default to false. */
+  /** Use ILIKE, if the database has it. Default to false. */
   ignoreCase?: boolean;
 };
 
@@ -82,6 +90,7 @@ export type SqlTag<T> = {
    * ```
    *
    * @throws {TypeError} If the dialect isn't supported.
+   * @throws {Error} If `sql.like` ignores the case with Oracle.
    */
   readonly compile: (options: CompileOptions) => CompiledSql;
   /** Type of the result, never set. */

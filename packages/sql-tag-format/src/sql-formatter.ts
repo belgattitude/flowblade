@@ -13,8 +13,15 @@ export type SqlFormatterDialect = SqlLanguage;
  */
 const sqlTagDialects: Partial<Record<SqlFormatterDialect, SqlDialect>> = {
   duckdb: "duckdb",
+  mariadb: "mysql",
+  mysql: "mysql",
+  plsql: "oracle",
   postgresql: "postgres",
+  snowflake: "snowflake",
   spark: "databricks",
+  sqlite: "sqlite",
+  transactsql: "sqlserver",
+  tsql: "sqlserver",
 };
 
 /**

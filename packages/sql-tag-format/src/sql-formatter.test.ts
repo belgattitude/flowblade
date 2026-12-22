@@ -157,11 +157,20 @@ describe("Sql tag formatter", () => {
       ["duckdb", '"main"."users"', "$1"],
       ["postgresql", '"main"."users"', "$1"],
       ["spark", "`main`.`users`", "?"],
+      ["mysql", "`main`.`users`", "?"],
+      ["mariadb", "`main`.`users`", "?"],
+      ["sqlite", '"main"."users"', "?"],
+      ["snowflake", '"main"."users"', "?"],
+      ["plsql", '"main"."users"', ":1"],
+      ["transactsql", "[main].[users]", "@p1"],
+      ["tsql", "[main].[users]", "@p1"],
     ] as const)("should quote them for %s", (dialect, table, placeholder) => {
       const formatted = new SqlFormatter(dialect).formatOrThrow(query, {
-        // sql-formatter doesn't know the `?` placeholders of spark
+        // sql-formatter doesn't know the `?` placeholders of these two
         options:
-          dialect === "spark" ? { paramTypes: { positional: true } } : {},
+          dialect === "spark" || dialect === "snowflake"
+            ? { paramTypes: { positional: true } }
+            : {},
       });
 
       expect(formatted.replaceAll(/\s+/g, " ")).toBe(
@@ -170,7 +179,7 @@ describe("Sql tag formatter", () => {
     });
 
     it("should fail for a language without matching dialect", () => {
-      const formatter = new SqlFormatter("mysql");
+      const formatter = new SqlFormatter("bigquery");
 
       expect(() => formatter.formatOrThrow(query)).toThrow(/compile/);
       expect(formatter.formatOrNull(query)).toBeNull();

@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~2.4kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.6kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -8,9 +8,9 @@ Fast and lightweight ([~2.4kB](#bundle-size)) sql template tag, without dependen
 
 - 🛡️&nbsp; Values are always sent as parameters, never written in the SQL.
 - 🤲&nbsp; Queries are [composable](#compose-queries), with helpers for [optional filters](#optional-filters), [searches](#search-a-text) and [inserts](#insert-and-update).
-- 🗄️&nbsp; One query for DuckDB, Postgres and Databricks: placeholders and quotes are chosen when it is [compiled](#run-the-query).
+- 🗄️&nbsp; One query for [8 databases](#dialects): placeholders and quotes are chosen when it is [compiled](#run-the-query).
 - 🦄&nbsp; The type of the rows travels with the query.
-- 📐&nbsp; [~2.4kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
+- 📐&nbsp; [~2.6kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
 
 It builds queries, it doesn't run them: use it with a Flowblade datasource or with your own database client.
 
@@ -271,6 +271,12 @@ sql`SELECT id FROM users WHERE name ${sql.like({ endsWith: "50%", ignoreCase: tr
 
 An empty text matches every row whose column isn't null.
 
+`ignoreCase` depends on the [dialect](#dialects):
+
+- DuckDB, Postgres, Databricks and Snowflake have `ILIKE`.
+- MySQL, SQLite and SQL Server only have `LIKE`: the collation decides, with or without `ignoreCase`. The default one ignores the case (SQLite: of the ASCII letters only).
+- Oracle: `compile()` throws. Compare in uppercase: `UPPER(name) ${sql.like({ contains: search.toUpperCase() })}`.
+
 ## Insert and update
 
 ```typescript
@@ -320,7 +326,28 @@ query.compile({ dialect: "databricks" });
 // { sql: 'SELECT * FROM `users` WHERE id = ?', values: [1] }
 ```
 
-Without a dialect, a query has the text in three styles, and `values`:
+### Dialects
+
+| Dialect               | Placeholder | Identifier    |
+| --------------------- | ----------- | ------------- |
+| `databricks`          | `?`         | `` `users` `` |
+| `duckdb`              | `$1`        | `"users"`     |
+| `mysql` (and MariaDB) | `?`         | `` `users` `` |
+| `oracle`              | `:1`        | `"users"`     |
+| `postgres`            | `$1`        | `"users"`     |
+| `snowflake`           | `?`         | `"users"`     |
+| `sqlite`              | `?`         | `"users"`     |
+| `sqlserver`           | `@p1`       | `[users]`     |
+
+A dialect changes the placeholders, the quotes and `sql.like`. The rest of the SQL is sent as you wrote it.
+
+- **SQL Server**: name the parameters `p1`, `p2`... in the driver, ie: `request.input("p1", value)` with mssql.
+- **Oracle and Snowflake**: a table created without quotes has an uppercase name. Write `sql.identifier("USERS")`, and the same for the columns of `sql.insert` and `sql.set`.
+- **Oracle**: inserting several rows with `sql.insert` or `sql.bulk` requires Oracle 23ai.
+
+### Without a dialect
+
+A query also has the text in three styles, and `values`:
 
 | Property          | Placeholders |
 | ----------------- | ------------ |
@@ -387,8 +414,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.35 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.27 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.62 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.54 kB |
 
 ## Compatibility
 

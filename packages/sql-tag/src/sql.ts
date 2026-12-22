@@ -476,6 +476,10 @@ export const sql = Object.assign(
      *
      * An empty text matches every row whose column isn't null.
      *
+     * `ignoreCase` is ILIKE where it exists. MySQL, SQLite and SQL Server only
+     * have LIKE: the collation decides, the default one ignores the case. With
+     * Oracle, `compile()` throws.
+     *
      * @example
      * ```typescript
      * import { sql } from '@flowblade/sql-tag';
@@ -504,15 +508,13 @@ export const sql = Object.assign(
           "sql.like needs one string: contains, startsWith or endsWith"
         );
       }
-      // Only when needed: DuckDB is several times slower with ESCAPE. The
-      // backslash is the default escape character of Postgres and Databricks
-      const needsEscape = /[%\\_]/.test(text);
-      const pattern = needsEscape ? text.replaceAll(/[!%_]/g, "!$&") : text;
-      const value = `${startsWith === undefined ? "%" : ""}${pattern}${endsWith === undefined ? "%" : ""}`;
       return createFragment([
-        ignoreCase ? "ILIKE " : "LIKE ",
-        { value },
-        needsEscape ? " ESCAPE '!'" : "",
+        {
+          like: text,
+          before: startsWith === undefined ? "%" : "",
+          after: endsWith === undefined ? "%" : "",
+          ignoreCase,
+        },
       ]);
     },
 
