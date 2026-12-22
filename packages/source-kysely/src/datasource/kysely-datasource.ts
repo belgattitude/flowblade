@@ -412,6 +412,8 @@ export class KyselyDatasource<in out TDatabase>
         this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
+      // Kysely 0.28 would run the query
+      signal?.throwIfAborted();
 
       const r = await raceAbort(
         this.executeQuery(compiled, tracked?.executor ?? this.db, {
