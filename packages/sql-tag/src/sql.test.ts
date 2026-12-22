@@ -483,6 +483,27 @@ describe("in and notIn", () => {
   });
 });
 
+/* eslint-disable no-sparse-arrays -- the case to test */
+describe("sparse arrays", () => {
+  const row = { a: 1, b: 2 };
+
+  it("throws on a missing column or row", () => {
+    expect(() => sql.insert([row], ["a", , "b"] as never)).toThrow(TypeError);
+    expect(() => sql.insert([row, , row] as never, ["a"])).toThrow(TypeError);
+    expect(() => sql.set(row, ["a", , "b"] as never)).toThrow(TypeError);
+    expect(() => sql.bulk([[1], , [2]] as never)).toThrow(TypeError);
+  });
+
+  it("skips a missing sort", () => {
+    const sort = [{ by: "a" }, , { by: "b" }] as never;
+    const query = sql.orderBy(sort, { a: sql`a`, b: sql`b` });
+
+    expect(query.sql).toBe("ORDER BY a ASC, b ASC");
+    expect(query.values).toStrictEqual([]);
+  });
+});
+/* eslint-enable no-sparse-arrays */
+
 describe("groupBy and orderBy", () => {
   const allowed = { name: sql`u.name`, newest: sql`coalesce(d, ${0})` };
 

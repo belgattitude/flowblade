@@ -8,7 +8,7 @@ const config = createSizeLimitConfig(
       import: "*",
       // node builtin (AsyncLocalStorage of the connection lock)
       ignore: ["node:async_hooks"],
-      limit: "18.6 kB",
+      limit: "18.4 kB",
     },
   ],
   { browserslist: false }

@@ -8,14 +8,53 @@ import type { LikeOptions, SortItem, SqlTag } from "./types";
 
 type Filter = SqlTag<unknown> | false | null | undefined;
 
+/** Values and fragments with a separator: every list is written by it. */
+const appendList = (
+  parts: SqlPart[],
+  values: readonly unknown[],
+  separator: string,
+  prefix = "",
+  suffix = ""
+): SqlPart[] => {
+  parts.push(prefix);
+  for (const [i, value] of values.entries()) {
+    if (i > 0) {
+      parts.push(separator);
+    }
+    appendValue(parts, value);
+  }
+  parts.push(suffix);
+  return parts;
+};
+
+const joinValues = (
+  values: readonly unknown[],
+  separator: string,
+  prefix?: string,
+  suffix?: string
+): SqlTag<unknown> =>
+  createFragment(appendList([], values, separator, prefix, suffix));
+
+/**
+ * @throws {TypeError} If the value isn't a fragment.
+ */
+const getRequiredParts = (
+  value: unknown,
+  message: string
+): readonly SqlPart[] => {
+  const parts = getFragmentParts(value);
+  if (parts === null) {
+    throw new TypeError(message);
+  }
+  return parts;
+};
+
 /** Keyword and items separated by commas, or nothing without item. */
 const createListClause = (
   keyword: string,
-  items: readonly (readonly SqlPart[])[]
+  items: readonly SqlTag<unknown>[]
 ): SqlTag<unknown> =>
-  createFragment(
-    items.flatMap((item, i): SqlPart[] => [i > 0 ? ", " : keyword, ...item])
-  );
+  items.length === 0 ? emptyFragment : joinValues(items, ", ", keyword);
 
 const sortDirections = { asc: " ASC", desc: " DESC" } as const;
 
@@ -25,7 +64,7 @@ const sortDirections = { asc: " ASC", desc: " DESC" } as const;
 const getSortParts = (
   { by, direction = "asc" }: SortItem,
   allowed: Readonly<Record<string, SqlTag<unknown>>>
-): readonly SqlPart[] => {
+): SqlTag<unknown> => {
   // hasOwn: `by` often comes from a request, ie: "constructor"
   if (typeof by !== "string" || !Object.hasOwn(allowed, by)) {
     throw new TypeError(
@@ -35,13 +74,11 @@ const getSortParts = (
   if (!Object.hasOwn(sortDirections, direction)) {
     throw new TypeError("sql.orderBy: the direction must be asc or desc");
   }
-  const column = getFragmentParts(allowed[by]);
-  if (column === null) {
-    throw new TypeError(
-      "sql.orderBy: an allowed column must be a sql fragment"
-    );
-  }
-  return [...column, sortDirections[direction]];
+  const column = getRequiredParts(
+    allowed[by],
+    "sql.orderBy: an allowed column must be a sql fragment"
+  );
+  return createFragment([...column, sortDirections[direction]]);
 };
 
 /**
@@ -82,24 +119,12 @@ function orderBy(
     "ORDER BY ",
     allowed === undefined
       ? getFilters(items as readonly Filter[], "An item of sql.orderBy")
-      : (items as readonly SortItem[]).map((item) =>
-          getSortParts(item, allowed)
-        )
+      : // flatMap: map would keep the holes of a sparse array
+        (items as readonly SortItem[]).flatMap((item) => [
+          getSortParts(item, allowed),
+        ])
   );
 }
-
-const appendList = (
-  parts: SqlPart[],
-  values: readonly unknown[],
-  separator: string
-): void => {
-  for (const [i, value] of values.entries()) {
-    if (i > 0) {
-      parts.push(separator);
-    }
-    appendValue(parts, value);
-  }
-};
 
 const assertNotEmpty = (items: readonly unknown[], label: string): void => {
   if (items.length === 0) {
@@ -120,12 +145,10 @@ const createInCondition = (
   column: SqlTag<unknown>,
   values: readonly unknown[]
 ): SqlTag<unknown> => {
-  const columnParts = getFragmentParts(column);
-  if (columnParts === null) {
-    throw new TypeError(
-      `The column of ${helper} must be a sql fragment, ie: sql\`id\``
-    );
-  }
+  const columnParts = getRequiredParts(
+    column,
+    `The column of ${helper} must be a sql fragment, ie: sql\`id\``
+  );
   if (!Array.isArray(values)) {
     throw new TypeError(`The values of ${helper} must be an array`);
   }
@@ -136,32 +159,34 @@ const createInCondition = (
     );
   }
   const isNegated = helper === "sql.notIn";
-  if (values.length === 0) {
-    return createFragment([isNegated ? "1 = 1" : "1 = 0"]);
-  }
-  const parts: SqlPart[] = [...columnParts, isNegated ? " NOT IN (" : " IN ("];
-  appendList(parts, values, ", ");
-  parts.push(")");
-  return createFragment(parts);
+  return values.length === 0
+    ? createFragment([isNegated ? "1 = 1" : "1 = 0"])
+    : createFragment(
+        appendList(
+          [...columnParts],
+          values,
+          ", ",
+          isNegated ? " NOT IN (" : " IN (",
+          ")"
+        )
+      );
 };
 
 const getFilters = (
   filters: readonly Filter[],
   label = "A filter"
-): (readonly SqlPart[])[] => {
-  const kept: (readonly SqlPart[])[] = [];
+): SqlTag<unknown>[] => {
+  const kept: SqlTag<unknown>[] = [];
   for (const filter of filters) {
     if (filter === false || filter === null || filter === undefined) {
       continue;
     }
-    const parts = getFragmentParts(filter);
-    if (parts === null) {
-      throw new TypeError(
-        `${label} must be a sql fragment, false, null or undefined`
-      );
-    }
+    const parts = getRequiredParts(
+      filter,
+      `${label} must be a sql fragment, false, null or undefined`
+    );
     if (parts.some((part) => typeof part !== "string" || part.trim() !== "")) {
-      kept.push(parts);
+      kept.push(filter);
     }
   }
   return kept;
@@ -172,26 +197,24 @@ const getFilters = (
  * be followed or preceded by another operator.
  */
 const combineFilters = (
-  filters: readonly (readonly SqlPart[])[],
-  operator: string
+  filters: readonly SqlTag<unknown>[],
+  operator: "AND" | "OR",
+  prefix = ""
 ): SqlTag<unknown> => {
-  const parts = filters.flatMap((filter, i): SqlPart[] => [
-    i > 0 ? `${operator}(` : "(",
-    ...filter,
-    ")",
-  ]);
-  return createFragment(filters.length > 1 ? ["(", ...parts, ")"] : parts);
+  const isGroup = filters.length > 1;
+  return joinValues(
+    filters,
+    `) ${operator} (`,
+    prefix + (isGroup ? "((" : "("),
+    isGroup ? "))" : ")"
+  );
 };
 
 /**
  * Value of a column. Own properties only, a column named `constructor` isn't
  * the one of `Object.prototype`.
  */
-const appendColumnValue = (
-  parts: SqlPart[],
-  row: object,
-  column: string
-): void => {
+const getColumnValue = (row: object, column: string): unknown => {
   const value = Object.hasOwn(row, column)
     ? (row as Record<string, unknown>)[column]
     : undefined;
@@ -200,7 +223,7 @@ const appendColumnValue = (
       `The value of the column '${column}' is undefined, use null for a SQL NULL`
     );
   }
-  appendValue(parts, value);
+  return value;
 };
 
 /** One to three levels, ie: `table`, `schema.table` or `database.schema.table`. */
@@ -352,9 +375,7 @@ export const sql = Object.assign(
             `Expected the row ${i} of sql.bulk to have ${length} values, but got ${row.length}`
           );
         }
-        parts.push(i > 0 ? `${separator}(` : "(");
-        appendList(parts, row, separator);
-        parts.push(")");
+        appendList(parts, row, separator, i > 0 ? `${separator}(` : "(", ")");
       }
       parts.push(suffix);
       return createFragment(parts);
@@ -436,10 +457,7 @@ export const sql = Object.assign(
       suffix = ""
     ): SqlTag<unknown> {
       assertNotEmpty(array, "The values of sql.join");
-      const parts: SqlPart[] = [prefix];
-      appendList(parts, array, separator);
-      parts.push(suffix);
-      return createFragment(parts);
+      return joinValues(array, separator, prefix, suffix);
     },
 
     /**
@@ -523,7 +541,7 @@ export const sql = Object.assign(
       const kept = getFilters(filters);
       return kept.length === 0
         ? createFragment(["1 = 1"])
-        : combineFilters(kept, " AND ");
+        : combineFilters(kept, "AND");
     },
 
     /**
@@ -555,10 +573,7 @@ export const sql = Object.assign(
       const kept = getFilters(filters);
       return kept.length === 0
         ? emptyFragment
-        : createFragment([
-            "WHERE ",
-            ...(getFragmentParts(combineFilters(kept, " AND ")) ?? []),
-          ]);
+        : combineFilters(kept, "AND", "WHERE ");
     },
 
     /**
@@ -582,7 +597,7 @@ export const sql = Object.assign(
     or(filters: readonly Filter[]): SqlTag<unknown> {
       const kept = getFilters(filters);
       assertNotEmpty(kept, "The filters of sql.or");
-      return combineFilters(kept, " OR ");
+      return combineFilters(kept, "OR");
     },
 
     /**
@@ -728,22 +743,22 @@ export const sql = Object.assign(
     ): SqlTag<unknown> {
       assertNotEmpty(rows, "The rows of sql.insert");
       assertNotEmpty(columns, "The columns of sql.insert");
-      const parts: SqlPart[] = ["("];
-      appendList(
-        parts,
-        columns.map((column) => identifier(column)),
-        ", "
+      const parts = appendList(
+        [],
+        // from: map would skip the holes of a sparse array, this throws
+        Array.from(columns, (column) => identifier(column)),
+        ", ",
+        "(",
+        ") VALUES "
       );
-      parts.push(") VALUES ");
       for (const [i, row] of rows.entries()) {
-        parts.push(i > 0 ? ", (" : "(");
-        for (const [k, column] of columns.entries()) {
-          if (k > 0) {
-            parts.push(", ");
-          }
-          appendColumnValue(parts, row, column);
-        }
-        parts.push(")");
+        appendList(
+          parts,
+          columns.map((column) => getColumnValue(row, column)),
+          ", ",
+          i > 0 ? ", (" : "(",
+          ")"
+        );
       }
       return createFragment(parts);
     },
@@ -774,12 +789,12 @@ export const sql = Object.assign(
       assertNotEmpty(columns, "The columns of sql.set");
       const parts: SqlPart[] = [];
       for (const [i, column] of columns.entries()) {
-        if (i > 0) {
-          parts.push(", ");
-        }
-        appendValue(parts, identifier(column));
-        parts.push(" = ");
-        appendColumnValue(parts, row, column);
+        appendList(
+          parts,
+          [identifier(column), getColumnValue(row, column)],
+          " = ",
+          i > 0 ? ", " : ""
+        );
       }
       return createFragment(parts);
     },
