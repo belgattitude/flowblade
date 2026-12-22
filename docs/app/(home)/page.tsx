@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { CodeCard } from "@/components/code-card";
+import { HeroFlow } from "@/components/hero-flow";
 import { LogoMark } from "@/components/logo";
 import { githubUrl } from "@/lib/shared";
 
@@ -153,53 +154,55 @@ export default function HomePage() {
   return (
     <main className="flex-1">
       <section className="fb-hero relative overflow-hidden border-b border-fd-border">
-        <div className="relative mx-auto flex max-w-4xl flex-col items-center px-6 pb-20 pt-20 text-center md:pt-28">
-          <LogoMark className="mb-6 size-16 text-fd-primary" />
-          <h1 className="text-4xl font-semibold tracking-tight text-fd-foreground md:text-6xl">
-            Flowblade
-          </h1>
-          <p className="mt-4 text-xl text-fd-foreground md:text-2xl">
-            The thin layer between your app and your databases.
-          </p>
-          <p className="mt-4 max-w-2xl text-fd-muted-foreground">
-            Keep Kysely, Knex, DuckDB or Databricks SQL, and write queries the
-            way you already do. Flowblade wraps the connection you have and
-            gives every query the same typed result, errors and metadata.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
-            <Link
-              href="/docs/core"
-              className="rounded-md bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground shadow-sm transition-opacity hover:opacity-90"
-            >
-              Get started
-            </Link>
-            <Link
-              href="/docs/core/why"
-              className="rounded-md border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent"
-            >
-              Why Flowblade
-            </Link>
-            <a
-              href={githubUrl}
-              className="rounded-md border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent"
-            >
-              GitHub
-            </a>
+        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-6 py-16 lg:grid-cols-[1.1fr_1fr] lg:py-24">
+          <div className="flex flex-col items-center text-center lg:items-start lg:text-left">
+            <h1 className="fb-rise text-4xl font-semibold leading-[1.08] tracking-tight text-fd-foreground sm:text-5xl xl:text-6xl">
+              The <span className="fb-shine">thin layer</span> between your app
+              and your databases.
+            </h1>
+            <p className="fb-rise mt-6 max-w-xl text-lg text-fd-muted-foreground [--i:1]">
+              Keep Kysely, Knex, DuckDB or Databricks SQL, and write queries the
+              way you already do. Flowblade wraps the connection you have and
+              gives every query the same typed result, errors and metadata.
+            </p>
+            <div className="fb-rise mt-8 flex flex-wrap items-center justify-center gap-3 [--i:2]">
+              <Link
+                href="/docs/core"
+                className="rounded-md bg-fd-primary px-5 py-2.5 text-sm font-medium text-fd-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+              >
+                Get started
+              </Link>
+              <Link
+                href="/docs/core/why"
+                className="rounded-md border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent"
+              >
+                Why Flowblade
+              </Link>
+              <a
+                href={githubUrl}
+                className="rounded-md border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent"
+              >
+                GitHub
+              </a>
+            </div>
+            <div className="fb-plate fb-rise mt-8 flex [--i:3] items-center gap-3 bg-fd-background px-4 py-2.5">
+              <span className="fb-tick-bl" />
+              <span className="fb-tick-br" />
+              <code className="font-mono text-sm text-fd-muted-foreground">
+                <span className="select-none text-fd-primary">$ </span>
+                pnpm add @flowblade/source-kysely kysely
+              </code>
+            </div>
+            <ul className="fb-rise mt-6 flex flex-wrap justify-center [--i:4] gap-x-5 gap-y-1 text-xs text-fd-muted-foreground">
+              <li>TypeScript first</li>
+              <li>Node.js 22.23+</li>
+              <li>ESM</li>
+              <li>MIT</li>
+            </ul>
           </div>
-          <div className="fb-plate mt-8 flex items-center gap-3 bg-fd-background px-4 py-2.5">
-            <span className="fb-tick-bl" />
-            <span className="fb-tick-br" />
-            <code className="font-mono text-sm text-fd-muted-foreground">
-              <span className="select-none text-fd-primary">$ </span>
-              pnpm add @flowblade/source-kysely kysely
-            </code>
+          <div className="fb-rise min-w-0 [--i:3]">
+            <HeroFlow />
           </div>
-          <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-fd-muted-foreground">
-            <li>TypeScript first</li>
-            <li>Node.js 22.23+</li>
-            <li>ESM</li>
-            <li>MIT</li>
-          </ul>
         </div>
       </section>
 
