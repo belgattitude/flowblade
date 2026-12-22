@@ -1,4 +1,4 @@
-import type { SqlTag } from "@flowblade/sql-tag";
+import type { SqlDialect, SqlTag } from "@flowblade/sql-tag";
 import {
   format as sqlFormat,
   type FormatOptions,
@@ -7,6 +7,36 @@ import {
 
 export type SqlFormatterOptions = Omit<FormatOptions, "indentStyle">;
 export type SqlFormatterDialect = SqlLanguage;
+
+/**
+ * Dialects able to quote the identifiers of a query, by formatter language.
+ */
+const sqlTagDialects: Partial<Record<SqlFormatterDialect, SqlDialect>> = {
+  duckdb: "duckdb",
+  postgresql: "postgres",
+  spark: "databricks",
+};
+
+/**
+ * SQL of a query with `?` placeholders, or the ones of the dialect when it
+ * contains identifiers.
+ *
+ * @throws {Error} If the query contains identifiers and the language has no matching dialect.
+ */
+const getSqlText = (
+  query: SqlTag<unknown>,
+  language: SqlFormatterDialect
+): string => {
+  try {
+    return query.sql;
+  } catch (error) {
+    const dialect = sqlTagDialects[language];
+    if (dialect === undefined) {
+      throw error;
+    }
+    return query.compile({ dialect }).sql;
+  }
+};
 
 type FormatParams = {
   /**
@@ -114,9 +144,10 @@ export class SqlFormatter {
     params?: FormatParams
   ): string => {
     const options = params?.options ?? this.formatterOptions;
-    const sqlString = typeof sql === "string" ? sql : sql.sql;
+    const language = params?.dialect ?? this.dialect;
+    const sqlString = typeof sql === "string" ? sql : getSqlText(sql, language);
     return sqlFormat(sqlString, {
-      language: params?.dialect ?? this.dialect,
+      language,
       ...options,
     });
   };

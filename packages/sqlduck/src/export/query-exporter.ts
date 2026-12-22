@@ -64,7 +64,7 @@ const removePath = async (target: string): Promise<string | null> => {
  */
 const getQueryText = (params: ExportQueryParams): string => {
   if (params.source === undefined) {
-    return params.sql.text;
+    return params.sql.compile({ dialect: "duckdb" }).sql;
   }
   if (isExportableQuery(params.source)) {
     return "(cross query)";

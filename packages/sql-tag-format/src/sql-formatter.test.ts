@@ -149,4 +149,31 @@ describe("Sql tag formatter", () => {
       expect(formatted).toMatchSnapshot();
     });
   });
+
+  describe("queries with identifiers", () => {
+    const query = sql`SELECT * FROM ${sql.identifier("main", "users")} WHERE id = ${1}`;
+
+    it.each([
+      ["duckdb", '"main"."users"', "$1"],
+      ["postgresql", '"main"."users"', "$1"],
+      ["spark", "`main`.`users`", "?"],
+    ] as const)("should quote them for %s", (dialect, table, placeholder) => {
+      const formatted = new SqlFormatter(dialect).formatOrThrow(query, {
+        // sql-formatter doesn't know the `?` placeholders of spark
+        options:
+          dialect === "spark" ? { paramTypes: { positional: true } } : {},
+      });
+
+      expect(formatted.replaceAll(/\s+/g, " ")).toBe(
+        `SELECT * FROM ${table} WHERE id = ${placeholder}`
+      );
+    });
+
+    it("should fail for a language without matching dialect", () => {
+      const formatter = new SqlFormatter("mysql");
+
+      expect(() => formatter.formatOrThrow(query)).toThrow(/compile/);
+      expect(formatter.formatOrNull(query)).toBeNull();
+    });
+  });
 });

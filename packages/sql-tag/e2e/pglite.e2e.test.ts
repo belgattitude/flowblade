@@ -1,7 +1,7 @@
 import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, describe, it } from "vitest";
 
-import { sql } from "../src";
+import { sql, type SqlTag } from "../src";
 
 const getDDLCreateTableProduct = () => sql`
   CREATE TABLE product (
@@ -48,5 +48,36 @@ describe("sql-tag pglite e2e", () => {
     const result = await db.query(text, values, {});
 
     expect(result.rows).toHaveLength(1);
+  });
+
+  it("should run a compiled query with the helpers", async () => {
+    const run = async (query: SqlTag<unknown>) => {
+      const compiled = query.compile({ dialect: "postgres" });
+      const result = await db.query(compiled.sql, compiled.values);
+      return result.rows;
+    };
+    const table = sql.identifier("public", 'odd "table"');
+    const rows = [
+      { id: 1, 'na"me': "Ada", stock: 1 },
+      { id: 2, 'na"me': "Alan", stock: null },
+      { id: 3, 'na"me': "Grace", stock: 3 },
+    ];
+    const name = sql.identifier('na"me');
+    await run(sql`CREATE TABLE ${table} (id INT, ${name} TEXT, stock INT)`);
+    await run(
+      sql`INSERT INTO ${table} ${sql.insert(rows, ["id", 'na"me', "stock"])}`
+    );
+    await run(
+      sql`UPDATE ${table} SET ${sql.set({ stock: sql`stock + ${10}` }, ["stock"])}
+          WHERE ${sql.and([sql`id > ${1}`, sql.or([sql`${name} = ${"Grace"}`, sql`id = ${1}`])])}`
+    );
+
+    await expect(
+      run(sql`SELECT * FROM ${table} WHERE ${sql.and([false])} ORDER BY id`)
+    ).resolves.toStrictEqual([
+      { id: 1, 'na"me': "Ada", stock: 1 },
+      { id: 2, 'na"me': "Alan", stock: null },
+      { id: 3, 'na"me': "Grace", stock: 13 },
+    ]);
   });
 });

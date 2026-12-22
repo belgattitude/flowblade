@@ -131,6 +131,13 @@ type SqlTagInformation = {
   values: unknown[];
 };
 
+const compileQuery = (
+  query: SqlTag<unknown> | SqlTagInformation
+): { sql: string; values: unknown[] } =>
+  "compile" in query
+    ? query.compile({ dialect: "duckdb" })
+    : { sql: query.text, values: query.values };
+
 /**
  * Options of `query()` (and of the methods running it), on top of the core
  * ones.
@@ -309,7 +316,7 @@ export class DuckdbDatasource
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
     const signal = this.getSignal(options?.signal, txContext);
-    const { text: sql, values: params } = rawQuery;
+    const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
@@ -576,7 +583,7 @@ export class DuckdbDatasource
     // resolved once: the transaction the query runs in, and the lock to take
     const { txContext, lock } = this.resolveLockState();
     const signal = this.getSignal(options?.signal, txContext);
-    const { text: sql, values: params } = rawQuery;
+    const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
@@ -751,7 +758,7 @@ export class DuckdbDatasource
       | undefined,
     { txContext, lock }: ReturnType<typeof this.resolveLockState>
   ): Promise<QColumnModel> => {
-    const { text: sql, values: params } = rawQuery;
+    const { sql, values: params } = compileQuery(rawQuery);
     const signal = this.getSignal(options?.signal, txContext);
     let releaseLock: ReleaseLock | undefined;
     try {

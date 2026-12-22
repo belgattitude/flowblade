@@ -58,9 +58,6 @@
     "typecheck-build": "dx-typecheck --project tsconfig.build.json --noEmit",
     "typecheck-bun": "dx-typecheck-bun --project tsconfig.json --noEmit"
   },
-  "dependencies": {
-    "sql-template-tag": "^5.2.1"
-  },
   "devDependencies": {
     "@electric-sql/pglite": "0.6.3",
     "@flowblade/dx": "workspace:*",
@@ -69,6 +66,7 @@
     "npm-run-all2": "9.1.0",
     "rimraf": "6.1.5",
     "sql-formatter": "15.10.1",
+    "sql-template-tag": "5.2.1",
     "tinybench": "6.2.5",
     "tsx": "4.23.16",
     "typedoc": "0.28.20",

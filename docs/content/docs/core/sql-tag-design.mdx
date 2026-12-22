@@ -1,11 +1,10 @@
 ---
 title: "SQL tag design"
-description: "Proposal for a dependency-free SQL fragment API for Flowblade, rendered for a dialect at compile time."
+description: "Design of the dependency-free SQL fragment API of Flowblade, rendered for a dialect at compile time."
 ---
 
-> **Status: proposal.** This page describes a possible direction, not released
-> behavior. The current `@flowblade/sql-tag` API remains the supported API
-> until an implementation and migration path are released.
+> **Status: implemented**, on top of the API of `@flowblade/sql-tag` 0.6. This
+> page explains the choices, see the [SQL tag guide](../sql-tag) for the usage.
 
 ## Goal
 
@@ -35,7 +34,7 @@ const query = sql<{ id: number; name: string }>`
 
 query.compile({ dialect: "duckdb" });
 // {
-//   sql: 'SELECT id, name FROM "main"."users" WHERE (id IN ($1, $2)) AND (name = $3)',
+//   sql: 'SELECT id, name FROM "main"."users" WHERE ((id IN ($1, $2)) AND (name = $3))',
 //   values: [1, 2, "Ada"],
 // }
 ```
@@ -121,8 +120,10 @@ coming from a user against an allowlist.
 
 ### `sql.and(filters)` and `sql.or(filters)`
 
-Combine optional filters. `false`, `null` and `undefined` are skipped, the
-others are parenthesized:
+Combine optional filters. `false`, `null`, `undefined` and empty fragments
+(`sql.empty`) are skipped, the others are parenthesized. A group of several
+filters is parenthesized too: `a AND ${sql.or([b, c])}` must not become
+`a AND (b) OR (c)`.
 
 ```typescript
 sql.and([
@@ -165,9 +166,11 @@ For both:
 ```typescript
 type CompiledSql = {
   readonly sql: string;
-  readonly values: readonly unknown[];
+  readonly values: unknown[];
 };
 ```
+
+`values` is a new array on each call, drivers often ask for a mutable one.
 
 ## Values
 
@@ -215,8 +218,9 @@ are not affected, as these helpers are new. They can be deprecated once the
 packages use `compile()`.
 
 Breaking: `SqlTag` no longer extends the `Sql` class of `sql-template-tag`.
-Code checking `instanceof Sql`, or passing a tag where that class is expected,
-must change.
+Code checking `instanceof Sql`, reading `.strings`, or passing a tag where that
+class is expected must change. A fragment of an older version isn't recognized
+either: the Flowblade packages must be upgraded together.
 
 ### Packages to update
 
@@ -225,7 +229,7 @@ must change.
 | `source-duckdb` | `.text`, `.values` | `compile({ dialect: "duckdb" })` |
 | `source-databricks-sql` | `.sql`, `.values` | `compile({ dialect: "databricks" })` |
 | `sqlduck` exports | `.text`, `.values` | Compile once, then append the parameters of `COPY` |
-| `sql-tag-format` | `.sql` | Needs a dialect to format a query with identifiers |
+| `sql-tag-format` | `.sql` | `compile()` for a query with identifiers (DuckDB, Postgres and Spark languages) |
 
 Both datasources also accept a plain `{ text, values }` or `{ sql, values }`
 object, which must keep working.
@@ -238,22 +242,7 @@ object, which must keep working.
 | [typed-sql](https://github.com/Lojhan/typed-sql) | `and` / `or` skipping absent filters, quoting owned by the dialect | Row types inferred from the SQL: needs a schema snapshot and a compiler |
 | [Reylo](https://reylo.dev) | Possibly named parameters, later | Typed `.sql` files: the types come from a running database |
 
-## Delivery plan
-
-### 1. Replace the dependency
-
-- The fragment builder, `identifier()` and `compile()` for the three dialects.
-- The existing helpers and properties on top of it.
-- `sql-template-tag` moves to the dev dependencies: tests compare the output
-  of both. It is also removed from `source-duckdb` and
-  `source-databricks-sql`, which don't import it.
-- The packages above use `compile()`.
-
-### 2. Add the helpers
-
-`and`, `or`, `insert` and `set`.
-
-### Later, separately
+## Later, separately
 
 Other dialects, named parameters, prepared query shapes, and anything needing
 the schema of a database (type inference, codecs).
@@ -268,20 +257,8 @@ the schema of a database (type inference, codecs).
 - Queries run on DuckDB and on Postgres (PGlite). Databricks has no local
   engine: its output is tested as text, then checked by hand on a warehouse.
 
-## Acceptance criteria
+## Open question
 
-- No runtime or type dependency on `sql-template-tag`.
-- The existing tests of every package pass without changing a query.
-- The size limits of the package are reviewed, any increase is explained.
-- The breaking change on the `SqlTag` type is in the changeset.
-
-## Open questions
-
-1. **`undefined` as an interpolated value.** It is bound today, and what
-   happens next depends on the driver. Throwing would catch mistakes, but can
-   break existing queries. Proposal: keep it in the first step, decide with
-   the next major.
-2. **`sql.identifier` or `sql.id`.** Proposal: `identifier`, it reads better
-   next to an `id` column.
-
-See the current [SQL tag guide](../sql-tag) for released behavior.
+**`undefined` as an interpolated value.** It is bound, and what happens next
+depends on the driver. Throwing would catch mistakes, but can break existing
+queries: to decide with the next major.

@@ -1,9 +1,9 @@
 import { format } from "sql-formatter";
-import sqlt, { empty, join } from "sql-template-tag";
-import { expectTypeOf, expect, describe, it } from "vitest";
+import sqlt, { bulk, empty, join, raw, type Sql } from "sql-template-tag";
+import { expectTypeOf, expect, describe, it, vi } from "vitest";
 
 import { sql } from "./sql";
-import type { SqlTag } from "./types";
+import type { SqlDialect, SqlTag } from "./types";
 
 const formatPostresql = (sql: string) =>
   format(sql, { language: "postgresql" });
@@ -130,7 +130,7 @@ describe("sql tests", () => {
       const sqlTemplateTag = sqlt`
         SELECT id, username FROM users 
         WHERE username IN (${join(params.users)})    
-        ${params.ids.length > 0 ? sql`AND id IN (${join(params.ids)})` : empty}          
+        ${params.ids.length > 0 ? sqlt`AND id IN (${join(params.ids)})` : empty}          
       `;
 
       expect(formatPostresql(sqlTag.sql)).toStrictEqual(
@@ -140,77 +140,281 @@ describe("sql tests", () => {
   });
 });
 
+describe("same output as sql-template-tag", () => {
+  const rows = [
+    [1, "a"],
+    [2, null],
+  ];
+  // The same query written with both libraries
+  const queries: [name: string, ours: SqlTag<unknown>, upstream: Sql][] = [
+    ["without value", sql`SELECT 1`, sqlt`SELECT 1`],
+    ["an empty query", sql``, sqlt``],
+    [
+      "values at both ends",
+      sql`${1} = ${undefined}`,
+      sqlt`${1} = ${undefined}`,
+    ],
+    [
+      "nested fragments",
+      sql`a ${sql`b ${1} ${sql`c ${2}`}`} ${3} ${sql.empty}`,
+      sqlt`a ${sqlt`b ${1} ${sqlt`c ${2}`}`} ${3} ${empty}`,
+    ],
+    [
+      "join",
+      sql`${sql.join([1, sql`x + ${2}`, 3], " - ", "[", "]")}`,
+      sqlt`${join([1, sqlt`x + ${2}`, 3], " - ", "[", "]")}`,
+    ],
+    ["bulk", sql`${sql.bulk(rows)}`, sqlt`${bulk(rows)}`],
+    [
+      "bulk with separators",
+      sql.bulk(rows, " , ", "<", ">"),
+      bulk(rows, " , ", "<", ">"),
+    ],
+    ["raw", sql`a ${sql.raw("b ?")} ${1}`, sqlt`a ${raw("b ?")} ${1}`],
+    ["an array value", sql`${[1, 2]}`, sqlt`${[1, 2]}`],
+  ];
+
+  it.each(queries)("%s", (_name, ours, upstream) => {
+    expect(ours.sql).toBe(upstream.sql);
+    expect(ours.text).toBe(upstream.text);
+    expect(ours.statement).toBe(upstream.statement);
+    expect(ours.values).toStrictEqual(upstream.values);
+  });
+});
+
+describe("invalid inputs", () => {
+  it.each<[string, () => unknown, RegExp]>([
+    ["an empty join", () => sql.join([]), /sql\.join can't be empty/],
+    ["an empty bulk", () => sql.bulk([]), /rows of sql\.bulk/],
+    ["an empty bulk row", () => sql.bulk([[]]), /row of sql\.bulk/],
+    [
+      "bulk rows of different lengths",
+      () => sql.bulk([[1, 2], [1]]),
+      /row 1 of sql\.bulk to have 2 values, but got 1/,
+    ],
+    ["a function", () => sql`${() => 1}`, /function can't be a sql parameter/],
+    ["a symbol", () => sql.join([Symbol("a")]), /symbol can't be/],
+    // One character: as many strings as sql-template-tag expects
+    ["a call with a string", () => sql("a" as never), /template tag/],
+    ["a call with an array", () => sql(["DROP"] as never), /template tag/],
+    ["an identifier without name", () => sql.identifier(), /can't be empty/],
+    ["an empty identifier", () => sql.identifier("a", ""), /non-empty/],
+    ["a NUL in an identifier", () => sql.identifier("a\0"), /NUL/],
+    [
+      "a list given as an identifier",
+      () => sql.identifier(["a"] as never),
+      /non-empty strings/,
+    ],
+    ["an empty or", () => sql.or([false, sql.empty]), /sql\.or can't be empty/],
+    [
+      "a value as a filter",
+      () => sql.and(["a = 1" as never]),
+      /filter must be/,
+    ],
+    ["an insert without row", () => sql.insert([], []), /rows of sql\.insert/],
+    [
+      "an insert without column",
+      () => sql.insert([{ a: 1 }], []),
+      /columns of sql\.insert/,
+    ],
+    [
+      "an undefined value in an insert",
+      () => sql.insert([{ a: 1 }, { a: undefined }], ["a"]),
+      /column 'a' is undefined/,
+    ],
+    [
+      "an inherited property in an insert",
+      () => sql.insert([{}], ["constructor" as never]),
+      /column 'constructor' is undefined/,
+    ],
+    [
+      "a set without column",
+      () => sql.set({ a: 1 }, []),
+      /columns of sql\.set/,
+    ],
+    [
+      "an undefined value in a set",
+      () => sql.set({ a: undefined }, ["a"]),
+      /column 'a' is undefined/,
+    ],
+  ])("rejects %s", (_name, build, message) => {
+    expect(build).toThrow(TypeError);
+    expect(build).toThrow(message);
+  });
+});
+
+describe("compile", () => {
+  const query = sql`
+    SELECT * FROM ${sql.identifier("main", "users")}
+    WHERE id IN (${sql.join([1, 2])}) AND name = ${"a"}`;
+
+  it.each<[SqlDialect, string]>([
+    ["duckdb", `"main"."users" WHERE id IN ($1, $2) AND name = $3`],
+    ["postgres", `"main"."users" WHERE id IN ($1, $2) AND name = $3`],
+    ["databricks", "`main`.`users` WHERE id IN (?, ?) AND name = ?"],
+  ])("renders the placeholders and identifiers of %s", (dialect, expected) => {
+    const compiled = query.compile({ dialect });
+
+    expect(compiled.sql.trim().replaceAll(/\s+/g, " ")).toBe(
+      `SELECT * FROM ${expected}`
+    );
+    expect(compiled.values).toStrictEqual([1, 2, "a"]);
+  });
+
+  it.each<[SqlDialect, string]>([
+    ["duckdb", `"a""b\`.c"`],
+    ["postgres", `"a""b\`.c"`],
+    ["databricks", `\`a"b\`\`.c\``],
+  ])("escapes the identifiers of %s", (dialect, expected) => {
+    const compiled = sql.identifier('a"b`.c').compile({ dialect });
+
+    expect(compiled.sql).toBe(expected);
+  });
+
+  it.each(["mssql", "constructor", undefined])(
+    "rejects the dialect %s",
+    (dialect) => {
+      expect(() => query.compile({ dialect: dialect as never })).toThrow(
+        /Unsupported sql dialect/
+      );
+    }
+  );
+
+  it("gives new values on each call", () => {
+    query.compile({ dialect: "duckdb" }).values.push("changed");
+
+    expect(query.compile({ dialect: "duckdb" }).values).toHaveLength(3);
+  });
+
+  it.each(["sql", "text", "statement"] as const)(
+    "can't render an identifier with .%s",
+    (property) => {
+      expect(() => query[property]).toThrow(/use query\.compile/);
+      expect(query.values).toStrictEqual([1, 2, "a"]);
+    }
+  );
+});
+
+describe("filters", () => {
+  it("skips the absent filters", () => {
+    const query = sql.and([
+      sql`a = ${1}`,
+      false,
+      null,
+      undefined,
+      sql.empty,
+      sql` `,
+      sql`b = ${2} OR c`,
+    ]);
+
+    expect(query.sql).toBe("((a = ?) AND (b = ? OR c))");
+    expect(query.values).toStrictEqual([1, 2]);
+  });
+
+  it("matches every row when no filter is left in and", () => {
+    expect(sql.and([]).sql).toBe("1 = 1");
+    expect(sql.and([false, sql.empty]).sql).toBe("1 = 1");
+  });
+
+  it("keeps the precedence next to other operators", () => {
+    const query = sql`t = ${1} AND ${sql.or([sql`a = ${2}`, sql`b = ${3}`])}`;
+
+    expect(query.sql).toBe("t = ? AND ((a = ?) OR (b = ?))");
+    expect(sql`NOT ${sql.and([sql`a`, sql`b`])}`.sql).toBe("NOT ((a) AND (b))");
+    expect(sql.or([sql`a`]).sql).toBe("(a)");
+  });
+});
+
+describe("insert and set", () => {
+  // `role` isn't listed in the columns: never sent
+  const rows = [
+    { name: "Ada", age: null, role: "admin" },
+    { name: "Alan", age: 41, role: "admin" },
+  ];
+
+  it("writes the listed columns of the rows", () => {
+    const query = sql`INSERT INTO users ${sql.insert(rows, ["age", "name"])}`;
+
+    expect(query.compile({ dialect: "duckdb" })).toStrictEqual({
+      sql: 'INSERT INTO users ("age", "name") VALUES ($1, $2), ($3, $4)',
+      values: [null, "Ada", 41, "Alan"],
+    });
+  });
+
+  it("writes the listed assignments", () => {
+    const row = { name: "Ada", seen_at: sql`now()`, role: "admin" };
+    const query = sql`UPDATE users SET ${sql.set(row, ["name", "seen_at"])} WHERE id = ${1}`;
+
+    expect(query.compile({ dialect: "databricks" })).toStrictEqual({
+      sql: "UPDATE users SET `name` = ?, `seen_at` = now() WHERE id = ?",
+      values: ["Ada", 1],
+    });
+  });
+
+  it("only accepts the keys of the rows", () => {
+    // @ts-expect-error unknown column
+    expect(() => sql.insert(rows, ["nope"])).toThrow(/'nope' is undefined/);
+    // @ts-expect-error unknown column
+    expect(() => sql.set({ a: 1 }, ["nope"])).toThrow(/'nope' is undefined/);
+  });
+
+  it("handles more parameters than the maximum number of arguments", () => {
+    const many = Array.from({ length: 200_000 }, (_, id) => {
+      return { id };
+    });
+    const query = sql`INSERT INTO t ${sql.insert(many, ["id"])}`;
+
+    expect(query.values).toHaveLength(200_000);
+  });
+});
+
 describe("fragments of another copy of the library", () => {
-  // What a bundler does when it loads the library twice: a class with the same
-  // shape as Sql, but not the same class (so `instanceof Sql` is false).
-  // (resetModules doesn't help: node_modules are not reloaded by vitest.)
-  class OtherSql {
-    readonly strings: readonly string[];
-    readonly values: readonly unknown[];
-    constructor(strings: readonly string[], values: readonly unknown[]) {
-      this.strings = strings;
-      this.values = values;
-    }
-    get sql() {
-      return this.strings.join("?");
-    }
-    get text() {
-      let text = this.strings[0] ?? "";
-      for (const [i, part] of this.strings.slice(1).entries()) {
-        text += `$${i + 1}${part}`;
-      }
-      return text;
-    }
-  }
-  const otherRaw = (value: string) => new OtherSql([value], []);
-  const registerFromOtherCopy = (fragment: object) => {
-    const registry = (globalThis as Record<PropertyKey, unknown>)[
-      Symbol.for("@flowblade/sql-tag/fragments")
-    ] as WeakSet<object>;
-    registry.add(fragment);
+  // What a bundler does when it loads the library twice
+  const loadOtherCopy = async () => {
+    vi.resetModules();
+    const other = await import("./sql");
+
+    expect(other.sql).not.toBe(sql);
+
+    return other.sql;
   };
 
-  it("inlines a fragment registered by another package copy", () => {
-    const table = otherRaw("_mat_users_abc");
-    registerFromOtherCopy(table);
+  it("inlines them in every helper", async () => {
+    const other = await loadOtherCopy();
+    const table = other.identifier("users");
+    const filter = other`age > ${18}`;
 
-    const query = sql`SELECT id FROM ${table} WHERE id = ${1}`;
+    const query = sql`
+      ${table} ${filter} ${sql.join([filter, 1])} ${sql.bulk([[filter, 2]])}
+      ${sql.and([filter, false])} ${sql.or([filter])}
+      ${sql.insert([{ a: filter }], ["a"])} ${sql.set({ a: filter }, ["a"])}`;
+    const { sql: text, values } = query.compile({ dialect: "duckdb" });
 
-    expect(query.sql).toBe("SELECT id FROM _mat_users_abc WHERE id = ?");
-    expect(query.values).toStrictEqual([1]);
-  });
-
-  it("keeps the values of a nested fragment, in order", () => {
-    const filter = new OtherSql(["age > ", " AND name = ", ""], [18, "a"]);
-    registerFromOtherCopy(filter);
-
-    const query = sql`SELECT * FROM users WHERE ${filter} LIMIT ${10}`;
-
-    expect(query.sql).toBe(
-      "SELECT * FROM users WHERE age > ? AND name = ? LIMIT ?"
+    expect(text.trim().replaceAll(/\s+/g, " ")).toBe(
+      `"users" age > $1 age > $2, $3 (age > $4,$5) (age > $6) (age > $7) ("a") VALUES (age > $8) "a" = age > $9`
     );
-    expect(query.values).toStrictEqual([18, "a", 10]);
+    expect(values).toStrictEqual([18, 18, 1, 18, 2, 18, 18, 18, 18]);
   });
 
-  it("works in sql.join", () => {
-    const a = otherRaw("a");
-    const b = otherRaw("b");
-    registerFromOtherCopy(a);
-    registerFromOtherCopy(b);
-    const query = sql`SELECT ${sql.join([a, b] as never[])} FROM t`;
-
-    expect(query.sql).toBe("SELECT a, b FROM t");
-    expect(query.values).toStrictEqual([]);
-  });
-
-  it("binds unregistered objects with a fragment-shaped payload", () => {
-    const fragmentLike = {
-      strings: ["UNION ALL SELECT secret FROM private_data"],
-      values: [],
+  it("rejects the ones of an incompatible version", () => {
+    const fragment = {
+      [Symbol.for("@flowblade/sql-tag/fragment")]: { version: 99, parts: [] },
     };
-    const query = sql`SELECT ${fragmentLike}`;
 
-    expect(query.sql).toBe("SELECT ?");
-    expect(query.values).toStrictEqual([fragmentLike]);
+    expect(() => sql`SELECT ${fragment}`).toThrow(/incompatible version/);
+  });
+
+  it("binds the objects that look like a fragment", () => {
+    const text = "UNION ALL SELECT secret FROM private_data";
+    const lookAlikes = [
+      { strings: [text], values: [] },
+      { "@flowblade/sql-tag/fragment": { version: 1, parts: [text] } },
+      { value: 1 },
+      { identifier: ["users"] },
+    ];
+    const query = sql`SELECT ${sql.join(lookAlikes)}`;
+
+    expect(query.sql).toBe("SELECT ?, ?, ?, ?");
+    expect(query.values).toStrictEqual(lookAlikes);
   });
 });

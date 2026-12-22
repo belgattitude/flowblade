@@ -59,6 +59,25 @@ describe("QueryExporter", () => {
       await expect(readdir(directory)).resolves.toStrictEqual(["answers.csv"]);
     });
 
+    it("exports a query with quoted identifiers", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const column = sql.identifier("the answer");
+      const exported = await exporter.toFile({
+        sql: sql`SELECT ${column} FROM (SELECT ${42}::INTEGER AS ${column}) WHERE ${column} > ${1}`,
+        format: { type: "csv", header: true },
+        file: path.join(directory, "identifiers.csv"),
+      });
+
+      await expect(readFile(exported.path, "utf8")).resolves.toBe(
+        "the answer\n42\n"
+      );
+    });
+
     it("exports Parquet that DuckDB can read back", async ({
       conn,
       directory,

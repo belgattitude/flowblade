@@ -822,6 +822,53 @@ describe(DuckdbDatasource, () => {
     });
   });
 
+  describe("identifiers and helpers of the sql tag", () => {
+    it("should run them with query, stream and getColumnModel", async ({
+      ds,
+    }) => {
+      const table = sql.identifier("main", 'helpers "table"');
+      const rows = [
+        { id: 1, "first name": "Ada" },
+        { id: 2, "first name": "Alan" },
+        { id: 3, "first name": "Grace" },
+      ];
+      await ds.queryOrThrow(
+        sql`CREATE TEMP TABLE helpers_source AS SELECT 1 AS id, '' AS "first name" LIMIT 0`
+      );
+      await ds.queryOrThrow(
+        sql`CREATE OR REPLACE TABLE ${table} AS FROM helpers_source`
+      );
+      await ds.queryOrThrow(
+        sql`INSERT INTO ${table} ${sql.insert(rows, ["id", "first name"])}`
+      );
+      await ds.queryOrThrow(
+        sql`UPDATE ${table} SET ${sql.set({ "first name": "Alan T." }, ["first name"])} WHERE id = ${2}`
+      );
+      const query = sql<{ id: number; "first name": string }>`
+        SELECT * FROM ${table}
+        WHERE ${sql.and([sql`id > ${1}`, false])} ORDER BY id`;
+      const expected = [
+        { id: 2, "first name": "Alan T." },
+        { id: 3, "first name": "Grace" },
+      ];
+
+      const { data, meta } = await ds.queryOrThrow(query);
+      const streamed: unknown[] = [];
+      for await (const row of ds.stream(query)) {
+        streamed.push(row);
+      }
+      const columnModel = await ds.getColumnModel(query);
+      await ds.queryOrThrow(sql`DROP TABLE ${table}`);
+
+      expect(data).toStrictEqual(expected);
+      expect(streamed).toStrictEqual(expected);
+      expect(columnModel.ids()).toStrictEqual(["id", "first name"]);
+      expect(meta.getSpansByType("sql")[0]?.sql).toContain(
+        'FROM "main"."helpers ""table"""'
+      );
+    });
+  });
+
   describe("queryOrThrow", () => {
     it("should not throw when the query is ok", async ({ ds }) => {
       const rawSql = sql<{ ok: number }>`SELECT 1 as ok`;

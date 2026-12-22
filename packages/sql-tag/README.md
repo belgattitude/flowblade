@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~700B](#bundle-size)) sql template tag based on [sql-template-tag](https://github.com/blakeembrey/sql-template-tag).
+Fast and lightweight ([~1.7kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -10,7 +10,7 @@ Fast and lightweight ([~700B](#bundle-size)) sql template tag based on [sql-temp
 - 🤲&nbsp; Facilitate [query composition](#query-composition) and [conditional clauses](#conditionals).
 - 🦄&nbsp; Separate actual sql from provided parameters.
 - ⚡️&nbsp; Minimal performance overhead.
-- 📐&nbsp; Lightweight (less than [~700B](#bundle-size))
+- 📐&nbsp; Lightweight (less than [~1.7kB](#bundle-size))
 - ♾️️&nbsp; Tested on [node 20-24, bun, browser, workers and edge](#compatibility).
 - 🌍 &nbsp; Available in ESM and CJS formats.
 
@@ -24,11 +24,16 @@ pnpm add @flowblade/sql-tag
 
 | Helpers | Description | Example |
 | --- | --- | --- |
-| sql.join | Join array values with optional separator | `AND id IN (${sql.join(['1', '3']))` |
+| sql.join | Join array values with optional separator | `AND id IN (${sql.join(['1', '3'])})` |
 | sql.if | Conditionally add a statement | `AND ${sql.if(true, () => sql'deleted_at is null')}` |
 | sql.bulk | Ease bulk inserts |  |
 | sql.raw | Allow to pass unsafe values in the query. | `ORDER BY ${sql.raw('name desc')}` |
 | sql.empty | Helper to represent empty string. | `${isTrue ? sql'1=1' : sql.empty}` |
+| sql.identifier | Name of a table or column, quoted when compiled | `FROM ${sql.identifier('main', 'users')}` |
+| sql.and | Combine optional filters with AND | `WHERE ${sql.and([sql'a = 1', false])}` |
+| sql.or | Combine filters with OR | `AND ${sql.or([sql'a = 1', sql'b = 2'])}` |
+| sql.insert | Columns and values of an INSERT | `INSERT INTO users ${sql.insert(rows, ['name'])}` |
+| sql.set | Assignments of an UPDATE | `UPDATE users SET ${sql.set(user, ['name'])}` |
 
 ## Usage
 
@@ -135,13 +140,72 @@ const insert = sql`
 const { text, sql, statement, values } = insert;
 
 insert.text; //=> "INSERT INTO product (name, price, stock, status) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)"
-insert.sql; //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)"
+insert.sql; //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?)"
 insert.values; //=> ["Laptop", 999.99, 50, "active", "Keyboard", 79.99, 100, "active"]
 
 // Example running the query with pglite
 
 const result = await db.query(text, values, {});
 ```
+
+### Compile for a database
+
+`compile()` renders the query with the placeholders and the quotes of a database: `duckdb`, `postgres` or `databricks`. The Flowblade datasources do it for you.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+const query = sql`
+  SELECT * FROM ${sql.identifier("main", "users")} WHERE id = ${1}
+`;
+
+query.compile({ dialect: "duckdb" });
+// { sql: 'SELECT * FROM "main"."users" WHERE id = $1', values: [1] }
+
+query.compile({ dialect: "databricks" });
+// { sql: 'SELECT * FROM `main`.`users` WHERE id = ?', values: [1] }
+```
+
+`query.sql` (`?`), `query.text` (`$1`) and `query.statement` (`:1`) don't know the database: they throw when the query contains an identifier (`sql.identifier`, `sql.insert` or `sql.set`), use `compile()`.
+
+### Optional filters
+
+`sql.and` and `sql.or` skip `false`, `null`, `undefined` and empty fragments.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+const query = sql`
+  SELECT id FROM users
+  WHERE ${sql.and([
+    sql`status = ${status}`,
+    minAge !== undefined && sql`age >= ${minAge}`,
+    search !== undefined &&
+      sql.or([sql`name = ${search}`, sql`email = ${search}`]),
+  ])}
+`;
+```
+
+Without any filter left, `sql.and` renders `1 = 1` and `sql.or` throws. A skipped filter returns more rows: don't use `sql.and` for a mandatory condition (ie: a tenant) that could be missing.
+
+### Insert and update from objects
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+const rows = [
+  { name: "Ada", age: 36 },
+  { name: "Alan", age: 41 },
+];
+
+sql`INSERT INTO users ${sql.insert(rows, ["name", "age"])}`;
+// INSERT INTO users ("name", "age") VALUES ($1, $2), ($3, $4)
+
+sql`UPDATE users SET ${sql.set({ name: "Ada", seen_at: sql`now()` }, ["name", "seen_at"])} WHERE id = ${1}`;
+// UPDATE users SET "name" = $1, "seen_at" = now() WHERE id = $2
+```
+
+The columns are required: the other keys of the objects are never sent. An `undefined` value throws, use `null` for a SQL NULL.
 
 ## Recipes
 
@@ -185,7 +249,7 @@ const sqlRaw = sql<{ id: number; name: string }>`
 
 ## Credits
 
-This package won't be possible without the great work of [Blake Embrey sql-template-tag](https://github.com/blakeembrey/sql-template-tag).
+The first versions were built on [Blake Embrey's sql-template-tag](https://github.com/blakeembrey/sql-template-tag), whose API inspired this one: `sql`, `join`, `bulk`, `raw` and `empty` render the same SQL.
 
 Some notable differences:
 
@@ -200,8 +264,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |           ~ 714 B |
-| `import { sql } from '@flowblade/sql-tag'` |           ~ 626 B |
+| `import * from '@flowblade/sql-tag'`       |         ~ 1.68 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 1.61 kB |
 
 ## Compatibility
 

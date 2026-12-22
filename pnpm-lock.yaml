@@ -1322,9 +1322,6 @@ importers:
       rimraf:
         specifier: 6.1.5
         version: 6.1.5
-      sql-template-tag:
-        specifier: 5.2.1
-        version: 5.2.1
       typedoc:
         specifier: 0.28.20
         version: 0.28.20(typescript@7.1.2)
@@ -1374,9 +1371,6 @@ importers:
       rimraf:
         specifier: 6.1.5
         version: 6.1.5
-      sql-template-tag:
-        specifier: 5.2.1
-        version: 5.2.1
       tinybench:
         specifier: 6.2.5
         version: 6.2.5
@@ -1555,10 +1549,6 @@ importers:
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
   packages/sql-tag:
-    dependencies:
-      sql-template-tag:
-        specifier: ^5.2.1
-        version: 5.2.1
     devDependencies:
       '@electric-sql/pglite':
         specifier: 0.6.3
@@ -1581,6 +1571,9 @@ importers:
       sql-formatter:
         specifier: 15.10.1
         version: 15.10.1
+      sql-template-tag:
+        specifier: 5.2.1
+        version: 5.2.1
       tinybench:
         specifier: 6.2.5
         version: 6.2.5

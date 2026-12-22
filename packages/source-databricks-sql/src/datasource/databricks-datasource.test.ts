@@ -79,6 +79,18 @@ describe("DatabricksDatasource", () => {
       expect(statement).toBe("SELECT ? AS c");
     });
 
+    it("should quote the identifiers for databricks", async () => {
+      const { ds, executeStatement } = createDs();
+      await ds.query(
+        sql`SELECT * FROM ${sql.identifier("main", "product")} WHERE id = ${1}`
+      );
+
+      expect(executeStatement).toHaveBeenCalledWith(
+        "SELECT * FROM `main`.`product` WHERE id = ?",
+        { ordinalParameters: [1] }
+      );
+    });
+
     it("should accept a sql and values object", async () => {
       const { ds, executeStatement } = createDs();
       await ds.query({ sql: "SELECT ? AS c", values: [1] });

@@ -148,7 +148,7 @@ export const compileCopyQuery = (
   outputPath: string,
   selectColumns?: ExportColumnSelection
 ): { text: string; values: unknown[] } => {
-  const values = [...query.values];
+  const { sql, values } = query.compile({ dialect: "duckdb" });
   const bind = (value: unknown): string => {
     values.push(value);
     return `$${values.length}`;
@@ -158,7 +158,7 @@ export const compileCopyQuery = (
     .filter(({ value }) => value !== undefined)
     .map(({ name, value }) => `${name} ${bind(value)}`);
   return {
-    text: `COPY (${compileSelectColumns(query.text, selectColumns)}) TO ${bind(outputPath)} (FORMAT ${copyFormat}${
+    text: `COPY (${compileSelectColumns(sql, selectColumns)}) TO ${bind(outputPath)} (FORMAT ${copyFormat}${
       options.length > 0 ? `, ${options.join(", ")}` : ""
     })`,
     values,

@@ -1,45 +1,104 @@
-import sqlt, {
-  bulk,
-  empty,
-  join,
-  raw,
-  Sql,
-  type RawValue,
-} from "sql-template-tag";
-
+import {
+  appendValue,
+  createFragment,
+  getFragmentParts,
+  type SqlPart,
+} from "./fragment";
 import type { SqlTag } from "./types";
 
-const fragmentsKey = Symbol.for("@flowblade/sql-tag/fragments");
-type FragmentRegistry = { [fragmentsKey]?: WeakSet<object> };
-const sharedRegistry = globalThis as FragmentRegistry;
-let fragmentRegistry = sharedRegistry[fragmentsKey];
-if (fragmentRegistry === undefined) {
-  fragmentRegistry = new WeakSet<object>();
-  sharedRegistry[fragmentsKey] = fragmentRegistry;
-}
+type Filter = SqlTag<unknown> | false | null | undefined;
 
-const register = <T extends object>(fragment: T): T => {
-  fragmentRegistry.add(fragment);
-  return fragment;
+const appendList = (
+  parts: SqlPart[],
+  values: readonly unknown[],
+  separator: string
+): void => {
+  for (const [i, value] of values.entries()) {
+    if (i > 0) {
+      parts.push(separator);
+    }
+    appendValue(parts, value);
+  }
+};
+
+const assertNotEmpty = (items: readonly unknown[], label: string): void => {
+  if (items.length === 0) {
+    throw new TypeError(`${label} can't be empty`);
+  }
 };
 
 /**
- * `sql-template-tag` recognizes a nested fragment with `instanceof Sql`. A
- * bundler can load the library several times, so fragments created by another
- * Flowblade copy are registered in a shared WeakSet and safely re-wrapped.
- * Objects that merely have `strings` and `values` properties stay bound.
+ * Filters to combine: without the skipped ones, and the empty fragments (ie:
+ * `sql.empty`) that would give `()`.
  */
-const adopt = (value: RawValue): RawValue => {
-  if (
-    value instanceof Object &&
-    fragmentRegistry.has(value) &&
-    !(value instanceof Sql)
-  ) {
-    const other = value as { strings: string[]; values: unknown[] };
-    return register(new Sql(other.strings, other.values));
+const getFilters = (filters: readonly Filter[]): (readonly SqlPart[])[] => {
+  const kept: (readonly SqlPart[])[] = [];
+  for (const filter of filters) {
+    if (filter === false || filter === null || filter === undefined) {
+      continue;
+    }
+    const parts = getFragmentParts(filter);
+    if (parts === null) {
+      throw new TypeError(
+        "A filter must be a sql fragment, false, null or undefined"
+      );
+    }
+    if (parts.some((part) => typeof part !== "string" || part.trim() !== "")) {
+      kept.push(parts);
+    }
   }
-  return value;
+  return kept;
 };
+
+/**
+ * `((a) AND (b))`: each filter is parenthesized, and the group too as it can
+ * be followed or preceded by another operator.
+ */
+const combineFilters = (
+  filters: readonly (readonly SqlPart[])[],
+  operator: string
+): SqlTag<unknown> => {
+  const parts = filters.flatMap((filter, i): SqlPart[] => [
+    i > 0 ? `${operator}(` : "(",
+    ...filter,
+    ")",
+  ]);
+  return createFragment(filters.length > 1 ? ["(", ...parts, ")"] : parts);
+};
+
+/**
+ * Value of a column. Own properties only, a column named `constructor` isn't
+ * the one of `Object.prototype`.
+ */
+const appendColumnValue = (
+  parts: SqlPart[],
+  row: object,
+  column: string
+): void => {
+  const value = Object.hasOwn(row, column)
+    ? (row as Record<string, unknown>)[column]
+    : undefined;
+  if (value === undefined) {
+    throw new TypeError(
+      `The value of the column '${column}' is undefined, use null for a SQL NULL`
+    );
+  }
+  appendValue(parts, value);
+};
+
+const identifier = (...names: readonly string[]): SqlTag<unknown> => {
+  assertNotEmpty(names, "An identifier");
+  for (const name of names) {
+    if (typeof name !== "string" || name === "" || name.includes("\0")) {
+      throw new TypeError(
+        "The parts of an identifier must be non-empty strings without NUL character"
+      );
+    }
+  }
+  return createFragment([{ identifier: names }]);
+};
+
+const emptyFragment = createFragment<null>([]);
 
 /**
  * Tagged Sql template literal function.
@@ -64,18 +123,33 @@ const adopt = (value: RawValue): RawValue => {
  * query.values;    // [1, 2, 3]
  * ```
  *
- * @throws {TypeError} If the template strings and interpolated values do not
- *   form a valid SQL fragment.
+ * @throws {TypeError} If it isn't called as a template tag, or if a value is a
+ *   function or a symbol.
  */
-
 export const sql = Object.assign(
   <T = unknown>(
     sqlFragments: TemplateStringsArray,
-    ...parameters: RawValue[]
-  ): SqlTag<T[]> =>
-    register(
-      sqlt(sqlFragments, ...parameters.map((value) => adopt(value)))
-    ) as SqlTag<T[]>,
+    ...parameters: unknown[]
+  ): SqlTag<T[]> => {
+    // `sql(text)` would use a value as SQL text
+    if (
+      !Array.isArray(sqlFragments) ||
+      !Array.isArray(sqlFragments.raw) ||
+      sqlFragments.length !== parameters.length + 1
+    ) {
+      throw new TypeError("sql must be called as a template tag: sql`...`");
+    }
+    const parts: SqlPart[] = [];
+    for (const [i, text] of sqlFragments.entries()) {
+      if (i > 0) {
+        appendValue(parts, parameters[i - 1]);
+      }
+      if (text !== "") {
+        parts.push(text);
+      }
+    }
+    return createFragment(parts);
+  },
   {
     /**
      * Placeholder value for an empty SQL string. Useful for conditionals and
@@ -96,7 +170,7 @@ export const sql = Object.assign(
      * ```
      */
     get empty(): SqlTag<null> {
-      return register(empty) as SqlTag<null>;
+      return emptyFragment;
     },
 
     /**
@@ -118,7 +192,7 @@ export const sql = Object.assign(
      * const { text, sql, statement, values } = insert;
      *
      * insert.text;   //=> "INSERT INTO product (name, price, stock, status) VALUES ($1,$2,$3,$4),($5,$6,$7,$8)"
-     * insert.sql;    //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)"
+     * insert.sql;    //=> "INSERT INTO product (name, price, stock, status) VALUES (?,?,?,?),(?,?,?,?)"
      * insert.values; //=> ["Laptop", 999.99, 50, "active", "Keyboard", 79.99, 100, "active"]
      * ```
      *
@@ -126,12 +200,27 @@ export const sql = Object.assign(
      *   rows have different lengths.
      */
     bulk<T = unknown>(
-      data: readonly (readonly RawValue[])[],
-      separator?: string,
-      prefix?: string,
-      suffix?: string
+      data: readonly (readonly unknown[])[],
+      separator = ",",
+      prefix = "",
+      suffix = ""
     ): SqlTag<T> {
-      return register(bulk(data, separator, prefix, suffix)) as SqlTag<T>;
+      assertNotEmpty(data, "The rows of sql.bulk");
+      const length = data[0]?.length ?? 0;
+      assertNotEmpty(data[0] ?? [], "A row of sql.bulk");
+      const parts: SqlPart[] = [prefix];
+      for (const [i, row] of data.entries()) {
+        if (row.length !== length) {
+          throw new TypeError(
+            `Expected the row ${i} of sql.bulk to have ${length} values, but got ${row.length}`
+          );
+        }
+        parts.push(i > 0 ? `${separator}(` : "(");
+        appendList(parts, row, separator);
+        parts.push(")");
+      }
+      parts.push(suffix);
+      return createFragment(parts);
     },
     /**
      * Accepts a string and returns a TaggedSql instance, useful if you want some part of the SQL
@@ -149,12 +238,11 @@ export const sql = Object.assign(
      * const query = sql`
      *   SELECT * FROM ${sql.raw(validatedTableName)}
      *   WHERE id = ${sql.raw(validatedParam)}
-     * );
+     * `;
      * ```
      */
     raw<T = unknown>(sql: string | number): SqlTag<T> {
-      const sqlString = String(sql);
-      return register(raw(sqlString)) as SqlTag<T>;
+      return createFragment([String(sql)]);
     },
     /**
      * Joins the array of values with an optional separator (default to ', ').
@@ -170,47 +258,45 @@ export const sql = Object.assign(
      * const query = sql<{ id: number }>`
      *       SELECT id
      *       FROM products
-     *       WHERE id in ${sql.join(ids)}
+     *       WHERE id IN (${sql.join(ids)})
      *       AND ${sql.join([
      *         sql`tenant = ${tenant}`,
      *         sql`organization = ${organization}`
-     *       ], 'AND')}
+     *       ], ' AND ')}
      *     `;
      * ```
      *
      * @throws {TypeError} If `array` is empty.
      */
     join(
-      array: readonly RawValue[],
+      array: readonly unknown[],
       separator = ", ",
-      prefix?: string,
-      suffix?: string
+      prefix = "",
+      suffix = ""
     ): SqlTag<unknown> {
-      return register(
-        join(
-          array.map((value) => adopt(value)),
-          separator,
-          prefix,
-          suffix
-        )
-      ) as SqlTag<unknown>;
+      assertNotEmpty(array, "The values of sql.join");
+      const parts: SqlPart[] = [prefix];
+      appendList(parts, array, separator);
+      parts.push(suffix);
+      return createFragment(parts);
     },
 
     /**
      * Conditionally add a part of the SQL string.
      *
      * You can prefer using 'if' over the ternary operator for
-     * better readability (when using prettier or biome)/
+     * better readability (when using prettier or biome).
      *
+     * @example
      * ```typescript
      * const userIds: string[] = []; // Parameters
      *
-     * const query = sql<>`
+     * const query = sql<{ id: number; username: string }>`
      *    SELECT id, username FROM users
      *    WHERE 1=1
      *    ${sql.if(
-     *      params.ids.length > 0,
-     *      () => sql`AND id IN (${sql.join(userIds.ids)})`  // 👈 "then" as second parameter
+     *      userIds.length > 0,
+     *      () => sql`AND id IN (${sql.join(userIds)})`, // 👈 "then" as second parameter
      *      () => sql.empty   // 👈 Optional 'else' as third parameter (default to sql.empty)
      *    )}
      *  `;
@@ -224,6 +310,161 @@ export const sql = Object.assign(
       otherwise: () => SqlTag<unknown> = () => sql.empty
     ): SqlTag<unknown> {
       return condition ? then() : otherwise();
+    },
+
+    /**
+     * Name of a table, a column... quoted when the query is compiled. Each
+     * argument is one part of a qualified name.
+     *
+     * Quoting prevents sql injection, it doesn't restrict which table or
+     * column is reached: check the names given by a user.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const query = sql`SELECT * FROM ${sql.identifier('main', 'users')}`;
+     *
+     * query.compile({ dialect: 'duckdb' }).sql;     // SELECT * FROM "main"."users"
+     * query.compile({ dialect: 'databricks' }).sql; // SELECT * FROM `main`.`users`
+     * ```
+     *
+     * @throws {TypeError} If a part is missing, empty or contains a NUL character.
+     */
+    identifier,
+
+    /**
+     * Combine optional filters with AND: false, null, undefined and empty
+     * fragments are skipped. Renders `1 = 1` when no filter is left.
+     *
+     * ⚠️ A skipped filter returns more rows, don't use it for a mandatory
+     * condition that could be missing.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const query = sql`
+     *   SELECT id FROM users
+     *   WHERE ${sql.and([
+     *     sql`status = ${status}`,
+     *     minAge !== undefined && sql`age >= ${minAge}`,
+     *   ])}
+     * `;
+     * // WHERE ((status = ?) AND (age >= ?))
+     * ```
+     *
+     * @throws {TypeError} If a filter isn't a sql fragment.
+     */
+    and(filters: readonly Filter[]): SqlTag<unknown> {
+      const kept = getFilters(filters);
+      return kept.length === 0
+        ? createFragment(["1 = 1"])
+        : combineFilters(kept, " AND ");
+    },
+
+    /**
+     * Combine filters with OR: false, null, undefined and empty fragments are
+     * skipped.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const query = sql`
+     *   SELECT id FROM users
+     *   WHERE tenant = ${tenant}
+     *   AND ${sql.or([sql`name = ${search}`, sql`email = ${search}`])}
+     * `;
+     * // WHERE tenant = ? AND ((name = ?) OR (email = ?))
+     * ```
+     *
+     * @throws {TypeError} If a filter isn't a sql fragment, or no filter is left.
+     */
+    or(filters: readonly Filter[]): SqlTag<unknown> {
+      const kept = getFilters(filters);
+      assertNotEmpty(kept, "The filters of sql.or");
+      return combineFilters(kept, " OR ");
+    },
+
+    /**
+     * Columns and values of an INSERT, from objects. A value can be a sql
+     * fragment.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const rows = [{ name: 'Ada', age: 36 }, { name: 'Alan', age: 41 }];
+     *
+     * const query = sql`INSERT INTO users ${sql.insert(rows, ['name', 'age'])}`;
+     *
+     * query.compile({ dialect: 'duckdb' }).sql;
+     * // INSERT INTO users ("name", "age") VALUES ($1, $2), ($3, $4)
+     * ```
+     *
+     * @throws {TypeError} If the rows or the columns are empty, or a value is undefined.
+     */
+    insert<TRow extends object>(
+      rows: readonly TRow[],
+      columns: readonly (keyof TRow & string)[]
+    ): SqlTag<unknown> {
+      assertNotEmpty(rows, "The rows of sql.insert");
+      assertNotEmpty(columns, "The columns of sql.insert");
+      const parts: SqlPart[] = ["("];
+      appendList(
+        parts,
+        columns.map((column) => identifier(column)),
+        ", "
+      );
+      parts.push(") VALUES ");
+      for (const [i, row] of rows.entries()) {
+        parts.push(i > 0 ? ", (" : "(");
+        for (const [k, column] of columns.entries()) {
+          if (k > 0) {
+            parts.push(", ");
+          }
+          appendColumnValue(parts, row, column);
+        }
+        parts.push(")");
+      }
+      return createFragment(parts);
+    },
+
+    /**
+     * Assignments of an UPDATE, from an object. A value can be a sql fragment.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const user = { id: 1, name: 'Ada', age: 36 };
+     *
+     * const query = sql`
+     *   UPDATE users SET ${sql.set(user, ['name', 'age'])} WHERE id = ${user.id}
+     * `;
+     *
+     * query.compile({ dialect: 'duckdb' }).sql;
+     * // UPDATE users SET "name" = $1, "age" = $2 WHERE id = $3
+     * ```
+     *
+     * @throws {TypeError} If the columns are empty, or a value is undefined.
+     */
+    set<TRow extends object>(
+      row: TRow,
+      columns: readonly (keyof TRow & string)[]
+    ): SqlTag<unknown> {
+      assertNotEmpty(columns, "The columns of sql.set");
+      const parts: SqlPart[] = [];
+      for (const [i, column] of columns.entries()) {
+        if (i > 0) {
+          parts.push(", ");
+        }
+        appendValue(parts, identifier(column));
+        parts.push(" = ");
+        appendColumnValue(parts, row, column);
+      }
+      return createFragment(parts);
     },
   }
 );
