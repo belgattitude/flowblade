@@ -14,7 +14,10 @@ const ds = createPostgresDatasource(info);
 describe("Postgres e2e", () => {
   defineSharedE2e({
     ds,
-    singleConnectionDs: createPostgresDatasource(info, { poolMax: 1 }),
+    singleConnectionDs: createPostgresDatasource(info, {
+      poolMax: 1,
+      acquireConnectionTimeout: 2000,
+    }),
     rawWriteAffectedRows: 2,
     sleepSql: (seconds) => `select pg_sleep(${seconds})`,
   });

@@ -10,7 +10,10 @@ const ds = createMssqlDatasource(info);
 describe("MSSQL e2e", () => {
   defineSharedE2e({
     ds,
-    singleConnectionDs: createMssqlDatasource(info, { poolMax: 1 }),
+    singleConnectionDs: createMssqlDatasource(info, {
+      poolMax: 1,
+      acquireConnectionTimeout: 2000,
+    }),
     rawWriteAffectedRows: 0,
     sleepSql: (seconds) =>
       `WAITFOR DELAY '00:00:${String(seconds).padStart(2, "0")}'`,
