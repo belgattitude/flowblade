@@ -87,7 +87,7 @@ res.writeHead(response.status, Object.fromEntries(response.headers));
 await pipeline(Readable.fromWeb(response.body), res);
 ```
 
-The query is exported to a temporary file first, so a failing query rejects before any byte is sent. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. As a safety net, a response whose body is left unread for `idleTimeoutMs`, before its first read or between two reads, fails and its temporary file is removed as well. So does a body not fully read within `maxStreamTimeMs`. The temporary tables of a `source` are dropped before the response is returned: a slow client only holds the file.
+The query is exported to a temporary file first, so a failing query rejects before any byte is sent. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. The file is also removed when the client stops reading for `idleTimeoutMs`, or takes more than `maxStreamTimeMs` in total: the response then fails. A slow client only holds this file, the tables of a `source` are already dropped.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -95,8 +95,8 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` | | Additional response headers, ie: `Cache-Control` |
 | `idleTimeoutMs` | `60_000` | Maximum time the body can wait to be read; `Infinity` disables it |
-| `maxStreamTimeMs` | `3_600_000` | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
-| `timeout` | | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
+| `maxStreamTimeMs` | `3_600_000` | Maximum time to read the whole body; `Infinity` disables it |
+| `timeout` | | Maximum time for the export query and its `source`, in milliseconds. Reading the body isn't included |
 | `signal` | | Cancels the query, then the streaming of the response, read or not |
 
 A compressed CSV is sent as a compressed file (`application/gzip` or `application/zstd`, `export.csv.gz`), without `Content-Encoding`.

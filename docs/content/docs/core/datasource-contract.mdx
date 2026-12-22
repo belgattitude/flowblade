@@ -87,10 +87,8 @@ await ds.query(query, { timeout: 5_000, signal: request.signal });
 await ds.query(slowQuery, { timeout: Infinity }); // no timeout
 ```
 
-- It covers the whole call, including the wait for a connection or a lock. For a
-  stream, it also includes the time you take to consume the rows, that's why the
-  `query` default isn't used.
-- Like any abort, it depends on the adapter whether the query is stopped on the
-  database, see the table above.
+- It includes the wait for a connection. For a stream, it also includes the time
+  you take to read the rows: that's why streams have their own default.
+- Not all the adapters stop the query on the database, see the table above.
 - Transactions don't have a `timeout`, use their `signal`. The `query` default
   applies to each query of a transaction.

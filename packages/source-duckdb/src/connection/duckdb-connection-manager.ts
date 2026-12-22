@@ -124,8 +124,8 @@ const assertGracePeriod = (name: string, value: number): void => {
 
 /**
  * Run the queries of a `DuckdbDatasource` on several connections of the same
- * database, up to `maxConnections` at a time. The others wait in a queue,
- * (p-queue), ordered by priority.
+ * database, up to `maxConnections` at a time. The others wait in a queue
+ * ordered by priority.
  *
  * Each query, stream and transaction has a connection of its own:
  * - transactions run concurrently, and don't block the other queries,
@@ -136,8 +136,10 @@ const assertGracePeriod = (name: string, value: number): void => {
  * 10 microseconds): the state of a session (`USE`, `SET VARIABLE`, `TEMP`
  * tables...) never reaches another query. Use `ds.withConnection()` to run
  * several queries on the same one: they can be sent concurrently, but DuckDB
- * runs them one at a time, and an abort interrupts them all. Tables, attached databases and global
- * settings are shared, as they belong to the instance.
+ * runs them one at a time, and an abort interrupts them all.
+ *
+ * Tables, attached databases and global settings are shared, as they belong to
+ * the instance.
  *
  * @example
  * ```typescript
