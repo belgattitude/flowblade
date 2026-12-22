@@ -398,4 +398,33 @@ describe("Postgres e2e transactions", () => {
     expect(result.meta.getSpans()[0]).toMatchObject({ status: "rolled back" });
     await expect(getIds()).resolves.toStrictEqual([1, 2]);
   });
+
+  // the only connection of the pool, asked for by the cancellation as well
+  it.for([
+    { inflightQueryAbortStrategy: "cancel query", maxMs: 1800 },
+    { inflightQueryAbortStrategy: "ignore query", maxMs: 5000 },
+  ] as const)(
+    "should give the connection back after an aborted query with '$inflightQueryAbortStrategy'",
+    async ({ inflightQueryAbortStrategy, maxMs }) => {
+      const own = createPostgresDatasource(inject("postgres"), { max: 1 });
+      const start = Date.now();
+      const result = await own.transaction(async (tx) => {
+        await insert(tx, 3);
+        await tx.queryOrThrow(sql`SELECT pg_sleep(2)`, {
+          timeout: 200,
+          inflightQueryAbortStrategy,
+        });
+      });
+      const elapsedMs = Date.now() - start;
+      const next = await own.query(sql`SELECT 1 AS ok`, { timeout: 4000 });
+
+      expect(result.error?.code).toBe("ROLLED_BACK");
+      expect(next.error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2]);
+      // the query runs for 2 seconds
+      expect(elapsedMs).toBeLessThan(maxMs);
+
+      await own.getConnection().destroy();
+    }
+  );
 });
