@@ -35,14 +35,15 @@ export const getPostgresConnectionInfo = (
 };
 
 export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
-  info: PostgresConnectionInfo
+  info: PostgresConnectionInfo,
+  { max = 6 }: { max?: number } = {}
 ) =>
   new KyselyDatasource({
     connection: new Kysely<TDatabase>({
       dialect: new PostgresDialect({
         pool: new Pool({
           connectionString: info.connectionString,
-          max: 6,
+          max,
         }),
       }),
     }),
