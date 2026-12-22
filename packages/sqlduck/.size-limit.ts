@@ -7,6 +7,7 @@ const ignore = [
   "node:crypto",
   "node:fs",
   "node:path",
+  "node:timers/promises",
   "node:v8",
   "@duckdb/node-api",
   "kysely",

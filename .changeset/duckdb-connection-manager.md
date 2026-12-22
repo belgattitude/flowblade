@@ -19,6 +19,7 @@ await ds.query(query, { priority: "high" }); // the query wins
 - `manager.close()` gives the running queries a grace period (`closeGracePeriodMs`, 5 seconds by default), then aborts them: `ABORTED` with a `DuckdbManagerClosedError` as `cause`.
 - `ds.withConnection()` runs several queries on the same connection, ie: for `TEMP` tables or sqlduck.
 - `maxConnections` is 2 by default: a running query keeps a thread of the Node.js pool busy, set `UV_THREADPOOL_SIZE` to use more.
-- `CrossQuery` drops its tables, cached ones included, and detaches its file before the connection is closed, at the end of `withConnection()` or by `manager.close()`. `DuckTableLoader` stops as well when the manager closes. For your own code, see `getConnectionLifecycle()`.
+- `CrossQuery` drops its tables, cached ones included, and detaches its file before the connection is closed, at the end of `withConnection()` or by `manager.close()`. `DuckTableLoader` stops as well when the manager closes.
+- When all the connections are in use, the expired cached tables are dropped as soon as one is free. A table that can't be dropped is now logged as a warning. For your own code, see `getConnectionLifecycle()`.
 
 A datasource on a single `DuckDBConnection` works as before. Adds the `p-queue` dependency.

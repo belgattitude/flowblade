@@ -242,9 +242,13 @@ reading a stream with `maxConnections: 1`: the stream holds the only connection.
 ### Closing
 
 ```typescript
+await cross.close(); // drops the cached tables, it needs a connection
 await manager.close();
 instance.closeSync();
 ```
+
+Close a `CrossQuery` built on `ds` before the manager. One built in a
+`withConnection()` callback is closed with it.
 
 `close()` refuses new queries and lets the running ones finish for 5 seconds.
 The remaining ones are then `ABORTED`, with a `DuckdbManagerClosedError` as

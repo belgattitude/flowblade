@@ -10,6 +10,7 @@ import {
   DuckdbDatasource,
 } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
+import type { Logger } from "@logtape/logtape";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
@@ -66,6 +67,12 @@ const countTables = async (conn: DuckDBConnection, prefix: string) => {
 };
 
 describe("CrossQuery on a DuckdbConnectionManager", () => {
+  const createLogger = (
+    warn: (message: string, params: unknown) => void
+  ): Logger => {
+    const ignore = () => undefined;
+    return { warn, debug: ignore, info: ignore, error: ignore } as never;
+  };
   const statement = (
     cross: CrossQuery,
     source: ReturnType<typeof usersSource>
@@ -136,6 +143,83 @@ describe("CrossQuery on a DuckdbConnectionManager", () => {
     await expect(countTables(conn, "_cache_")).resolves.toBe(0);
 
     await manager.close();
+  });
+
+  it("drops an expired table once a connection is free again", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 1,
+      acquireTimeoutMs: 20,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const warn = vi.fn<(message: string, params: unknown) => void>();
+    const cross = new CrossQuery({
+      duckdb: ds,
+      logger: createLogger(warn),
+    });
+    const source = usersSource(createDatasource(), { namespace: "pg", ttl: 1 });
+    await ds.withConnection(
+      async () => await cross.queryOrThrow(statement(cross, source))
+    );
+    const busy = Promise.withResolvers<undefined>();
+    const holding = ds.withConnection(async () => {
+      await busy.promise;
+    });
+    await setTimeout(5);
+
+    expect(cross.cache.prune()).toBe(1);
+
+    // the drop gets no connection within acquireTimeoutMs
+    await vi.waitFor(() => {
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining("dropped once one is free"),
+        { table: expect.stringContaining("_cache_") }
+      );
+    });
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
+    busy.resolve(undefined);
+    await holding;
+    await vi.waitFor(
+      async () => {
+        await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+      },
+      { timeout: 4000 }
+    );
+
+    await manager.close();
+  });
+
+  it("reports a table that can't be dropped, the manager being closed first", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const warn = vi.fn<(message: string, params: unknown) => void>();
+    const cross = new CrossQuery({
+      duckdb: ds,
+      logger: createLogger(warn),
+    });
+    const source = usersSource(createDatasource(), {
+      namespace: "pg",
+      ttl: "60s",
+    });
+    await ds.withConnection(
+      async () => await cross.queryOrThrow(statement(cross, source))
+    );
+    await manager.close();
+    await cross.close();
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Could not drop the table"),
+      {
+        table: expect.stringContaining("_cache_"),
+        errorMessage: "DuckdbConnectionManager is closed",
+      }
+    );
   });
 
   it("detaches its file at the end of withConnection()", async ({ conn }) => {

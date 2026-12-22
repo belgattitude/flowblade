@@ -359,9 +359,9 @@ export class CrossQuery implements DatasourceInterface {
   /** Checkpoint the in-memory tables of the cached sources. */
   readonly #compressCache: boolean;
   #pruneTimer: ReturnType<typeof setInterval> | undefined;
-  readonly #cache = new MaterializationCache<LoadResult>(
-    async (table) => await dropTableQuietly(this.#dsDuck, table)
-  );
+  readonly #cache = new MaterializationCache<LoadResult>(async (table) => {
+    await dropTableQuietly(this.#dsDuck, table, this.#logger);
+  });
   /** Loads in progress of the sources without cache, when deduplicated. */
   readonly #dedupe: MaterializationCache<LoadResult> | undefined;
   /** What the statements use to run, see `queryBuilder`. */
@@ -466,7 +466,9 @@ export class CrossQuery implements DatasourceInterface {
     this.#dedupe =
       params.dedupeConcurrentLoads === true
         ? new MaterializationCache<LoadResult>(
-            async (table) => await dropTableQuietly(this.#dsDuck, table),
+            async (table) => {
+              await dropTableQuietly(this.#dsDuck, table, this.#logger);
+            },
             { keep: false }
           )
         : undefined;
@@ -1399,7 +1401,7 @@ export class CrossQuery implements DatasourceInterface {
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
             return await this.#waitForDrop(
-              dropTableQuietly(this.#dsDuck, table),
+              dropTableQuietly(this.#dsDuck, table, this.#logger),
               signal,
               isAborted
             );
@@ -1440,7 +1442,7 @@ export class CrossQuery implements DatasourceInterface {
    * @returns Whether the table is dropped, false when it isn't yet.
    */
   readonly #waitForDrop = async (
-    drop: Promise<unknown>,
+    drop: Promise<boolean>,
     signal: AbortSignal,
     isAborted = false
   ): Promise<boolean> => {
@@ -1456,7 +1458,7 @@ export class CrossQuery implements DatasourceInterface {
       signal.addEventListener("abort", startTimer, { once: true });
     }
     try {
-      return (await Promise.race([drop, promise])) !== false;
+      return await Promise.race([drop, promise]);
     } finally {
       signal.removeEventListener("abort", startTimer);
       clearTimeout(timer);
@@ -1555,7 +1557,7 @@ export class CrossQuery implements DatasourceInterface {
           };
         } catch (error) {
           await this.#waitForDrop(
-            dropTableQuietly(this.#dsDuck, table),
+            dropTableQuietly(this.#dsDuck, table, this.#logger),
             loadSignal
           );
           throw error;
