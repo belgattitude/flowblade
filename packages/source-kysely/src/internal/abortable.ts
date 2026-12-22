@@ -1,0 +1,71 @@
+/**
+ * Stop waiting for a promise when `signal` aborts.
+ *
+ * Kysely does it since 0.29, but ignores the signal in 0.28. It goes first:
+ * the wait is only given up in the next tick.
+ *
+ * @throws {unknown} the error of the promise, or the abort reason
+ *
+ * @internal
+ */
+export const raceAbort = async <T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined
+): Promise<T> => {
+  if (signal === undefined) {
+    return await promise;
+  }
+  const aborted = Promise.withResolvers<never>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = () => {
+    timer = setTimeout(() => {
+      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
+      aborted.reject(signal.reason);
+    }, 0);
+  };
+  if (signal.aborted) {
+    onAbort();
+  }
+  signal.addEventListener("abort", onAbort, { once: true });
+  try {
+    return await Promise.race([aborted.promise, promise]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener("abort", onAbort);
+  }
+};
+
+/**
+ * Iterate until `signal` aborts, without waiting for the pending read.
+ *
+ * @yields Each item
+ * @throws {unknown} the error of the iterator, or the abort reason
+ *
+ * @internal
+ */
+export async function* iterateUntilAborted<T>(
+  items: AsyncIterableIterator<T>,
+  signal: AbortSignal | undefined
+): AsyncGenerator<T, void, undefined> {
+  let reading = false;
+  try {
+    for (;;) {
+      reading = true;
+      // oxlint-disable-next-line no-await-in-loop -- read in order
+      const next = await raceAbort(items.next(), signal);
+      reading = false;
+      if (next.done === true) {
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    const closed = items.return?.();
+    if (reading) {
+      // would wait for the read, which can last as long as the query
+      void closed?.catch(() => undefined);
+    } else {
+      await closed;
+    }
+  }
+}

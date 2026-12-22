@@ -144,8 +144,7 @@ locked code runs on the transaction connection and failures prevent commit.
 
 ## Cancellation
 
-Query methods, streams and transactions accept an `AbortSignal`. DuckDB
-cancellation calls `connection.interrupt()`:
+Query methods, streams and transactions accept an `AbortSignal`:
 
 ```typescript
 const result = await ds.query(query, {
@@ -156,9 +155,8 @@ const result = await ds.query(query, {
 
 An aborted operation returns `ABORTED` from non-throwing methods or throws
 `QErrors.Aborted` from throwing methods and streams. Its `cause` is the abort
-reason. **Interruption applies to the connection:** it may stop whatever query
-is currently running on that connection, so avoid sharing one connection
-across unrelated work that must not be interrupted together.
+reason. Only this query is interrupted, not the other ones sent on the same
+connection.
 
 ## Logging
 

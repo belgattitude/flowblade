@@ -76,7 +76,8 @@ export const createMaterializedTable = (params: {
  */
 export const countMaterializedTableRows = async (
   dsDuck: DuckdbDatasource,
-  table: Table
+  table: Table,
+  signal: AbortSignal | undefined
 ): Promise<number> => {
   const { data } = await dsDuck.queryOneOrThrow(
     sql<{ count: number | bigint }>`
@@ -84,7 +85,7 @@ export const countMaterializedTableRows = async (
       FROM ${sql.raw(table.getFullName())}
     `,
     // internal query: the default timeout of the datasource isn't for it
-    { timeout: Infinity }
+    { timeout: Infinity, ...(signal === undefined ? {} : { signal }) }
   );
   return Number(data.count);
 };

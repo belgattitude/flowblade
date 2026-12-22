@@ -42,15 +42,19 @@ import {
 import type { Logger } from "@logtape/logtape";
 import type {
   Compilable,
+  CompiledQuery,
   ControlledTransaction,
   InferResult,
   InflightQueryAbortStrategy,
   Kysely,
+  QueryResult,
   RawBuilder,
 } from "kysely";
 
+import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
+import { isUnsupportedAbortStrategyError } from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
 import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import { kyselyDefaultLogtapeLogger } from "../logger/kysely-default-logtape-logger.ts";
@@ -155,7 +159,8 @@ export type KyselyQueryOptions = QueryOptions & {
    *   keeps running on the database and the connection is released once it settles.
    * - `'cancel query'`: cancel the query on the database (ie: mssql, postgres, mysql).
    *   Falls back to `'ignore query'` with a warning when the dialect can't.
-   * - `'kill session'`: kill the database session running the query.
+   * - `'kill session'`: kill the database session running the query, with the
+   *   same fallback.
    *
    * Defaults to the datasource `defaultOptions.query.inflightQueryAbortStrategy`.
    */
@@ -165,7 +170,8 @@ export type KyselyQueryOptions = QueryOptions & {
 /**
  * Options of `stream()`: the core ones plus the `inflightQueryAbortStrategy`,
  * see `KyselyQueryOptions`. The query is cancelled on the database, rather
- * than running until its next chunk.
+ * than running until its next chunk. `'kill session'` only cancels the query
+ * too, when the dialect supports it.
  */
 export type KyselyQueryStreamOptions = QueryStreamOptions &
   Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
@@ -290,6 +296,14 @@ export class KyselyDatasource<in out TDatabase>
   }
 
   /**
+   * The `inflightQueryAbortStrategy` of `stream()` set in the `defaultOptions`,
+   * if any.
+   */
+  getDefaultStreamAbortStrategy = (): InflightQueryAbortStrategy | undefined =>
+    this.defaultOptions.stream?.inflightQueryAbortStrategy ??
+    this.defaultOptions.query?.inflightQueryAbortStrategy;
+
+  /**
    * Return the underlying Kysely instance.
    *
    * Warning: using the underlying driver connection isn't recommended
@@ -387,12 +401,15 @@ export class KyselyDatasource<in out TDatabase>
       );
       this.transactionContext?.assertActive();
 
-      const r = await this.db.executeQuery(compiled, {
-        signal,
-        inflightQueryAbortStrategy:
-          options?.inflightQueryAbortStrategy ??
-          this.defaultOptions.query?.inflightQueryAbortStrategy,
-      });
+      const r = await raceAbort(
+        this.executeQuery(compiled, {
+          signal,
+          inflightQueryAbortStrategy:
+            options?.inflightQueryAbortStrategy ??
+            this.defaultOptions.query?.inflightQueryAbortStrategy,
+        }),
+        signal
+      );
       const { numAffectedRows, ...result } = r;
       span.timeMs = Date.now() - start;
       span.affectedRows = parseBigIntToSafeInt(numAffectedRows) ?? 0;
@@ -431,6 +448,31 @@ export class KyselyDatasource<in out TDatabase>
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
+      });
+    }
+  };
+
+  /**
+   * Kysely refuses to run a query with a signal when the dialect doesn't
+   * support the abort strategy: run it with 'ignore query' instead.
+   */
+  private readonly executeQuery = async (
+    compiled: CompiledQuery,
+    options: Pick<KyselyQueryOptions, "signal" | "inflightQueryAbortStrategy">
+  ): Promise<QueryResult<unknown>> => {
+    try {
+      return await this.db.executeQuery(compiled, options);
+    } catch (error) {
+      if (!isUnsupportedAbortStrategyError(error)) {
+        throw error;
+      }
+      // thrown before running the query
+      this.logger.warn(
+        "The queries can't be cancelled on the database: {errorMessage}",
+        { errorMessage: getErrorMessage(error) }
+      );
+      return await this.db.executeQuery(compiled, {
+        signal: options.signal,
       });
     }
   };
@@ -679,8 +721,7 @@ export class KyselyDatasource<in out TDatabase>
         signal,
         strategy:
           options?.inflightQueryAbortStrategy ??
-          this.defaultOptions.stream?.inflightQueryAbortStrategy ??
-          this.defaultOptions.query?.inflightQueryAbortStrategy,
+          this.getDefaultStreamAbortStrategy(),
         onCancelFailed: (error) => {
           this.logger.warn(
             'Streaming query "{queryName}" could not be cancelled on the database: {errorMessage}',
@@ -694,8 +735,10 @@ export class KyselyDatasource<in out TDatabase>
           );
         },
       });
-      for await (const { rows } of results) {
+      for await (const { rows } of iterateUntilAborted(results, signal)) {
         for (const row of rows as TData[0][]) {
+          // The rows already fetched aren't delivered after an abort
+          signal?.throwIfAborted();
           rowCount++;
           yield row;
         }

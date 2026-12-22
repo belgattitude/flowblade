@@ -19,8 +19,12 @@ import { streamWithAbortStrategy } from "./stream-with-abort-strategy.ts";
  */
 const createFakeDb = (options?: {
   /** `undefined` when the dialect doesn't support it. */
-  cancel: DatabaseConnection["cancelQuery"] | undefined;
+  cancel?: DatabaseConnection["cancelQuery"] | undefined;
+  kill?: DatabaseConnection["killSession"];
+  poolSize?: number;
 }) => {
+  let free = options?.poolSize ?? Infinity;
+  const waiting: (() => void)[] = [];
   const events: string[] = [];
   const running = Promise.withResolvers<undefined>();
   const cancelRunning = async () => {
@@ -29,7 +33,10 @@ const createFakeDb = (options?: {
     await sleep(20);
     events.push("cancelled");
   };
-  const cancelQuery = options === undefined ? cancelRunning : options.cancel;
+  const cancelQuery =
+    options !== undefined && "cancel" in options
+      ? options.cancel
+      : cancelRunning;
   const connection: DatabaseConnection = {
     collectSessionInfo: async () => {
       events.push("collect");
@@ -42,15 +49,28 @@ const createFakeDb = (options?: {
       await running.promise;
     },
     ...(cancelQuery === undefined ? {} : { cancelQuery }),
+    ...(options?.kill === undefined ? {} : { killSession: options.kill }),
   };
   const driver: Driver = {
     init: () => Promise.resolve(),
-    acquireConnection: () => Promise.resolve(connection),
+    acquireConnection: async () => {
+      if (free === 0) {
+        const { promise, resolve } = Promise.withResolvers<undefined>();
+        waiting.push(() => {
+          resolve(undefined);
+        });
+        await promise;
+      }
+      free--;
+      return connection;
+    },
     beginTransaction: () => Promise.resolve(),
     commitTransaction: () => Promise.resolve(),
     rollbackTransaction: () => Promise.resolve(),
     releaseConnection: async () => {
       events.push("release");
+      free++;
+      waiting.shift()?.();
       await Promise.resolve();
     },
     destroy: () => Promise.resolve(),
@@ -156,6 +176,45 @@ describe(streamWithAbortStrategy, () => {
     });
 
     expect(onCancelFailed).toHaveBeenCalledExactlyOnceWith(error);
+  });
+
+  it("should not wait forever for a control connection of the same pool", async () => {
+    const sent = vi.fn<() => void>();
+    // like MySQL: cancels with another connection of the pool, which has one
+    const fake = createFakeDb({
+      cancel: async (provideConnection) => {
+        await provideConnection(async () => {
+          sent();
+          await Promise.resolve();
+        });
+      },
+      poolSize: 1,
+    });
+
+    const { onCancelFailed } = await streamAndAbort(fake, "cancel query");
+    fake.finish();
+    await vi.waitFor(() => {
+      expect(fake.events).toContain("release");
+    });
+    // the pool is usable
+    await sql`SELECT 1`.execute(fake.db);
+
+    // too late: it would cancel the query of someone else
+    expect(sent).not.toHaveBeenCalled();
+    expect(onCancelFailed).not.toHaveBeenCalled();
+  });
+
+  it("should prefer to cancel the query over killing the session", async () => {
+    const kill = vi.fn<() => Promise<void>>();
+    const fake = createFakeDb({ kill });
+
+    await streamAndAbort(fake, "kill session");
+    await vi.waitFor(() => {
+      expect(fake.events).toContain("release");
+    });
+
+    expect(fake.events).toContain("cancel");
+    expect(kill).not.toHaveBeenCalled();
   });
 
   it("should not cancel a stream that ended before the abort", async () => {

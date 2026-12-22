@@ -14,6 +14,10 @@ import type { CrossQuerySource } from "./types.ts";
  */
 export type QueryBuilderDatasource = DatasourceInterface & {
   readonly queryBuilder: unknown;
+  /** The strategy set in the `defaultOptions` of a `KyselyDatasource`. */
+  readonly getDefaultStreamAbortStrategy?: () =>
+    | InflightQueryAbortStrategy
+    | undefined;
 };
 
 const KYSELY_DIALECTS: Readonly<Record<string, string>> = {
@@ -126,7 +130,7 @@ export const kyselySource = <
      * source failed, the `signal` or the `timeout` of the call aborted, or the
      * `CrossQuery` is closed. Cancelled on the database by default, with a
      * warning when the dialect can't (ie: SQLite).
-     * @default "cancel query"
+     * @default the one of the datasource `defaultOptions`, or "cancel query"
      */
     inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
   }
@@ -143,7 +147,9 @@ export const kyselySource = <
     datasource,
     streamOptions: {
       inflightQueryAbortStrategy:
-        params.inflightQueryAbortStrategy ?? "cancel query",
+        params.inflightQueryAbortStrategy ??
+        datasource.getDefaultStreamAbortStrategy?.() ??
+        "cancel query",
     },
     source: new KyselyQueryWithZodSchema<TQuery>({
       query: params.query(datasource.queryBuilder),
