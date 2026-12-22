@@ -87,7 +87,7 @@
     "execa": "10.2.1",
     "is-in-ci": "2.0.0",
     "kysely": "0.29.10",
-    "kysely-0-28": "npm:kysely@0.28.10",
+    "kysely-0-28": "npm:kysely@0.28.21",
     "npm-run-all2": "9.1.0",
     "pg": "8.23.1",
     "rimraf": "6.1.5",
