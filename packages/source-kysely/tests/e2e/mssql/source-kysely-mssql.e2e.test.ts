@@ -348,6 +348,40 @@ describe("MSSQL e2e tests", () => {
         );
       });
 
+      it("should stop the streams aborted while they start, and run them again", async () => {
+        const own = createMssqlDatasource<mssqlE2eDb>(inject("mssql"), {
+          max: 1,
+        });
+        const query = own.queryBuilder
+          .selectFrom("TestTable as t")
+          .select(["t.id"])
+          .orderBy("t.id")
+          .top(5);
+        const read = (signal?: AbortSignal) =>
+          Array.fromAsync(
+            own.stream(query, {
+              signal,
+              inflightQueryAbortStrategy: "cancel query",
+            })
+          );
+        const rows = await read();
+        for (let i = 0; i < 20; i++) {
+          const controller = new AbortController();
+          const consuming = read(controller.signal);
+          consuming.catch(() => undefined);
+          await sleep(i / 4);
+          controller.abort();
+          await Promise.allSettled([consuming]);
+
+          // on the same connection: not hit by the cancellation
+          await expect(read()).resolves.toStrictEqual(rows);
+        }
+
+        expect(rows).toHaveLength(5);
+
+        await own.getConnection().destroy();
+      });
+
       it("should not start a stream when the signal is already aborted", async () => {
         const query = ds.queryBuilder
           .selectFrom("TestTable as t")

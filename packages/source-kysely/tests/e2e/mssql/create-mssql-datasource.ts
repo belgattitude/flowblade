@@ -43,14 +43,15 @@ export const getMssqlConnectionInfo = (
 };
 
 export const createMssqlDatasource = <TDatabase = unknown>(
-  info: MssqlConnectionInfo
+  info: MssqlConnectionInfo,
+  { max = 4 }: { max?: number } = {}
 ) => {
   const dialectConfig: MssqlDialectConfig = {
     tarn: {
       ...tarn,
       options: {
         min: 0,
-        max: 4,
+        max,
       },
     },
     tedious: {

@@ -1,6 +1,6 @@
 import type { StartedPostgreSqlContainer } from "@testcontainers/postgresql";
 import { Kysely, PostgresDialect } from "kysely";
-import { Pool } from "pg";
+import { type Client, Pool } from "pg";
 import Cursor from "pg-cursor";
 
 import { KyselyDatasource } from "../../../src";
@@ -37,13 +37,23 @@ export const getPostgresConnectionInfo = (
 
 export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
   info: PostgresConnectionInfo,
-  { max = 6 }: { max?: number } = {}
+  {
+    max = 6,
+    controlClient,
+    cursor = Cursor,
+  }: {
+    max?: number;
+    cursor?: typeof Cursor;
+    /** What Kysely opens to cancel a query, `Client` by default. */
+    controlClient?: typeof Client;
+  } = {}
 ) =>
   new KyselyDatasource({
     connection: new Kysely<TDatabase>({
       dialect: new PostgresDialect({
         // required by stream()
-        cursor: Cursor,
+        cursor,
+        ...(controlClient === undefined ? {} : { controlClient }),
         pool: new Pool({
           connectionString: info.connectionString,
           max,
