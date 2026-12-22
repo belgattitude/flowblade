@@ -1354,18 +1354,20 @@ describe(DuckdbDatasource, () => {
     it("should not interrupt the other queries of the connection", async ({
       ds,
     }) => {
-      const longQuery = sql`SELECT count(*) FROM range(1000000000) t(i) WHERE i % 7 = 3`;
+      const controller = new AbortController();
+      const reason = new Error("end of the test");
+      // never ends by itself
+      const long = ds.query(slowQuery, { signal: controller.signal });
 
-      const long = ds.query(longQuery);
-      const start = Date.now();
       const waiting = await ds.query(slowQuery, { timeout: 20 });
-      const waitedMs = Date.now() - start;
+      const stillRunning = await Promise.race([long, sleep(50, "running")]);
+      controller.abort(reason);
       const { error } = await long;
 
-      expect(waiting.error).toMatchObject(timeoutError);
       // given up while waiting for its turn
-      expect(waitedMs).toBeLessThan(500);
-      expect(error).toBeUndefined();
+      expect(waiting.error).toMatchObject(timeoutError);
+      expect(stillRunning).toBe("running");
+      expect(error?.cause).toBe(reason);
     });
 
     it("should not deliver the rows already fetched after the timeout", async ({
