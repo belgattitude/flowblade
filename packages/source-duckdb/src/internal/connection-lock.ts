@@ -219,10 +219,19 @@ const isHeld = (hold: { released: boolean; running?: boolean }): boolean =>
  *
  * @internal
  */
-export const addHold = <T extends { released: boolean; running?: boolean }>(
+export const addHold = <
+  T extends {
+    released: boolean;
+    running?: boolean;
+    abandoned?: AbortSignal | undefined;
+  },
+>(
   holds: readonly T[] | undefined,
   hold: T
-): readonly T[] => [...(holds ?? []).filter(isHeld), hold];
+): readonly T[] => [
+  ...(holds ?? []).filter((h) => isHeld(h) || h.abandoned !== undefined),
+  hold,
+];
 
 /**
  * Return the hold of the lock by the current async context, if any.
@@ -258,6 +267,11 @@ export type ProviderHold = {
   released: boolean;
   /** The callback of the transaction still runs, see `ConnectionHold`. */
   running?: boolean;
+  /**
+   * What aborted a `withConnection()` whose callback still runs: its connection
+   * is given back, and it doesn't get another one.
+   */
+  abandoned?: AbortSignal | undefined;
 };
 
 const providerHoldStorage = new AsyncLocalStorage<readonly ProviderHold[]>();
@@ -274,6 +288,34 @@ export const getHeldConnection = (
     .getStore()
     ?.findLast((hold) => hold.provider === provider && isHeld(hold))
     ?.connection;
+
+/**
+ * Return the provider of a connection held by the current async context.
+ *
+ * @internal
+ */
+export const getHeldProvider = (
+  connection: DuckDBConnection
+): object | undefined =>
+  providerHoldStorage
+    .getStore()
+    ?.findLast((hold) => hold.connection === connection && isHeld(hold))
+    ?.provider;
+
+/**
+ * Return the aborted signal when the current async context is a callback that
+ * goes on after the end of its `withConnection()`.
+ *
+ * @internal
+ */
+export const getAbandonedSignal = (provider: object): AbortSignal | undefined =>
+  getHeldConnection(provider) === undefined
+    ? providerHoldStorage
+        .getStore()
+        ?.findLast(
+          (hold) => hold.provider === provider && hold.abandoned !== undefined
+        )?.abandoned
+    : undefined;
 
 /**
  * Run `fn` in an async context holding a connection of the provider.

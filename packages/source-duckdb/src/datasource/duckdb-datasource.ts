@@ -73,7 +73,9 @@ import {
   type DuckdbTransactionContext,
   getConnectionLock,
   getContextHold,
+  getAbandonedSignal,
   getHeldConnection,
+  getHeldProvider,
   getLeaseSignal,
   type ProviderHold,
   type ReleaseLock,
@@ -531,23 +533,34 @@ export class DuckdbDatasource
       released: false,
     };
     const scope = startConnectionScope(connection);
+    let isRunning = false;
+    const run = async () => {
+      isRunning = true;
+      try {
+        return await runWithProviderHold(hold, () =>
+          fn(new DuckdbDatasource(this.getConnectionParams(connection)))
+        );
+      } finally {
+        isRunning = false;
+        hold.abandoned = undefined;
+      }
+    };
     try {
       // aborted just after getting the connection
       options?.signal?.throwIfAborted();
       // The callback might never end: don't wait for it once the manager needs
       // the connection back
-      return await settleAfterAbort(
-        runWithProviderHold(hold, () =>
-          fn(new DuckdbDatasource(this.getConnectionParams(connection)))
-        ),
-        lease.signal
-      );
+      return await settleAfterAbort(run(), lease.signal);
     } finally {
       // The queries not awaited still use the connection: like a transaction,
       // wait for them. A stream might never be read, it's closed. Released
       // after: with this datasource, they would wait for another connection.
       await scope.end(new Error("The withConnection() callback has ended"));
       hold.released = true;
+      if (isRunning) {
+        // its late queries are refused, rather than run on another connection
+        hold.abandoned = lease.signal;
+      }
       await this.giveBack(lease, scope);
     }
   };
@@ -1661,10 +1674,13 @@ export class DuckdbDatasource
             released: false,
             transaction: { ...context, signal },
           };
+          // with the datasource of a `withConnection()` callback, the one it's
+          // called on has the provider
+          const holdProvider = provider ?? getHeldProvider(connection);
           const providerHold: ProviderHold | undefined =
-            provider === undefined
+            holdProvider === undefined
               ? undefined
-              : { provider, connection, released: false };
+              : { provider: holdProvider, connection, released: false };
           const setRunning = (isRunning: boolean) => {
             hold.running = isRunning;
             if (providerHold !== undefined) {
@@ -1795,7 +1811,11 @@ export class DuckdbDatasource
     createQuerySignal({
       options,
       defaultTimeout,
-      transactionSignal: txContext?.signal,
+      transactionSignal:
+        txContext?.signal ??
+        (isConnectionProvider(this.db)
+          ? getAbandonedSignal(this.db)
+          : undefined),
     });
 
   /**
@@ -1834,6 +1854,7 @@ export class DuckdbDatasource
     provider: DuckdbConnectionProvider,
     options: DuckdbAcquireOptions
   ): Promise<DuckdbConnectionLease> => {
+    getAbandonedSignal(provider)?.throwIfAborted();
     const lease = await provider.acquire(options);
     const { connection } = lease;
     // What ran on the connection has succeeded, or has its own error

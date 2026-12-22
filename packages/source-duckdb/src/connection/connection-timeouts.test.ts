@@ -370,6 +370,91 @@ describe("connection timeouts", () => {
     }
   );
 
+  it("refuses the late queries of an aborted withConnection() callback", async ({
+    createManaged,
+  }) => {
+    const ds = createManaged({ idleTimeoutMs: 50 });
+    await ds.queryOrThrow(sql`CREATE TABLE t (id INTEGER)`);
+    const insert = sql`INSERT INTO t VALUES (1)`;
+    const { promise: ended, resolve } = Promise.withResolvers<boolean>();
+    const late = Promise.withResolvers<unknown>();
+    const afterwards = Promise.withResolvers<unknown>();
+    const held = ds.withConnection(async () => {
+      // ignores the end of its connection
+      await ended;
+      late.resolve(
+        await Promise.all([
+          ds.query(insert),
+          ds.transaction(async (tx) => await tx.queryOrThrow(insert)),
+          Promise.allSettled([
+            ds.stream(insert).next(),
+            ds.withConnection(async (conn) => await conn.queryOrThrow(insert)),
+          ]),
+        ])
+      );
+      setTimeout(() => {
+        // not the callback anymore: a query like any other
+        afterwards.resolve(ds.query(one));
+      }, 10);
+    });
+
+    await expect(held).rejects.toMatchObject({
+      name: "DuckdbIdleTimeoutError",
+    });
+
+    resolve(true);
+
+    await expect(late.promise).resolves.toMatchObject([
+      { error: expect.objectContaining({ code: "ABORTED" }) as unknown },
+      {
+        error: expect.objectContaining({
+          code: "TRANSACTION_FAILED",
+        }) as unknown,
+      },
+      [
+        { status: "rejected", reason: { code: "ABORTED" } },
+        { status: "rejected", reason: { name: "DuckdbIdleTimeoutError" } },
+      ],
+    ]);
+    await expect(ds.queryOrThrow(sql`FROM t`)).resolves.toMatchObject({
+      data: [],
+    });
+    await expect(afterwards.promise).resolves.toMatchObject({
+      data: [{ one: 1 }],
+    });
+  });
+
+  it("refuses the late queries of a transaction in an ended withConnection()", async ({
+    createManaged,
+  }) => {
+    const ds = createManaged({});
+    await ds.queryOrThrow(sql`CREATE TABLE t (id INTEGER)`);
+    const controller = new AbortController();
+    const { promise: ended, resolve } = Promise.withResolvers<boolean>();
+    const late = Promise.withResolvers<unknown>();
+    const { error } = await ds.withConnection(
+      async (conn) =>
+        await conn.transaction(
+          async () => {
+            controller.abort(new Error("client left"));
+            await ended;
+            // the datasource of the manager, not the one of the callback
+            late.resolve(await ds.query(sql`INSERT INTO t VALUES (1)`));
+          },
+          { signal: controller.signal }
+        )
+    );
+    resolve(true);
+
+    expect(error?.code).toBe("ABORTED");
+    await expect(late.promise).resolves.toMatchObject({
+      error: expect.objectContaining({ code: "ABORTED" }) as unknown,
+    });
+    await expect(ds.queryOrThrow(sql`FROM t`)).resolves.toMatchObject({
+      data: [],
+    });
+  });
+
   it("watches the connections of a custom provider", async ({ instance }) => {
     const connection = await instance.connect();
     let released = 0;
