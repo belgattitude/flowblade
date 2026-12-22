@@ -1,11 +1,14 @@
 ---
 title: "Load rows"
-description: "Create DuckDB tables from Zod schemas and load rows with the DuckDB appender."
+description: "Stream the result of a query into a DuckDB table, fast, with one Zod schema that types both the source and the table."
 ---
 
 <LoadFlow />
 
-Create a loader with a DuckDB connection, then pass it a table, a Zod schema and the rows: an array, a generator, or a stream. The schema defines the table columns and converts input values: see [Zod to DuckDB types](/docs/sqlduck/schema-types) for the type conversion table.
+- **Fast**: the rows are streamed and appended by chunks of columns, without an `INSERT` per row. See the [benchmarks](/docs/sqlduck/strategies).
+- **Type-checked**: the same Zod schema creates the table and types the rows. A query with a missing column, or a nullable one the schema doesn't accept, doesn't compile.
+
+Create a loader with a DuckDB connection, then pass it a table, a schema and the rows: a query, a generator or an array. The column types come from the schema, see [Zod to DuckDB types](/docs/sqlduck/schema-types).
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -56,6 +59,8 @@ await loader.load({
 ```
 
 The next rows are only read once the current chunk is appended, so a fast source doesn't pile up in memory. If the query fails, `load()` throws, and the table it created is not dropped.
+
+The schema is checked by TypeScript, not at runtime: the values are converted to the column types, but the Zod refinements (ie: `.min(1)`) don't run.
 
 ## Strategies
 
