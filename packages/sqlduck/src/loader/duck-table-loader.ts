@@ -142,9 +142,19 @@ export class DuckTableLoader {
   ): Promise<LoadResult> => {
     // Before the lock: invalid options aren't a failed query of a transaction
     this.#assertValidParams(params);
-    return await withConnectionLock(this.#conn, () => this.#load(params), {
-      signal: params.signal,
-    });
+    const { signal } = params;
+    try {
+      return await withConnectionLock(this.#conn, () => this.#load(params), {
+        signal,
+      });
+    } catch (error) {
+      // ie: interrupted while creating the table
+      if (signal?.aborted === true) {
+        // oxlint-disable-next-line typescript/only-throw-error -- the abort reason, like signal.throwIfAborted()
+        throw signal.reason;
+      }
+      throw error;
+    }
   };
 
   readonly #resolveCheckpoint = (
