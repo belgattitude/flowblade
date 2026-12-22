@@ -168,6 +168,35 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     await cross.close();
   });
 
+  it("only shares the loads of the sources with the same timeout", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const withTimeout = (timeout: number) => {
+      return { ...usersSource(gated.ds), streamOptions: { timeout } };
+    };
+    const pending = Promise.all([
+      run(cross, withTimeout(5000)),
+      run(cross, withTimeout(5000)),
+      run(cross, withTimeout(Infinity)),
+    ]);
+    await waitForStreams(gated, 2);
+    gated.open();
+    const results = await pending;
+
+    expect(results.map(({ data }) => data)).toStrictEqual([
+      [{ id: 1 }],
+      [{ id: 1 }],
+      [{ id: 2 }],
+    ]);
+    expect(
+      gated.stream.mock.calls.map(
+        ([, options]) => (options as { timeout?: number }).timeout
+      )
+    ).toStrictEqual([5000, Infinity]);
+  });
+
   it("doesn't share the loads of the calls with and without a timeout", async ({
     conn,
   }) => {

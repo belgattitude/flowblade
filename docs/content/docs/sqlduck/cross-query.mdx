@@ -580,7 +580,7 @@ The signal stops the source streams (support depends on the datasource), the loa
 
 When a source fails, the other ones are cancelled the same way, whether you pass a `signal` or not, and the sources not started are skipped. The error is the one of the source that failed. A load shared with another call (`cache`, `dedupeConcurrentLoads`) goes on as long as a call waits for it.
 
-`kyselySource` cancels its query on the database (`"cancel query"`), when the dialect supports it, unless the `defaultOptions` of the datasource say otherwise. A datasource in a transaction always stops waiting only (`"ignore query"`): with Postgres, a cancelled query fails its transaction. Set `inflightQueryAbortStrategy` to change it:
+`kyselySource` cancels its query on the database (`"cancel query"`), when the dialect supports it, unless the `defaultOptions` of the datasource say otherwise. A datasource in a transaction only stops waiting (`"ignore query"`), whatever its `defaultOptions`: with Postgres, a cancelled query fails its transaction. Set `inflightQueryAbortStrategy` to change it, it always wins, also in a transaction:
 
 ```typescript
 kyselySource(dsPg, {
