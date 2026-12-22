@@ -17,6 +17,12 @@
   "cacheMaxAge": "10d",
   "ui": "stream",
   "tasks": {
+    // Runs nothing: no package has a script with this name. A task depending on it is
+    // re-run when an internal dependency changes, otherwise its cached result is stale.
+    // The tasks still run in parallel, unlike with "^build".
+    "transit": {
+      "dependsOn": ["^transit"],
+    },
     "codegen": {
       "description": "Generates code (API clients, Prisma client, DDL...) into src/generated",
       // Codegen caching might also be disabled and enabled by workspace (see packages/db-main-prisma/turbo.json)
@@ -26,14 +32,17 @@
     },
     "build": {
       "description": "Compiles TypeScript and bundles the application",
+      "dependsOn": ["transit"],
       "outputs": ["dist/**"],
     },
     "build-force": {
       "description": "Builds the package distribution (dist), not implemented by any package yet",
+      "dependsOn": ["transit"],
       "outputs": ["dist/**"],
     },
     "bench": {
       "description": "Runs the vitest benchmarks",
+      "dependsOn": ["transit"],
     },
     "bench-codspeed": {
       "description": "Runs the vitest benchmarks with CodSpeed instrumentation",
@@ -43,30 +52,39 @@
     },
     "test": {
       "description": "Runs the test suite once with vitest",
+      "dependsOn": ["transit"],
     },
     "test-unit": {
       "description": "Runs the unit test suite without coverage",
+      "dependsOn": ["transit"],
     },
     "test-e2e": {
       "description": "Runs the E2E test suite",
+      "dependsOn": ["transit"],
     },
     "test-e2e-bun": {
       "description": "Runs the E2E test suite with bun",
+      "dependsOn": ["transit"],
     },
     "test-unit-bun": {
       "description": "Runs the unit test suite with bun",
+      "dependsOn": ["transit"],
     },
     "test-unit-deno": {
       "description": "Runs the unit test suite with deno",
+      "dependsOn": ["transit"],
     },
     "test-unit-browser": {
       "description": "Runs the unit test with vitest playwright",
+      "dependsOn": ["transit"],
     },
     "test-unit-coverage": {
       "description": "Runs the unit test suite with coverage",
+      "dependsOn": ["transit"],
     },
     "lint": {
       "description": "Checks lint and formatting with dx-oxlint and dx-oxfmt",
+      "dependsOn": ["transit"],
       "cache": true,
       "inputs": [
         "**/*.ts",
@@ -131,15 +149,19 @@
     },
     "typecheck": {
       "description": "Type checks the sources with tsc (no emit)",
+      "dependsOn": ["transit"],
     },
     "typecheck-bun": {
       "description": "Type checks the sources with bun check (bun >= 1.4.3, no emit)",
+      "dependsOn": ["transit"],
     },
     "build-storybook": {
       "description": "Builds the static Storybook site",
+      "dependsOn": ["transit"],
     },
     "docgen": {
       "description": "Generates the API documentation with typedoc into docs/api",
+      "dependsOn": ["transit"],
       "outputs": ["docs/api/**"],
     },
     "clean": {
@@ -152,7 +174,8 @@
     },
     "check-size": {
       "description": "Checks the built bundle sizes against their limits (size-limit)",
-      "dependsOn": ["build"],
+      // The bundles include the dist of the internal dependencies
+      "dependsOn": ["build", "^build"],
     },
     "prisma-generate": {
       "description": "Generates the Prisma client",
