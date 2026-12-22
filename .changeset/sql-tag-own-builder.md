@@ -34,4 +34,4 @@ Breaking, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob
 - A function, a symbol or an array of fragments (use `sql.join`) as a value, and `sql` called as a function with a string or a plain array, throw.
 - `QueryExporter` (sqlduck) only accepts a query of the `sql` tag, not an object with `text` and `values`.
 
-The bundle of `sql-tag` grows from about 0.9 kB to 2.6 kB (compressed), and the ones of the datasources that re-export `sql` by as much.
+The bundle of `sql-tag` grows from about 0.9 kB to 2.3 kB (compressed), and the ones of the datasources that re-export `sql` by as much.

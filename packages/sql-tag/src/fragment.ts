@@ -50,142 +50,125 @@ type FragmentData = {
 type Dialect = {
   /** Prefix of the numbered placeholders, null for `?`. */
   readonly prefix: string | null;
-  /** Opening and closing quotes of an identifier. */
-  readonly quotes: readonly [string, string];
+  /** Opening and closing quotes of an identifier, null when unknown. */
+  readonly quotes: readonly [string, string] | null;
   /** Operator of a case-insensitive LIKE, null when there isn't any. */
   readonly ilike: "ILIKE" | "LIKE" | null;
   /** Whether `[` is a wildcard of LIKE. */
-  readonly hasBracketWildcard?: boolean;
+  readonly hasBracketWildcard: boolean;
+};
+
+const createDialect = (
+  prefix: Dialect["prefix"],
+  quotes: Dialect["quotes"] = ['"', '"'],
+  ilike: Dialect["ilike"] = "ILIKE",
+  hasBracketWildcard = false
+): Dialect => {
+  return { prefix, quotes, ilike, hasBracketWildcard };
 };
 
 const dialects: Record<SqlDialect, Dialect> = {
-  databricks: { prefix: null, quotes: ["`", "`"], ilike: "ILIKE" },
-  duckdb: { prefix: "$", quotes: ['"', '"'], ilike: "ILIKE" },
+  databricks: createDialect(null, ["`", "`"]),
+  duckdb: createDialect("$"),
   // LIKE: the collation decides, the default one ignores the case
-  mysql: { prefix: null, quotes: ["`", "`"], ilike: "LIKE" },
-  oracle: { prefix: ":", quotes: ['"', '"'], ilike: null },
-  postgres: { prefix: "$", quotes: ['"', '"'], ilike: "ILIKE" },
-  snowflake: { prefix: null, quotes: ['"', '"'], ilike: "ILIKE" },
-  sqlite: { prefix: null, quotes: ['"', '"'], ilike: "LIKE" },
-  sqlserver: {
-    prefix: "@p",
-    quotes: ["[", "]"],
-    ilike: "LIKE",
-    hasBracketWildcard: true,
-  },
+  mysql: createDialect(null, ["`", "`"], "LIKE"),
+  oracle: createDialect(":", undefined, null),
+  postgres: createDialect("$"),
+  snowflake: createDialect(null),
+  sqlite: createDialect(null, undefined, "LIKE"),
+  sqlserver: createDialect("@p", ["[", "]"], "LIKE", true),
 };
 
-/**
- * Whether a LIKE needs an ESCAPE clause. Not always written: DuckDB is several
- * times slower with it. The backslash is the default escape character of
- * Postgres, MySQL and Databricks.
- */
-const needsEscape = (text: string, hasBracketWildcard = false): boolean =>
-  /[%\\_]/.test(text) || (hasBracketWildcard && text.includes("["));
-
-const getLikePattern = (
-  { like, before, after }: LikePart,
-  hasBracketWildcard = false
-): string => {
-  const text = needsEscape(like, hasBracketWildcard)
-    ? like.replaceAll(hasBracketWildcard ? /[!%[_]/g : /[!%_]/g, "!$&")
-    : like;
-  return before + text + after;
+/** Without the quotes: `sql`, `text` and `statement` don't know the database. */
+const legacy = {
+  sql: createDialect(null, null),
+  text: createDialect("$", null),
+  statement: createDialect(":", null),
 };
 
 const render = (
   parts: readonly SqlPart[],
-  prefix: string | null,
-  dialect?: Pick<Dialect, "quotes" | "ilike" | "hasBracketWildcard">
-): string => {
-  let text = "";
-  let position = 0;
-  const addPlaceholder = (): void => {
-    position += 1;
-    text += prefix === null ? "?" : `${prefix}${position}`;
+  { prefix, quotes, ilike, hasBracketWildcard }: Dialect
+): CompiledSql => {
+  let sql = "";
+  const values: unknown[] = [];
+  const addValue = (value: unknown): void => {
+    values.push(value);
+    sql += prefix === null ? "?" : prefix + values.length;
   };
   for (const part of parts) {
     if (typeof part === "string") {
-      text += part;
+      sql += part;
     } else if ("value" in part) {
-      addPlaceholder();
+      addValue(part.value);
     } else if ("like" in part) {
-      const ilike = dialect === undefined ? "ILIKE" : dialect.ilike;
-      if (part.ignoreCase && ilike === null) {
+      const { like, before, after, ignoreCase } = part;
+      if (ignoreCase && ilike === null) {
         throw new Error(
           "The dialect has no case-insensitive LIKE: compare UPPER(column) with an uppercase text"
         );
       }
-      text += part.ignoreCase ? `${ilike} ` : "LIKE ";
-      addPlaceholder();
-      if (needsEscape(part.like, dialect?.hasBracketWildcard)) {
-        text += " ESCAPE '!'";
+      // Not always escaped: DuckDB is several times slower with ESCAPE. The
+      // backslash is the default escape of Postgres, MySQL and Databricks.
+      const needsEscape = (hasBracketWildcard ? /[%\\_[]/ : /[%\\_]/).test(
+        like
+      );
+      sql += ignoreCase ? `${ilike} ` : "LIKE ";
+      addValue(
+        before +
+          (needsEscape
+            ? like.replaceAll(hasBracketWildcard ? /[!%[_]/g : /[!%_]/g, "!$&")
+            : like) +
+          after
+      );
+      if (needsEscape) {
+        sql += " ESCAPE '!'";
       }
     } else {
-      if (dialect === undefined) {
+      if (quotes === null) {
         throw new Error(
           "The quotes of an identifier depend on the database, use query.compile({ dialect })"
         );
       }
-      const [open, close] = dialect.quotes;
-      text += part.identifier
+      const [open, close] = quotes;
+      sql += part.identifier
         .map((name) => open + name.replaceAll(close, close + close) + close)
         .join(".");
     }
   }
-  return text;
-};
-
-const getValues = (
-  parts: readonly SqlPart[],
-  hasBracketWildcard?: boolean
-): unknown[] => {
-  const values: unknown[] = [];
-  for (const part of parts) {
-    if (typeof part === "object") {
-      if ("value" in part) {
-        values.push(part.value);
-      } else if ("like" in part) {
-        values.push(getLikePattern(part, hasBracketWildcard));
-      }
-    }
-  }
-  return values;
+  return { sql, values };
 };
 
 class Fragment {
-  readonly [fragmentKey]: FragmentData;
+  // declare: the browser build adds large helpers for a class field
+  declare readonly [fragmentKey]: FragmentData;
 
   constructor(parts: readonly SqlPart[]) {
     this[fragmentKey] = { version: fragmentVersion, packageVersion, parts };
   }
 
   get sql(): string {
-    return render(this[fragmentKey].parts, null);
+    return render(this[fragmentKey].parts, legacy.sql).sql;
   }
 
   get text(): string {
-    return render(this[fragmentKey].parts, "$");
+    return render(this[fragmentKey].parts, legacy.text).sql;
   }
 
   get statement(): string {
-    return render(this[fragmentKey].parts, ":");
+    return render(this[fragmentKey].parts, legacy.statement).sql;
   }
 
   get values(): unknown[] {
-    return getValues(this[fragmentKey].parts);
+    // Any dialect with quotes: an identifier has no value
+    return render(this[fragmentKey].parts, dialects.duckdb).values;
   }
 
   compile({ dialect }: CompileOptions): CompiledSql {
     if (!Object.hasOwn(dialects, dialect)) {
       throw new TypeError(`Unsupported sql dialect '${dialect}'`);
     }
-    const { parts } = this[fragmentKey];
-    const options = dialects[dialect];
-    return {
-      sql: render(parts, options.prefix, options),
-      values: getValues(parts, options.hasBracketWildcard),
-    };
+    return render(this[fragmentKey].parts, dialects[dialect]);
   }
 }
 
