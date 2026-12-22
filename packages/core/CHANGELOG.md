@@ -1,5 +1,20 @@
 # @flowblade/core
 
+## 0.15.0
+
+### Minor Changes
+
+- [#1618](https://github.com/belgattitude/flowblade/pull/1618) [`412bec1`](https://github.com/belgattitude/flowblade/commit/412bec158dac972fc2100756b85fc4ebf4b41624) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(sqlduck): `dedupeConcurrentLoads` option of `CrossQuery`
+  
+  Identical source queries run only once when several calls need them at the same time (same datasource instance, SQL, parameters and schema). The other calls wait for the load and use its table, reported with `origin: "deduped"` in the meta. Nothing is kept afterwards, and it's off by default.
+  
+  ```typescript
+  const cross = new CrossQuery({ duckdb, dedupeConcurrentLoads: true });
+  
+  // the source queries run once
+  await Promise.all([cross.query(statement), cross.query(statement)]);
+  ```
+
 ## 0.14.0
 
 ### Minor Changes

@@ -1,5 +1,43 @@
 # @flowblade/sqlduck
 
+## 0.57.0
+
+### Minor Changes
+
+- [#1620](https://github.com/belgattitude/flowblade/pull/1620) [`7540add`](https://github.com/belgattitude/flowblade/commit/7540add9fb771d1ab9a44632f840eaf7c783a173) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(sqlduck): `databricksSource`, Databricks queries as `CrossQuery` sources
+  
+  Join a query of a `DatabricksDatasource` with the other databases, in DuckDB. The cache, `dedupeConcurrentLoads`, aborts and exports work like with `kyselySource`.
+  
+  ```typescript
+  import { databricksSource } from "@flowblade/sqlduck/cross-query";
+  
+  const sales = databricksSource(dsDatabricks, {
+    query: sql<{ user_id: number; total: number }>`
+      SELECT user_id, sum(amount) AS total FROM main.shop.sales GROUP BY user_id`,
+    schema: z.strictObject({ user_id: z.int32(), total: z.float64() }),
+  });
+  ```
+
+- [#1618](https://github.com/belgattitude/flowblade/pull/1618) [`412bec1`](https://github.com/belgattitude/flowblade/commit/412bec158dac972fc2100756b85fc4ebf4b41624) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(sqlduck): `dedupeConcurrentLoads` option of `CrossQuery`
+  
+  Identical source queries run only once when several calls need them at the same time (same datasource instance, SQL, parameters and schema). The other calls wait for the load and use its table, reported with `origin: "deduped"` in the meta. Nothing is kept afterwards, and it's off by default.
+  
+  ```typescript
+  const cross = new CrossQuery({ duckdb, dedupeConcurrentLoads: true });
+  
+  // the source queries run once
+  await Promise.all([cross.query(statement), cross.query(statement)]);
+  ```
+
+### Patch Changes
+
+- [#1622](https://github.com/belgattitude/flowblade/pull/1622) [`73959bf`](https://github.com/belgattitude/flowblade/commit/73959bfc21a44691b2432f9d9453b6c1c6fa4c7a) Thanks [@belgattitude](https://github.com/belgattitude)! - fix(sqlduck): a `CrossQuery` call no longer gets the error of the invalid schema of another one
+  
+  With `dedupeConcurrentLoads` or `cache`, a source with a schema that can't create a table (ie: a `z.date()` marked as `VARIANT`) could share its failed load with a valid source running the same query at the same time.
+- Updated dependencies [[`412bec1`](https://github.com/belgattitude/flowblade/commit/412bec158dac972fc2100756b85fc4ebf4b41624)]:
+  - @flowblade/core@0.15.0
+  - @flowblade/source-duckdb@0.39.1
+
 ## 0.56.0
 
 ### Minor Changes
