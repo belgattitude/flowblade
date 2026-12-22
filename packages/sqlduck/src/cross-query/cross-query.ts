@@ -1269,14 +1269,21 @@ export class CrossQuery implements DatasourceInterface {
     drop: Promise<unknown>,
     signal: AbortSignal
   ): Promise<boolean> => {
-    if (!signal.aborted) {
-      return (await drop) !== false;
-    }
     const { promise, resolve } = Promise.withResolvers<false>();
-    const timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const startTimer = () => {
+      timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
+    };
+    if (signal.aborted) {
+      startTimer();
+    } else {
+      // ie: the timeout expires during the drop
+      signal.addEventListener("abort", startTimer, { once: true });
+    }
     try {
       return (await Promise.race([drop, promise])) !== false;
     } finally {
+      signal.removeEventListener("abort", startTimer);
       clearTimeout(timer);
     }
   };
