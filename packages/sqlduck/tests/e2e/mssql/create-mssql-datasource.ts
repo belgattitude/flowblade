@@ -1,4 +1,7 @@
-import { KyselyDatasource } from "@flowblade/source-kysely";
+import {
+  KyselyDatasource,
+  type KyselyDatasourceDefaultOptions,
+} from "@flowblade/source-kysely";
 import type { StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
 import {
   Kysely,
@@ -42,7 +45,8 @@ export const getMssqlConnectionInfo = (
 };
 
 export const createMssqlDatasource = <TDatabase = unknown>(
-  info: MssqlConnectionInfo
+  info: MssqlConnectionInfo,
+  options?: { defaultOptions?: KyselyDatasourceDefaultOptions }
 ) => {
   const dialectConfig: MssqlDialectConfig = {
     tarn: {
@@ -74,7 +78,8 @@ export const createMssqlDatasource = <TDatabase = unknown>(
     },
   };
   class MssqlExtendedDriver extends MssqlDriver {}
-  return new KyselyDatasource({
+  return new KyselyDatasource<TDatabase>({
+    ...options,
     connection: new Kysely<TDatabase>({
       dialect: {
         createAdapter: () => new MssqlAdapter(),

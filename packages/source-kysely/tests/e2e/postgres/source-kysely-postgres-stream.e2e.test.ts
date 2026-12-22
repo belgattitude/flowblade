@@ -1,6 +1,8 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { sql } from "kysely";
+import { Client } from "pg";
+import Cursor from "pg-cursor";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 
 import { type KyselyDatasource, QErrors } from "../../../src";
@@ -108,6 +110,105 @@ describe("Postgres e2e stream abort", () => {
     expect(error).toBeUndefined();
     expect(data).toStrictEqual([{ ok: 1 }]);
     await expect(countRunning("killed")).resolves.toBe(0);
+
+    await own.getConnection().destroy();
+  });
+
+  it("should stop a query aborted while it starts", async () => {
+    const prepared = Promise.withResolvers<undefined>();
+    const cancelled = Promise.withResolvers<undefined>();
+    // Postgres prepares a cursor, then runs it: in between, it ignores the
+    // cancellations
+    class PausedCursor<TRow> extends Cursor<TRow> {
+      constructor(text: string, values: unknown[]) {
+        super(text, values);
+        const read = this.read.bind(this) as (n: number) => Promise<TRow[]>;
+        const pausedRead = async (maxRows: number) => {
+          prepared.resolve(undefined);
+          await cancelled.promise;
+          return await read(maxRows);
+        };
+        this.read = pausedRead as typeof this.read;
+      }
+    }
+    class ControlClient extends Client {
+      override async end() {
+        await super.end();
+        cancelled.resolve(undefined);
+      }
+    }
+    const own = createPostgresDatasource(inject("postgres"), {
+      max: 1,
+      controlClient: ControlClient,
+      cursor: PausedCursor,
+    });
+    const controller = new AbortController();
+    const consuming = Array.fromAsync(
+      own.stream(slowQuery("starting"), {
+        signal: controller.signal,
+        inflightQueryAbortStrategy: "cancel query",
+      })
+    );
+    consuming.catch(() => undefined);
+    await prepared.promise;
+    controller.abort(new Error("stop"));
+
+    await expect(consuming).rejects.toBeInstanceOf(QErrors.Aborted);
+
+    await cancelled.promise;
+    // it runs for 4 seconds, its connection is given back before
+    const { error } = await own.query(sql`SELECT 1 AS ok`, { timeout: 2500 });
+
+    expect(error).toBeUndefined();
+
+    await own.getConnection().destroy();
+  });
+
+  it("should not cancel a later run of the same query", async () => {
+    const connected = Promise.withResolvers<undefined>();
+    // opens its connection after the end of the aborted query
+    class LateClient extends Client {
+      override async connect() {
+        await connected.promise;
+        return await super.connect();
+      }
+    }
+    const own = createPostgresDatasource(inject("postgres"), {
+      max: 1,
+      controlClient: LateClient,
+    });
+    const query = own.queryBuilder.selectNoFrom([
+      sql<string>`pg_sleep(1)::text`.as("slept"),
+      sql<string>`${sql.lit("later")}::text`.as("id"),
+    ]);
+    const waitForRunning = async (count: number) => {
+      await vi.waitFor(
+        async () => {
+          await expect(countRunning("later")).resolves.toBe(count);
+        },
+        { timeout: 4000 }
+      );
+    };
+    const read = (signal?: AbortSignal) =>
+      Array.fromAsync(
+        own.stream(query, {
+          signal,
+          inflightQueryAbortStrategy: "cancel query",
+        })
+      );
+
+    await expect(read(AbortSignal.timeout(100))).rejects.toBeInstanceOf(
+      QErrors.Aborted
+    );
+
+    await waitForRunning(0);
+    // on the only connection of the pool
+    const second = read();
+    second.catch(() => undefined);
+    await waitForRunning(1);
+    connected.resolve(undefined);
+
+    await expect(second).resolves.toStrictEqual([{ slept: "", id: "later" }]);
 
     await own.getConnection().destroy();
   });
