@@ -46,6 +46,7 @@ import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { raceAbort } from "../utils/race-abort.ts";
+import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
 import {
   type CrossQueryBuilder,
@@ -114,9 +115,6 @@ type MaterializeOptions = {
   /** The timeout of the call, or its default: only to know there is one. */
   timeout?: number | undefined;
 };
-
-/** Time an aborted call waits for its tables to be dropped. */
-const ABORTED_CLEANUP_MS = 1000;
 
 /**
  * The timeout of a `CrossQuery` call is in its signal, and covers everything:
@@ -1303,7 +1301,7 @@ export class CrossQuery implements DatasourceInterface {
       const dropped = await Promise.all(
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
-            return await this.#waitForDrop(
+            return await waitForDrop(
               dropTableQuietly(this.#dsDuck, table),
               signal,
               isAborted
@@ -1313,7 +1311,7 @@ export class CrossQuery implements DatasourceInterface {
             return false;
           }
           if (cache.isDedupe) {
-            return await this.#waitForDrop(
+            return await waitForDrop(
               this.#getRegistry(cache).releaseAndDrop(entry),
               signal,
               isAborted
@@ -1337,36 +1335,6 @@ export class CrossQuery implements DatasourceInterface {
         affectedRows: droppedCount,
       };
     };
-
-  /**
-   * Wait for the drop of a table. An aborted call doesn't wait long for it:
-   * when another transaction holds the connection, the table is dropped after
-   * it.
-   * @returns Whether the table is dropped, false when it isn't yet.
-   */
-  readonly #waitForDrop = async (
-    drop: Promise<unknown>,
-    signal: AbortSignal,
-    isAborted = false
-  ): Promise<boolean> => {
-    const { promise, resolve } = Promise.withResolvers<false>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const startTimer = () => {
-      timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
-    };
-    if (signal.aborted || isAborted) {
-      startTimer();
-    } else {
-      // ie: the timeout expires during the drop
-      signal.addEventListener("abort", startTimer, { once: true });
-    }
-    try {
-      return (await Promise.race([drop, promise])) !== false;
-    } finally {
-      signal.removeEventListener("abort", startTimer);
-      clearTimeout(timer);
-    }
-  };
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the
@@ -1459,10 +1427,7 @@ export class CrossQuery implements DatasourceInterface {
             sourceDatabase: item.source.sourceDatabase,
           };
         } catch (error) {
-          await this.#waitForDrop(
-            dropTableQuietly(this.#dsDuck, table),
-            loadSignal
-          );
+          await waitForDrop(dropTableQuietly(this.#dsDuck, table), loadSignal);
           throw error;
         }
       },
