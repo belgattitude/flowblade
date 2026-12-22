@@ -84,8 +84,8 @@ for await (const row of rows) {
 ```
 
 Breaking early releases the database connection and invalidates the stream.
-Errors are thrown during iteration as `QErrors.QueryFailed` or
-`QErrors.Aborted`.
+Errors are thrown during iteration as `QErrors.QueryFailed`,
+`QErrors.QueryConflict` or `QErrors.Aborted`.
 
 ## Errors and cancellation
 

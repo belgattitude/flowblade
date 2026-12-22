@@ -101,7 +101,8 @@ for await (const row of rows) {
 
 Early exit is supported. DuckDB uses its own chunk size (2048 rows), so the
 generic stream `chunkSize` option is ignored. Stream failures throw
-`QErrors.QueryFailed` or `QErrors.Aborted` during iteration.
+`QErrors.QueryFailed`, `QErrors.QueryConflict` or `QErrors.Aborted` during
+iteration.
 
 ## Transactions and connection coordination
 
@@ -161,10 +162,13 @@ ends. It never stops a running query, however long it takes, and a connection th
 nothing uses stays available.
 
 The limits belong to the connection: all its datasources share them. `Infinity`
-disables a limit. With a `DuckdbConnectionManager`, set them on the manager.
+disables a limit. With a `DuckdbConnectionManager`, set them on the manager:
+`acquireTimeoutMs` is then the maximum wait for a free connection, also when all
+of them are running a query.
 
 The callback of an aborted transaction has 1 second to end. The transaction is
-then rolled back even if the callback goes on, and its later queries fail.
+then rolled back even if the callback goes on, and its later queries fail. Same
+for a `withConnection()` that is aborted, without the rollback.
 
 ## Several connections: `DuckdbConnectionManager`
 

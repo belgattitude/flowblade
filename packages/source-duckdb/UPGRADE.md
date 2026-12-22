@@ -11,7 +11,7 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 | Option | Default | Error |
 | --- | --- | --- |
-| `acquireTimeoutMs` | `30_000` (30 seconds) | `QUERY_FAILED`, or `TRANSACTION_FAILED` for a transaction, with a `DuckdbAcquireTimeoutError` as `cause`: the connection is still used by a transaction, a stream or `withConnectionLock()`. A running query is always waited for |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | `QUERY_FAILED`, or `TRANSACTION_FAILED` for a transaction, with a `DuckdbAcquireTimeoutError` as `cause`: the connection is still used by a transaction, a stream or `withConnectionLock()`. With a single connection, a running query is always waited for; a `DuckdbConnectionManager` always fails after this time |
 | `idleTimeoutMs` | `7_200_000` (2 hours) | `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause`: a stream, a transaction or `withConnectionLock()` kept the connection without using it |
 
 ### More specific error types
