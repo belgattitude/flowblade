@@ -25,6 +25,8 @@ const createFakeDb = (options?: {
   poolSize?: number;
   /** Makes the cancelled query fail, like the real drivers. */
   cancelledError?: Error;
+  /** The id Kysely compares before cancelling a query. */
+  onQueryId?: (queryId: string) => void;
 }) => {
   let free = options?.poolSize ?? Infinity;
   const waiting: (() => void)[] = [];
@@ -46,8 +48,9 @@ const createFakeDb = (options?: {
       await Promise.resolve();
     },
     executeQuery: () => Promise.resolve({ rows: [] }),
-    async *streamQuery() {
+    async *streamQuery(query) {
       events.push("query");
+      options?.onQueryId?.(query.queryId.queryId);
       yield { rows: [{ id: 1 }] as never[] };
       await running.promise;
       if (options?.cancelledError !== undefined) {
@@ -301,6 +304,22 @@ describe(streamWithAbortStrategy, () => {
       },
       { timeout: 4000 }
     );
+  });
+
+  it("should not share the id of a query with its next runs", async () => {
+    const ids = new Set<string>();
+    const fake = createFakeDb({
+      onQueryId: (id) => {
+        ids.add(id);
+      },
+    });
+    fake.finish();
+
+    // a late cancellation of the first run would hit the second one
+    await streamAndAbort(fake, "cancel query");
+    await streamAndAbort(fake, "cancel query");
+
+    expect(ids.size).toBe(2);
   });
 
   it("should only kill the session when asked for", async () => {

@@ -766,8 +766,14 @@ describe("CrossQuery", () => {
           queryBuilder: trx as Kysely<PgDB>,
         } as unknown as DatasourceInterface & { queryBuilder: Kysely<PgDB> };
         await Promise.resolve();
+        const configured = {
+          ...ds,
+          getDefaultStreamAbortStrategy: () => "cancel query" as const,
+        };
         return [
           kyselySource(ds, params).streamOptions,
+          // the default of the datasource, inherited by its transactions
+          kyselySource(configured, params).streamOptions,
           kyselySource(ds, {
             ...params,
             inflightQueryAbortStrategy: "cancel query",
@@ -776,6 +782,7 @@ describe("CrossQuery", () => {
       });
 
       expect(options).toStrictEqual([
+        { inflightQueryAbortStrategy: "ignore query" },
         { inflightQueryAbortStrategy: "ignore query" },
         { inflightQueryAbortStrategy: "cancel query" },
       ]);
