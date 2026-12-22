@@ -587,16 +587,17 @@ export class DatabricksDatasource implements DatasourceInterface {
   };
 
   /**
-   * Release the statement at the end of a call. Once aborted it's done in the
-   * background: the driver might not answer.
+   * Release the statement at the end of a call, never throws. It goes on in the
+   * background once `signal` aborts: the driver might not answer.
    */
   private readonly release = async (
     operation: DatabricksOperation | undefined,
     signal: AbortSignal | undefined
   ): Promise<void> => {
-    const closed = this.close(operation);
-    if (signal?.aborted !== true) {
-      await closed;
+    try {
+      await raceAbort(this.close(operation), signal);
+    } catch {
+      // aborted, the outcome of the call is already known
     }
   };
 
