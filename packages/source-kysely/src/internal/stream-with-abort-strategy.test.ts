@@ -112,7 +112,7 @@ const streamAndAbort = async (
   const reason = new Error("stop");
   const onCancelFailed = vi.fn<(error: unknown) => void>();
   const onGivenUp = vi.fn<() => void>();
-  // Kysely 0.28 doesn't stop waiting by itself, the datasource does it
+  // like the datasource
   const stream = iterateUntilAborted(
     streamWithAbortStrategy({
       executor: db.getExecutor(),

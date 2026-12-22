@@ -1,8 +1,9 @@
 /**
  * Stop waiting for a promise when `signal` aborts.
  *
- * Kysely does it since 0.29, but ignores the signal in 0.28. It goes first:
- * the wait is only given up in the next tick.
+ * Kysely does it too, except in a transaction: a query waits for the previous
+ * one of the connection, whatever its signal. Kysely goes first: the wait is
+ * only given up in the next tick.
  *
  * @throws {unknown} the error of the promise, or the abort reason
  *
