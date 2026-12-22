@@ -52,6 +52,7 @@ import type {
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
+import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import { kyselyDefaultLogtapeLogger } from "../logger/kysely-default-logtape-logger.ts";
 
 type Params<TDatabase> = {
@@ -96,7 +97,7 @@ type Params<TDatabase> = {
    * Default options, keyed by method name, the options passed per query win:
    * - `query`: options of `query()`, also used by the methods running it
    *   (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`),
-   * - `stream`: options of `stream()` (`timeout`),
+   * - `stream`: options of `stream()`,
    * - `queryOrThrow` / `queryOneOrThrow`: error factories, used by the named
    *   method only,
    * - `transaction`: options of `transaction()` and `transactionOrThrow()`
@@ -162,6 +163,14 @@ export type KyselyQueryOptions = QueryOptions & {
 };
 
 /**
+ * Options of `stream()`: the core ones plus the `inflightQueryAbortStrategy`,
+ * see `KyselyQueryOptions`. The query is cancelled on the database, rather
+ * than running until its next chunk.
+ */
+export type KyselyQueryStreamOptions = QueryStreamOptions &
+  Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
+
+/**
  * Datasource default options of the `KyselyDatasource`: the core defaults
  * plus the `query()` options.
  */
@@ -171,6 +180,11 @@ export type KyselyDatasourceDefaultOptions = DatasourceDefaultOptions & {
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
    */
   query?: Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
+  /**
+   * Default options of `stream()`. The `inflightQueryAbortStrategy` defaults
+   * to the `query` one.
+   */
+  stream?: Pick<KyselyQueryStreamOptions, "inflightQueryAbortStrategy">;
 };
 
 type KyselyQueryOrRawQuery<T = unknown> = Compilable<T> | RawBuilder<T>;
@@ -596,8 +610,10 @@ export class KyselyDatasource<in out TDatabase>
    * ended is supported and releases the database connection.
    *
    * Unlike `query()`, errors are thrown while iterating: a `QErrors.QueryFailed`,
-   * or a `QErrors.Aborted` when aborted with `signal`. Only query builders
-   * can be streamed, raw `sql` queries throw.
+   * or a `QErrors.Aborted` when aborted with `signal`: the
+   * `inflightQueryAbortStrategy` option decides what happens to the running
+   * query, like for `query()`. Only query builders can be streamed, raw `sql`
+   * queries throw.
    *
    * @example
    * ```typescript
@@ -626,7 +642,7 @@ export class KyselyDatasource<in out TDatabase>
     TData extends unknown[] = KyselyInferQueryOrRawQuery<TQuery>,
   >(
     query: TQuery,
-    options?: QueryStreamOptions
+    options?: KyselyQueryStreamOptions
   ): AsyncIterableIterator<TData[0]> {
     if (!isKyselyStreamable(query)) {
       throw new Error("Query is not streamable, be sure to check usage");
@@ -656,9 +672,28 @@ export class KyselyDatasource<in out TDatabase>
       this.transactionContext?.assertActive();
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
-      const results = this.db
-        .getExecutor()
-        .stream(compiled, chunkSize ?? 100, { signal });
+      const results = streamWithAbortStrategy({
+        executor: this.db.getExecutor(),
+        compiled,
+        chunkSize: chunkSize ?? 100,
+        signal,
+        strategy:
+          options?.inflightQueryAbortStrategy ??
+          this.defaultOptions.stream?.inflightQueryAbortStrategy ??
+          this.defaultOptions.query?.inflightQueryAbortStrategy,
+        onCancelFailed: (error) => {
+          this.logger.warn(
+            'Streaming query "{queryName}" could not be cancelled on the database: {errorMessage}',
+            {
+              ...this.spanLogger.props(name, span, "stream"),
+              errorMessage:
+                error === undefined
+                  ? "not supported by the dialect"
+                  : getErrorMessage(error),
+            }
+          );
+        },
+      });
       for await (const { rows } of results) {
         for (const row of rows as TData[0][]) {
           rowCount++;

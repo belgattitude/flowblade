@@ -126,6 +126,11 @@ export type CrossQuerySource<out TRow = unknown> = {
   readonly datasource: DatasourceInterface;
   readonly source: CrossQuerySourceQuery;
   /**
+   * Options specific to the datasource, given to its `stream()`, ie: the
+   * `inflightQueryAbortStrategy` of a `KyselyDatasource`.
+   */
+  readonly streamOptions?: Readonly<Record<string, unknown>>;
+  /**
    * The database the query reads, ie: `kysely/pg`, `kysely/mssql`. Reported in
    * the meta and in `cross.cache.entries()`.
    */

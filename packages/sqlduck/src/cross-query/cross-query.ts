@@ -1210,7 +1210,7 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the
-   * loads in progress and the ones not started.
+   * loads in progress and the ones not started, it's the one reported.
    */
   readonly #loadAll = async (
     items: Item[],
@@ -1245,7 +1245,10 @@ export class CrossQuery implements DatasourceInterface {
               table: item.table.getFullName(),
               cause: error,
             };
-            controller.abort(error);
+            // tells a cancelled source from a failing one in its logs
+            controller.abort(
+              new Error(`Source '${item.alias}' failed`, { cause: error })
+            );
           }
         }
       }
@@ -1329,7 +1332,12 @@ export class CrossQuery implements DatasourceInterface {
   };
 
   readonly #loadInto = async (
-    { alias, source: { datasource, source }, table, cache }: Item,
+    {
+      alias,
+      source: { datasource, source, streamOptions },
+      table,
+      cache,
+    }: Item,
     signal: AbortSignal
   ): Promise<LoadResult> => {
     const strategy = this.#strategy;
@@ -1341,6 +1349,7 @@ export class CrossQuery implements DatasourceInterface {
       table,
       schema: source.getSchema(),
       rows: datasource.stream(source.getQuery(), {
+        ...streamOptions,
         // the name of the query in the datasource logs
         name: alias,
         chunkSize: strategy.chunkSize,

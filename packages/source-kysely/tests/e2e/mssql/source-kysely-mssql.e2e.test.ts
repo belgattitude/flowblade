@@ -17,6 +17,7 @@ import {
   expectTypeOf,
   inject,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -297,6 +298,55 @@ describe("MSSQL e2e tests", () => {
           expect(data).toStrictEqual([{ count: insertedRows }]);
         }
       );
+
+      it("should stop a running stream on the server with 'cancel query'", async () => {
+        // an aggregation without rows for a long time
+        const query = ds.queryBuilder
+          .selectFrom(
+            sql<{ n: number }>`(
+              SELECT count_big(*) AS n /* slow_stream */
+              FROM sys.all_columns a, sys.all_columns b, sys.all_columns c
+              WHERE a.object_id + b.object_id + c.object_id = 1
+            )`.as("t")
+          )
+          .select(sql<number>`t.n`.as("n"));
+        const countRunning = async () => {
+          const { data } = await ds.queryOneOrThrow(sql<{ count: number }>`
+            SELECT count(*) AS count FROM sys.dm_exec_requests r
+            CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+            WHERE r.session_id <> @@SPID AND t.text LIKE '%slow_stream%'`);
+          return data.count;
+        };
+        const controller = new AbortController();
+        const reason = new Error("another source failed");
+        const consuming = Array.fromAsync(
+          ds.stream(query, {
+            signal: controller.signal,
+            inflightQueryAbortStrategy: "cancel query",
+          })
+        );
+        // handled below, once aborted
+        consuming.catch(() => undefined);
+        await vi.waitFor(
+          async () => {
+            await expect(countRunning()).resolves.toBe(1);
+          },
+          { timeout: 3000 }
+        );
+        controller.abort(reason);
+
+        await expect(consuming).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: reason,
+        });
+
+        await vi.waitFor(
+          async () => {
+            await expect(countRunning()).resolves.toBe(0);
+          },
+          { timeout: 2000 }
+        );
+      });
 
       it("should not start a stream when the signal is already aborted", async () => {
         const query = ds.queryBuilder

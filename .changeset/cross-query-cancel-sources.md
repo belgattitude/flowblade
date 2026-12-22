@@ -1,0 +1,9 @@
+---
+"@flowblade/source-kysely": minor
+"@flowblade/sqlduck": minor
+---
+
+feat: cancel the queries of the other sources on the database when a `CrossQuery` source fails
+
+- `@flowblade/source-kysely`: `stream()` supports `inflightQueryAbortStrategy`, per call or with `defaultOptions.stream` (defaults to the `query` one). With `"cancel query"`, an aborted stream no longer runs on the database until its next chunk. If you already set it in `defaultOptions.query`, it now applies to the streams.
+- `@flowblade/sqlduck`: `kyselySource` cancels its query on the database when another source fails, on an abort and on `close()`. Set its `inflightQueryAbortStrategy` to `"ignore query"` for the previous behavior. The other sources are aborted with an explicit reason (`Source 'orders' failed`).

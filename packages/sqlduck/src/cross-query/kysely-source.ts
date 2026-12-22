@@ -1,5 +1,5 @@
 import type { DatasourceInterface } from "@flowblade/core";
-import type { InferResult } from "kysely";
+import type { InferResult, InflightQueryAbortStrategy } from "kysely";
 
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import type { AnySelectQueryBuilder } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
@@ -121,6 +121,14 @@ export const kyselySource = <
      * the dialect of the datasource when not set.
      */
     sourceDatabase?: string;
+    /**
+     * What happens to the running query when the source is aborted: another
+     * source failed, the `signal` or the `timeout` of the call aborted, or the
+     * `CrossQuery` is closed. Cancelled on the database by default, with a
+     * warning when the dialect can't (ie: SQLite).
+     * @default "cancel query"
+     */
+    inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
   }
 ): CrossQuerySource<InferResult<TQuery>[number]> => {
   if (params.cache !== undefined) {
@@ -133,6 +141,10 @@ export const kyselySource = <
       params.sourceDatabase ??
       detectKyselySourceDatabase(datasource.queryBuilder),
     datasource,
+    streamOptions: {
+      inflightQueryAbortStrategy:
+        params.inflightQueryAbortStrategy ?? "cancel query",
+    },
     source: new KyselyQueryWithZodSchema<TQuery>({
       query: params.query(datasource.queryBuilder),
       schema: params.schema,

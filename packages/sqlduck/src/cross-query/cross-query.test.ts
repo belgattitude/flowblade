@@ -40,7 +40,7 @@ const createFakeDatasource = <
   TDatabase extends Record<string, Record<string, unknown>>,
 >(
   type: "postgresql" | "mssql",
-  stream: () => AsyncGenerator
+  stream: (...args: unknown[]) => AsyncGenerator
 ) => {
   const db = createDummyKyselyDb<TDatabase>(type);
   return {
@@ -53,7 +53,7 @@ const createFakeDatasource = <
 };
 
 const createDatasources = (options?: {
-  users?: () => AsyncGenerator<{ id: number; name: string }>;
+  users?: (...args: unknown[]) => AsyncGenerator<{ id: number; name: string }>;
   orders?: () => AsyncGenerator<{ user_id: number; total: number }>;
 }) => {
   return {
@@ -212,6 +212,7 @@ describe("CrossQuery", () => {
     expect(ds.dsPg.stream).toHaveBeenCalledWith(expect.anything(), {
       name: "users",
       chunkSize: 512,
+      inflightQueryAbortStrategy: "cancel query",
       signal: expect.any(AbortSignal),
     });
     await expect(countMaterializedTables(conn)).resolves.toBe(0);
@@ -344,6 +345,96 @@ describe("CrossQuery", () => {
             defaultOptions: { query: { timeout: -1 } },
           })
       ).toThrow(/Invalid timeout '-1'/);
+    });
+  });
+
+  describe("cancellation of the other sources", () => {
+    /** `orders` fails once `users` is waiting for its database. */
+    const failWhileUsersWait = () => {
+      const started = Promise.withResolvers<undefined>();
+      const seen: { signal?: AbortSignal } = {};
+      const ds = createDatasources({
+        // oxlint-disable-next-line require-yield -- waits until aborted
+        users: async function* users(...args: unknown[]) {
+          const { signal } = args[1] as { signal: AbortSignal };
+          seen.signal = signal;
+          started.resolve(undefined);
+          await sleep(60_000, undefined, { signal });
+        },
+        // oxlint-disable-next-line require-yield -- fails before its first row
+        orders: async function* orders() {
+          await started.promise;
+          throw new Error("mssql is down");
+        },
+      });
+      return { ds, seen };
+    };
+
+    it.for([
+      ["without signal", undefined],
+      ["with a custom signal", new AbortController().signal],
+    ] as const)(
+      "cancels the running source and reports the failed one %s",
+      async ([, signal], { conn }) => {
+        const { ds, seen } = failWhileUsersWait();
+        const cross = new CrossQuery({ duckdb: conn, concurrency: 2 });
+
+        const result = await cross.query(
+          joinStatement(cross, ds),
+          signal === undefined ? {} : { signal }
+        );
+
+        expect(result.error?.code).toBe("QUERY_FAILED");
+        expect(result.error?.message).toMatch(
+          /Can't materialize source 'orders' .*mssql is down/
+        );
+        expect(seen.signal?.reason).toMatchObject({
+          message: "Source 'orders' failed",
+          cause: expect.objectContaining({
+            message: expect.stringContaining("mssql is down"),
+          }),
+        });
+        await expect(countMaterializedTables(conn)).resolves.toBe(0);
+      }
+    );
+
+    it("doesn't start the sources waiting for their turn", async ({ conn }) => {
+      const ds = failingOrders();
+      const { users, orders } = createSources(ds);
+      const cross = new CrossQuery({ duckdb: conn, concurrency: 1 });
+
+      const { error } = await cross.query(
+        cross.queryBuilder.with({ orders, users }).sql(joinSql)
+      );
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(ds.dsPg.stream).not.toHaveBeenCalled();
+    });
+
+    it("asks kysely to cancel the query on the database, unless configured", async ({
+      conn,
+    }) => {
+      const ds = createDatasources();
+      const { users } = createSources(ds);
+      const orders = kyselySource(ds.dsMssql, {
+        query: (qb) => qb.selectFrom("order").select(["user_id", "total"]),
+        schema: z.strictObject({ user_id: z.int32(), total: z.int32() }),
+        inflightQueryAbortStrategy: "ignore query",
+      });
+      const cross = new CrossQuery({ duckdb: conn });
+
+      await cross.query(
+        cross.queryBuilder.with({ users, orders }).sql(joinSql)
+      );
+
+      expect(ds.dsPg.stream).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ inflightQueryAbortStrategy: "cancel query" })
+      );
+      expect(ds.dsMssql.stream).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ inflightQueryAbortStrategy: "ignore query" })
+      );
     });
   });
 

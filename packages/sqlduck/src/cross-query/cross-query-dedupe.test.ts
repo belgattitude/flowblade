@@ -371,4 +371,39 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     expect(gated.signals[0]?.aborted).toBe(true);
     await expect(countTables(conn)).resolves.toBe(0);
   });
+
+  it("keeps a shared load running when another source of one of its calls fails", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const failing = createGatedDatasource();
+    const cross = new CrossQuery({
+      duckdb: conn,
+      concurrency: 2,
+      dedupeConcurrentLoads: true,
+    });
+    const survivor = run(cross, usersSource(gated.ds));
+    const failed = cross.query(
+      cross.queryBuilder
+        .with({ users: usersSource(gated.ds), broken: usersSource(failing.ds) })
+        .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`)
+    );
+    await waitForStreams(gated, 1);
+    await waitForStreams(failing, 1);
+    failing.fail(new Error("down"));
+
+    const { error } = await failed;
+
+    expect(error?.message).toMatch(/source 'broken'.*down/);
+    expect(gated.signals[0]?.aborted).toBe(false);
+
+    gated.open();
+
+    const { data } = await survivor;
+
+    expect(data).toStrictEqual([{ id: 1 }]);
+    await expect(countTables(conn)).resolves.toBe(0);
+
+    await cross.close();
+  });
 });
