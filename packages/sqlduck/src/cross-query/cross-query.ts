@@ -400,6 +400,7 @@ export class CrossQuery implements DatasourceInterface {
   #target: Promise<Target> | undefined;
   #attachedAlias: string | undefined;
   #activeRuns = 0;
+  #isClosedWithConnection = false;
   #isClosing = false;
   #closePromise: Promise<void> | undefined;
   /** Aborted by a closing `close()`, stops the runs in progress. */
@@ -484,15 +485,21 @@ export class CrossQuery implements DatasourceInterface {
       );
     }
     this.#defaultOptions = params.defaultOptions ?? {};
-    this.#closeWithConnection();
   }
 
   /**
    * Close the instance with its connection, when built on the one of a
    * `ds.withConnection()` callback: nothing could drop its cached tables nor
    * detach its file afterwards, they belong to the DuckDB instance.
+   *
+   * Done by the first run, not by the constructor: an app can build the
+   * instance when its connection isn't open yet (ie: during `next build`).
    */
   readonly #closeWithConnection = (): void => {
+    if (this.#isClosedWithConnection) {
+      return;
+    }
+    this.#isClosedWithConnection = true;
     if (!this.#dsDuck.hasOwnConnection()) {
       // built on the manager: it outlives the connections
       return;
@@ -1165,6 +1172,7 @@ export class CrossQuery implements DatasourceInterface {
       ended.resolve(undefined);
     };
     try {
+      this.#closeWithConnection();
       // `ds.withConnection()` waits for the tables to be dropped
       void getConnectionLifecycle(this.#dsDuck.getConnection()).track(
         ended.promise

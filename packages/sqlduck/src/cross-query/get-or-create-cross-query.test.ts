@@ -8,9 +8,8 @@ import {
 
 const REGISTRY = Symbol.for("@flowblade/sqlduck/cross-query/registry");
 
-// a datasource that is never queried here
-const createDuckdb = () => ({ hasOwnConnection: () => false }) as never;
-const params = { duckdb: createDuckdb() };
+// the constructor only keeps the connection, it isn't used here
+const params = { duckdb: {} as never };
 
 describe("getOrCreateCrossQuery", () => {
   const keys: string[] = [];
@@ -90,7 +89,7 @@ describe("getOrCreateCrossQuery", () => {
       const k = key("main");
       const logger = createLogger();
       const first = getOrCreateCrossQuery(k, params);
-      const other = { duckdb: createDuckdb(), logger: logger as never };
+      const other = { duckdb: {} as never, logger: logger as never };
 
       const second = getOrCreateCrossQuery(k, other);
       getOrCreateCrossQuery(k, other);
@@ -119,7 +118,7 @@ describe("getOrCreateCrossQuery", () => {
 
       for (let i = 0; i < 2; i++) {
         getOrCreateCrossQuery(k, {
-          duckdb: createDuckdb(),
+          duckdb: {} as never,
           logger: logger as never,
         });
       }
