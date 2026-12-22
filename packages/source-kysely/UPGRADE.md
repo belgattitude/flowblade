@@ -4,6 +4,18 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### Kysely 0.28 is no longer supported
+
+The `kysely` peer dependency is now `^0.29.7`: with the previous versions, a transaction whose `begin` or `rollback` fails never gives its connection back to the pool. Update it first:
+
+```bash
+pnpm add kysely@^0.29.7
+```
+
+Kysely 0.29 has its own breaking changes, see the [Kysely releases](https://github.com/kysely-org/kysely/releases).
+
+### More specific error types
+
 > **Note**: no runtime behavior changes. The datasource methods expose more specific result error types; see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#unreleased) for the full examples and type definitions.
 
 `query()` now returns `QueryQError`, `queryOne()` returns `QueryOneQError`, and `transaction()` returns `TransactionQError`. This improves narrowing for `ABORTED`, `TOO_MANY_RESULTS`, and `DOMAIN_ROLLBACK` when checking `error.code`. The broad `QError` type and runtime error behavior are unchanged.

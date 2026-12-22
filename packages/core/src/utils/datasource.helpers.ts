@@ -169,17 +169,23 @@ export const createQueryTimer = (
 } => {
   const calledMs = Date.now();
   let startMs: number | undefined;
+  let isEnded = false;
   const stop = () => {
+    isEnded = true;
     span.timeMs = Date.now() - (startMs ?? calledMs);
   };
   return {
     start: () => {
-      startMs = Date.now();
-      span.acquireTimeMs = startMs - calledMs;
+      // aborted while it was waiting: it can still get the connection later
+      if (!isEnded) {
+        startMs = Date.now();
+        span.acquireTimeMs = startMs - calledMs;
+      }
     },
     stop,
     fail: () => {
       if (startMs === undefined) {
+        isEnded = true;
         span.acquireTimeMs = Date.now() - calledMs;
       } else {
         stop();

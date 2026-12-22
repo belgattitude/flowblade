@@ -433,8 +433,8 @@ export class DuckdbDatasource
     assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
     if (
-      !isConnectionProvider(params.connection) &&
-      (acquireTimeoutMs !== undefined || idleTimeoutMs !== undefined)
+      (acquireTimeoutMs !== undefined || idleTimeoutMs !== undefined) &&
+      !isConnectionProvider(params.connection)
     ) {
       setConnectionLimits(params.connection, {
         acquireTimeoutMs,

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QAbortedError } from "../errors/q-aborted-error";
 import { QQueryFailedError } from "../errors/q-query-failed-error";
@@ -9,6 +9,7 @@ import {
   combineSignals,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createStreamError,
@@ -101,6 +102,57 @@ const waitForAbort = async (
   });
   return signal?.reason;
 };
+
+describe(createQueryTimer, () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const createTimer = () => {
+    const span = createSqlSpan({ sql: "SELECT 1", params: [] });
+    return { span, timer: createQueryTimer(span) };
+  };
+
+  it.for(["stop", "fail"] as const)(
+    "should separate the wait from the query on %s()",
+    (end) => {
+      const { span, timer } = createTimer();
+      vi.advanceTimersByTime(30);
+      timer.start();
+      vi.advanceTimersByTime(5);
+      timer[end]();
+
+      expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 5 });
+    }
+  );
+
+  it("should only count a wait when it fails without a connection", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(30);
+    timer.fail();
+
+    expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 0 });
+
+    // aborted, it gets the connection later
+    vi.advanceTimersByTime(100);
+    timer.start();
+
+    expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 0 });
+  });
+
+  it("should count everything as the query when the wait isn't known", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(30);
+    timer.stop();
+
+    expect(span.timeMs).toBe(30);
+    expect(span.acquireTimeMs).toBeUndefined();
+  });
+});
 
 describe(createQuerySignal, () => {
   it("should be undefined without signal nor timeout", () => {

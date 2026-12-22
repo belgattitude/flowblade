@@ -54,7 +54,6 @@ import type {
 } from "kysely";
 
 import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
-import { createQueryExecutor } from "../internal/create-query-executor.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
 import {
@@ -62,6 +61,7 @@ import {
   isRefusedStrategy,
   isUnsupportedAbortStrategyError,
 } from "../internal/is-unsupported-abort-strategy-error.ts";
+import { onQueryConnection } from "../internal/on-query-connection.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
 import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import {
@@ -433,23 +433,15 @@ export class KyselyDatasource<in out TDatabase>
         this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
-      // Kysely 0.28 would run the query
       signal?.throwIfAborted();
 
       const r = await raceAbort(
-        this.executeQuery(
-          compiled,
-          createQueryExecutor(tracked?.executor ?? this.db.getExecutor(), {
-            signal,
-            onConnection: timer.start,
-          }),
-          {
-            signal,
-            inflightQueryAbortStrategy:
-              options?.inflightQueryAbortStrategy ??
-              this.defaultOptions.query?.inflightQueryAbortStrategy,
-          }
-        ),
+        this.executeQuery(compiled, this.getExecutor(tracked, timer.start), {
+          signal,
+          inflightQueryAbortStrategy:
+            options?.inflightQueryAbortStrategy ??
+            this.defaultOptions.query?.inflightQueryAbortStrategy,
+        }),
         signal
       );
       const { numAffectedRows, ...result } = r;
@@ -524,6 +516,12 @@ export class KyselyDatasource<in out TDatabase>
       return await executor.executeQuery(compiled, { signal });
     }
   };
+
+  private readonly getExecutor = (
+    tracked: TrackedConnection | undefined,
+    onConnection: () => void
+  ): QueryExecutor =>
+    onQueryConnection(tracked?.executor ?? this.db.getExecutor(), onConnection);
 
   private readonly trackTransactionConnection = ():
     | TrackedConnection
@@ -791,10 +789,7 @@ export class KyselyDatasource<in out TDatabase>
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
       const results = streamWithAbortStrategy({
-        executor: createQueryExecutor(
-          tracked?.executor ?? this.db.getExecutor(),
-          { signal, onConnection: timer.start }
-        ),
+        executor: this.getExecutor(tracked, timer.start),
         compiled,
         chunkSize: chunkSize ?? 100,
         signal,
