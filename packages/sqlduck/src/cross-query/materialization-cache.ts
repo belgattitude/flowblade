@@ -420,6 +420,9 @@ const waitFor = async <T>(
  * - a table in use (`refs > 0`) is never dropped: when replaced, invalidated
  *   or expired it is retired, and dropped when its last run is done,
  * - the shared load is aborted once its last waiting run gives up.
+ *
+ * With `keep: false` only the loads in progress are shared: a table is dropped
+ * once the runs that waited for it are done, and never served to another one.
  */
 export class MaterializationCache<in out TResult> {
   readonly #entries = new Map<string, CacheEntry<TResult>>();
@@ -428,9 +431,14 @@ export class MaterializationCache<in out TResult> {
   readonly #drops = new Set<Promise<void>>();
   readonly #dropFailures: Error[] = [];
   readonly #drop: (table: Table) => Promise<void>;
+  readonly #keep: boolean;
 
-  constructor(drop: (table: Table) => Promise<void>) {
+  constructor(
+    drop: (table: Table) => Promise<void>,
+    options?: { keep?: boolean }
+  ) {
     this.#drop = drop;
+    this.#keep = options?.keep ?? true;
   }
 
   /** Number of tables that can be served. */
@@ -529,7 +537,8 @@ export class MaterializationCache<in out TResult> {
       const { table, result, sourceDatabase } = await load(
         pending.controller.signal
       );
-      const retired = pending.invalidated || pending.controller.signal.aborted;
+      const retired =
+        !this.#keep || pending.invalidated || pending.controller.signal.aborted;
       const previous = this.#entries.get(key);
       const entry: CacheEntry<TResult> = {
         key,
@@ -543,7 +552,7 @@ export class MaterializationCache<in out TResult> {
         loadedAt: Date.now(),
         expiresAt: Date.now() + pending.options.ttlMs,
         refs: pending.waiters,
-        // an invalidated load is dropped once the waiting runs are done
+        // a retired table is dropped once the waiting runs are done
         retired,
       };
       pending.entry = entry;
@@ -569,10 +578,22 @@ export class MaterializationCache<in out TResult> {
    * Give back a table acquired with `acquire()`.
    */
   release = (entry: CacheEntry<TResult>): void => {
+    void this.releaseAndDrop(entry);
+  };
+
+  /**
+   * Like `release()`, waiting for the drop of the table when it was its last
+   * use. A failed drop isn't thrown, it's reported by `clear()`.
+   *
+   * @returns Whether the table was dropped.
+   */
+  releaseAndDrop = async (entry: CacheEntry<TResult>): Promise<boolean> => {
     entry.refs--;
-    if (entry.retired && entry.refs === 0) {
-      void this.#dropTracked(entry.table).catch(() => undefined);
+    if (!entry.retired || entry.refs > 0) {
+      return false;
     }
+    await this.#dropTracked(entry.table).catch(() => undefined);
+    return true;
   };
 
   /**

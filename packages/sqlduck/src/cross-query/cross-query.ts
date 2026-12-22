@@ -84,7 +84,10 @@ type Item = {
   source: CrossQuerySource;
   /** Replaced by the cached table when there is one. */
   table: Table;
+  /** Set when the table can be shared with other runs. */
   cache?: {
+    /** Shares the loads in progress only, the table isn't kept. */
+    isDedupe: boolean;
     options: NormalizedCacheOptions;
     key: string;
     /** Set when the call has a ttl: older tables are not reused. */
@@ -133,6 +136,7 @@ type Materialized<out TSources extends CrossQuerySources> = {
 };
 
 const getCacheOrigin = (params: {
+  isDedupe: boolean;
   loadedHere: boolean;
   hit: boolean;
   /** Invalidated while loading: used by the call, dropped afterwards. */
@@ -141,7 +145,24 @@ const getCacheOrigin = (params: {
   if (params.loadedHere) {
     return params.retired ? "loaded" : "cache-miss";
   }
+  if (params.isDedupe) {
+    return "deduped";
+  }
   return params.hit ? "cache-hit" : "cache-shared";
+};
+
+let datasourceCount = 0;
+const datasourceIds = new WeakMap<object, number>();
+
+/** Same id for the same datasource instance only. */
+const getDatasourceId = (datasource: object): number => {
+  let id = datasourceIds.get(datasource);
+  if (id === undefined) {
+    datasourceCount++;
+    id = datasourceCount;
+    datasourceIds.set(datasource, id);
+  }
+  return id;
 };
 
 const summarizeOrigins = (items: Item[]): string => {
@@ -281,6 +302,8 @@ export class CrossQuery implements DatasourceInterface {
   readonly #cache = new MaterializationCache<LoadResult>(
     async (table) => await dropTableQuietly(this.#dsDuck, table)
   );
+  /** Loads in progress of the sources without cache, when deduplicated. */
+  readonly #dedupe: MaterializationCache<LoadResult> | undefined;
   /** What the statements use to run, see `queryBuilder`. */
   readonly #engine: CrossQueryStatementEngine = {
     owner: this,
@@ -375,6 +398,13 @@ export class CrossQuery implements DatasourceInterface {
     this.#storage = storage;
     this.#strategy = strategy ?? new ChunkAppenderStrategy();
     this.#concurrency = concurrency;
+    this.#dedupe =
+      params.dedupeConcurrentLoads === true
+        ? new MaterializationCache<LoadResult>(
+            async (table) => await dropTableQuietly(this.#dsDuck, table),
+            { keep: false }
+          )
+        : undefined;
     this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
     if (params.cache?.ttl !== undefined) {
       // fail early on an invalid ttl
@@ -710,6 +740,7 @@ export class CrossQuery implements DatasourceInterface {
       // file would stay attached
       const attaching = this.#target;
       await this.#cache.clear();
+      await this.#dedupe?.clear();
       await attaching?.catch(() => undefined);
       const alias = this.#attachedAlias;
       if (alias !== undefined) {
@@ -1078,6 +1109,7 @@ export class CrossQuery implements DatasourceInterface {
         );
         const compiled = source.source.getQuery().compile();
         item.cache = {
+          isDedupe: false,
           options,
           ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
           key: createCacheKey({
@@ -1087,10 +1119,44 @@ export class CrossQuery implements DatasourceInterface {
             schema: source.source.getSchema(),
           }),
         };
+      } else if (this.#dedupe !== undefined && cacheable) {
+        item.cache = this.#getDedupeOptions(alias, source);
       }
       return item;
     });
   };
+
+  /**
+   * Key of the load of a source without cache. Undefined when its query can't
+   * be compared (ie: a parameter of a custom class): it isn't deduplicated.
+   */
+  readonly #getDedupeOptions = (
+    alias: string,
+    { datasource, source }: CrossQuerySource
+  ): Item["cache"] => {
+    const namespace = `datasource:${getDatasourceId(datasource)}`;
+    try {
+      const { sql, parameters } = source.getQuery().compile();
+      const schema = source.getSchema();
+      return {
+        isDedupe: true,
+        options: { namespace, ttlMs: 0, tags: [] },
+        key: createCacheKey({ namespace, sql, parameters, schema }),
+      };
+    } catch (error) {
+      this.#logger.debug(
+        "Source '{alias}' isn't deduplicated: {errorMessage}",
+        { alias, errorMessage: getErrorMessage(error) }
+      );
+      return undefined;
+    }
+  };
+
+  /** Where the table of an item is shared. */
+  readonly #getRegistry = (
+    cache: NonNullable<Item["cache"]>
+  ): MaterializationCache<LoadResult> =>
+    cache.isDedupe && this.#dedupe !== undefined ? this.#dedupe : this.#cache;
 
   /**
    * The function giving back the cached tables of the items and dropping the
@@ -1099,27 +1165,34 @@ export class CrossQuery implements DatasourceInterface {
   readonly #createRelease =
     (items: readonly Item[]) => async (): Promise<QMetaSpan> => {
       const start = Date.now();
-      const kept = items.flatMap((item) =>
-        item.entry === undefined ? [] : [item.entry]
+      const dropped = await Promise.all(
+        items.map(async ({ cache, entry, table }) => {
+          if (cache === undefined) {
+            await dropTableQuietly(this.#dsDuck, table);
+            return true;
+          }
+          if (entry === undefined) {
+            return false;
+          }
+          if (cache.isDedupe) {
+            return await this.#getRegistry(cache).releaseAndDrop(entry);
+          }
+          // the drop of an expired cached table isn't part of the run
+          this.#cache.release(entry);
+          return false;
+        })
       );
-      const dropped = items.filter((item) => item.cache === undefined);
-      for (const entry of kept) {
-        this.#cache.release(entry);
-      }
-      await Promise.all(
-        dropped.map(
-          async (item) => await dropTableQuietly(this.#dsDuck, item.table)
-        )
-      );
+      const droppedCount = dropped.filter(Boolean).length;
+      const released = items.filter((item) => item.entry !== undefined).length;
       const timeMs = Date.now() - start;
       this.#logger.debug(
-        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {kept} cached table(s) released",
-        { timeMs, dropped: dropped.length, kept: kept.length }
+        "Cleaned up in {timeMs}ms: {dropped} table(s) dropped, {released} shared table(s) released",
+        { timeMs, dropped: droppedCount, released }
       );
       return {
         type: "cross-query:cleanup",
         timeMs,
-        affectedRows: dropped.length,
+        affectedRows: droppedCount,
       };
     };
 
@@ -1189,8 +1262,10 @@ export class CrossQuery implements DatasourceInterface {
     }
     const start = Date.now();
     let loadedHere = false;
-    this.#startPruneTimer();
-    const { entry, hit } = await this.#cache.acquire({
+    if (!cache.isDedupe) {
+      this.#startPruneTimer();
+    }
+    const { entry, hit } = await this.#getRegistry(cache).acquire({
       key: cache.key,
       options: cache.options,
       maxAgeMs: cache.maxAgeMs,
@@ -1215,6 +1290,7 @@ export class CrossQuery implements DatasourceInterface {
     item.entry = entry;
     item.table = entry.table;
     item.origin = getCacheOrigin({
+      isDedupe: cache.isDedupe,
       loadedHere,
       hit,
       retired: entry.retired,
@@ -1229,7 +1305,7 @@ export class CrossQuery implements DatasourceInterface {
         key: cache.key,
       }
     );
-    if (item.origin === "cache-miss") {
+    if (loadedHere) {
       return entry.result;
     }
     // nothing loaded by this run: the time is the one spent waiting, if any
@@ -1264,7 +1340,7 @@ export class CrossQuery implements DatasourceInterface {
         // memory is compressed when asked (see `cache.memory.compress`)
         onComplete:
           table.databaseName !== undefined ||
-          (this.#compressCache && cache !== undefined),
+          (this.#compressCache && cache?.isDedupe === false),
       },
       signal,
     });

@@ -144,6 +144,137 @@ describe("MSSQL CrossQuery e2e tests", () => {
     await cross.close();
   });
 
+  describe("dedupeConcurrentLoads with a concurrency of 4", () => {
+    const calls = 4;
+
+    /** Four different queries: every one is loaded by each call. */
+    const createFourSources = () => {
+      const idsFrom = (minId: number) =>
+        kyselySource(mssqlDs, {
+          query: (qb) =>
+            qb
+              .selectFrom("TestTable as t")
+              .select(["t.id"])
+              .where("t.id", ">=", minId),
+          schema: z.strictObject({ id: z.int32() }),
+        });
+      return { ...createSources(), all: idsFrom(0), others: idsFrom(-1) };
+    };
+
+    /** Count the queries streamed from mssql, and how many at a time. */
+    const watchStreams = () => {
+      const original = mssqlDs.stream.bind(mssqlDs);
+      const counts = { total: 0, active: 0, maxActive: 0 };
+      const spy = vi
+        .spyOn(mssqlDs, "stream")
+        .mockImplementation(async function* watched(...args) {
+          counts.total++;
+          counts.active++;
+          counts.maxActive = Math.max(counts.maxActive, counts.active);
+          try {
+            yield* original(...args);
+          } finally {
+            counts.active--;
+          }
+        } as typeof original);
+      return { counts, restore: () => spy.mockRestore() };
+    };
+
+    const runConcurrently = async (cross: CrossQuery) =>
+      await Promise.all(
+        Array.from(
+          { length: calls },
+          async () =>
+            await cross.query(
+              cross.queryBuilder.with(createFourSources()).sql(
+                ({ ref }) => sql<{ n: number }>`
+                  SELECT CAST(count(*) AS INTEGER) AS n
+                  FROM ${ref.names} a
+                  JOIN ${ref.decimals} b ON a.id = b.id
+                  JOIN ${ref.all} c ON a.id = c.id
+                  JOIN ${ref.others} d ON a.id = d.id`
+              )
+            )
+        )
+      );
+
+    it.each([
+      { dedupeConcurrentLoads: true, queries: 4, deduped: 12 },
+      { dedupeConcurrentLoads: false, queries: 16, deduped: 0 },
+    ])(
+      "4 calls of 4 sources run $queries queries when dedupe is $dedupeConcurrentLoads",
+      async ({ dedupeConcurrentLoads, queries, deduped }) => {
+        const cross = new CrossQuery({
+          duckdb: duckConn,
+          concurrency: 4,
+          dedupeConcurrentLoads,
+        });
+        const { counts, restore } = watchStreams();
+        try {
+          const results = await runConcurrently(cross);
+
+          expect(results.map((r) => r.error)).toStrictEqual(
+            Array.from({ length: calls }, () => undefined)
+          );
+          // every call gets all the rows
+          expect(results.map((r) => r.data)).toStrictEqual(
+            Array.from({ length: calls }, () => [{ n: testDataCount }])
+          );
+          expect(counts.total).toBe(queries);
+          // the sources really load at the same time
+          expect(counts.maxActive).toBeGreaterThanOrEqual(4);
+
+          const origins = results
+            .flatMap((r) => r.meta.getSpansByType("materialization"))
+            .map((span) => span.origin);
+
+          expect(origins).toHaveLength(16);
+          expect(origins.filter((o) => o === "deduped")).toHaveLength(deduped);
+          expect(origins.filter((o) => o === "loaded")).toHaveLength(queries);
+        } finally {
+          restore();
+          await cross.close();
+        }
+
+        await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual(
+          []
+        );
+      }
+    );
+
+    it("loads the same query under several aliases of a call once", async () => {
+      const cross = new CrossQuery({
+        duckdb: duckConn,
+        concurrency: 4,
+        dedupeConcurrentLoads: true,
+      });
+      const { counts, restore } = watchStreams();
+      try {
+        const names = () => createSources().names;
+        const result = await cross.query(
+          cross.queryBuilder
+            .with({ a: names(), b: names(), c: names(), d: names() })
+            .sql(
+              ({ ref }) => sql<{ n: number }>`
+                SELECT CAST(count(*) AS INTEGER) AS n
+                FROM ${ref.a} a
+                JOIN ${ref.b} b ON a.id = b.id
+                JOIN ${ref.c} c ON a.id = c.id
+                JOIN ${ref.d} d ON a.id = d.id`
+            )
+        );
+
+        expect(result.data).toStrictEqual([{ n: testDataCount }]);
+        expect(counts.total).toBe(1);
+      } finally {
+        restore();
+        await cross.close();
+      }
+
+      await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
+    });
+  });
+
   describe("exports", () => {
     // duckConn is set once the tests start
     const createExporter = () =>

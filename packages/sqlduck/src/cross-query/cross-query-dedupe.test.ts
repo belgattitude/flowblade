@@ -1,0 +1,330 @@
+import { setTimeout } from "node:timers/promises";
+
+import type { DuckDBConnection } from "@duckdb/node-api";
+import type { DatasourceInterface } from "@flowblade/core";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/sql-tag";
+import type { Kysely } from "kysely";
+import { describe, expect, vi } from "vitest";
+import * as z from "zod";
+
+import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
+import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
+
+import { CrossQuery } from "./cross-query.ts";
+import { kyselySource } from "./kysely-source.ts";
+
+const it = createDuckTestIsolated();
+
+type PgDB = { user: { id: number; name: string } };
+
+type StreamOptions = { signal?: AbortSignal };
+
+/**
+ * A datasource whose streams wait for `open()` before giving their rows: the
+ * id of the first row is the number of streams started so far.
+ */
+const createGatedDatasource = () => {
+  const gate = Promise.withResolvers<undefined>();
+  let reads = 0;
+  const signals: (AbortSignal | undefined)[] = [];
+  const stream = vi.fn<
+    (query: unknown, options?: StreamOptions) => AsyncGenerator
+  >(async function* rows(_query, options) {
+    reads++;
+    const id = reads;
+    signals.push(options?.signal);
+    await gate.promise;
+    options?.signal?.throwIfAborted();
+    yield { id, name: "a" };
+  });
+  return {
+    ds: {
+      queryBuilder: createDummyKyselyDb<PgDB>("postgresql"),
+      stream,
+    } as unknown as DatasourceInterface & { queryBuilder: Kysely<PgDB> },
+    stream,
+    signals,
+    open: () => gate.resolve(undefined),
+    fail: (error: Error) => gate.reject(error),
+  };
+};
+
+type Gated = ReturnType<typeof createGatedDatasource>;
+
+const usersSource = (ds: Gated["ds"], minId = 0) =>
+  kyselySource(ds, {
+    query: (qb) =>
+      qb.selectFrom("user").select(["id", "name"]).where("id", ">", minId),
+    // a new instance each time, like a source created per request
+    schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  });
+
+const run = async (
+  cross: CrossQuery,
+  source: ReturnType<typeof usersSource>,
+  signal?: AbortSignal
+) =>
+  await cross.query(
+    cross.queryBuilder
+      .with({ users: source })
+      .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`),
+    signal === undefined ? {} : { signal }
+  );
+
+const countTables = async (conn: DuckDBConnection) => {
+  const reader = await conn.runAndReadAll(
+    "SELECT count(*) AS count FROM duckdb_tables()"
+  );
+  return Number(reader.getRowObjectsJS()[0]?.count);
+};
+
+const getOrigins = (results: Awaited<ReturnType<typeof run>>[]) =>
+  results
+    .map((r) => r.meta.getSpansByType("materialization")[0]?.origin ?? "none")
+    .toSorted((a, b) => a.localeCompare(b));
+
+/** Let the calls already made reach their load. */
+const waitForStreams = async ({ stream }: Gated, count: number) => {
+  await vi.waitFor(() => {
+    expect(stream).toHaveBeenCalledTimes(count);
+  });
+  await setTimeout(20);
+};
+
+describe("CrossQuery dedupeConcurrentLoads", () => {
+  it("is off by default", async ({ conn }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn });
+    const runs = [
+      run(cross, usersSource(gated.ds)),
+      run(cross, usersSource(gated.ds)),
+    ];
+    await waitForStreams(gated, 2);
+    gated.open();
+
+    expect(getOrigins(await Promise.all(runs))).toStrictEqual([
+      "loaded",
+      "loaded",
+    ]);
+
+    await cross.close();
+  });
+
+  it("loads once for concurrent calls, then drops the table", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const runs = [
+      run(cross, usersSource(gated.ds)),
+      run(cross, usersSource(gated.ds)),
+      run(cross, usersSource(gated.ds)),
+    ];
+    await waitForStreams(gated, 1);
+    gated.open();
+    const results = await Promise.all(runs);
+
+    expect(results.map((r) => r.data)).toStrictEqual([
+      [{ id: 1 }],
+      [{ id: 1 }],
+      [{ id: 1 }],
+    ]);
+    expect(getOrigins(results)).toStrictEqual(["deduped", "deduped", "loaded"]);
+    expect(gated.stream).toHaveBeenCalledOnce();
+
+    // dropped once, by the last call using it
+    const dropped = results.map(
+      (r) => r.meta.getSpansByType("cross-query:cleanup")[0]?.affectedRows
+    );
+
+    expect(dropped.toSorted((a, b) => Number(a) - Number(b))).toStrictEqual([
+      0, 0, 1,
+    ]);
+    await expect(countTables(conn)).resolves.toBe(0);
+    expect(cross.cache.size()).toBe(0);
+
+    // nothing is kept: a later call reads again
+    const later = await run(cross, usersSource(gated.ds));
+
+    expect(later.data).toStrictEqual([{ id: 2 }]);
+    expect(getOrigins([later])).toStrictEqual(["loaded"]);
+
+    await cross.close();
+  });
+
+  it("doesn't share between datasource instances, parameters or schemas", async ({
+    conn,
+  }) => {
+    const a = createGatedDatasource();
+    const b = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const otherSchema = kyselySource(a.ds, {
+      query: (qb) =>
+        qb.selectFrom("user").select(["id", "name"]).where("id", ">", 0),
+      schema: z.strictObject({
+        id: z.int32(),
+        name: z.string().meta({ description: "other" }),
+      }),
+    });
+    const runs = [
+      run(cross, usersSource(a.ds)),
+      run(cross, usersSource(a.ds, 5)),
+      run(cross, otherSchema),
+      run(cross, usersSource(b.ds)),
+    ];
+    await waitForStreams(a, 3);
+    await waitForStreams(b, 1);
+    a.open();
+    b.open();
+
+    expect(getOrigins(await Promise.all(runs))).toStrictEqual([
+      "loaded",
+      "loaded",
+      "loaded",
+      "loaded",
+    ]);
+
+    await cross.close();
+  });
+
+  it("loads normally when a parameter can't be compared", async ({ conn }) => {
+    class CustomId {
+      readonly value = 1;
+    }
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const source = () =>
+      usersSource(gated.ds, new CustomId() as unknown as number);
+    const runs = [run(cross, source()), run(cross, source())];
+    await waitForStreams(gated, 2);
+    gated.open();
+
+    expect(getOrigins(await Promise.all(runs))).toStrictEqual([
+      "loaded",
+      "loaded",
+    ]);
+
+    await cross.close();
+  });
+
+  it("keeps loading for the others when the call that started it aborts", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const controller = new AbortController();
+    const first = run(cross, usersSource(gated.ds), controller.signal);
+    await waitForStreams(gated, 1);
+    const second = run(cross, usersSource(gated.ds));
+    await waitForStreams(gated, 1);
+    controller.abort(new Error("stop"));
+
+    // it doesn't wait for the load
+    const aborted = await first;
+
+    expect(aborted.error?.code).toBe("ABORTED");
+    expect(gated.signals[0]?.aborted).toBe(false);
+
+    gated.open();
+    const result = await second;
+
+    expect(result.data).toStrictEqual([{ id: 1 }]);
+    expect(gated.stream).toHaveBeenCalledOnce();
+    await expect(countTables(conn)).resolves.toBe(0);
+
+    await cross.close();
+  });
+
+  it("aborts the load when every call aborts", async ({ conn }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const controller = new AbortController();
+    const runs = [
+      run(cross, usersSource(gated.ds), controller.signal),
+      run(cross, usersSource(gated.ds), controller.signal),
+    ];
+    await waitForStreams(gated, 1);
+    controller.abort(new Error("stop"));
+    const results = await Promise.all(runs);
+
+    expect(results.map((r) => r.error?.code)).toStrictEqual([
+      "ABORTED",
+      "ABORTED",
+    ]);
+    expect(gated.signals[0]?.aborted).toBe(true);
+
+    gated.open();
+    await cross.close();
+
+    await expect(countTables(conn)).resolves.toBe(0);
+  });
+
+  it("gives a failure to every waiting call, the next one loads again", async ({
+    conn,
+  }) => {
+    const failing = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const runs = [
+      run(cross, usersSource(failing.ds)),
+      run(cross, usersSource(failing.ds)),
+    ];
+    await waitForStreams(failing, 1);
+    failing.fail(new Error("source is down"));
+    const results = await Promise.all(runs);
+
+    expect(results.map((r) => r.error?.code)).toStrictEqual([
+      "QUERY_FAILED",
+      "QUERY_FAILED",
+    ]);
+    expect(failing.stream).toHaveBeenCalledOnce();
+    await expect(countTables(conn)).resolves.toBe(0);
+
+    await run(cross, usersSource(failing.ds));
+
+    expect(failing.stream).toHaveBeenCalledTimes(2);
+
+    await cross.close();
+  });
+
+  it("doesn't share in a DuckDB transaction", async ({ conn }) => {
+    const gated = createGatedDatasource();
+    gated.open();
+    const dsDuck = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossQuery({
+      duckdb: dsDuck,
+      dedupeConcurrentLoads: true,
+    });
+    const transaction = await dsDuck.transaction(async () => {
+      const results = await Promise.all([
+        run(cross, usersSource(gated.ds)),
+        run(cross, usersSource(gated.ds)),
+      ]);
+
+      expect(getOrigins(results)).toStrictEqual(["loaded", "loaded"]);
+    });
+
+    expect(transaction.error).toBeUndefined();
+    expect(gated.stream).toHaveBeenCalledTimes(2);
+
+    await cross.close();
+  });
+
+  it("close() aborts the shared load and leaves no table", async ({ conn }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const runs = [
+      run(cross, usersSource(gated.ds)),
+      run(cross, usersSource(gated.ds)),
+    ];
+    await waitForStreams(gated, 1);
+    const closing = cross.close();
+    const results = await Promise.all(runs);
+    gated.open();
+    await closing;
+
+    expect(results.every((r) => r.error !== undefined)).toBe(true);
+    expect(gated.signals[0]?.aborted).toBe(true);
+    await expect(countTables(conn)).resolves.toBe(0);
+  });
+});

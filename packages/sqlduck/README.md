@@ -380,6 +380,7 @@ const cross = new CrossQuery({
   storage: { file: "/data/scratch.duckdb" },
   strategy: new NativeChunkAppenderStrategy(), // default: new ChunkAppenderStrategy()
   concurrency: 2, // sources loaded at the same time, default 1
+  dedupeConcurrentLoads: true, // run identical source queries of concurrent calls once, default false
 });
 
 try {
@@ -441,7 +442,7 @@ const fresher = statement.cache({ ttl: "30s" });
 
 `cross.withTables({ sources, signal }, async ({ dsDuck, ref }) => ...)` is the escape hatch when a single statement isn't enough (several DuckDB queries on the same tables, your own result...). It throws like `stream()`.
 
-The meta of the result reports every step (`cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`), the `sql` span and `cross-query:cleanup`).
+The meta of the result reports every step (`cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`, `deduped`), the `sql` span and `cross-query:cleanup`).
 
 See the [cross-query guide](./docs/cross-query.md) for caching, errors, aborts, lifecycle and limitations.
 
