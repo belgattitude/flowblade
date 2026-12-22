@@ -9,7 +9,7 @@ const config = createSizeLimitConfig(
       limit: "14 kB",
     },
   ],
-  { browserslist: true }
+  { browserslist: false }
 );
 
 export default config;
