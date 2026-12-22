@@ -4,6 +4,18 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### Error codes
+
+- Two connections writing the same rows: the query now fails with `QUERY_CONFLICT` instead of `QUERY_FAILED`. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-query_conflict-error-code) for what to change.
+- The waits now have a limit, they had none. **Migrate**: raise them in the constructor of the datasource (or of the `DuckdbConnectionManager`) if they are too short for you, `Infinity` disables them.
+
+| Option | Default | Error |
+| --- | --- | --- |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | `QUERY_FAILED`, or `TRANSACTION_FAILED` for a transaction, with a `DuckdbAcquireTimeoutError` as `cause`: the connection is still used by a transaction, a stream or `withConnectionLock()`. A running query is always waited for |
+| `idleTimeoutMs` | `7_200_000` (2 hours) | `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause`: a stream, a transaction or `withConnectionLock()` kept the connection without using it |
+
+### More specific error types
+
 > **Note**: no runtime behavior changes. The datasource methods expose more specific result error types; see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#unreleased) for the full examples and type definitions.
 
 `query()` now returns `QueryQError`, `queryOne()` returns `QueryOneQError`, and `transaction()` returns `TransactionQError`. This improves narrowing for `ABORTED`, `TOO_MANY_RESULTS`, and `DOMAIN_ROLLBACK` when checking `error.code`. The broad `QError` type and runtime error behavior are unchanged. `AbortedQError.cause` is the signal's reason and remains `unknown`, since an `AbortSignal` can be aborted with any JavaScript value.

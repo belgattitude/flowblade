@@ -70,8 +70,9 @@ union. Checking `error.code` narrows transaction-specific fields; only
 Options are database-dependent:
 
 - `isolationLevel` and `accessMode` request a database transaction mode.
-- `signal` aborts the transaction and prevents a commit. It's rolled back after
-  1 second at most, even when the callback goes on: its connection is given back.
+- `signal` aborts the transaction and prevents a commit. The callback has
+  1 second to end, then the transaction is rolled back even if it goes on, to
+  give the connection back.
 - `retry: { maxRetries }` retries recognized transaction conflicts; retries
   are disabled unless configured. The callback runs again, so do not put
   non-transactional side effects (such as sending email) inside it.

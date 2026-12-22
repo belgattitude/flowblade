@@ -12,4 +12,4 @@ const ds = new DuckdbDatasource({
 });
 ```
 
-Same options and exponential backoff as the transactions. The connection is released during the wait, `signal` and `timeout` cover all the attempts. `@flowblade/core/datasource` exports the `runQueryWithRetry()` helper.
+Same options and exponential backoff as the transactions. The connection is released during the wait (kept in a `withConnection()` callback), `signal` and `timeout` cover all the attempts. `@flowblade/core/datasource` exports the `runQueryWithRetry()` helper.

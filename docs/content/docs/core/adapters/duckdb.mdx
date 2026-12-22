@@ -163,8 +163,8 @@ nothing uses stays available.
 The limits belong to the connection: all its datasources share them. `Infinity`
 disables a limit. With a `DuckdbConnectionManager`, set them on the manager.
 
-An aborted transaction rolls back after 1 second at most, even when its callback
-goes on. The queries it runs later fail.
+The callback of an aborted transaction has 1 second to end. The transaction is
+then rolled back even if the callback goes on, and its later queries fail.
 
 ## Several connections: `DuckdbConnectionManager`
 
