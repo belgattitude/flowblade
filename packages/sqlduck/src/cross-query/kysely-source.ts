@@ -135,7 +135,7 @@ export const kyselySource = <
      * `CrossQuery` is closed. Cancelled on the database by default, with a
      * warning when the dialect can't (ie: SQLite). Not in a transaction: with
      * Postgres, the next queries of the transaction would fail.
-     * @default the one of the datasource `defaultOptions`, or "cancel query" ("ignore query" in a transaction)
+     * @default "ignore query" in a transaction, or the one of the datasource `defaultOptions`, or "cancel query"
      */
     inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
   }
@@ -153,10 +153,10 @@ export const kyselySource = <
     streamOptions: {
       inflightQueryAbortStrategy:
         params.inflightQueryAbortStrategy ??
-        datasource.getDefaultStreamAbortStrategy?.() ??
+        // first: a transaction has the `defaultOptions` of its datasource
         (isInTransaction(datasource.queryBuilder)
           ? "ignore query"
-          : "cancel query"),
+          : (datasource.getDefaultStreamAbortStrategy?.() ?? "cancel query")),
     },
     source: new KyselyQueryWithZodSchema<TQuery>({
       query: params.query(datasource.queryBuilder),

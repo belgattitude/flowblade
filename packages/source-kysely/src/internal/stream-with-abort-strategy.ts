@@ -1,9 +1,10 @@
-import type {
-  CompiledQuery,
-  DatabaseConnection,
-  InflightQueryAbortStrategy,
-  QueryExecutor,
-  QueryResult,
+import {
+  type CompiledQuery,
+  createQueryId,
+  type DatabaseConnection,
+  type InflightQueryAbortStrategy,
+  type QueryExecutor,
+  type QueryResult,
 } from "kysely";
 
 type Params = {
@@ -180,7 +181,9 @@ export const streamWithAbortStrategy = ({
                 try {
                   state.isReading = true;
                   for await (const result of connection.streamQuery<never>(
-                    query,
+                    // Kysely cancels the query with this id: running the same
+                    // builder again must not be hit by a late cancellation
+                    { ...query, queryId: createQueryId() },
                     size,
                     queryOptions
                   )) {
