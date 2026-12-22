@@ -96,6 +96,10 @@ type Params<TDatabase> = {
    * error by `transaction()`, retried with its `retry` option, and as a
    * "QUERY_CONFLICT" by the queries run outside of a transaction.
    *
+   * Use `transaction()` rather than a raw `BEGIN` on a `db.connection()`:
+   * Kysely doesn't tell that a transaction is open, a conflict is reported as a
+   * "QUERY_CONFLICT" although the whole transaction must run again.
+   *
    * Defaults to recognize the Postgres (pg, postgres.js: "40001", "40P01"),
    * SQL Server (tedious: 1205, 3960) and MySQL (mysql2: 1213) errors.
    *

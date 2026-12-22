@@ -715,6 +715,52 @@ describe("DuckdbConnectionManager", () => {
       });
     });
 
+    it("doesn't report a failed commit as QUERY_CONFLICT", async ({
+      instance,
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      await ds.queryOrThrow(sql`CREATE TABLE t (id INTEGER PRIMARY KEY)`);
+      const connection = await instance.connect();
+      const shared = new DuckdbDatasource({ connection });
+      const commit = async (text: string) => {
+        await connection.run("BEGIN");
+        await connection.run("INSERT INTO t VALUES (1)");
+        await ds.queryOrThrow(sql`INSERT INTO t VALUES (1)`);
+        const { error } = await shared.query({ text, values: [] });
+        await ds.queryOrThrow(sql`DELETE FROM t`);
+        return error?.code;
+      };
+
+      // the insert is rolled back: running the commit again isn't enough
+      await expect(commit("COMMIT")).resolves.toBe("QUERY_FAILED");
+      await expect(commit("/* save */ commit")).resolves.toBe("QUERY_FAILED");
+      await expect(commit("-- save\nEND")).resolves.toBe("QUERY_FAILED");
+
+      connection.closeSync();
+    });
+
+    it("streams on a connection given again by a custom provider", async ({
+      instance,
+    }) => {
+      const connection = await instance.connect();
+      const ds = new DuckdbDatasource({
+        connection: {
+          acquire: async () => {
+            return { connection, release: () => undefined };
+          },
+        },
+      });
+      const query = sql`SELECT 1 AS one`;
+      await ds.withConnection(async (held) => await held.queryOrThrow(query));
+
+      await expect(Array.fromAsync(ds.stream(query))).resolves.toStrictEqual([
+        { one: 1 },
+      ]);
+
+      connection.closeSync();
+    });
+
     it("reports a conflict without waiting for the next queries of the connection", async ({
       instance,
       createManager,

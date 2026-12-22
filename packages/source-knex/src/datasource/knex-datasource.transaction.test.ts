@@ -227,6 +227,15 @@ describe("KnexDatasource transactions", () => {
 
         expect(result.error?.code).toBe("QUERY_FAILED");
       });
+
+      // so is the transaction set on the query itself
+      await db.transaction(async (trx) => {
+        const result = await conflictDs.query(
+          insert(conflictDs).transacting(trx)
+        );
+
+        expect(result.error?.code).toBe("QUERY_FAILED");
+      });
     });
 
     it("should survive an isTransactionConflict that throws", async () => {

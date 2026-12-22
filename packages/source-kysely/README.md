@@ -241,6 +241,7 @@ const { data, error } = await ds.query(query);
 if (error) {
   switch (error.code) {
     case "QUERY_FAILED": // the driver error is the cause
+    case "QUERY_CONFLICT": // deadlock or serialization failure, can be run again
     case "ABORTED": // aborted with the signal, the abort reason is the cause
     case "TOO_MANY_RESULTS": // queryOne() got more than one row
     case "MAP_FAILED": // the result.map() transform threw
@@ -253,6 +254,7 @@ The throwing methods (`queryOrThrow()`, `queryOneOrThrow()` and `stream()`) thro
 | Error | When | `statusCode` |
 | --- | --- | --- |
 | `QErrors.QueryFailed` | the query failed, message prefixed with `"Query failed: "`, the driver error as `cause` | 500 |
+| `QErrors.QueryConflict` | conflict with a concurrent transaction (deadlock, serialization failure), the query can run again | 409 |
 | `QErrors.Aborted` | the query was aborted, message prefixed with `"Query aborted: "`, the abort reason as `cause` | 504 on timeout, 499 otherwise |
 | `QErrors.NoResult` | `queryOneOrThrow()` got no row | 404 |
 | `QErrors.TooManyResults` | `queryOne()` / `queryOneOrThrow()` got more than one row (with `rowCount`) | 500 |
@@ -285,7 +287,7 @@ To throw your own errors, the throwing methods accept error factories, per call 
 | `queryOrThrow()` | `onError` | `defaultOptions.queryOrThrow` |
 | `queryOneOrThrow()` | `onError`, `onNoResult`, `onTooManyResults` | `defaultOptions.queryOneOrThrow` |
 
-`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"` or `"ABORTED"`), the row count errors have their own factories.
+`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"`, `"QUERY_CONFLICT"` or `"ABORTED"`), the row count errors have their own factories.
 
 ```typescript
 import { HttpGatewayTimeout, HttpInternalServerError } from "@httpx/exception";

@@ -4,7 +4,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+  sql,
+} from "@flowblade/source-duckdb";
 import { describe, expect } from "vitest";
 import * as z from "zod";
 
@@ -31,6 +35,48 @@ const countRows = async (conn: DuckDBConnection, table: string) => {
   );
   return reader.getRowObjectsJS()[0]?.count;
 };
+
+describe("DuckTableLoader with a DuckdbConnectionManager", () => {
+  it("should stop reading the source when the manager closes", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const reading = Promise.withResolvers<undefined>();
+    let isSourceClosed = false;
+    async function* endlessRows() {
+      try {
+        for (let id = 0; ; id++) {
+          yield { id };
+          reading.resolve(undefined);
+          await sleep(1);
+        }
+      } finally {
+        isSourceClosed = true;
+      }
+    }
+    const load = ds.withConnection(
+      async (held) =>
+        await new DuckTableLoader({ conn: held.getConnection() }).load({
+          table: new Table("manager_closed"),
+          schema,
+          rows: endlessRows(),
+        })
+    );
+    const settled = Promise.allSettled([load]);
+    await reading.promise;
+    await manager.close({ gracePeriodMs: 0 });
+
+    await expect(settled).resolves.toMatchObject([
+      {
+        status: "rejected",
+        reason: expect.objectContaining({ name: "DuckdbManagerClosedError" }),
+      },
+    ]);
+
+    expect(isSourceClosed).toBe(true);
+  });
+});
 
 describe("DuckTableLoader with DuckdbDatasource transactions", () => {
   it("should make a transaction on the same connection wait for the load", async ({

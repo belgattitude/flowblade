@@ -484,7 +484,51 @@ export class CrossQuery implements DatasourceInterface {
       );
     }
     this.#defaultOptions = params.defaultOptions ?? {};
+    this.#closeWithConnection();
   }
+
+  /**
+   * Close the instance with its connection, when built on the one of a
+   * `ds.withConnection()` callback: nothing could drop its cached tables nor
+   * detach its file afterwards, they belong to the DuckDB instance.
+   */
+  readonly #closeWithConnection = (): void => {
+    if (!this.#dsDuck.hasOwnConnection()) {
+      // built on the manager: it outlives the connections
+      return;
+    }
+    const { closeSignal, endSignal, track } = getConnectionLifecycle(
+      this.#dsDuck.getConnection()
+    );
+    const closeOnce = async (waitForRuns: boolean): Promise<void> => {
+      try {
+        if (waitForRuns) {
+          await this.#waitIdle();
+        }
+        await this.close();
+      } catch (error) {
+        this.#logger.warn(
+          "cross-query: could not close with the connection: {errorMessage}",
+          { errorMessage: getErrorMessage(error) }
+        );
+      }
+    };
+    // the calls not awaited end first, unless the manager is closing
+    endSignal?.addEventListener(
+      "abort",
+      () => {
+        void track(closeOnce(closeSignal?.aborted !== true));
+      },
+      { once: true }
+    );
+    closeSignal?.addEventListener(
+      "abort",
+      () => {
+        void track(closeOnce(false));
+      },
+      { once: true }
+    );
+  };
 
   /**
    * The DuckDB connection used to materialize and query the sources.
@@ -779,7 +823,7 @@ export class CrossQuery implements DatasourceInterface {
      * @throws {Error} If called inside a connection transaction.
      */
     clear: async (): Promise<void> => {
-      if (isInConnectionTransaction(this.#dsDuck.getConnection())) {
+      if (this.#isInTransaction()) {
         throw new Error(
           "CrossQuery cache cannot be cleared inside a transaction"
         );
@@ -860,9 +904,11 @@ export class CrossQuery implements DatasourceInterface {
       await attaching?.catch(() => undefined);
       const alias = this.#attachedAlias;
       if (alias !== undefined) {
-        await new DuckDatabaseManager(this.#dsDuck.getConnection(), {
-          logger: this.#logger,
-        }).detach(alias);
+        await this.#dsDuck.withConnection(async (held) => {
+          await new DuckDatabaseManager(held.getConnection(), {
+            logger: this.#logger,
+          }).detach(alias);
+        });
       }
       this.#attachedAlias = undefined;
       this.#target = undefined;
@@ -1043,6 +1089,20 @@ export class CrossQuery implements DatasourceInterface {
       }
       throw new QErrors.QueryFailed(getErrorMessage(error), { cause: error });
     }
+  };
+
+  /**
+   * Whether the call runs in a transaction, never without connection: a
+   * datasource of a `DuckdbConnectionManager` outside of `withConnection()`.
+   */
+  readonly #isInTransaction = (): boolean => {
+    let connection: DuckDBConnection;
+    try {
+      connection = this.#dsDuck.getConnection();
+    } catch {
+      return false;
+    }
+    return isInConnectionTransaction(connection);
   };
 
   /**

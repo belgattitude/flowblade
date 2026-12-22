@@ -435,7 +435,8 @@ export class KnexDatasource
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
-        isConflict: signal?.aborted !== true && this.isQueryConflict(error),
+        isConflict:
+          signal?.aborted !== true && this.isQueryConflict(error, query),
       });
     }
   };
@@ -638,7 +639,7 @@ export class KnexDatasource
         error,
         message,
         signal,
-        signal?.aborted !== true && this.isQueryConflict(error)
+        signal?.aborted !== true && this.isQueryConflict(error, query)
       );
     } finally {
       // leaving the loop early or failing: release the connection
@@ -803,12 +804,17 @@ export class KnexDatasource
 
   /**
    * Whether running the query again is enough: in a transaction (of the
-   * datasource, or given as its connection), the whole transaction must run
-   * again.
+   * datasource, given as its connection, or set on the query with
+   * `transacting()`), the whole transaction must run again.
    */
-  private readonly isQueryConflict = (error: unknown): boolean =>
+  private readonly isQueryConflict = (
+    error: unknown,
+    query: KnexQuery
+  ): boolean =>
     this.transactionContext === undefined &&
     this.db.isTransaction !== true &&
+    (query as { client?: { transacting?: boolean } }).client?.transacting !==
+      true &&
     this.isTransactionConflict(error);
 
   /**

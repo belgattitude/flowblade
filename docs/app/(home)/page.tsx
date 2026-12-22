@@ -12,7 +12,7 @@ const queryCode = `const { data, error, meta } = await ds.query(
 );
 
 if (error) {
-  // error.code: "QUERY_FAILED" | "ABORTED", nothing is thrown
+  // error.code: "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED", nothing is thrown
   return new Response(error.message, { status: 500 });
 }
 

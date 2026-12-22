@@ -147,7 +147,7 @@ const assertGracePeriod = (name: string, value: number): void => {
  * 10 microseconds): the state of a session (`USE`, `SET VARIABLE`, `TEMP`
  * tables...) never reaches another query. Use `ds.withConnection()` to run
  * several queries on the same one: they can be sent concurrently, but DuckDB
- * runs them one at a time, and an abort interrupts them all.
+ * runs them one at a time.
  *
  * Tables, attached databases and global settings are shared, as they belong to
  * the instance.

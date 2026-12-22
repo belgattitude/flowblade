@@ -49,7 +49,7 @@ import type { Logger } from "@logtape/logtape";
 import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-model.ts";
 import { deduplicateColumnNames } from "../column-model/deduplicate-column-names.ts";
 import { hasOuterJoin } from "../column-model/has-outer-join.ts";
-import { stripStatementEnd } from "../column-model/mask-sql.ts";
+import { maskSql, stripStatementEnd } from "../column-model/mask-sql.ts";
 import type {
   DuckdbAcquireOptions,
   DuckdbConnectionLease,
@@ -57,6 +57,7 @@ import type {
   DuckdbPriority,
 } from "../connection/duckdb-connection-provider.ts";
 import {
+  clearConnectionScope,
   type ConnectionHold,
   type DuckdbTransactionContext,
   getConnectionLock,
@@ -241,6 +242,22 @@ const readAll = async (
     async () => await connection.runAndReadAll(sql, params as DuckDBValue[])
   );
 
+/**
+ * Whether the SQL commits a transaction started by a previous query: running it
+ * again isn't enough, the previous queries are rolled back.
+ */
+const commitsPreviousQueries = (sql: string): boolean => {
+  for (const statement of maskSql(sql).split(";")) {
+    if (/^\s*(?:begin|start)\b/iu.test(statement)) {
+      return false;
+    }
+    if (/^\s*(?:commit|end)\b/iu.test(statement)) {
+      return true;
+    }
+  }
+  return false;
+};
+
 /** The conflicts that failed a transaction started with a `BEGIN` query. */
 const conflictsInTransaction = new WeakSet<Error>();
 
@@ -414,6 +431,13 @@ export class DuckdbDatasource
   };
 
   /**
+   * Whether the datasource always runs on the same connection. False with a
+   * `DuckdbConnectionManager`, also in its `withConnection()` callbacks: the
+   * datasource outlives their connection.
+   */
+  hasOwnConnection = (): boolean => !isConnectionProvider(this.db);
+
+  /**
    * Run a callback with a datasource whose queries all run on the same
    * connection, ie: to use a `TEMP` table or a `SET VARIABLE` in the next
    * query, or to give it to a library that needs `getConnection()`.
@@ -474,6 +498,7 @@ export class DuckdbDatasource
       await waitForWork();
       hold.released = true;
       const unlock = await getConnectionLock(connection).acquireExclusive();
+      clearConnectionScope(connection);
       try {
         release();
       } finally {
@@ -1651,7 +1676,7 @@ export class DuckdbDatasource
     txContext === undefined &&
     (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error)) &&
     !conflictsInTransaction.has(error as Error) &&
-    !/^\s*(?:commit|end)\b/iu.test(sql);
+    !commitsPreviousQueries(sql);
 
   /**
    * Params of a datasource running on one connection of the manager.
@@ -1675,9 +1700,7 @@ export class DuckdbDatasource
     options: DuckdbAcquireOptions
   ): Promise<DuckdbConnectionLease> => {
     const lease = await provider.acquire(options);
-    if (lease.signal !== undefined) {
-      setLeaseSignal(lease.connection, lease.signal);
-    }
+    setLeaseSignal(lease.connection, lease.signal);
     return lease;
   };
 

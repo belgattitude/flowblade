@@ -50,7 +50,7 @@ if (error) {
 const failureResult = new QResult<SuccessPayload, QError>({
   error: {
     message: "Error message",
-    // "QUERY_FAILED" | "ABORTED" | "TOO_MANY_RESULTS" | "MAP_FAILED"
+    // "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED" | "TOO_MANY_RESULTS" | "MAP_FAILED"
     code: "QUERY_FAILED",
   },
 });

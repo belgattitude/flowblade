@@ -3,7 +3,9 @@ import type {
   DuckDBType,
   DuckDBValue,
 } from "@duckdb/node-api";
+import { combineSignals } from "@flowblade/core/datasource";
 import {
+  getConnectionLifecycle,
   isInConnectionTransaction,
   withConnectionLock,
 } from "@flowblade/source-duckdb";
@@ -142,11 +144,17 @@ export class DuckTableLoader {
   ): Promise<LoadResult> => {
     // Before the lock: invalid options aren't a failed query of a transaction
     this.#assertValidParams(params);
-    const { signal } = params;
+    // also aborted when the DuckdbConnectionManager closes the connection
+    const signal = combineSignals(
+      params.signal,
+      getConnectionLifecycle(this.#conn).closeSignal
+    );
     try {
-      return await withConnectionLock(this.#conn, () => this.#load(params), {
-        signal,
-      });
+      return await withConnectionLock(
+        this.#conn,
+        () => this.#load(signal === undefined ? params : { ...params, signal }),
+        { signal }
+      );
     } catch (error) {
       // ie: interrupted while creating the table
       if (signal?.aborted === true) {

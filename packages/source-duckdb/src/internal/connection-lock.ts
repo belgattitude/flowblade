@@ -207,9 +207,14 @@ const leaseSignals = new WeakMap<DuckDBConnection, AbortSignal>();
  */
 export const setLeaseSignal = (
   connection: DuckDBConnection,
-  signal: AbortSignal
+  signal: AbortSignal | undefined
 ): void => {
-  leaseSignals.set(connection, signal);
+  if (signal === undefined) {
+    // a provider can give the same connection again
+    leaseSignals.delete(connection);
+  } else {
+    leaseSignals.set(connection, signal);
+  }
 };
 
 /**
@@ -220,6 +225,8 @@ export const setLeaseSignal = (
 export const getLeaseSignal = (
   connection: DuckDBConnection
 ): AbortSignal | undefined => leaseSignals.get(connection);
+
+const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
 
 const streamSignals = new WeakMap<DuckDBConnection, AbortSignal>();
 
@@ -236,13 +243,22 @@ export const setStreamSignal = (
 };
 
 /**
+ * Forget a `withConnection()` callback: a provider can give the same connection
+ * again.
+ *
+ * @internal
+ */
+export const clearConnectionScope = (connection: DuckDBConnection): void => {
+  streamSignals.delete(connection);
+  connectionWork.delete(connection);
+};
+
+/**
  * @internal
  */
 export const getStreamSignal = (
   connection: DuckDBConnection
 ): AbortSignal | undefined => streamSignals.get(connection);
-
-const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
 
 /**
  * Remember what must end before the connection of a `withConnection()`

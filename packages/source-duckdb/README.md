@@ -274,7 +274,7 @@ To throw your own errors, the throwing methods accept error factories, per call 
 | `queryOrThrow()` | `onError` | `defaultOptions.queryOrThrow` |
 | `queryOneOrThrow()` | `onError`, `onNoResult`, `onTooManyResults` | `defaultOptions.queryOneOrThrow` |
 
-`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"` or `"ABORTED"`), the row count errors have their own factories.
+`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"`, `"QUERY_CONFLICT"` or `"ABORTED"`), the row count errors have their own factories.
 
 ```typescript
 import { HttpGatewayTimeout, HttpInternalServerError } from "@httpx/exception";

@@ -30,7 +30,7 @@ const query = ds
 const { data, error, meta } = await ds.query(query, { name: "getBrands" });
 
 if (error) {
-  // error: QError (message, code "QUERY_FAILED" | "ABORTED", cause)
+  // error: QError (message, code "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED", cause)
   console.error(error.message, error.cause);
 } else {
   console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
