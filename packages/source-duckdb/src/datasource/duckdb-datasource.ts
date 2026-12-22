@@ -348,11 +348,7 @@ export class DuckdbDatasource
           { ...this.spanLogger.props(name, span, "query"), lockWaitMs }
         );
       }
-      const rows = await runOnConnection(
-        this.db,
-        signal,
-        async () => await this.db.runAndReadAll(sql, params as DuckDBValue[])
-      );
+      const rows = await this.readAll(sql, params, signal);
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
@@ -740,8 +736,7 @@ export class DuckdbDatasource
    * ```
    *
    * @throws {QErrors.QueryFailed} when the query can't be prepared
-   * @throws {QErrors.Aborted} when an aborted `signal` is observed; in-flight
-   *   DuckDB operations are not interrupted by the signal
+   * @throws {QErrors.Aborted} when aborted with `signal`
    */
   getColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
@@ -763,6 +758,25 @@ export class DuckdbDatasource
     return await (lockState.txContext?.trackQuery(described) ?? described);
   };
 
+  /** Run a statement and read its rows, interrupted when `signal` aborts. */
+  private readonly readAll = async (
+    sql: string,
+    params: unknown[],
+    signal: AbortSignal | undefined
+  ) =>
+    await runOnConnection(
+      this.db,
+      signal,
+      async () => await this.db.runAndReadAll(sql, params as DuckDBValue[])
+    );
+
+  /** Run a statement of a transaction (ie: COMMIT), never interrupted. */
+  private readonly runStatement = async (sql: string): Promise<void> => {
+    await runOnConnection(this.db, undefined, async () => {
+      await this.db.run(sql);
+    });
+  };
+
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:
@@ -777,18 +791,29 @@ export class DuckdbDatasource
       signal?.throwIfAborted();
       txContext?.assertActive();
       releaseLock = await lock?.acquireShared(signal);
-      const prepared = await this.db.prepare(sql);
+      const prepared = await runOnConnection(
+        this.db,
+        signal,
+        async () => await this.db.prepare(sql)
+      );
       try {
         const { names, types, described } = await this.readColumns(
           prepared,
           sql,
-          params
+          params,
+          signal
         );
         signal?.throwIfAborted();
         const nullable =
           options?.includeNullable !== false &&
           prepared.statementType === StatementType.SELECT
-            ? await this.describeNullable(sql, params, types.length, described)
+            ? await this.describeNullable(
+                sql,
+                params,
+                types.length,
+                signal,
+                described
+              )
             : undefined;
         // Never return the model of an aborted call
         signal?.throwIfAborted();
@@ -821,7 +846,8 @@ export class DuckdbDatasource
   private readonly readColumns = async (
     prepared: DuckDBPreparedStatement,
     sql: string,
-    params: unknown[]
+    params: unknown[],
+    signal: AbortSignal | undefined
   ): Promise<{
     names: string[];
     types: DuckDBType[];
@@ -843,14 +869,16 @@ export class DuckdbDatasource
     // A newline before the closing parenthesis: the query may end with a line
     // comment. A terminator (and what follows it) can't be in a subquery.
     const inner = stripStatementEnd(sql);
-    const result = await this.db.runAndReadAll(
+    const result = await this.readAll(
       `SELECT * FROM (${inner}\n) LIMIT 0`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const types = result.columnTypes();
-    const describedResult = await this.db.runAndReadAll(
+    const describedResult = await this.readAll(
       `DESCRIBE ${sql}`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const described = describedResult.getRowObjectsJson();
     if (described.length !== types.length) {
@@ -876,15 +904,13 @@ export class DuckdbDatasource
     sql: string,
     params: unknown[],
     columnCount: number,
+    signal: AbortSignal | undefined,
     described?: Record<string, unknown>[]
   ): Promise<(boolean | undefined)[] | undefined> => {
     let rows = described;
     if (rows === undefined) {
       try {
-        const result = await this.db.runAndReadAll(
-          `DESCRIBE ${sql}`,
-          params as DuckDBValue[]
-        );
+        const result = await this.readAll(`DESCRIBE ${sql}`, params, signal);
         rows = result.getRowObjectsJson();
       } catch {
         return undefined;
@@ -1029,7 +1055,7 @@ export class DuckdbDatasource
         }
         const releaseLock = await lock.acquireExclusive(options?.signal);
         try {
-          await this.db.run(
+          await this.runStatement(
             accessMode === "read only"
               ? "BEGIN TRANSACTION READ ONLY"
               : "BEGIN TRANSACTION"
@@ -1060,13 +1086,13 @@ export class DuckdbDatasource
       fn: ({ tx, hold }) => runWithHold(hold, () => fn(tx)),
       commit: async ({ hold, releaseLock }) => {
         // On failure, runTransaction() rolls back and releases the lock
-        await this.db.run("COMMIT");
+        await this.runStatement("COMMIT");
         hold.released = true;
         releaseLock();
       },
       rollback: async ({ hold, releaseLock }) => {
         try {
-          await this.db.run("ROLLBACK");
+          await this.runStatement("ROLLBACK");
         } finally {
           hold.released = true;
           releaseLock();

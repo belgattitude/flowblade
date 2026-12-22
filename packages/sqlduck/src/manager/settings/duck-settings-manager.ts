@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
 import type { Logger } from "@logtape/logtape";
 
 import { sqlduckDefaultLogtapeLogger } from "../../logger/sqlduck-default-logtape-logger.ts";
@@ -138,8 +138,10 @@ export class DuckSettingsManager {
       for (const [name, value] of entries) {
         try {
           await withConnectionLock(conn, () =>
-            conn.run(
-              `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(value)}`
+            runOnConnection(conn, undefined, () =>
+              conn.run(
+                `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(value)}`
+              )
             )
           );
         } catch (error) {
@@ -185,10 +187,12 @@ export class DuckSettingsManager {
       )?.settings[name];
       try {
         await withConnectionLock(this.#conn, () =>
-          this.#conn.run(
-            enclosingValue === undefined
-              ? `RESET SESSION ${quoteIdentifier(name)}`
-              : `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(enclosingValue)}`
+          runOnConnection(this.#conn, undefined, () =>
+            this.#conn.run(
+              enclosingValue === undefined
+                ? `RESET SESSION ${quoteIdentifier(name)}`
+                : `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(enclosingValue)}`
+            )
           )
         );
       } catch (error) {

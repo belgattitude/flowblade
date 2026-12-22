@@ -4,6 +4,7 @@ import type {
   DuckDBType,
   DuckDBValue,
 } from "@duckdb/node-api";
+import { runOnConnection } from "@flowblade/source-duckdb";
 
 import type { Table } from "../../objects/table.ts";
 import type { LoadStrategySession } from "../types.ts";
@@ -38,17 +39,34 @@ export const resolveAppenderOptions = (
 type AppenderTarget = {
   conn: DuckDBConnection;
   table: Table;
+  signal?: AbortSignal | undefined;
 };
 
 /**
  * Open the DuckDB appender of a table.
  */
-export const createTableAppender = async ({ conn, table }: AppenderTarget) =>
-  await conn.createAppender(
-    table.tableName,
-    table.schemaName,
-    table.databaseName
+export const createTableAppender = async ({
+  conn,
+  table,
+  signal,
+}: AppenderTarget) =>
+  await runOnConnection(conn, signal, () =>
+    conn.createAppender(table.tableName, table.schemaName, table.databaseName)
   );
+
+/**
+ * Run synchronous calls of an appender once the connection is free: they
+ * would block the process until the end of the query running on it.
+ */
+export const runOnAppender = async (
+  { conn, signal }: Pick<AppenderTarget, "conn" | "signal">,
+  fn: () => void
+): Promise<void> => {
+  // oxlint-disable-next-line typescript/require-await -- a throw has to reject
+  await runOnConnection(conn, signal, async () => {
+    fn();
+  });
+};
 
 export type TableAppender = Awaited<ReturnType<typeof createTableAppender>>;
 
@@ -76,21 +94,27 @@ export const openChunkAppenderSession = async (
   const appender = await createTableAppender(params);
   let totalRows = 0;
   return {
-    appendChunk: (columns) => {
+    appendChunk: async (columns) => {
       const chunk = DuckDBDataChunk.create(columnTypes);
       fillChunk(chunk, columns);
-      appender.appendDataChunk(chunk);
-      const previousRows = totalRows;
-      totalRows += columns[0]?.length ?? 0;
-      if (crossedEveryRows(flushEveryRows, previousRows, totalRows)) {
-        appender.flushSync();
-      }
+      await runOnAppender(params, () => {
+        appender.appendDataChunk(chunk);
+        const previousRows = totalRows;
+        totalRows += columns[0]?.length ?? 0;
+        if (crossedEveryRows(flushEveryRows, previousRows, totalRows)) {
+          appender.flushSync();
+        }
+      });
     },
-    complete: () => {
-      completeAppender(appender);
+    complete: async () => {
+      await runOnAppender(params, () => {
+        completeAppender(appender);
+      });
     },
-    abort: () => {
-      appender.closeSync();
+    abort: async () => {
+      await runOnAppender({ conn: params.conn }, () => {
+        appender.closeSync();
+      });
     },
   };
 };

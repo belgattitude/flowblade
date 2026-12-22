@@ -4,6 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection, DuckDBValue } from "@duckdb/node-api";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/sql-tag";
 import { reset } from "@logtape/logtape";
 import type { LogRecord } from "@logtape/logtape";
 import { afterEach, beforeEach, describe, expect, vi } from "vitest";
@@ -654,6 +656,32 @@ describe("DuckTableLoader options", () => {
     );
 
     expect(reader.getRowObjects()).toStrictEqual([{ count: 3 }]);
+  });
+
+  it("doesn't wait for a running query once aborted, nor interrupt it", async ({
+    conn,
+  }) => {
+    const running = new AbortController();
+    const long = new DuckdbDatasource({ connection: conn }).query(
+      sql`SELECT count(*) FROM range(100000000000)`,
+      { signal: running.signal }
+    );
+    const load = new DuckTableLoader({ conn }).load({
+      table: new Table("load_waiting"),
+      schema: z.object({ id: z.int32() }),
+      rows: [{ id: 1 }],
+      signal: AbortSignal.timeout(50),
+    });
+
+    await expect(load).rejects.toMatchObject({ name: "TimeoutError" });
+    await expect(Promise.race([long, sleep(30, "running")])).resolves.toBe(
+      "running"
+    );
+
+    running.abort(new Error("end of the test"));
+    const { error } = await long;
+
+    expect(error?.code).toBe("ABORTED");
   });
 
   describe("checkpoint.everyRows", () => {

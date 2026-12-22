@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { runOnConnection } from "@flowblade/source-duckdb";
 import type { Logger } from "@logtape/logtape";
 
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
@@ -21,6 +22,8 @@ export const createTableFromZod = async <TSchema extends TableSchemaZod>(
   params: {
     conn: DuckDBConnection;
     logger?: Logger;
+    /** Interrupts the creation of the table when aborted. */
+    signal?: AbortSignal | undefined;
   } & GetTableCreateFromZodParams<TSchema>
 ): Promise<TableCreateFromZodResult<TSchema>> => {
   const {
@@ -43,7 +46,7 @@ export const createTableFromZod = async <TSchema extends TableSchemaZod>(
   });
 
   try {
-    await conn.run(ddl);
+    await runOnConnection(conn, params.signal, () => conn.run(ddl));
     logger.info("Table '{table}' successfully created", {
       table: tableFullName,
       ddl,

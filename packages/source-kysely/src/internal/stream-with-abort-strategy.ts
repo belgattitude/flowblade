@@ -17,16 +17,43 @@ type Params = {
    * (`error` is undefined), or the cancellation failed.
    */
   onCancelFailed: (error: unknown) => void;
+  /** The query has ended before a connection was free to cancel it. */
+  onGivenUp?: () => void;
 };
 
 /**
- * Killing the session of a stream isn't safe on Postgres: the cursor waits
+ * Time an ended query waits for its cancellation (ie: Postgres can hang while
+ * opening the control connection) before giving its connection back.
+ */
+const CANCEL_WAIT_MS = 1000;
+
+/**
+ * `killSession` is only used when asked for, and as a last resort: killing the
+ * session of a stream isn't safe on Postgres: the cursor waits
  * forever for an answer, and the lost connection throws an uncaught error.
  * Cancelling the query is enough to end a stream.
  */
-const getAbortHandler = (connection: DatabaseConnection) =>
+const getAbortHandler = (
+  connection: DatabaseConnection,
+  strategy: InflightQueryAbortStrategy
+) =>
   connection.cancelQuery?.bind(connection) ??
-  connection.killSession?.bind(connection);
+  (strategy === "kill session"
+    ? connection.killSession?.bind(connection)
+    : undefined);
+
+const waitAtMost = async (
+  promise: Promise<void> | undefined,
+  ms: number
+): Promise<void> => {
+  if (promise === undefined) {
+    return;
+  }
+  const { promise: elapsed, resolve } = Promise.withResolvers<undefined>();
+  const timer = setTimeout(resolve, ms, undefined);
+  await Promise.race([promise, elapsed]);
+  clearTimeout(timer);
+};
 
 type CancelState = {
   /** The query has ended, nothing to cancel anymore. */
@@ -65,6 +92,7 @@ export const streamWithAbortStrategy = ({
   signal,
   strategy = "ignore query",
   onCancelFailed,
+  onGivenUp,
 }: Params): AsyncIterableIterator<QueryResult<unknown>> => {
   if (signal === undefined || strategy === "ignore query") {
     return executor.stream(compiled, chunkSize, { signal });
@@ -74,7 +102,7 @@ export const streamWithAbortStrategy = ({
     connection: DatabaseConnection,
     state: CancelState
   ): Promise<void> => {
-    const handler = getAbortHandler(connection);
+    const handler = getAbortHandler(connection, strategy);
     if (handler === undefined) {
       onCancelFailed(undefined);
       return;
@@ -90,7 +118,9 @@ export const streamWithAbortStrategy = ({
         });
       });
     } catch (error) {
-      if (!(error instanceof QueryEndedError)) {
+      if (error instanceof QueryEndedError) {
+        onGivenUp?.();
+      } else {
         onCancelFailed(error);
       }
     }
@@ -109,12 +139,26 @@ export const streamWithAbortStrategy = ({
           };
           signal.addEventListener("abort", onAbort, { once: true });
           try {
-            return await consumer(connection);
+            return await consumer({
+              executeQuery: async (query, queryOptions) =>
+                await connection.executeQuery(query, queryOptions),
+              async *streamQuery(query, size, queryOptions) {
+                try {
+                  yield* connection.streamQuery(query, size, queryOptions);
+                } catch (error) {
+                  // The query failed as it was cancelled: nobody waits for it
+                  // anymore, Kysely would print the error on the console
+                  if (cancelling === undefined) {
+                    throw error;
+                  }
+                }
+              },
+            });
           } finally {
             signal.removeEventListener("abort", onAbort);
             state.ended = true;
             if (!state.isWaiting) {
-              await cancelling;
+              await waitAtMost(cancelling, CANCEL_WAIT_MS);
             }
           }
         }, options),

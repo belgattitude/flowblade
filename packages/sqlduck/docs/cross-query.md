@@ -128,7 +128,7 @@ await exporter.toResponse({ source: salesByUser(since), format: { type: "parquet
 - `statement.compile()` returns the compiled source queries (SQL, parameters, cache key). The DuckDB query itself can't be compiled in advance: the names of the temporary tables are generated when it runs.
 - A statement can only be run by the `CrossQuery` that built it.
 
-The datasource methods take the standard options (`name`, `signal`, and `chunkSize` for `stream()`):
+The datasource methods take the standard options (`name`, `signal`, `timeout`, and `chunkSize` for `stream()`):
 
 | Method | Returns | On failure |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ The datasource methods take the standard options (`name`, `signal`, and `chunkSi
 | `queryOneOrThrow(statement, options?)` | `{ data, meta }` of one row | throws, also with no row (unless `defaultValue`) or several |
 | `stream(statement, options?)` | async iterator of rows | throws while iterating |
 
-The error factories can also be set for the whole instance with the `defaultOptions` param of `CrossQuery` (`queryOrThrow`, `queryOneOrThrow`), like the other datasources. `getConnection()` returns the DuckDB connection.
+The error factories can also be set for the whole instance with the `defaultOptions` param of `CrossQuery` (`queryOrThrow`, `queryOneOrThrow`), like the other datasources. So can the `timeout` of `query` and `stream`. `getConnection()` returns the DuckDB connection.
 
 ## Building the query with Kysely
 
@@ -534,11 +534,12 @@ The callback receives `{ dsDuck, ref, tables, signal }`. Like `stream()` and the
 
 ## Aborting
 
-Pass an `AbortSignal` in the options of `query()` and `stream()`, of the exports and of `withTables()`:
+Pass a `timeout` in the options of `query()` and `stream()`, or an `AbortSignal`, which the exports and `withTables()` accept too:
 
 ```typescript
 const result = await cross.query(salesByUser, {
-  signal: AbortSignal.timeout(30_000),
+  timeout: 30_000, // milliseconds, covers the sources and the DuckDB query
+  signal: request.signal, // the first one to abort wins
 });
 
 if (result.error?.code === "ABORTED") {
@@ -546,14 +547,26 @@ if (result.error?.code === "ABORTED") {
 }
 ```
 
-The signal stops the source streams (support depends on the datasource), the loads and the DuckDB query. The temporary tables created so far are dropped.
+The abort stops the source streams (support depends on the datasource), the loads and the DuckDB query. The timeout replaces the default ones of the datasources. The temporary tables created so far are dropped.
+
+When a source fails, the other ones are cancelled the same way, whether you pass a `signal` or not, and the sources not started are skipped. The error is the one of the source that failed. A load shared with another call (`cache`, `dedupeConcurrentLoads`) goes on as long as a call waits for it.
+
+`kyselySource` cancels its query on the database (`"cancel query"`), when the dialect supports it, unless the `defaultOptions` of the datasource say otherwise. A datasource in a transaction only stops waiting (`"ignore query"`): with Postgres, a cancelled query fails its transaction. Set `inflightQueryAbortStrategy` to change it:
+
+```typescript
+kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  inflightQueryAbortStrategy: "ignore query", // only stop waiting
+});
+```
 
 ## Errors
 
 | Situation | `query()` | `stream()`, exports, `withTables()` |
 | --- | --- | --- |
 | A source fails (down, invalid value...) | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
-| Aborted with `signal` | error result `ABORTED`, `cause` is the reason | throws `QErrors.Aborted`, `cause` is the reason |
+| Aborted with `signal`, a `timeout` or the default one of a source | error result `ABORTED`, `cause` is the reason | throws `QErrors.Aborted`, `cause` is the reason |
 | Your DuckDB query fails | error result `QUERY_FAILED` | what `dsDuck.stream` / the exporter throws |
 | The `sql` function (or the `withTables` callback) throws | error result `QUERY_FAILED` (or `ABORTED` when aborted) | what it throws |
 | No source, or an invalid alias | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
