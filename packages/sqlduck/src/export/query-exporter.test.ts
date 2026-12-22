@@ -1,11 +1,22 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+  sql,
+} from "@flowblade/source-duckdb";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 
@@ -971,8 +982,109 @@ describe("QueryExporter", () => {
       ).resolves.toStrictEqual([7000, 10_000]);
     });
 
-    it("refuses invalid default timeouts", ({ conn }) => {
+    it("writes the temporary file in the directory of the constructor, unless the call has one", async ({
+      conn,
+      directory,
+    }) => {
+      const defaultDirectory = path.join(directory, "default");
+      const callDirectory = path.join(directory, "call");
+      await Promise.all([mkdir(defaultDirectory), mkdir(callDirectory)]);
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+        defaultOptions: { toResponse: { directory: defaultDirectory } },
+      });
+      const params = {
+        sql: sql`SELECT 1 AS one`,
+        format: { type: "csv" },
+      } as const;
+
+      const byDefault = await exporter.toResponse(params);
+
+      await expect(readdir(defaultDirectory)).resolves.toHaveLength(1);
+
+      const byCall = await exporter.toResponse({
+        ...params,
+        directory: callDirectory,
+      });
+
+      await expect(readdir(defaultDirectory)).resolves.toHaveLength(1);
+      await expect(readdir(callDirectory)).resolves.toHaveLength(1);
+
+      await Promise.all([byDefault.text(), byCall.body?.cancel()]);
+      await expectEmptyDirectory(defaultDirectory);
+      await expectEmptyDirectory(callDirectory);
+    });
+
+    it("doesn't hold the connection while the response is read", async ({
+      conn,
+      directory,
+    }) => {
       const datasource = new DuckdbDatasource({ connection: conn });
+      const exporter = new QueryExporter({
+        datasource,
+        defaultOptions: { toResponse: { directory } },
+      });
+      // larger than a chunk: it can't be sent at once
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(100000)`,
+        format: { type: "csv", header: false },
+      });
+      const other = await datasource.query(sql`SELECT 1 AS unread`);
+      const reader = response.body?.getReader();
+      await reader?.read();
+      // a transaction needs the connection for itself
+      const transaction = await datasource.transaction(
+        async (tx) => await tx.queryOrThrow(sql`SELECT 2 AS partly_read`)
+      );
+
+      expect(other.error).toBeUndefined();
+      expect(transaction.error).toBeUndefined();
+      await expect(readdir(directory)).resolves.toHaveLength(1);
+
+      await reader?.cancel();
+      await expectEmptyDirectory(directory);
+    });
+
+    it("gives the connection back to its manager while the response is read", async ({
+      conn,
+      directory,
+    }) => {
+      const manager = new DuckdbConnectionManager({
+        instance: conn.instance,
+        maxConnections: 1,
+        acquireTimeoutMs: 500,
+      });
+      const datasource = new DuckdbDatasource({ connection: manager });
+      const exporter = new QueryExporter({
+        datasource,
+        defaultOptions: { toResponse: { directory } },
+      });
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(100000)`,
+        format: { type: "csv", header: false },
+      });
+
+      await expect(datasource.query(sql`SELECT 1 AS one`)).resolves.toMatchObject(
+        { data: [{ one: 1 }] }
+      );
+
+      // not needed anymore to read the file
+      await manager.close();
+
+      await expect(response.text()).resolves.toMatch(/99999\n$/);
+      await expectEmptyDirectory(directory);
+    });
+
+    it("refuses invalid default options", ({ conn }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+
+      expect(
+        () =>
+          new QueryExporter({
+            datasource,
+            defaultOptions: { toResponse: { directory: " " } },
+          })
+      ).toThrow("directory must be a non-empty path");
 
       for (const [name, toResponse] of [
         ["idleTimeoutMs", { idleTimeoutMs: 0 }],

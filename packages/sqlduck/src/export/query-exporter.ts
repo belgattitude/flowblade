@@ -30,7 +30,6 @@ import type {
   ExportedFile,
   ExportedObject,
   ExportQueryParams,
-  QueryExporterDefaultOptions,
   QueryExporterParams,
   ToFileParams,
   ToObjectStorageParams,
@@ -93,7 +92,10 @@ const compressedContentTypes = {
   zstd: "application/zstd",
 } as const;
 
-type ResponseTimeouts = NonNullable<QueryExporterDefaultOptions["toResponse"]>;
+type ResponseTimeouts = Pick<
+  ToResponseParams,
+  "idleTimeoutMs" | "maxStreamTimeMs"
+>;
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
 const DEFAULT_MAX_STREAM_TIME_MS = 30 * 60_000;
@@ -229,11 +231,13 @@ export class QueryExporter {
   readonly #datasource: DuckdbDatasource;
   readonly #logger: Logger;
   readonly #responseTimeouts: Required<ResponseTimeouts>;
+  readonly #responseDirectory: string | undefined;
   // Extensions already installed and loaded through this exporter
   readonly #ensuredExtensions = new Set<string>();
 
   /**
    * @throws {RangeError} when a default timeout isn't a positive number
+   * @throws {Error} when the default directory is empty or blank
    */
   constructor(params: QueryExporterParams) {
     this.#datasource = params.datasource;
@@ -241,6 +245,9 @@ export class QueryExporter {
     this.#responseTimeouts = resolveResponseTimeouts(
       params.defaultOptions?.toResponse
     );
+    const directory = params.defaultOptions?.toResponse?.directory;
+    this.#responseDirectory =
+      directory === undefined ? undefined : assertPath("directory", directory);
   }
 
   /**
@@ -387,6 +394,9 @@ export class QueryExporter {
    * it as a download. The temporary file is removed when the body has been
    * fully read, is cancelled (ie: the client disconnects) or fails.
    *
+   * The DuckDB connection is only used to write the file: it's free for other
+   * queries once the response is returned, however slow the client is.
+   *
    * As a safety net, a response left unread for `idleTimeoutMs` (60 seconds
    * by default) or not fully read within `maxStreamTimeMs` (30 minutes by
    * default) fails and its temporary file is removed as well. Change them per
@@ -436,7 +446,10 @@ export class QueryExporter {
     const timeStart = performance.now();
     const { format, signal } = params;
     validateFormat(format);
-    const directory = assertPath("directory", params.directory ?? os.tmpdir());
+    const directory = assertPath(
+      "directory",
+      params.directory ?? this.#responseDirectory ?? os.tmpdir()
+    );
     const { extension, contentType, contentEncoding } = getFormatInfo(format);
     const filename = assertPath(
       "filename",
