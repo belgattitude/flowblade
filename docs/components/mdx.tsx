@@ -23,7 +23,7 @@ import {
   SqlduckOverview,
   StrategyCards,
 } from "./diagrams";
-import { LoadFlow } from "./load-flow";
+import { LoadSteps } from "./load-steps";
 
 export function getMDXComponents(components?: MDXComponents) {
   return {
@@ -44,7 +44,7 @@ export function getMDXComponents(components?: MDXComponents) {
     CacheTimeline,
     CrossQueryFlow,
     ExportFlow,
-    LoadFlow,
+    LoadSteps,
     ManagersMap,
     SqlduckOverview,
     StrategyCards,
