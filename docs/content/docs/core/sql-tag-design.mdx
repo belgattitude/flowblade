@@ -139,6 +139,24 @@ every row is expected from optional filters, not from a list of alternatives.
 A skipped filter widens the result, so don't rely on `and` alone for a
 mandatory condition (ie: a tenant) whose fragment could be missing.
 
+### `sql.like(options)`
+
+```typescript
+sql`name ${sql.like({ contains: "Ada" })}`; // name LIKE $1             "%Ada%"
+sql`name ${sql.like({ contains: "50%" })}`; // name LIKE $1 ESCAPE '!'  "%50!%%"
+```
+
+One of `contains`, `startsWith` or `endsWith`, and `ignoreCase` for `ILIKE`.
+
+- It renders the operator, not only the pattern: the default escape character
+  depends on the database, so the `ESCAPE` clause must come with it.
+- The clause is only written for a text with `%`, `_` or a backslash. DuckDB
+  doesn't optimize a `LIKE` with `ESCAPE`: about 4 times slower for
+  `startsWith` and 7 times for `endsWith`, on 5 million rows.
+- The column stays in the query, so any expression works, and `NOT` too.
+
+`ILIKE` exists in the three dialects, SQL Server will need something else.
+
 ### `sql.insert(rows, columns)`
 
 ```typescript

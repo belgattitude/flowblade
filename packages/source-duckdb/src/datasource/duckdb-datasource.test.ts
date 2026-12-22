@@ -26,6 +26,7 @@ import {
   flowbladeLogtapeDuckdbConfig,
   QErrors,
   sql,
+  type SqlTag,
 } from "../index.ts";
 import { rowsOmitProtoKey } from "../internal/rows-omit-proto-key.ts";
 
@@ -823,6 +824,68 @@ describe(DuckdbDatasource, () => {
   });
 
   describe("identifiers and helpers of the sql tag", () => {
+    it("should match a text literally with like", async ({ ds }) => {
+      type LikeOptions = Parameters<typeof sql.like>[0];
+      const select = async (query: SqlTag<unknown[]>) => {
+        const { data } = await ds.queryOrThrow(query);
+        return (data as { name: string }[]).map(({ name }) => name);
+      };
+      const names = [
+        "Ada",
+        "ADA",
+        "50%",
+        "500",
+        "a_b",
+        "aXb",
+        "a!b",
+        "a!%b",
+        "back\\slash",
+        "back\\%",
+        "",
+      ];
+      const texts = [
+        "Ada",
+        "ada",
+        "50%",
+        "_",
+        "a_b",
+        "!",
+        "!%",
+        "\\",
+        "\\%",
+        "%",
+        "",
+      ];
+      const matchers = [
+        ["contains", (name: string, text: string) => name.includes(text)],
+        ["startsWith", (name: string, text: string) => name.startsWith(text)],
+        ["endsWith", (name: string, text: string) => name.endsWith(text)],
+      ] as const;
+      const actual: Record<string, unknown> = {};
+      const expected: Record<string, unknown> = {};
+      for (const text of texts) {
+        for (const [method, matches] of matchers) {
+          for (const ignoreCase of [false, true]) {
+            const key = `${method} ${text} ${ignoreCase}`;
+            const normalize = (value: string) =>
+              ignoreCase ? value.toLowerCase() : value;
+            const like = sql.like({
+              [method]: text,
+              ignoreCase,
+            } as unknown as LikeOptions);
+            actual[key] = await select(
+              sql`SELECT name FROM (VALUES ${sql.bulk(names.map((name) => [name]))}) AS t(name) WHERE name ${like}`
+            );
+            expected[key] = names.filter((name) =>
+              matches(normalize(name), normalize(text))
+            );
+          }
+        }
+      }
+
+      expect(actual).toStrictEqual(expected);
+    });
+
     it("should run them with query, stream and getColumnModel", async ({
       ds,
     }) => {

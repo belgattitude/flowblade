@@ -16,6 +16,19 @@ export type CompiledSql = {
 };
 
 /**
+ * Text searched by `sql.like`: exactly one of `contains`, `startsWith` or
+ * `endsWith`.
+ */
+export type LikeOptions = (
+  | { contains: string; startsWith?: never; endsWith?: never }
+  | { startsWith: string; contains?: never; endsWith?: never }
+  | { endsWith: string; contains?: never; startsWith?: never }
+) & {
+  /** Use ILIKE. Default to false. */
+  ignoreCase?: boolean;
+};
+
+/**
  * A SQL query, or a fragment of a query. `T` is the type of the result, given
  * by the caller (`sql<Row>`): it isn't checked against the database.
  */

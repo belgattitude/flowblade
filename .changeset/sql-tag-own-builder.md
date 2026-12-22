@@ -16,6 +16,7 @@ New:
 - `sql.identifier("main", "users")`: a name of 1 to 3 parts (or an array of them), quoted when the query is compiled.
 - `sql.and([...])` and `sql.or([...])`: combine filters, the absent ones are skipped.
 - `query.fingerprint`: identifies the queries with the same SQL and different values, computed on the first access and reused.
+- `sql.like({ contains })`, `startsWith` or `endsWith`, with `ignoreCase`: search a text literally, its wildcards are escaped.
 - `sql.insert(rows, columns)` and `sql.set(row, columns)`: INSERT and UPDATE from objects.
 
 The datasources, the sqlduck exports and `sql-tag-format` compile the query for their database, so these helpers work everywhere.
@@ -31,4 +32,4 @@ Breaking, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob
 - A function, a symbol or an array of fragments (use `sql.join`) as a value, and `sql` called as a function with a string or a plain array, throw.
 - `QueryExporter` (sqlduck) only accepts a query of the `sql` tag, not an object with `text` and `values`.
 
-The bundle of `sql-tag` grows from about 0.9 kB to 2.1 kB (compressed), and the ones of the datasources that re-export `sql` by as much.
+The bundle of `sql-tag` grows from about 0.9 kB to 2.3 kB (compressed), and the ones of the datasources that re-export `sql` by as much.

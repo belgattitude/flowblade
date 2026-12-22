@@ -3,7 +3,7 @@ import sqlt, { bulk, empty, join, raw, type Sql } from "sql-template-tag";
 import { expectTypeOf, expect, describe, it, vi } from "vitest";
 
 import { sql } from "./sql";
-import type { SqlDialect, SqlTag } from "./types";
+import type { LikeOptions, SqlDialect, SqlTag } from "./types";
 
 const formatPostresql = (sql: string) =>
   format(sql, { language: "postgresql" });
@@ -203,6 +203,18 @@ describe("invalid inputs", () => {
       "an array with a fragment in an insert",
       () => sql.insert([{ a: [1, sql`now()`] }], ["a"]),
       /use sql\.join/,
+    ],
+    ["a like without text", () => sql.like({} as never), /needs one string/],
+    [
+      "a like with two texts",
+      // @ts-expect-error only one is accepted
+      () => sql.like({ contains: "a", endsWith: "b" }),
+      /needs one string/,
+    ],
+    [
+      "a like with a number",
+      () => sql.like({ contains: 5 as never }),
+      /needs one string/,
     ],
     // One character: as many strings as sql-template-tag expects
     ["a call with a string", () => sql("a" as never), /template tag/],
@@ -442,6 +454,25 @@ describe("filters", () => {
     expect(query.sql).toBe("t = ? AND ((a = ?) OR (b = ?))");
     expect(sql`NOT ${sql.and([sql`a`, sql`b`])}`.sql).toBe("NOT ((a) AND (b))");
     expect(sql.or([sql`a`]).sql).toBe("(a)");
+  });
+});
+
+describe("like", () => {
+  it.each<[LikeOptions, string, string]>([
+    [{ contains: "a!b" }, "LIKE ?", "%a!b%"],
+    [{ startsWith: "a" }, "LIKE ?", "a%"],
+    [{ endsWith: "a" }, "LIKE ?", "%a"],
+    [{ endsWith: "a", ignoreCase: true }, "ILIKE ?", "%a"],
+    [{ contains: "" }, "LIKE ?", "%%"],
+    // The escape clause only when the text needs it
+    [{ contains: "50%" }, "LIKE ? ESCAPE '!'", "%50!%%"],
+    [{ startsWith: "a_b!" }, "LIKE ? ESCAPE '!'", "a!_b!!%"],
+    [{ contains: "a\\b", ignoreCase: true }, "ILIKE ? ESCAPE '!'", "%a\\b%"],
+  ])("%o", (options, text, value) => {
+    const query = sql`name NOT ${sql.like(options)} AND ${1}`;
+
+    expect(query.sql).toBe(`name NOT ${text} AND ?`);
+    expect(query.values).toStrictEqual([value, 1]);
   });
 });
 

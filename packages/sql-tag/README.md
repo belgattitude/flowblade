@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~2.1kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.3kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -10,7 +10,7 @@ Fast and lightweight ([~2.1kB](#bundle-size)) sql template tag, without dependen
 - 🤲&nbsp; Facilitate [query composition](#query-composition) and [conditional clauses](#conditionals).
 - 🦄&nbsp; Separate actual sql from provided parameters.
 - ⚡️&nbsp; Minimal performance overhead.
-- 📐&nbsp; Lightweight (less than [~2.1kB](#bundle-size))
+- 📐&nbsp; Lightweight (less than [~2.3kB](#bundle-size))
 - ♾️️&nbsp; Tested on [node 20-24, bun, browser, workers and edge](#compatibility).
 - 🌍 &nbsp; Available in ESM and CJS formats.
 
@@ -32,6 +32,7 @@ pnpm add @flowblade/sql-tag
 | sql.identifier | Name of a table or column, quoted when compiled | `FROM ${sql.identifier('main', 'users')}` |
 | sql.and | Combine optional filters with AND | `WHERE ${sql.and([sql'a = 1', false])}` |
 | sql.or | Combine filters with OR | `AND ${sql.or([sql'a = 1', sql'b = 2'])}` |
+| sql.like | Search a text, without wildcards | `WHERE name ${sql.like({ contains: 'Ada' })}` |
 | sql.insert | Columns and values of an INSERT | `INSERT INTO users ${sql.insert(rows, ['name'])}` |
 | sql.set | Assignments of an UPDATE | `UPDATE users SET ${sql.set(user, ['name'])}` |
 
@@ -202,6 +203,23 @@ const query = sql`
 
 Without any filter left, `sql.and` renders `1 = 1` and `sql.or` throws. A skipped filter returns more rows: don't use `sql.and` for a mandatory condition (ie: a tenant) that could be missing.
 
+### Search a text
+
+`sql.like` matches a text literally: a `%`, `_` or `\` typed by a user isn't a wildcard.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+sql`SELECT * FROM users WHERE name ${sql.like({ contains: search })}`;
+sql`SELECT * FROM users WHERE name ${sql.like({ startsWith: "Ad" })}`;
+sql`SELECT * FROM users WHERE name NOT ${sql.like({ endsWith: "son" })}`;
+
+// ILIKE
+sql`SELECT * FROM users WHERE name ${sql.like({ contains: search, ignoreCase: true })}`;
+```
+
+An empty text matches every row whose column isn't null, skip the filter if needed: `search !== "" && ...` in `sql.and`. A text to escape adds an `ESCAPE '!'` clause, so the same query can have two fingerprints.
+
 ### Insert and update from objects
 
 ```typescript
@@ -278,8 +296,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.09 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.02 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.27 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.19 kB |
 
 ## Compatibility
 

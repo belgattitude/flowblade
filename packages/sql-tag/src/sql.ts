@@ -4,7 +4,7 @@ import {
   getFragmentParts,
   type SqlPart,
 } from "./fragment";
-import type { SqlTag } from "./types";
+import type { LikeOptions, SqlTag } from "./types";
 
 type Filter = SqlTag<unknown> | false | null | undefined;
 
@@ -409,6 +409,52 @@ export const sql = Object.assign(
       const kept = getFilters(filters);
       assertNotEmpty(kept, "The filters of sql.or");
       return combineFilters(kept, " OR ");
+    },
+
+    /**
+     * LIKE condition matching a text literally: `%`, `_` and `\` have no
+     * special meaning in it. Write the column before, and NOT if needed.
+     *
+     * An empty text matches every row whose column isn't null.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * sql`SELECT * FROM users WHERE name ${sql.like({ contains: 'Ada' })}`;
+     * // name LIKE ?                 values: ['%Ada%']
+     *
+     * sql`SELECT * FROM users WHERE name ${sql.like({ startsWith: '50%', ignoreCase: true })}`;
+     * // name ILIKE ? ESCAPE '!'     values: ['50!%%']
+     * ```
+     *
+     * @throws {TypeError} If there isn't exactly one text to search.
+     */
+    like({
+      contains,
+      startsWith,
+      endsWith,
+      ignoreCase = false,
+    }: LikeOptions): SqlTag<unknown> {
+      const texts: unknown[] = [contains, startsWith, endsWith].filter(
+        (value) => value !== undefined
+      );
+      const [text] = texts;
+      if (texts.length !== 1 || typeof text !== "string") {
+        throw new TypeError(
+          "sql.like needs one string: contains, startsWith or endsWith"
+        );
+      }
+      // Only when needed: DuckDB is several times slower with ESCAPE. The
+      // backslash is the default escape character of Postgres and Databricks
+      const needsEscape = /[%\\_]/.test(text);
+      const pattern = needsEscape ? text.replaceAll(/[!%_]/g, "!$&") : text;
+      const value = `${startsWith === undefined ? "%" : ""}${pattern}${endsWith === undefined ? "%" : ""}`;
+      return createFragment([
+        ignoreCase ? "ILIKE " : "LIKE ",
+        { value },
+        needsEscape ? " ESCAPE '!'" : "",
+      ]);
     },
 
     /**

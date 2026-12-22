@@ -3,7 +3,7 @@ title: "SQL tag"
 description: "Fast and lightweight sql template tag, without dependencies."
 ---
 
-Fast and lightweight ([~2.1kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.3kB](#bundle-size)) sql template tag, without dependencies.
 
 The design choices are explained in [SQL tag design](../sql-tag-design).
 
@@ -25,7 +25,7 @@ The design choices are explained in [SQL tag design](../sql-tag-design).
   [conditional clauses](#conditionals).
 - 🦄&nbsp; Separate actual sql from provided parameters.
 - ⚡️&nbsp; Minimal performance overhead.
-- 📐&nbsp; Lightweight (less than [~2.1kB](#bundle-size))
+- 📐&nbsp; Lightweight (less than [~2.3kB](#bundle-size))
 - ♾️️&nbsp; Tested on
   [node 22-26, bun, browser, workers and edge](#compatibility).
 - 🌍 &nbsp; Available in ESM and CJS formats.
@@ -48,6 +48,7 @@ npm i @flowblade/sql-tag
 | sql.identifier | Name of a table or column, quoted when compiled | `FROM ${sql.identifier('main', 'users')}` |
 | sql.and | Combine optional filters with AND | `WHERE ${sql.and([sql'a = 1', false])}` |
 | sql.or | Combine filters with OR | `AND ${sql.or([sql'a = 1', sql'b = 2'])}` |
+| sql.like | Search a text, without wildcards | `WHERE name ${sql.like({ contains: 'Ada' })}` |
 | sql.insert | Columns and values of an INSERT | `INSERT INTO users ${sql.insert(rows, ['name'])}` |
 | sql.set | Assignments of an UPDATE | `UPDATE users SET ${sql.set(user, ['name'])}` |
 
@@ -218,6 +219,23 @@ const query = sql`
 
 Without any filter left, `sql.and` renders `1 = 1` and `sql.or` throws. A skipped filter returns more rows: don't use `sql.and` for a mandatory condition (ie: a tenant) that could be missing.
 
+### Search a text
+
+`sql.like` matches a text literally: a `%`, `_` or `\` typed by a user isn't a wildcard.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+sql`SELECT * FROM users WHERE name ${sql.like({ contains: search })}`;
+sql`SELECT * FROM users WHERE name ${sql.like({ startsWith: "Ad" })}`;
+sql`SELECT * FROM users WHERE name NOT ${sql.like({ endsWith: "son" })}`;
+
+// ILIKE
+sql`SELECT * FROM users WHERE name ${sql.like({ contains: search, ignoreCase: true })}`;
+```
+
+An empty text matches every row whose column isn't null, skip the filter if needed: `search !== "" && ...` in `sql.and`. A text to escape adds an `ESCAPE '!'` clause, so the same query can have two fingerprints.
+
 ### Insert and update from objects
 
 ```typescript
@@ -295,8 +313,8 @@ Bundle size is tracked by a
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |           ~ 2.09 kB |
-| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.02 kB |
+| `import * from '@flowblade/sql-tag'`       |           ~ 2.27 kB |
+| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.19 kB |
 
 ## Compatibility
 
