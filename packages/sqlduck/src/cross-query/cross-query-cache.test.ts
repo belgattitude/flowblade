@@ -537,6 +537,46 @@ describe("CrossQuery on a DuckdbConnectionManager", () => {
     await manager.close();
   });
 
+  it.for(["a manager", "a connection"] as const)(
+    "drops the tables of a call not awaited by the transaction, on %s",
+    async (type, { conn }) => {
+      const connection =
+        type === "a manager"
+          ? new DuckdbConnectionManager({ instance: conn.instance })
+          : conn;
+      const ds = new DuckdbDatasource({ connection });
+      const warn = vi.fn<(message: string, params: unknown) => void>();
+      const loaded = Promise.withResolvers<undefined>();
+      const calls: Promise<unknown>[] = [];
+      const { error } = await ds.transaction(async (tx) => {
+        const cross = new CrossQuery({
+          duckdb: tx.getConnection(),
+          logger: createLogger(warn),
+        });
+        calls.push(
+          cross.query(
+            cross.queryBuilder
+              .with({ users: usersSource(createDatasource()) })
+              .sql(({ ref }) => {
+                loaded.resolve(undefined);
+                return sql`SELECT * FROM ${ref.users}`;
+              })
+          )
+        );
+        await loaded.promise;
+      });
+      await Promise.all(calls);
+
+      expect(error).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+
+      if (connection instanceof DuckdbConnectionManager) {
+        await connection.close();
+      }
+    }
+  );
+
   it("keeps its file for the others after a rolled back transaction", async ({
     conn,
   }) => {

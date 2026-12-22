@@ -54,8 +54,11 @@ export const runCleanup = async (
   const current = getConnection(dsDuck);
   if (current !== undefined) {
     try {
-      await withConnectionLock(current, () =>
-        runOnConnection(current, undefined, () => fn(current))
+      await withConnectionLock(
+        current,
+        () => runOnConnection(current, undefined, () => fn(current)),
+        // a transaction can commit without waiting for the caller
+        { afterTransaction: true }
       );
       return;
     } catch (error) {

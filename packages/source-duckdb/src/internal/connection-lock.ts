@@ -382,6 +382,18 @@ export const getConnectionLock = (
   return lock;
 };
 
+/** Whether a transaction accepts queries, also true without transaction. */
+const isActive = (
+  transaction: DuckdbTransactionContext | undefined
+): boolean => {
+  try {
+    transaction?.assertActive();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /**
  * Run `fn` holding the lock of a DuckDB connection, for code using the
  * connection directly (ie: `getConnection()`): a `DuckdbDatasource`
@@ -397,7 +409,7 @@ export const getConnectionLock = (
  *
  * @throws {unknown} the error of `fn`, rethrown as is (in a transaction it also fails the transaction)
  * @throws {unknown} the abort reason when `options.signal` aborts while waiting for the lock
- * @throws {Error} when called in a transaction callback that has already ended
+ * @throws {Error} when called in a transaction callback that has already ended, unless `options.afterTransaction` is set
  *
  * @example
  * ```typescript
@@ -418,11 +430,20 @@ export const withConnectionLock = async <T>(
      * Stop waiting for the lock, rejects with the abort reason.
      */
     signal?: AbortSignal;
+    /**
+     * When the callback of the transaction has already ended (ie: called by
+     * something it didn't await), run `fn` after the commit or the rollback
+     * rather than fail. For a cleanup.
+     * @default false
+     */
+    afterTransaction?: boolean;
   }
 ): Promise<T> => {
   const lock = getConnectionLock(connection);
   const hold = getContextHold(lock);
-  if (hold !== undefined) {
+  const isAfterTransaction =
+    options?.afterTransaction === true && !isActive(hold?.transaction);
+  if (hold !== undefined && !isAfterTransaction) {
     const { transaction } = hold;
     if (transaction === undefined) {
       return await fn();

@@ -605,6 +605,50 @@ describe("DuckdbDatasource transactions", () => {
   });
 
   describe("withConnectionLock", () => {
+    it("should run after the commit when asked, once the callback has ended", async ({
+      ds,
+    }) => {
+      const conn = ds.getConnection();
+      const ended = Promise.withResolvers<undefined>();
+      const steps: string[] = [];
+      const calls: Promise<unknown>[] = [];
+      const run = conn.run.bind(conn);
+      const spy = vi
+        .spyOn(conn, "run")
+        .mockImplementation(async (statement) => {
+          if (statement === "COMMIT") {
+            // the callback has ended, the transaction hasn't
+            ended.resolve(undefined);
+            await sleep(20);
+          }
+          const result = await run(statement);
+          steps.push(statement);
+          return result;
+        });
+      const { error } = await ds.transaction(async () => {
+        const call = async (afterTransaction: boolean) => {
+          await ended.promise;
+          await withConnectionLock(
+            conn,
+            async () => {
+              steps.push("cleanup");
+            },
+            { afterTransaction }
+          );
+        };
+        calls.push(Promise.allSettled([call(false), call(true)]));
+      });
+      const [results] = await Promise.all(calls);
+      spy.mockRestore();
+
+      expect(error).toBeUndefined();
+      expect(results).toMatchObject([
+        { status: "rejected" },
+        { status: "fulfilled" },
+      ]);
+      expect(steps).toStrictEqual(["BEGIN TRANSACTION", "COMMIT", "cleanup"]);
+    });
+
     it("should make the transactions wait", async ({ ds }) => {
       const conn = ds.getConnection();
       const events: string[] = [];
