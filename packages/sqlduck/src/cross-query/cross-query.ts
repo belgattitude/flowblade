@@ -45,6 +45,7 @@ import { DuckDatabaseManager } from "../manager/database/duck-database-manager.t
 import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { raceAbort } from "../utils/race-abort.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
 import {
   type CrossQueryBuilder,
@@ -1018,9 +1019,11 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Resolve the database/schema that holds the materialized tables.
-   * @throws {unknown} If attaching the storage file fails (retried by the next call).
+   * @throws {unknown} If attaching the storage file fails (retried by the next call), or the abort reason: the file is then attached for the next call.
    */
-  readonly #resolveTarget = async (): Promise<{
+  readonly #resolveTarget = async (
+    signal: AbortSignal
+  ): Promise<{
     target: Target;
     /** Time to attach the file, when attached by this call. */
     attachMs?: number;
@@ -1039,14 +1042,22 @@ export class CrossQuery implements DatasourceInterface {
     }
     const start = Date.now();
     const attaching = this.#target === undefined;
-    this.#target ??= this.#attachFile(storage.file);
-    try {
-      const target = await this.#target;
-      return attaching ? { target, attachMs: Date.now() - start } : { target };
-    } catch (error) {
-      this.#target = undefined;
-      throw error;
-    }
+    this.#target ??= this.#startAttaching(storage.file);
+    const target = await raceAbort(this.#target, signal);
+    return attaching ? { target, attachMs: Date.now() - start } : { target };
+  };
+
+  /** Attach the file, the next call tries again when it fails. */
+  readonly #startAttaching = (file: string): Promise<Target> => {
+    const attaching = this.#attachFile(file);
+    void (async () => {
+      try {
+        await attaching;
+      } catch {
+        this.#target = undefined;
+      }
+    })();
+    return attaching;
   };
 
   readonly #attachFile = async (file: string): Promise<Target> => {
@@ -1133,7 +1144,7 @@ export class CrossQuery implements DatasourceInterface {
     if (!inTransaction) {
       this.#cache.prune();
     }
-    const { target, attachMs } = await this.#resolveTarget();
+    const { target, attachMs } = await this.#resolveTarget(signal);
     const items = this.#createItems(entries, {
       target,
       // a transaction may roll back: nothing is cached in it

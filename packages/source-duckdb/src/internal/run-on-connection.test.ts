@@ -42,6 +42,21 @@ describe(runOnConnection, () => {
     expect(interrupt).toHaveBeenCalledTimes(30);
   });
 
+  it("should not run when aborted just after the call, and free the connection", async () => {
+    const { connection } = createConnection();
+    const controller = new AbortController();
+    const reason = new Error("stop");
+    const fn = vi.fn<() => Promise<void>>();
+    const pending = runOnConnection(connection, controller.signal, fn);
+    controller.abort(reason);
+
+    await expect(pending).rejects.toBe(reason);
+    expect(fn).not.toHaveBeenCalled();
+    await expect(
+      runOnConnection(connection, undefined, async () => "next")
+    ).resolves.toBe("next");
+  });
+
   it("should give up waiting for its turn, without interrupting", async () => {
     const { connection, interrupt } = createConnection();
     const running = Promise.withResolvers<string>();
