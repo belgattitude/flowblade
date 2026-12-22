@@ -180,7 +180,7 @@ export const defineCancelE2e = ({
 
   describe("with the only connection of a DuckdbConnectionManager", () => {
     it("cleans up a transaction that fails", async () => {
-      const directory = await mkdtemp(path.join(testTempDir, "manager-"));
+      const directory = await createTestTempDir("manager-");
       const file = path.join(directory, "cross.duckdb");
       const { manager, duck } = createDuck(duckConn);
       await withBlockedTable(async () => {
