@@ -1325,13 +1325,14 @@ export class CrossQuery implements DatasourceInterface {
   readonly #createRelease =
     (items: readonly Item[], signal: AbortSignal) =>
     async (options?: ReleaseOptions): Promise<QMetaSpan> => {
-      const isAborted = signal.aborted || options?.isAborted === true;
+      const isAborted = options?.isAborted;
       const start = Date.now();
       const dropped = await Promise.all(
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
             return await this.#waitForDrop(
               dropTableQuietly(this.#dsDuck, table),
+              signal,
               isAborted
             );
           }
@@ -1341,6 +1342,7 @@ export class CrossQuery implements DatasourceInterface {
           if (cache.isDedupe) {
             return await this.#waitForDrop(
               this.#getRegistry(cache).releaseAndDrop(entry),
+              signal,
               isAborted
             );
           }
@@ -1371,16 +1373,24 @@ export class CrossQuery implements DatasourceInterface {
    */
   readonly #waitForDrop = async (
     drop: Promise<unknown>,
-    isAborted: boolean
+    signal: AbortSignal,
+    isAborted = false
   ): Promise<boolean> => {
-    if (!isAborted) {
-      return (await drop) !== false;
-    }
     const { promise, resolve } = Promise.withResolvers<false>();
-    const timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const startTimer = () => {
+      timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
+    };
+    if (signal.aborted || isAborted) {
+      startTimer();
+    } else {
+      // ie: the timeout expires during the drop
+      signal.addEventListener("abort", startTimer, { once: true });
+    }
     try {
       return (await Promise.race([drop, promise])) !== false;
     } finally {
+      signal.removeEventListener("abort", startTimer);
       clearTimeout(timer);
     }
   };
@@ -1478,7 +1488,7 @@ export class CrossQuery implements DatasourceInterface {
         } catch (error) {
           await this.#waitForDrop(
             dropTableQuietly(this.#dsDuck, table),
-            loadSignal.aborted
+            loadSignal
           );
           throw error;
         }
