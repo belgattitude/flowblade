@@ -1,3 +1,6 @@
+import { Readable } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { QErrors } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
 import knex, { type Knex } from "knex";
@@ -370,6 +373,53 @@ describe("KnexDatasource", () => {
 
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
+    });
+
+    describe("timeout", () => {
+      // better-sqlite3 is synchronous: fake a stream stalled after a row
+      const createStalled = () => {
+        const readable = new Readable({ objectMode: true, read: () => {} });
+        readable.push({ id: 1 });
+        const query = Object.assign(ds.queryBuilder("brand").select("id"), {
+          stream: () => readable,
+        });
+        return { query, readable };
+      };
+      const timeoutError = {
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      };
+
+      it("should stop a stalled stream, by option or by default", async () => {
+        const withDefault = new KnexDatasource({
+          connection: db,
+          defaultOptions: { stream: { timeout: 50 } },
+        });
+        const byOption = createStalled();
+        const byDefault = createStalled();
+
+        await expect(
+          Array.fromAsync(ds.stream(byOption.query, { timeout: 50 }))
+        ).rejects.toMatchObject(timeoutError);
+        await expect(
+          Array.fromAsync(withDefault.stream(byDefault.query))
+        ).rejects.toMatchObject(timeoutError);
+        expect(byOption.readable.destroyed).toBe(true);
+        expect(byDefault.readable.destroyed).toBe(true);
+      });
+
+      it("should not use the default timeout of the queries", async () => {
+        const withDefault = new KnexDatasource({
+          connection: db,
+          defaultOptions: { query: { timeout: 1 } },
+        });
+        const { query, readable } = createStalled();
+        const rows = Array.fromAsync(withDefault.stream(query));
+        await sleep(30);
+        readable.push(null);
+
+        await expect(rows).resolves.toStrictEqual([{ id: 1 }]);
+      });
     });
   });
 

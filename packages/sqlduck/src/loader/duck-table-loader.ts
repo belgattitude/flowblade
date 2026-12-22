@@ -199,7 +199,7 @@ export class DuckTableLoader {
 
     // A file database is checkpointed by default (the data is written to the
     // file), an in-memory one only when asked (it compresses the table)
-    const database = await resolveTableDatabase(conn, table);
+    const database = await resolveTableDatabase(conn, table, signal);
     const checkpointOnComplete =
       !inTransaction && (checkpoint?.onComplete ?? database.isFile);
 
@@ -208,7 +208,7 @@ export class DuckTableLoader {
     const { columnTypes } = getTableCreateFromZod({ table, schema });
     const columnNames = [...columnTypes.keys()] as string[];
     if (mode === "append" || mode === "createIfNotExists") {
-      const existingColumns = await getExistingColumnNames(conn, table);
+      const existingColumns = await getExistingColumnNames(conn, table, signal);
       if (existingColumns === undefined) {
         if (mode === "append") {
           throw new Error(
@@ -228,6 +228,7 @@ export class DuckTableLoader {
         schema,
         table,
         options: { create: modeToCreateOption[mode] },
+        signal,
       });
       createTableDDL = created.ddl;
     }
@@ -274,6 +275,7 @@ export class DuckTableLoader {
         columnNames,
         columnTypes: [...columnTypes.values()],
         logger: this.#logger,
+        signal,
       });
 
       progressReporter.start();
@@ -358,7 +360,8 @@ export class DuckTableLoader {
           }
         );
       }
-      if (signal?.aborted === true && error === signal.reason) {
+      // ie: the interrupted query, or the source aborted with the same signal
+      if (signal?.aborted === true) {
         this.#logger.warning(
           "Aborted loading data into table '{table}' after {totalRows} rows",
           {
@@ -367,7 +370,7 @@ export class DuckTableLoader {
           }
         );
         // Not wrapped so callers can check for an AbortError
-        throw error;
+        throw signal.reason;
       }
       const errorMessage = getErrorMessage(error);
       this.#logger.error(

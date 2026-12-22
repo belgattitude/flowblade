@@ -22,6 +22,8 @@ const createFakeDb = (options?: {
   cancel?: DatabaseConnection["cancelQuery"] | undefined;
   kill?: DatabaseConnection["killSession"];
   poolSize?: number;
+  /** Makes the cancelled query fail, like the real drivers. */
+  cancelledError?: Error;
 }) => {
   let free = options?.poolSize ?? Infinity;
   const waiting: (() => void)[] = [];
@@ -47,6 +49,9 @@ const createFakeDb = (options?: {
       events.push("query");
       yield { rows: [{ id: 1 }] as never[] };
       await running.promise;
+      if (options?.cancelledError !== undefined) {
+        throw options.cancelledError;
+      }
     },
     ...(cancelQuery === undefined ? {} : { cancelQuery }),
     ...(options?.kill === undefined ? {} : { killSession: options.kill }),
@@ -102,6 +107,7 @@ const streamAndAbort = async (
   const controller = new AbortController();
   const reason = new Error("stop");
   const onCancelFailed = vi.fn<(error: unknown) => void>();
+  const onGivenUp = vi.fn<() => void>();
   const stream = streamWithAbortStrategy({
     executor: db.getExecutor(),
     compiled,
@@ -109,6 +115,7 @@ const streamAndAbort = async (
     signal: controller.signal,
     strategy,
     onCancelFailed,
+    onGivenUp,
   });
   await stream.next();
   const next = stream.next();
@@ -116,7 +123,7 @@ const streamAndAbort = async (
 
   await expect(next).rejects.toBe(reason);
 
-  return { onCancelFailed };
+  return { onCancelFailed, onGivenUp };
 };
 
 describe(streamWithAbortStrategy, () => {
@@ -191,7 +198,10 @@ describe(streamWithAbortStrategy, () => {
       poolSize: 1,
     });
 
-    const { onCancelFailed } = await streamAndAbort(fake, "cancel query");
+    const { onCancelFailed, onGivenUp } = await streamAndAbort(
+      fake,
+      "cancel query"
+    );
     fake.finish();
     await vi.waitFor(() => {
       expect(fake.events).toContain("release");
@@ -202,6 +212,55 @@ describe(streamWithAbortStrategy, () => {
     // too late: it would cancel the query of someone else
     expect(sent).not.toHaveBeenCalled();
     expect(onCancelFailed).not.toHaveBeenCalled();
+    expect(onGivenUp).toHaveBeenCalledOnce();
+  });
+
+  it("should not wait forever for a control connection that hangs", async () => {
+    const fake = createFakeDb({
+      cancel: () => Promise.withResolvers<never>().promise,
+    });
+
+    await streamAndAbort(fake, "cancel query");
+    fake.finish();
+
+    await vi.waitFor(
+      () => {
+        expect(fake.events).toContain("release");
+      },
+      { timeout: 4000 }
+    );
+  });
+
+  it("should only kill the session when asked for", async () => {
+    const kill = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const fake = createFakeDb({ cancel: undefined, kill });
+
+    const { onCancelFailed } = await streamAndAbort(fake, "cancel query");
+
+    expect(kill).not.toHaveBeenCalled();
+    expect(onCancelFailed).toHaveBeenCalledExactlyOnceWith(undefined);
+
+    fake.finish();
+    const other = createFakeDb({ cancel: undefined, kill });
+    await streamAndAbort(other, "kill session");
+
+    expect(kill).toHaveBeenCalledOnce();
+
+    other.finish();
+  });
+
+  it("should not print the error of the cancelled query", async () => {
+    const print = vi.spyOn(console, "error").mockReturnValue(undefined);
+    const fake = createFakeDb({ cancelledError: new Error("cancelled") });
+
+    await streamAndAbort(fake, "cancel query");
+    await vi.waitFor(() => {
+      expect(fake.events).toContain("release");
+    });
+    const printed = print.mock.calls;
+    print.mockRestore();
+
+    expect(printed).toStrictEqual([]);
   });
 
   it("should prefer to cancel the query over killing the session", async () => {

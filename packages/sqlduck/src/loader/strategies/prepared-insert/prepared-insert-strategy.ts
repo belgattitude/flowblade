@@ -1,5 +1,6 @@
 import { DuckDBListType, listValue } from "@duckdb/node-api";
 import type { DuckDBPreparedStatement } from "@duckdb/node-api";
+import { runOnConnection } from "@flowblade/source-duckdb";
 
 import { quoteIdentifier } from "../../../utils/quote-value.ts";
 import type {
@@ -76,7 +77,7 @@ export class PreparedInsertStrategy implements LoadStrategy {
   }
 
   open = async (context: LoadStrategyContext): Promise<LoadStrategySession> => {
-    const { conn, table, columnNames, columnTypes } = context;
+    const { conn, table, columnNames, columnTypes, signal } = context;
     const tableName = [table.databaseName, table.schemaName, table.tableName]
       .filter((part) => part !== undefined)
       .map(quoteIdentifier)
@@ -102,12 +103,15 @@ export class PreparedInsertStrategy implements LoadStrategy {
         if ((columns[0]?.length ?? 0) === 0) {
           return;
         }
-        statement ??= await conn.prepare(sql);
+        const insert =
+          statement ??
+          (await runOnConnection(conn, signal, () => conn.prepare(sql)));
+        statement = insert;
         // Parameters are 1-based
         for (const [c, column] of columns.entries()) {
-          statement.bindValue(c + 1, listValue(column), listTypes[c]);
+          insert.bindValue(c + 1, listValue(column), listTypes[c]);
         }
-        await statement.run();
+        await runOnConnection(conn, signal, () => insert.run());
       },
       complete: destroyStatement,
       abort: destroyStatement,
