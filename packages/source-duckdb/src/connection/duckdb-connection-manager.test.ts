@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { setTimeout as sleep } from "node:timers/promises";
+import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import { it as base, describe, expect, vi } from "vitest";
@@ -10,6 +10,7 @@ import {
   type DuckdbConnectionManagerParams,
   DuckdbDatasource,
   type DuckdbDatasourceDefaultOptions,
+  DuckdbManagerClosedError,
   type DuckdbPriority,
   QErrors,
   sql,
@@ -674,9 +675,7 @@ describe("DuckdbConnectionManager", () => {
       expect(performance.now() - start).toBeLessThan(1000);
     });
 
-    it("interrupts right away without grace period", async ({
-      createManager,
-    }) => {
+    it("aborts right away without grace period", async ({ createManager }) => {
       const manager = createManager();
       const running = new DuckdbDatasource({ connection: manager }).query(
         slowQuery
@@ -686,7 +685,7 @@ describe("DuckdbConnectionManager", () => {
       await manager.close({ gracePeriodMs: 0 });
 
       await expect(running).resolves.toMatchObject({
-        error: expect.objectContaining({ code: "QUERY_FAILED" }),
+        error: expect.objectContaining({ code: "ABORTED" }),
       });
     });
 
@@ -727,27 +726,105 @@ describe("DuckdbConnectionManager", () => {
       }
     });
 
-    it("interrupts what still runs after the grace period", async ({
+    it("aborts what still runs after the grace period", async ({
       createManager,
     }) => {
-      const manager = createManager({ maxConnections: 2 });
+      const manager = createManager({ maxConnections: 6 });
       const ds = new DuckdbDatasource({ connection: manager });
-      const running = ds.query(slowQuery);
-      const paused = ds.stream(sql`SELECT * FROM range(1000000)`);
+      const rows = sql`SELECT * FROM range(1000000)`;
+      const own = new AbortController();
+      // busy with something else when aborted: it can't be committed
+      const busy = async () => {
+        await sleep(400);
+      };
+      const afterClose: unknown[] = [];
+      const calls = [
+        ds.query(slowQuery, { signal: own.signal, retry: { maxRetries: 2 } }),
+        ds.withConnection(async (conn) => {
+          const result = await conn.query(slowQuery);
+          const next = await conn.query(sql`SELECT 1`);
+          afterClose.push(next.error?.code);
+          return result;
+        }),
+        ds.transaction((tx) => tx.queryOrThrow(slowQuery)),
+        // not running a query
+        ds.transaction(busy),
+        ds.withConnection(async (conn) => await conn.transaction(busy)),
+      ];
+      const paused = ds.stream(rows);
       await paused.next();
+      await sleep(20);
 
       await manager.close({ gracePeriodMs: 20 });
-      const { error } = await running;
+      const results = await Promise.all(calls);
 
-      expect(error).toMatchObject({
-        code: "QUERY_FAILED",
-        message: expect.stringMatching(/interrupt/i),
-      });
+      const aborted = {
+        code: "ABORTED",
+        cause: expect.any(DuckdbManagerClosedError),
+      };
 
-      await paused.return?.(undefined);
+      expect(results.map(({ error }) => error)).toMatchObject(
+        calls.map(() => aborted)
+      );
+      expect(afterClose).toStrictEqual(["ABORTED"]);
+      // the rows already fetched, then the error
+      await expect(Array.fromAsync(paused)).rejects.toMatchObject(aborted);
+
       await vi.waitFor(() => {
         expect(manager.getStats().active).toBe(0);
       });
+    });
+
+    it("aborts a query that is just starting", async ({ createManager }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      const abortEarly = async (index: number) => {
+        const controller = new AbortController();
+        const { error } = await ds.transaction(async (tx) => {
+          await tx.queryOrThrow(sql`SELECT 1`);
+          const running = tx.queryOrThrow(slowQuery, {
+            signal: controller.signal,
+          });
+          // around the start of its execution
+          for (let turn = 0; turn < index % 4; turn++) {
+            await setImmediate();
+          }
+          controller.abort();
+          await running;
+        });
+        return error?.cause;
+      };
+
+      for (let index = 0; index < 60; index++) {
+        await expect(abortEarly(index)).resolves.toBeInstanceOf(
+          QErrors.Aborted
+        );
+      }
+    });
+
+    it("rolls back the aborted transactions", async ({
+      instance,
+      createManager,
+    }) => {
+      const manager = createManager();
+      const ds = new DuckdbDatasource({ connection: manager });
+      await ds.queryOrThrow(sql`CREATE TABLE t (id INTEGER)`);
+      const inserted = createGate();
+      const transaction = ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`INSERT INTO t VALUES (1)`);
+        inserted.resume();
+        await tx.queryOrThrow(slowQuery);
+      });
+      await inserted.paused;
+
+      await manager.close({ gracePeriodMs: 0 });
+      const { error } = await transaction;
+      const connection = await instance.connect();
+      const { data } = await new DuckdbDatasource({ connection }).queryOrThrow(
+        sql`SELECT * FROM t`
+      );
+
+      expect(error?.code).toBe("ABORTED");
+      expect(data).toStrictEqual([]);
     });
   });
 });

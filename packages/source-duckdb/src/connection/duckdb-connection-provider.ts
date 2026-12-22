@@ -19,6 +19,11 @@ export type DuckdbAcquireOptions = {
 export type DuckdbConnectionLease = {
   /** For the exclusive use of the caller until `release()`. */
   readonly connection: DuckDBConnection;
+  /**
+   * Aborted when the provider needs the connection back, ie: it's closing. The
+   * datasource then aborts what runs on the connection, with its reason.
+   */
+  readonly signal?: AbortSignal;
   /** Give the connection back, calling it more than once is a no-op. */
   readonly release: () => void;
 };

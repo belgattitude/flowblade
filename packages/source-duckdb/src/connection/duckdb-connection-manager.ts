@@ -10,7 +10,9 @@ import type {
 
 const DEFAULT_MAX_CONNECTIONS = 4;
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 30_000;
-const DEFAULT_CLOSE_GRACE_PERIOD_MS = 10_000;
+const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
+/** Time for the aborted queries to end, before closing their connection. */
+const ABORT_SETTLE_MS = 250;
 /** For p-queue, the highest first. */
 const PRIORITY_LEVELS: ReadonlyMap<DuckdbPriority, number> = new Map([
   ["low", -1],
@@ -54,9 +56,9 @@ export type DuckdbConnectionManagerParams = {
   acquireTimeoutMs?: number;
   /**
    * Default grace period of `close()` in milliseconds: the maximum time to wait
-   * for the connections in use before interrupting them, `0` interrupts them
+   * for the connections in use before aborting their queries, `0` aborts them
    * right away.
-   * @default 10_000
+   * @default 5_000
    */
   closeGracePeriodMs?: number;
   /**
@@ -79,6 +81,19 @@ export type DuckdbConnectionManagerParams = {
  */
 export class DuckdbAcquireTimeoutError extends Error {
   override readonly name = "DuckdbAcquireTimeoutError";
+}
+
+/**
+ * The manager was closed. It's the `cause` of the error of a query:
+ * - "ABORTED": it was running at the end of the grace period of `close()`,
+ * - "QUERY_FAILED": it was waiting for a connection, or run after `close()`.
+ */
+export class DuckdbManagerClosedError extends Error {
+  override readonly name = "DuckdbManagerClosedError";
+
+  constructor() {
+    super("DuckdbConnectionManager is closed");
+  }
 }
 
 /**
@@ -156,7 +171,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
   readonly #queue: PQueue;
-  readonly #leased = new Set<DuckDBConnection>();
+  /** The connections in use, with what aborts their queries. */
+  readonly #leased = new Map<DuckDBConnection, AbortController>();
   /** Aborted on close, to reject the waiting calls. */
   readonly #closed = new AbortController();
   #closing: Promise<void> | undefined;
@@ -242,13 +258,15 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
 
   /**
    * Refuse the new calls and the waiting ones, and let the running queries,
-   * streams and transactions end during a grace period. The connections still
-   * in use are then interrupted and closed: their queries fail, and their
-   * transactions are rolled back. The DuckDB instance isn't closed.
+   * streams and transactions end during a grace period. The remaining ones are
+   * then aborted as with a `signal`: "ABORTED" with a `DuckdbManagerClosedError`
+   * as `cause`, the transactions are rolled back. The DuckDB instance isn't
+   * closed.
    *
-   * It never waits longer than the grace period, whatever holds a connection:
-   * a stream that isn't read, a stuck callback... Calling it again returns
-   * the end of the first call.
+   * It never waits much longer than the grace period (250ms for the aborted
+   * queries to end), whatever holds a connection: a stream that isn't read, a
+   * stuck callback... Their connection is closed. Calling it again returns the
+   * end of the first call.
    *
    * @throws {RangeError} when `gracePeriodMs` isn't a finite number, or is negative
    *
@@ -263,7 +281,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   close = async (options?: {
     /**
      * Maximum time in milliseconds to wait for the connections in use, `0`
-     * interrupts them right away. Defaults to the `closeGracePeriodMs` of the
+     * aborts their queries right away. Defaults to the `closeGracePeriodMs` of the
      * manager.
      */
     gracePeriodMs?: number;
@@ -275,20 +293,30 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   };
 
   readonly #shutdown = async (gracePeriodMs: number): Promise<void> => {
-    this.#closed.abort(new Error("DuckdbConnectionManager is closed"));
-    const { promise, resolve } = Promise.withResolvers<undefined>();
-    const timer = setTimeout(
-      resolve,
-      Math.min(gracePeriodMs, MAX_TIMER_MS),
-      undefined
-    );
-    await Promise.race([this.#queue.onIdle(), promise]);
-    clearTimeout(timer);
-    // Their queries fail and release them, a paused stream never would
-    for (const connection of this.#leased) {
+    this.#closed.abort(new DuckdbManagerClosedError());
+    await this.#waitForIdle(gracePeriodMs);
+    if (this.#leased.size === 0) {
+      return;
+    }
+    for (const controller of this.#leased.values()) {
+      controller.abort(this.#closed.signal.reason);
+    }
+    await this.#waitForIdle(ABORT_SETTLE_MS);
+    // What doesn't end when aborted: a stream not read, a stuck callback...
+    for (const connection of this.#leased.keys()) {
       connection.interrupt();
       this.#closeConnection(connection);
     }
+  };
+
+  /**
+   * Wait for all the connections to be released, up to `maxMs`.
+   */
+  readonly #waitForIdle = async (maxMs: number): Promise<void> => {
+    const { promise, resolve } = Promise.withResolvers<undefined>();
+    const timer = setTimeout(resolve, Math.min(maxMs, MAX_TIMER_MS), undefined);
+    await Promise.race([this.#queue.onIdle(), promise]);
+    clearTimeout(timer);
   };
 
   /**
@@ -306,7 +334,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    */
   readonly #assertOpen = (): void => {
     if (this.#closing !== undefined) {
-      throw new Error("DuckdbConnectionManager is closed");
+      throw new DuckdbManagerClosedError();
     }
   };
 
@@ -320,9 +348,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     signal: AbortSignal | undefined
   ): Promise<DuckdbConnectionLease> => {
     let connection: DuckDBConnection | undefined;
+    const closing = new AbortController();
     try {
       connection = await this.#instance.connect();
-      this.#leased.add(connection);
+      this.#leased.set(connection, closing);
       await this.#onConnect?.(connection);
       signal?.throwIfAborted();
       this.#assertOpen();
@@ -340,6 +369,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     let released = false;
     return {
       connection: opened,
+      signal: closing.signal,
       release: () => {
         if (released) {
           return;

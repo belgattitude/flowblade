@@ -197,6 +197,30 @@ export const runWithProviderHold = <T>(hold: ProviderHold, fn: () => T): T =>
     fn
   );
 
+const leaseSignals = new WeakMap<DuckDBConnection, AbortSignal>();
+
+/**
+ * Remember the signal of a leased connection, for all the datasources using
+ * this connection.
+ *
+ * @internal
+ */
+export const setLeaseSignal = (
+  connection: DuckDBConnection,
+  signal: AbortSignal
+): void => {
+  leaseSignals.set(connection, signal);
+};
+
+/**
+ * The signal aborted when the provider of the connection needs it back.
+ *
+ * @internal
+ */
+export const getLeaseSignal = (
+  connection: DuckDBConnection
+): AbortSignal | undefined => leaseSignals.get(connection);
+
 const connectionLocks = new WeakMap<DuckDBConnection, SharedExclusiveLock>();
 
 /**

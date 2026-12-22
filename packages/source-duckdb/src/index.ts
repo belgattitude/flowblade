@@ -4,6 +4,7 @@ export {
   DuckdbAcquireTimeoutError,
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
+  DuckdbManagerClosedError,
 } from "./connection/duckdb-connection-manager.ts";
 export type {
   DuckdbAcquireOptions,
