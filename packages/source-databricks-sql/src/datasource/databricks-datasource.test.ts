@@ -201,6 +201,39 @@ describe("DatabricksDatasource", () => {
         expect(operation.cancel).toHaveBeenCalledTimes(2);
       });
 
+      it("should not wait for the cleanup after a timeout", async () => {
+        const fetchError = new Error("fetch failed");
+        const createStuck = () => {
+          const { ds, operation } = createDs(createFakeOperation({ rows }));
+          // the driver never answers
+          operation.close.mockReturnValue(
+            Promise.withResolvers<never>().promise
+          );
+          return { ds, operation };
+        };
+        const failed = createStuck();
+        failed.operation.fetchAll.mockRejectedValue(fetchError);
+        const stopped = createStuck();
+        const read: unknown[] = [];
+
+        const { error } = await failed.ds.query(sql`SELECT 1`, { timeout: 20 });
+        for await (const row of stopped.ds.stream(sql`SELECT 1`, {
+          timeout: 20,
+        })) {
+          read.push(row);
+          break;
+        }
+
+        // failed before the timeout: it's still the reason
+        expect(error).toMatchObject({
+          code: "QUERY_FAILED",
+          cause: fetchError,
+        });
+        expect(read).toHaveLength(1);
+        expect(failed.operation.close).toHaveBeenCalledOnce();
+        expect(stopped.operation.close).toHaveBeenCalledOnce();
+      });
+
       it("should return ABORTED without running when already aborted", async () => {
         const { ds, executeStatement } = createDs();
         const reason = new Error("stop");
