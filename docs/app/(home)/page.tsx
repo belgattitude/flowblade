@@ -72,7 +72,7 @@ function Icon({ children }: { children: ReactNode }) {
 const features: { title: string; body: string; href: string; icon: ReactNode }[] = [
   {
     title: "One result shape",
-    body: "Every query returns { data, error, meta }. query() never throws, queryOrThrow() throws typed errors. Same code, any database.",
+    body: "Every query returns { data, error, meta }. query() never throws. Prefer exceptions? Use queryOrThrow().",
     href: "/docs/core/results-and-errors",
     icon: (
       <Icon>
@@ -83,7 +83,7 @@ const features: { title: string; body: string; href: string; icon: ReactNode }[]
   },
   {
     title: "Typed errors",
-    body: "QUERY_FAILED, ABORTED, TOO_MANY_RESULTS, TRANSACTION_CONFLICT... a closed set of codes you can branch on and map to HTTP.",
+    body: "A closed set of codes to branch on, like QUERY_FAILED or ABORTED. The original driver error stays available as the cause.",
     href: "/docs/core/results-and-errors",
     icon: (
       <Icon>
@@ -93,8 +93,8 @@ const features: { title: string; body: string; href: string; icon: ReactNode }[]
     ),
   },
   {
-    title: "Real transactions",
-    body: "Callback transactions with isolation levels, savepoints, conflict retries with backoff, and domain rollbacks.",
+    title: "Transactions as a callback",
+    body: "Commit and rollback are handled for you, conflict retries are one option away. Isolation levels and savepoints where supported.",
     href: "/docs/core/transactions",
     icon: (
       <Icon>
@@ -104,7 +104,7 @@ const features: { title: string; body: string; href: string; icon: ReactNode }[]
   },
   {
     title: "Metadata built in",
-    body: "SQL text, parameters, timings and affected rows on every result, plus a driver independent column model.",
+    body: "The SQL that ran, its parameters, timings and affected rows come with every result, without wiring a logger.",
     href: "/docs/core/metadata",
     icon: (
       <Icon>
@@ -115,7 +115,7 @@ const features: { title: string; body: string; href: string; icon: ReactNode }[]
   },
   {
     title: "Streaming and abort",
-    body: "Iterate large results without loading them, and cancel any query with an AbortSignal.",
+    body: "Iterate over large results without loading them in memory, and pass an AbortSignal to stop waiting for a query.",
     href: "/docs/core/datasource-contract",
     icon: (
       <Icon>
@@ -124,8 +124,8 @@ const features: { title: string; body: string; href: string; icon: ReactNode }[]
     ),
   },
   {
-    title: "Bring your driver",
-    body: "Adapters wrap Kysely, Knex, DuckDB and Databricks SQL. You keep the instance you already configured.",
+    title: "Your driver stays yours",
+    body: "An adapter takes the instance you already configured. Its own API stays one getConnection() away.",
     href: "/docs/core/adapters",
     icon: (
       <Icon>
@@ -159,12 +159,12 @@ export default function HomePage() {
             Flowblade
           </h1>
           <p className="mt-4 text-xl text-fd-foreground md:text-2xl">
-            One contract for every database.
+            The thin layer between your app and your databases.
           </p>
           <p className="mt-4 max-w-2xl text-fd-muted-foreground">
-            Typed results, typed errors and real transactions for TypeScript,
-            on Kysely, Knex, DuckDB and Databricks SQL. Plus SQLDuck, a DuckDB
-            toolkit to load, export and join data across databases.
+            Keep Kysely, Knex, DuckDB or Databricks SQL, and write queries the
+            way you already do. Flowblade wraps the connection you have and
+            gives every query the same typed result, errors and metadata.
           </p>
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
@@ -196,7 +196,7 @@ export default function HomePage() {
           </div>
           <ul className="mt-6 flex flex-wrap justify-center gap-x-5 gap-y-1 text-xs text-fd-muted-foreground">
             <li>TypeScript first</li>
-            <li>Node.js 22.18+</li>
+            <li>Node.js 22.23+</li>
             <li>ESM</li>
             <li>MIT</li>
           </ul>
@@ -205,11 +205,11 @@ export default function HomePage() {
 
       <section className="mx-auto max-w-5xl px-6 py-16">
         <h2 className="mb-2 text-center text-2xl font-semibold tracking-tight">
-          Same code, whatever the database
+          Your queries, one way to run them
         </h2>
         <p className="mx-auto mb-10 max-w-xl text-center text-fd-muted-foreground">
-          Handle failures as values, or throw when you prefer. Run transactions
-          as a callback. The only thing that changes is the query you pass in.
+          Pass the query you would have run anyway. You get back data or a
+          typed error, and transactions are a callback.
         </p>
         <div className="grid gap-4 lg:grid-cols-2">
           <CodeCard title="users.ts" hint="query" code={queryCode} />
@@ -219,11 +219,11 @@ export default function HomePage() {
 
       <section className="mx-auto max-w-5xl px-6 pb-16">
         <h2 className="mb-2 text-center text-2xl font-semibold tracking-tight">
-          What the core gives you
+          What the layer adds
         </h2>
         <p className="mx-auto mb-10 max-w-xl text-center text-fd-muted-foreground">
-          The contract is defined once in <code>@flowblade/core</code>; each
-          adapter only translates it to a driver.
+          No ORM, no query builder, no connection pool. Only what drivers each
+          do differently, defined once in <code>@flowblade/core</code>.
         </p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f) => (
@@ -273,12 +273,11 @@ export default function HomePage() {
             @flowblade/sqlduck
           </p>
           <h2 className="mb-2 text-2xl font-semibold tracking-tight">
-            SQLDuck: move data with DuckDB
+            SQLDuck: when one database isn't enough
           </h2>
           <p className="mx-auto max-w-xl text-fd-muted-foreground">
-            Load rows, export queries, and join data that lives in different
-            databases, in one DuckDB query. Keep the loaded tables with a ttl cache so
-            repeated calls don't hit the sources again.
+            An optional DuckDB toolkit built on the same layer. Load rows,
+            export queries, and join data from several databases in one query.
           </p>
         </div>
         <CodeCard title="report.ts" hint="CrossQuery, Postgres + SQL Server" code={crossQueryCode} />
@@ -301,7 +300,7 @@ export default function HomePage() {
               <LogoMark className="size-4 text-fd-primary" /> flowblade
             </p>
             <p className="text-fd-muted-foreground">
-              One contract for every database. MIT licensed.
+              The thin layer between your app and your databases. MIT licensed.
             </p>
           </div>
           <div>
