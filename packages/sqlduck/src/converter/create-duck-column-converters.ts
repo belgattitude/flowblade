@@ -2,6 +2,7 @@ import { DuckDBStructValue, DuckDBTypeId } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 
 import { DuckValueConverter } from "./duck-value-converter.ts";
+import { getListItems } from "./get-list-items.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ValueMapperFn<in TIn = any, out TOut = any> = (v: TIn) => TOut;
@@ -141,7 +142,7 @@ export const createDuckColumnConverters = <
  * For a column whose values are passed as is to the load strategy (see
  * `LoadStrategy.getRawValueColumns`), a mapper run when the row is read that
  * copies its mutable inputs: a `Date` (to its epoch, or a DATE value) and the
- * arrays of a list. The strategy converts the values once the chunk is full,
+ * items of a list. The strategy converts the values once the chunk is full,
  * a producer reusing and changing a Date or an array between rows would
  * otherwise change the rows already read. `false` when the values are kept
  * as is (strings, numbers, bigints).
@@ -197,10 +198,10 @@ const getRawValueSnapshot = (
   if (typeId === DuckDBTypeId.LIST) {
     const item = getRawValueSnapshot(converter, duckType.valueType);
     return (v: unknown) => {
-      if (!Array.isArray(v)) {
+      const items = getListItems(v);
+      if (items === null) {
         return v;
       }
-      const items = v as readonly unknown[];
       if (item === false) {
         // Faster than a spread on V8 for the short arrays of a row
         // eslint-disable-next-line unicorn/prefer-spread

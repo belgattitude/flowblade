@@ -658,6 +658,25 @@ describe("createDataChunkWriter", () => {
         [{ h: 1, v: "x", d: 1.5 }, { h: 2n ** 100n, v: 3 }, null, {}],
       ],
       [LIST(VARIANT), [[1, "a", null], [], null]],
+      // Typed arrays, alone and in a DuckDBListValue
+      [
+        LIST(HUGEINT),
+        [
+          new BigInt64Array([1n, -2n]),
+          new Int32Array([3]),
+          listValue([4n, null]),
+          new BigInt64Array(0),
+          null,
+        ],
+      ],
+      [
+        STRUCT({ e: LIST(FLOAT) }),
+        [
+          { e: new Float32Array([1, 2.5]) },
+          structValue({ e: listValue([3]) }),
+          { e: [4] },
+        ],
+      ],
       [
         LIST(STRUCT({ sku: VARCHAR, at: TIMESTAMP_MS })),
         [
@@ -693,6 +712,60 @@ describe("createDataChunkWriter", () => {
         expect(asPlainData(decodedColumns(raw))).toStrictEqual(
           asPlainData(decodedColumns(reference))
         );
+      }
+    );
+
+    // A width and scale of every storage size
+    const decimalTypes: [number, number][] = [
+      [4, 1],
+      [9, 3],
+      [18, 3],
+      [38, 10],
+    ];
+
+    it.each(decimalTypes)(
+      "writes a DuckDBDecimalValue of the scale of DECIMAL(%i,%i)",
+      (width, scale) => {
+        const type = DECIMAL(width, scale);
+        const chunk = DuckDBDataChunk.create([type]);
+        // A different width is fine when the value fits
+        createDataChunkWriter([type], { rawValues: true })(chunk, [
+          [
+            new DuckDBDecimalValue(-123n, width, scale),
+            new DuckDBDecimalValue(123n, 38, scale),
+          ],
+        ]);
+
+        expect(decodedColumns(chunk)).toStrictEqual([
+          [
+            new DuckDBDecimalValue(-123n, width, scale),
+            new DuckDBDecimalValue(123n, width, scale),
+          ],
+        ]);
+      }
+    );
+
+    it.each(decimalTypes)(
+      "rejects a DuckDBDecimalValue that doesn't match DECIMAL(%i,%i)",
+      (width, scale) => {
+        const type = DECIMAL(width, scale);
+        const write = (value: DuckDBDecimalValue) => () => {
+          createDataChunkWriter([type], { rawValues: true })(
+            DuckDBDataChunk.create([type]),
+            [[value]]
+          );
+        };
+
+        // Same digits at another scale: 10x the value once stored
+        expect(write(new DuckDBDecimalValue(12n, width, scale + 1))).toThrow(
+          TypeError
+        );
+        expect(write(new DuckDBDecimalValue(12n, width, scale + 1))).toThrow(
+          /scale/
+        );
+        expect(
+          write(new DuckDBDecimalValue(10n ** BigInt(width), 38, scale))
+        ).toThrow(/does not fit/);
       }
     );
 

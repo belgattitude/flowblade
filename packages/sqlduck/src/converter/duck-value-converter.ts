@@ -437,7 +437,8 @@ export class DuckValueConverter {
       return null;
     }
     if (arrayValue instanceof DuckDBListValue) {
-      return arrayValue;
+      // eslint-disable-next-line unicorn/prefer-spread
+      return listValue(arrayValue.items.slice());
     }
     // Faster than a spread on V8 for the short arrays of a row
     // eslint-disable-next-line unicorn/prefer-spread

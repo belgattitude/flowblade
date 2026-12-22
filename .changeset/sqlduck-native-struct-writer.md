@@ -16,6 +16,8 @@ The full supported schema (which has `HUGEINT` and `DECIMAL(38,10)` columns) loa
 
 The struct writer accepts plain objects and `DuckDBStructValue`s, ignores extra keys and inherited properties, and rejects other values with the `createStructConverter` error. Struct objects reused between rows are copied when the row is read, like Dates and arrays.
 
-Also fixed: `DuckValueConverter.toList` (lists of strings, numbers, booleans and bigints) now copies the array, so a producer reusing it between rows no longer changes rows already read with `ChunkAppenderStrategy`, `RowAppenderStrategy` and `PreparedInsertStrategy`. It also accepts a `DuckDBListValue`.
+Also fixed: `DuckValueConverter.toList` (lists of strings, numbers, booleans and bigints) now copies the array, so a producer reusing it between rows no longer changes rows already read with `ChunkAppenderStrategy`, `RowAppenderStrategy` and `PreparedInsertStrategy`. It also accepts a `DuckDBListValue`, whose items are copied too.
+
+A `DuckDBDecimalValue` given to the native strategy must now have the scale of its DECIMAL column and fit in its width, an error is thrown otherwise. Its digits were stored as is: 1.234 became 123.4 in a `DECIMAL(4,1)` column.
 
 The loader benchmark gets a nested structs profile.

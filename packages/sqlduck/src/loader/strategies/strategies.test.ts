@@ -212,6 +212,51 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     );
   });
 
+  it("should keep the items of DuckDBListValues and typed arrays reused between rows", async ({
+    conn,
+  }) => {
+    const schema = z.strictObject({
+      id: z.int32(),
+      names: z.array(z.string()),
+      huges: z.array(zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" })),
+      typed: z.array(zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" })),
+    });
+    const names = listValue([""]);
+    const huges = listValue([0n]);
+    const typed = new BigInt64Array(1);
+    function* rows() {
+      for (let id = 0; id < 3; id++) {
+        (names.items as unknown[])[0] = `n${id}`;
+        (huges.items as unknown[])[0] = BigInt(id);
+        typed[0] = BigInt(id);
+        // These lists are accepted at runtime, not by the row type
+        yield { id, names, huges, typed } as unknown as z.infer<typeof schema>;
+      }
+    }
+    const table = `${tableName}_reused_lists`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema,
+      rows: rows(),
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT names::VARCHAR AS names, huges::VARCHAR AS huges,
+              typed::VARCHAR AS typed
+       FROM ${table} ORDER BY id`
+    );
+
+    expect(reader.getRowObjectsJson()).toStrictEqual(
+      [0, 1, 2].map((id) => {
+        return {
+          names: `[n${id}]`,
+          huges: `[${id}]`,
+          typed: `[${id}]`,
+        };
+      })
+    );
+  });
+
   it("should load decimals of every storage width, hugeints and variants", async ({
     conn,
   }) => {

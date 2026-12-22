@@ -6,7 +6,6 @@ import {
   DuckDBDecimalValue,
   DuckDBEnumType,
   DuckDBListType,
-  DuckDBListValue,
   DuckDBStructType,
   DuckDBStructValue,
   DuckDBTimestampMillisecondsValue,
@@ -28,12 +27,14 @@ import {
   parseIsoDateToMs as importedParseIsoDateToMs,
   parseTimestampStringToMs as importedParseTimestampStringToMs,
 } from "../../../converter/duck-value-converter.ts";
+import { getListItems as importedGetListItems } from "../../../converter/get-list-items.ts";
 
-// Local bindings of the parsers called per item: a bundler or a module runner
+// Local bindings of the helpers called per item: a bundler or a module runner
 // (ie: vitest) may read imports through a getter on each access
 const isDashedUUID = importedIsDashedUUID;
 const parseIsoDateToMs = importedParseIsoDateToMs;
 const parseTimestampStringToMs = importedParseTimestampStringToMs;
+const getListItems = importedGetListItems;
 const MS_IN_DAY = msInDay;
 
 /**
@@ -688,7 +689,7 @@ const createFastVarcharWriter =
 /**
  * Writer of LIST vectors, delegating the items to the child writer.
  *
- * @throws {TypeError} when a value isn't null, an array or a DuckDBListValue
+ * @throws {TypeError} when a value isn't null, an array, a typed array or a DuckDBListValue
  */
 const createListWriter =
   (b: DuckChunkBindings, childWriter: VectorWriter): VectorWriter =>
@@ -702,16 +703,13 @@ const createListWriter =
     let total = 0;
     for (let i = 0; i < n; i++) {
       const v = values[i];
-      let items: readonly unknown[];
-      if (Array.isArray(v)) {
-        items = v;
-      } else if (v === null || v === undefined) {
+      if (v === null || v === undefined) {
         validity.setNull(i);
         entries[i * 4] = total;
         continue;
-      } else if (v instanceof DuckDBListValue) {
-        ({ items } = v);
-      } else {
+      }
+      const items = getListItems(v);
+      if (items === null) {
         throw new TypeError(`A list value was expected`);
       }
       const len = items.length;
@@ -887,6 +885,31 @@ const createRawBigIntWriter =
   };
 
 /**
+ * Scaled value of a `DuckDBDecimalValue` given for a DECIMAL(width, scale)
+ * column. Its digits are stored as is: at another scale they would be a
+ * different number.
+ *
+ * @throws {TypeError} when the scale isn't the one of the column
+ * @throws {RangeError} when the value doesn't fit in the width of the column
+ */
+const createDecimalValueReader = (width: number, scale: number) => {
+  const maxScaled = 10n ** BigInt(width);
+  return (v: DuckDBDecimalValue): bigint => {
+    if (v.scale !== scale) {
+      throw new TypeError(
+        `A decimal value of scale ${v.scale} can't be stored in DECIMAL(${width},${scale}), use the scale of the column`
+      );
+    }
+    if (v.value >= maxScaled || v.value <= -maxScaled) {
+      throw new RangeError(
+        `Decimal value ${v.toString()} does not fit in DECIMAL(${width},${scale})`
+      );
+    }
+    return v.value;
+  };
+};
+
+/**
  * Writer of raw DECIMAL values stored as int64 (widths 10-18).
  */
 const createRawDecimal64Writer = (
@@ -898,6 +921,7 @@ const createRawDecimal64Writer = (
   const scaleFactor = 10 ** scale;
   const maxScaled = 10 ** width;
   const convert = converter.createDecimalConverter(width, scale);
+  const readDecimalValue = createDecimalValueReader(width, scale);
   return (vector, values, n) => {
     const { buffer, words, bigints } = createInt64Items(n);
     const validity = new Validity(n);
@@ -921,11 +945,13 @@ const createRawDecimal64Writer = (
         }
       }
       const converted =
-        v instanceof DuckDBDecimalValue ? v : convert(v as never);
-      if (converted === null) {
+        v instanceof DuckDBDecimalValue
+          ? readDecimalValue(v)
+          : convert(v as never)?.value;
+      if (converted === undefined) {
         validity.setNull(i);
       } else {
-        bigints[i] = checkInt64(converted.value);
+        bigints[i] = checkInt64(converted);
       }
     }
     b.copy_data_to_vector(vector, 0, buffer, 0, buffer.byteLength);
@@ -1138,8 +1164,8 @@ const createHugeIntValue =
  * the other values give the bigint of their `DuckDBDecimalValue` (`converter`
  * null: values converted by the loader).
  *
- * @throws {RangeError} when a number doesn't fit in DECIMAL(width, scale) (the converter error)
- * @throws {TypeError} when the value isn't a decimal
+ * @throws {RangeError} when a value doesn't fit in DECIMAL(width, scale)
+ * @throws {TypeError} when the value isn't a decimal, or a raw `DuckDBDecimalValue` has another scale
  */
 const createDecimalValue = (
   converter: DuckValueConverter | null,
@@ -1149,9 +1175,10 @@ const createDecimalValue = (
   const scaleFactor = 10 ** scale;
   const maxScaled = 10 ** width;
   const convert = converter?.createDecimalConverter(width, scale) ?? null;
+  const readDecimalValue = createDecimalValueReader(width, scale);
   return (v: unknown): number | bigint | null => {
     if (v instanceof DuckDBDecimalValue) {
-      return v.value;
+      return convert === null ? v.value : readDecimalValue(v);
     }
     if (convert === null) {
       if (typeof v === "object" && v !== null && "value" in v) {
