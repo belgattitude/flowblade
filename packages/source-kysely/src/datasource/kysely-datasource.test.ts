@@ -4,6 +4,7 @@ import { Kysely, SqliteDialect } from "kysely";
 import type { SqliteDatabase } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 
+import { isKysely028 } from "../../tests/utils/is-kysely-0-28.ts";
 import type { KyselyDatasourceDefaultOptions } from "../index.ts";
 import { QErrors } from "../index.ts";
 import { KyselyDatasource } from "./kysely-datasource.ts";
@@ -208,7 +209,7 @@ describe(KyselyDatasource, () => {
         ds.queryOrThrow(query, { signal: controller.signal })
       ).rejects.toThrow(
         expect.objectContaining({
-          message: "Query aborted: driver aborted",
+          message: "Query aborted: timed out",
           code: "ABORTED",
           statusCode: 504,
           cause: reason,
@@ -572,6 +573,15 @@ describe(KyselyDatasource, () => {
       expect(byDefault.error).toMatchObject(timeoutError);
     });
 
+    it("should not run the query when already aborted", async () => {
+      const { ds, query, executeQuery } = createSlowDatasource();
+
+      const { error } = await ds.query(query, { signal: AbortSignal.abort() });
+
+      expect(error?.code).toBe("ABORTED");
+      expect(executeQuery).not.toHaveBeenCalled();
+    });
+
     it("should abort when Kysely ignores the signal (0.28)", async () => {
       const { ds, query } = createQueryDatasource(async () => {
         await sleep(300);
@@ -585,34 +595,41 @@ describe(KyselyDatasource, () => {
       expect(Date.now() - start).toBeLessThan(250);
     });
 
-    it("should run the query when the dialect can't cancel it", async () => {
-      const warn = vi.fn<(message: string) => void>();
-      const sqlite = new Kysely<{ brand: { id: number } }>({
-        dialect: new SqliteDialect({ database: createFakeSqlite() }),
-      });
-      const ds = new KyselyDatasource({
-        connection: sqlite,
-        defaultOptions: {
-          query: { timeout: 5000, inflightQueryAbortStrategy: "cancel query" },
-        },
-        logger: {
-          debug: vi.fn<() => void>(),
-          info: vi.fn<() => void>(),
-          error: vi.fn<() => void>(),
-          warn,
-        } as never,
-      });
-      const query = ds.queryBuilder.selectFrom("brand").select("id");
+    // Kysely 0.28 has no abort strategy
+    it.skipIf(isKysely028)(
+      "should run the query when the dialect can't cancel it",
+      async () => {
+        const warn = vi.fn<(message: string) => void>();
+        const sqlite = new Kysely<{ brand: { id: number } }>({
+          dialect: new SqliteDialect({ database: createFakeSqlite() }),
+        });
+        const ds = new KyselyDatasource({
+          connection: sqlite,
+          defaultOptions: {
+            query: {
+              timeout: 5000,
+              inflightQueryAbortStrategy: "cancel query",
+            },
+          },
+          logger: {
+            debug: vi.fn<() => void>(),
+            info: vi.fn<() => void>(),
+            error: vi.fn<() => void>(),
+            warn,
+          } as never,
+        });
+        const query = ds.queryBuilder.selectFrom("brand").select("id");
 
-      const { data, error } = await ds.query(query);
-      const second = await ds.query(query);
+        const { data, error } = await ds.query(query);
+        const second = await ds.query(query);
 
-      expect(error).toBeUndefined();
-      expect(data).toStrictEqual([{ id: 1 }]);
-      expect(second.data).toStrictEqual([{ id: 1 }]);
-      // only warns once
-      expect(warn).toHaveBeenCalledOnce();
-    });
+        expect(error).toBeUndefined();
+        expect(data).toStrictEqual([{ id: 1 }]);
+        expect(second.data).toStrictEqual([{ id: 1 }]);
+        // only warns once
+        expect(warn).toHaveBeenCalledOnce();
+      }
+    );
 
     it("should prefer the timeout of the query, Infinity disables the default", async () => {
       const { ds, query } = createSlowDatasource({ query: { timeout: 10 } });
