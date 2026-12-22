@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection, DuckDBValue } from "@duckdb/node-api";
-import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbDatasource, runOnConnection } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 import { reset } from "@logtape/logtape";
 import type { LogRecord } from "@logtape/logtape";
@@ -656,6 +656,46 @@ describe("DuckTableLoader options", () => {
     );
 
     expect(reader.getRowObjects()).toStrictEqual([{ count: 3 }]);
+  });
+
+  it("rejects with the abort reason while the table is created", async ({
+    conn,
+  }) => {
+    const controller = new AbortController();
+    const running = new AbortController();
+    const ended = Promise.withResolvers<undefined>();
+    const runAndReadAll = conn.runAndReadAll.bind(conn);
+    // Sent while the load reads the database: served before the creation
+    const spy = vi
+      .spyOn(conn, "runAndReadAll")
+      .mockImplementationOnce(async (...args) => {
+        const long = runOnConnection(conn, running.signal, () =>
+          conn.run("SELECT count(*) FROM range(100000000000)")
+        );
+        long.catch(() => ended.resolve(undefined));
+        return await runAndReadAll(...args);
+      });
+    const load = new DuckTableLoader({ conn }).load({
+      table: new Table("load_creating"),
+      schema: z.object({ id: z.int32() }),
+      rows: [{ id: 1 }],
+      signal: controller.signal,
+    });
+    const settled = Promise.allSettled([load]);
+    await vi.waitFor(() => {
+      expect(spy).toHaveBeenCalledOnce();
+    });
+    await sleep(50);
+    const reason = new Error("client left");
+    controller.abort(reason);
+
+    await expect(settled).resolves.toStrictEqual([
+      { status: "rejected", reason },
+    ]);
+
+    running.abort();
+    await ended.promise;
+    spy.mockRestore();
   });
 
   it("doesn't wait for a running query once aborted, nor interrupt it", async ({
