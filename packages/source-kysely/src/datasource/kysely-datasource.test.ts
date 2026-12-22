@@ -26,6 +26,12 @@ const createFakeSqlite = (): SqliteDatabase => {
   };
 };
 
+/** Runs the queries whatever its connection provider is. */
+const createExecutor = <T extends object>(methods: T) => {
+  const executor = { ...methods, withConnectionProvider: () => executor };
+  return executor as T & { withConnectionProvider: () => T };
+};
+
 const createStreamDatasource = (
   stream: () => AsyncGenerator<{ id: number }>,
   signal?: AbortSignal
@@ -67,12 +73,7 @@ const createStreamDatasource = (
   });
 
   // @ts-expect-error - access private to mock
-  ds.db = {
-    executeQuery: vi.fn<() => void>(),
-    getExecutor: () => {
-      return { stream: executorStream };
-    },
-  };
+  ds.db = { getExecutor: () => createExecutor({ stream: executorStream }) };
 
   return {
     logger,
@@ -110,9 +111,12 @@ const createQueryDatasource = (
   const executeQueryMock = vi
     .fn<() => Promise<{ rows: unknown[] }>>()
     .mockImplementation(executeQuery);
-  const executor = { adapter: {} };
+  const executor = createExecutor({
+    adapter: {},
+    executeQuery: executeQueryMock,
+  });
   // @ts-expect-error - access private to mock
-  ds.db = { executeQuery: executeQueryMock, getExecutor: () => executor };
+  ds.db = { getExecutor: () => executor };
 
   return {
     ds,
@@ -631,6 +635,53 @@ describe(KyselyDatasource, () => {
       }
     );
 
+    it("should not run a query aborted while it waits for a connection", async () => {
+      const prepared: string[] = [];
+      const sqlite = createFakeSqlite();
+      const db = new Kysely<{ brand: { id: number } }>({
+        // has a single connection
+        dialect: new SqliteDialect({
+          database: {
+            ...sqlite,
+            prepare: (text) => {
+              prepared.push(text);
+              return sqlite.prepare(text);
+            },
+          },
+        }),
+      });
+      const ds = new KyselyDatasource({ connection: db });
+      const started = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const holding = ds.transaction(async () => {
+        started.resolve(undefined);
+        await release.promise;
+      });
+      await started.promise;
+      const insert = db.insertInto("brand").values({ id: 1 });
+      const stream = ds.stream(db.selectFrom("brand").selectAll(), {
+        timeout: 10,
+      });
+      const [query, streamed] = await Promise.all([
+        ds.query(insert, { timeout: 10 }),
+        Promise.allSettled([stream.next()]),
+      ]);
+      release.resolve(undefined);
+      await holding;
+      const next = await ds.query(db.deleteFrom("brand"));
+
+      expect(query.error).toMatchObject(timeoutError);
+      expect(streamed).toMatchObject([
+        { status: "rejected", reason: timeoutError },
+      ]);
+      expect(next.error).toBeUndefined();
+      expect(prepared).toStrictEqual([
+        "begin",
+        "commit",
+        'delete from "brand"',
+      ]);
+    });
+
     it("should prefer the timeout of the query, Infinity disables the default", async () => {
       const { ds, query } = createSlowDatasource({ query: { timeout: 10 } });
 
@@ -678,15 +729,14 @@ describe(KyselyDatasource, () => {
       // like Kysely 0.28: ignores the signal
       // @ts-expect-error - access private to mock
       ds.db = {
-        getExecutor: () => {
-          return {
+        getExecutor: () =>
+          createExecutor({
             async *stream() {
               yield { rows: [{ id: 1 }] };
               await stalled.promise;
               yield { rows: [{ id: 2 }] };
             },
-          };
-        },
+          }),
       };
       const query = {
         compile: () => {
@@ -852,16 +902,16 @@ describe(KyselyDatasource, () => {
       });
       // @ts-expect-error - access private to mock
       ds.db = {
-        executeQuery: vi
-          .fn<() => Promise<{ rows: unknown[] }>>()
-          .mockResolvedValue({ rows: [{ v: secret }] }),
-        getExecutor: () => {
-          return {
+        getExecutor: () =>
+          createExecutor({
+            adapter: {},
+            executeQuery: vi
+              .fn<() => Promise<{ rows: unknown[] }>>()
+              .mockResolvedValue({ rows: [{ v: secret }] }),
             async *stream() {
               yield { rows: [{ v: secret }] };
             },
-          };
-        },
+          }),
       };
 
       const { meta } = await ds.queryOrThrow(query as never);

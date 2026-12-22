@@ -84,7 +84,7 @@ database schema, DuckDB uses the `sql` tag.
 ### Honest about the differences
 
 The contract is shared, the databases are not. DuckDB has no isolation levels
-or savepoints, Knex cannot cancel a running query, Databricks has no
+or savepoints, Knex cannot cancel a query with a signal, Databricks has no
 transactions. Rather than hiding that behind a lowest common denominator, each
 adapter documents what it supports, and the types follow: the Databricks
 datasource has no `transaction()` at all.

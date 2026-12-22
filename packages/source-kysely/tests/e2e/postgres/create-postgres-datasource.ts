@@ -36,7 +36,14 @@ export const getPostgresConnectionInfo = (
 
 export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
   info: PostgresConnectionInfo,
-  { max = 6 }: { max?: number } = {}
+  {
+    max = 6,
+    acquireTimeoutMs = 0,
+  }: {
+    max?: number;
+    /** No limit by default. */
+    acquireTimeoutMs?: number;
+  } = {}
 ) =>
   new KyselyDatasource({
     connection: new Kysely<TDatabase>({
@@ -44,6 +51,7 @@ export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
         pool: new Pool({
           connectionString: info.connectionString,
           max,
+          connectionTimeoutMillis: acquireTimeoutMs,
         }),
       }),
     }),

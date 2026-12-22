@@ -11,7 +11,10 @@ export type Stock = { id: number; name: string; quantity: number };
 export type SharedE2eParams = {
   /** Datasource with a regular pool */
   ds: KnexDatasource;
-  /** Datasource with a single connection (detects leaked connections) */
+  /**
+   * Datasource with a single connection (detects leaked connections), to get in
+   * 2 seconds at most
+   */
   singleConnectionDs: KnexDatasource;
   /** Sql that sleeps for the given seconds */
   sleepSql: (seconds: number) => string;
@@ -154,6 +157,68 @@ export const defineSharedE2e = ({
         singleConnectionDs.queryBuilder<Stock>("stock").select("id")
       );
       expect(data).toHaveLength(3);
+    });
+  });
+
+  describe("timeout", () => {
+    const single = singleConnectionDs;
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+    };
+
+    /** Run while the only connection is in use. */
+    const whileBusy = async <T>(fn: () => Promise<T>): Promise<T> => {
+      const started = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const holding = single.transaction(async () => {
+        started.resolve(undefined);
+        await release.promise;
+      });
+      await started.promise;
+      try {
+        return await fn();
+      } finally {
+        release.resolve(undefined);
+        await holding;
+      }
+    };
+
+    it("should not run a query that timed out while waiting for a connection", async () => {
+      const insert = stock(single).insert({ id: 9, name: "z", quantity: 1 });
+      const { error } = await whileBusy(() =>
+        single.query(insert, { timeout: 100 })
+      );
+
+      expect(error).toMatchObject(timeoutError);
+      // on the same connection: the insert would have been run before
+      await expect(
+        single.queryOrThrow(stock(single).where({ id: 9 }))
+      ).resolves.toMatchObject({ data: [] });
+    });
+
+    it("should return the error of a pool without connection in time", async () => {
+      const { data, error } = await whileBusy(() =>
+        single.query(stock(single).select("id"))
+      );
+
+      expect(data).toBeUndefined();
+      expect(error).toMatchObject({
+        code: "QUERY_FAILED",
+        cause: expect.objectContaining({ name: "KnexTimeoutError" }) as unknown,
+      });
+    });
+
+    it("should give the connection back when a running query times out", async () => {
+      const slow = single.getConnection().raw(sleepSql(20));
+      const start = performance.now();
+      const { error } = await single.query(slow, { timeout: 200 });
+      const next = await single.query(stock(single).select("id"));
+
+      expect(error).toMatchObject(timeoutError);
+      expect(next.data).toHaveLength(3);
+      // the query runs for 20 seconds
+      expect(performance.now() - start).toBeLessThan(10_000);
     });
   });
 
