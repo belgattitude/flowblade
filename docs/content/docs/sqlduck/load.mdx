@@ -16,7 +16,7 @@ DuckDB can only join, aggregate or export the data it can read. `DuckTableLoader
 | --- | --- | --- |
 | [`CrossQuery`](/docs/sqlduck/cross-query) | The query of each source (Postgres, SQL Server...), into a temporary table | One DuckDB query joins them |
 | [`QueryExporter`](/docs/sqlduck/export#export-a-kysely-query) | A Kysely query of another database, into a temporary table | DuckDB writes the CSV, Parquet or Excel file |
-| Your code | Any query or iterator, into a table you keep | You query it like any other table |
+| Your code, ie: an [ETL](#build-an-etl) | Any query or iterator, into a table you keep | You query it like any other table |
 
 In the first two, you don't call the loader: you give the query and its schema, and the table is dropped afterwards, unless `CrossQuery` [caches](/docs/sqlduck/cross-query#caching-the-materialized-tables) it. Both accept another [load strategy](/docs/sqlduck/strategies), ie: a faster one.
 
@@ -77,6 +77,53 @@ await loader.load({
 The next rows are only read once the current chunk is appended, so a fast source doesn't pile up in memory. If the query fails, `load()` throws, and the table it created is not dropped.
 
 The schema is checked by TypeScript, not at runtime: the values are converted to the column types, but the Zod refinements (ie: `.min(1)`) don't run.
+
+## Build an ETL
+
+Extract with a query, clean the rows in a generator, load them, then let DuckDB aggregate and export the result. The rows are streamed from the source to the table.
+
+```typescript
+import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import { QueryExporter } from "@flowblade/sqlduck/export";
+
+const orderSchema = z.object({
+  id: z.int32(),
+  country: z.string(),
+  amount: z.float64(),
+});
+
+// Extract, and transform row by row
+async function* getOrders() {
+  const query = ds.queryBuilder
+    .selectFrom("order")
+    .select(["id", "country", "amount"]);
+  for await (const order of ds.stream(query)) {
+    yield { ...order, country: order.country.trim().toUpperCase() };
+  }
+}
+
+// Load
+await loader.load({
+  table: new Table({ name: "orders" }),
+  schema: orderSchema,
+  rows: getOrders(),
+  mode: "createOrReplace",
+});
+
+// Transform in SQL, and export
+const exporter = new QueryExporter({
+  datasource: new DuckdbDatasource({ connection: conn }),
+});
+await exporter.toFile({
+  sql: sql`SELECT country, sum(amount) AS total FROM orders GROUP BY country`,
+  format: { type: "parquet" },
+  file: "/data/sales.parquet",
+});
+```
+
+- `z.number()` creates a `BIGINT` column, and the load fails on `2.5`. Use `z.float64()`, or `z.number().multipleOf(0.01)` for an exact [`DECIMAL`](/docs/sqlduck/schema-types).
+- Prefer SQL for the joins and aggregations, and the generator for what needs JavaScript: it runs once per row.
+- To add rows to an existing table, use `mode: "append"`. To also update the ones already loaded, use the [`PreparedInsertStrategy`](/docs/sqlduck/strategies#preparedinsertstrategy) with a primary key.
 
 ## Strategies
 
