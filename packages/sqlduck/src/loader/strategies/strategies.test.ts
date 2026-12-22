@@ -261,6 +261,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
               nested::VARCHAR AS nested, vs::VARCHAR AS vs
        FROM ${table} ORDER BY id`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual([
       {
         d4: "12.34",

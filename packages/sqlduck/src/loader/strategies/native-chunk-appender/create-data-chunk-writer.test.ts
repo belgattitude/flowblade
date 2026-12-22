@@ -195,6 +195,7 @@ describe("createDataChunkWriter", () => {
       createDataChunkWriter(types, { bindings: null }),
       columns
     );
+
     expect(fast.rowCount).toBe(rowCount);
     expect(decodedColumns(fast)).toStrictEqual(decodedColumns(reference));
     // Sanity check of the reference itself
@@ -209,6 +210,7 @@ describe("createDataChunkWriter", () => {
     const noNulls = columnsByType.map(([, fn]) =>
       Array.from({ length: 10 }, (_, i) => fn(i + 1))
     );
+
     expect(
       decodedColumns(writeWith(createDataChunkWriter(types), noNulls))
     ).toStrictEqual(
@@ -298,6 +300,7 @@ describe("createDataChunkWriter", () => {
           }
         }
       });
+
       expect(writeVarchar(values)).toStrictEqual(
         writeVarchar(values, { bindings: null })
       );
@@ -312,6 +315,7 @@ describe("createDataChunkWriter", () => {
         "\uD800",
         "a\uD800b",
       ];
+
       expect(writeVarchar(values)).toStrictEqual(
         writeVarchar(values, { fastStrings: false })
       );
@@ -320,6 +324,7 @@ describe("createDataChunkWriter", () => {
     it("writes the same VARCHAR column with fastStrings false", () => {
       const values = ["", "a", "é", "x".repeat(40), null, "ab", "日本", ean(3)];
       const reference = writeVarchar(values, { fastStrings: false });
+
       expect(reference).toStrictEqual(values);
       expect(writeVarchar(values)).toStrictEqual(reference);
     });
@@ -337,6 +342,7 @@ describe("createDataChunkWriter", () => {
         createDataChunkWriter(lt, options)(chunk, [lists]);
         return chunk.getColumns();
       };
+
       expect(write()).toStrictEqual(write({ bindings: null }));
     });
   });
@@ -345,6 +351,7 @@ describe("createDataChunkWriter", () => {
     const chunk = DuckDBDataChunk.create(types);
     const spy = vi.spyOn(chunk, "setColumnValues");
     createDataChunkWriter(types, { bindings: null })(chunk, columns);
+
     expect(spy).toHaveBeenCalledTimes(types.length);
   });
 
@@ -356,6 +363,7 @@ describe("createDataChunkWriter", () => {
       "prefixes the error of a natively written column",
       () => {
         const writer = createDataChunkWriter(writerTypes, { columnNames });
+
         expect(() =>
           writer(DuckDBDataChunk.create(writerTypes), [[1], [2 ** 31], [3n]])
         ).toThrow("Column 'age' - number out of int32 range");
@@ -364,6 +372,7 @@ describe("createDataChunkWriter", () => {
 
     it("prefixes the error of a column written by node-api", () => {
       const writer = createDataChunkWriter(writerTypes, { columnNames });
+
       expect(() =>
         writer(DuckDBDataChunk.create(writerTypes), [[1], [2], ["abc"]])
       ).toThrow(/^Column 'big' - /);
@@ -374,6 +383,7 @@ describe("createDataChunkWriter", () => {
         bindings: null,
         columnNames,
       });
+
       expect(() =>
         writer(DuckDBDataChunk.create(writerTypes), [[1], ["abc"], [3n]])
       ).toThrow(/^Column 'age' - /);
@@ -381,6 +391,7 @@ describe("createDataChunkWriter", () => {
 
     it("uses the column index without names", () => {
       const writer = createDataChunkWriter(writerTypes, { bindings: null });
+
       expect(() =>
         writer(DuckDBDataChunk.create(writerTypes), [[1], ["abc"], [3n]])
       ).toThrow(/^Column #1 - /);
@@ -392,6 +403,7 @@ describe("createDataChunkWriter", () => {
         const writer = createDataChunkWriter([INTEGER], {
           columnNames: ["age"],
         });
+
         expect(() =>
           writer(DuckDBDataChunk.create([INTEGER]), [[1.5]])
         ).toThrow(TypeError);
@@ -410,6 +422,7 @@ describe("createDataChunkWriter", () => {
     ["not a list", LIST(INTEGER), 1, "A list value was expected"],
   ])("throws on %s", (_label, type, value, message) => {
     const writer = createDataChunkWriter([type]);
+
     expect(() => writer(DuckDBDataChunk.create([type]), [[value]])).toThrow(
       nativeBindingsAvailable ? message : undefined
     );
@@ -425,6 +438,7 @@ describe("createDataChunkWriter", () => {
       createDataChunkWriter([type], { rawValues: true })(chunk, [
         [{}, { toString: "own" }],
       ]);
+
       expect(chunk.getColumns()).toStrictEqual([
         [
           structValue({ constructor: null, toString: null }),
@@ -445,6 +459,7 @@ describe("createDataChunkWriter", () => {
 
   it("reports the columns written natively", () => {
     const flags = getNativeWriterColumns(types);
+
     expect(flags).toHaveLength(types.length);
     // TIME is written by node-api
     expect(flags.at(-1)).toBe(false);
@@ -456,6 +471,7 @@ describe("createDataChunkWriter", () => {
 
   it("throws on column count or length mismatch", () => {
     const writer = createDataChunkWriter([INTEGER, INTEGER]);
+
     expect(() =>
       writer(DuckDBDataChunk.create([INTEGER, INTEGER]), [[1]])
     ).toThrow(
@@ -671,6 +687,7 @@ describe("createDataChunkWriter", () => {
         createDataChunkWriter([type], { bindings: null })(reference, [
           converted,
         ]);
+
         // As plain data: node-api returns the struct values set in the
         // reference chunk as is, their entries have a null prototype
         expect(asPlainData(decodedColumns(raw))).toStrictEqual(
@@ -722,6 +739,7 @@ describe("createDataChunkWriter", () => {
         columnNames: ["c"],
       });
       const write = () => writer(DuckDBDataChunk.create([type]), [[value]]);
+
       expect(write).toThrow(/^Column 'c' - /);
       expect(write).toThrow(message);
     });
