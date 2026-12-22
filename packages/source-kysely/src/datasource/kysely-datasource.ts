@@ -80,7 +80,8 @@ type Params<TDatabase> = {
   /**
    * Whether a driver error is a conflict with a concurrent transaction
    * (serialization failure, deadlock): reported as a "TRANSACTION_CONFLICT"
-   * error by `transaction()`, retried with its `retry` option.
+   * error by `transaction()`, retried with its `retry` option, and as a
+   * "QUERY_CONFLICT" by the queries run outside of a transaction.
    *
    * Defaults to recognize the Postgres (pg, postgres.js: "40001", "40P01"),
    * SQL Server (tedious: 1205, 3960) and MySQL (mysql2: 1213) errors.
@@ -303,6 +304,8 @@ export class KyselyDatasource<in out TDatabase>
    * It never throws: when the query fails, `error` holds a QError (message,
    * `code` "QUERY_FAILED" and the driver error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
+   * A deadlock or a serialization failure outside of a transaction has the `code`
+   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again.
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * The result is a discriminated union: checking `error` narrows `data`,
@@ -431,6 +434,7 @@ export class KyselyDatasource<in out TDatabase>
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
+        isConflict: this.isQueryConflict(error),
       });
     }
   };
@@ -716,7 +720,12 @@ export class KyselyDatasource<in out TDatabase>
       );
       this.transactionContext?.onQueryFailed(error);
 
-      throw createStreamError(error, message, signal);
+      throw createStreamError(
+        error,
+        message,
+        signal,
+        this.isQueryConflict(error)
+      );
     } finally {
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
@@ -922,6 +931,16 @@ export class KyselyDatasource<in out TDatabase>
       meta: result.meta,
     };
   };
+
+  /**
+   * Whether running the query again is enough: in a transaction (of the
+   * datasource, or given as its connection), the whole transaction must run
+   * again.
+   */
+  private readonly isQueryConflict = (error: unknown): boolean =>
+    this.transactionContext === undefined &&
+    !this.db.isTransaction &&
+    this.isTransactionConflict(error);
 
   /**
    * Combine the query signal and timeout with the transaction signal, if any.

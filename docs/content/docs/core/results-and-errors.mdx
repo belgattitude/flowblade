@@ -16,7 +16,7 @@ original `cause`, so driver internals are not serialized.
 | Error code | Meaning |
 | --- | --- |
 | `QUERY_FAILED` | The database or query execution failed. |
-| `QUERY_CONFLICT` | A query outside of a transaction conflicts with a concurrent write, reported by the DuckDB adapter. Nothing was written: it can be run again. |
+| `QUERY_CONFLICT` | A query outside of a transaction conflicts with a concurrent write (deadlock, serialization failure, DuckDB write conflict): it can be run again. |
 | `ABORTED` | An `AbortSignal` cancelled or interrupted the operation. |
 | `TOO_MANY_RESULTS` | A one-row operation received multiple rows. |
 | `MAP_FAILED` | A `QResult.map()` mapper threw. |

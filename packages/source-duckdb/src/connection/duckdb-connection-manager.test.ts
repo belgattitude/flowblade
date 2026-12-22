@@ -9,6 +9,7 @@ import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
   DuckdbDatasource,
+  type DuckdbDatasourceDefaultOptions,
   type DuckdbPriority,
   QErrors,
   sql,
@@ -34,7 +35,7 @@ const it = base.extend<{
       return manager;
     });
     await Promise.all(
-      managers.map((manager) => manager.close({ timeoutMs: 50 }))
+      managers.map((manager) => manager.close({ gracePeriodMs: 50 }))
     );
   },
 });
@@ -400,6 +401,160 @@ describe("DuckdbConnectionManager", () => {
       });
     });
 
+    describe("retry", () => {
+      const update = sql`UPDATE t SET n = n + 1`;
+      const createTable = async (
+        manager: DuckdbConnectionManager,
+        defaultOptions?: DuckdbDatasourceDefaultOptions
+      ) => {
+        const ds = new DuckdbDatasource({
+          connection: manager,
+          ...(defaultOptions === undefined ? {} : { defaultOptions }),
+        });
+        await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 1 AS id, 0 AS n`);
+        return ds;
+      };
+
+      /** Holds the row in a transaction until `end()`. */
+      const lockRow = async (ds: DuckdbDatasource) => {
+        const gate = createGate();
+        const updated = createGate();
+        const locking = ds.transactionOrThrow(async (tx) => {
+          await tx.queryOrThrow(update);
+          updated.resume();
+          await gate.paused;
+        });
+        await updated.paused;
+        return async () => {
+          gate.resume();
+          await locking;
+        };
+      };
+
+      it("runs all the concurrent writes", async ({ createManager }) => {
+        const ds = await createTable(createManager(), {
+          query: {
+            retry: { maxRetries: 50, delayMs: () => Math.random() * 5 },
+          },
+        });
+
+        const results = await Promise.all(
+          Array.from({ length: 30 }, () => ds.query(update))
+        );
+
+        expect(results.filter(({ error }) => error !== undefined)).toHaveLength(
+          0
+        );
+        await expect(
+          ds.queryOneOrThrow(sql`SELECT n FROM t`)
+        ).resolves.toMatchObject({ data: { n: 30 } });
+      });
+
+      it("releases the connection while waiting", async ({ createManager }) => {
+        const manager = createManager({ maxConnections: 2 });
+        const ds = await createTable(manager);
+        const unlock = await lockRow(ds);
+        const delayMs = vi.fn<(retry: number) => number>(() => 30);
+
+        const retried = ds.query(update, { retry: { maxRetries: 5, delayMs } });
+        await vi.waitFor(() => {
+          expect(delayMs).toHaveBeenCalledWith(1);
+        });
+
+        // only the transaction
+        expect(manager.getStats().active).toBe(1);
+
+        await unlock();
+
+        await expect(retried).resolves.toMatchObject({ error: undefined });
+      });
+
+      it("gives up after maxRetries, the call wins over the default", async ({
+        createManager,
+      }) => {
+        const delayMs = vi.fn<(retry: number) => number>(() => 0);
+        const ds = await createTable(createManager(), {
+          query: { retry: { maxRetries: 2, delayMs } },
+        });
+        const unlock = await lockRow(ds);
+
+        const byDefault = await ds.query(update);
+
+        expect(byDefault.error?.code).toBe("QUERY_CONFLICT");
+        expect(delayMs.mock.calls).toStrictEqual([[1], [2]]);
+
+        delayMs.mockClear();
+        await ds.query(update, { retry: { maxRetries: 0 } });
+
+        expect(delayMs).not.toHaveBeenCalled();
+
+        await expect(
+          ds.queryOrThrow(update, { retry: { maxRetries: 1 } })
+        ).rejects.toBeInstanceOf(QErrors.QueryConflict);
+
+        expect(delayMs).toHaveBeenCalledOnce();
+
+        await unlock();
+      });
+
+      it("stops waiting when the timeout aborts", async ({ createManager }) => {
+        const ds = await createTable(createManager());
+        const unlock = await lockRow(ds);
+
+        // the timeout covers all the attempts, it isn't restarted
+        const { error } = await ds.query(update, {
+          timeout: 50,
+          retry: { maxRetries: 1000, delayMs: 20 },
+        });
+
+        expect(error).toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+
+        await unlock();
+      });
+
+      it("only retries the conflicts, outside of a transaction", async ({
+        createManager,
+      }) => {
+        const delayMs = vi.fn<(retry: number) => number>(() => 0);
+        const retry = { maxRetries: 3, delayMs };
+        const ds = await createTable(createManager());
+
+        const failed = await ds.query(sql`SELECT * FROM missing`, { retry });
+
+        expect(failed.error?.code).toBe("QUERY_FAILED");
+
+        const unlock = await lockRow(ds);
+        const { error } = await ds.transaction((tx) =>
+          tx.queryOrThrow(update, { retry })
+        );
+
+        expect(error?.code).toBe("TRANSACTION_CONFLICT");
+        expect(delayMs).not.toHaveBeenCalled();
+
+        await unlock();
+      });
+
+      it("returns an error for an invalid retry or timeout", async ({
+        createManager,
+      }) => {
+        const ds = await createTable(createManager());
+
+        const badRetry = await ds.query(update, { retry: { maxRetries: -1 } });
+        const badTimeout = await ds.query(update, {
+          timeout: -1,
+          retry: { maxRetries: 1 },
+        });
+
+        expect(badRetry.error?.message).toContain(
+          "retry.maxRetries must be a non-negative integer"
+        );
+        expect(badTimeout.error?.message).toContain("Invalid timeout '-1'");
+      });
+    });
+
     it("describes the columns", async ({ createManager }) => {
       const ds = new DuckdbDatasource({ connection: createManager() });
 
@@ -492,7 +647,60 @@ describe("DuckdbConnectionManager", () => {
       ]);
     });
 
-    it("interrupts what still runs after timeoutMs", async ({
+    it("never waits longer than the grace period", async ({
+      createManager,
+    }) => {
+      const never = async () => {
+        await Promise.withResolvers<undefined>().promise;
+      };
+      const stuckSetup = createManager({ onConnect: never });
+      const stuckCallback = createManager();
+      const fromInside = createManager();
+      void stuckSetup.acquire();
+      void new DuckdbDatasource({ connection: stuckCallback }).withConnection(
+        never
+      );
+      await sleep(5);
+      const start = performance.now();
+
+      await Promise.all([
+        stuckSetup.close({ gracePeriodMs: 30 }),
+        stuckCallback.close({ gracePeriodMs: 30 }),
+        new DuckdbDatasource({ connection: fromInside }).withConnection(
+          async () => await fromInside.close({ gracePeriodMs: 30 })
+        ),
+      ]);
+
+      expect(performance.now() - start).toBeLessThan(1000);
+    });
+
+    it("interrupts right away without grace period", async ({
+      createManager,
+    }) => {
+      const manager = createManager();
+      const running = new DuckdbDatasource({ connection: manager }).query(
+        slowQuery
+      );
+      await sleep(20);
+
+      await manager.close({ gracePeriodMs: 0 });
+
+      await expect(running).resolves.toMatchObject({
+        error: expect.objectContaining({ code: "QUERY_FAILED" }),
+      });
+    });
+
+    it("refuses an infinite grace period", async ({ createManager }) => {
+      const manager = createManager();
+
+      for (const gracePeriodMs of [Infinity, Number.NaN, -1]) {
+        await expect(manager.close({ gracePeriodMs })).rejects.toThrow(
+          "gracePeriodMs must be a non-negative finite number"
+        );
+      }
+    });
+
+    it("interrupts what still runs after the grace period", async ({
       createManager,
     }) => {
       const manager = createManager({ maxConnections: 2 });
@@ -501,7 +709,7 @@ describe("DuckdbConnectionManager", () => {
       const paused = ds.stream(sql`SELECT * FROM range(1000000)`);
       await paused.next();
 
-      await manager.close({ timeoutMs: 20 });
+      await manager.close({ gracePeriodMs: 20 });
       const { error } = await running;
 
       expect(error).toMatchObject({

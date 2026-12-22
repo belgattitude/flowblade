@@ -165,8 +165,9 @@ const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
 await reports.query(slowQuery);
 await reports.query(urgentQuery, { priority: "high" }); // the query wins
 
-// Before closing the instance: waits for the running queries
-await manager.close();
+// Before closing the instance: the running queries have 5 seconds to end by
+// default, the remaining ones are then interrupted
+await manager.close({ gracePeriodMs: 10_000 });
 ```
 
 Each query, stream and transaction holds a connection until it ends. When they
@@ -189,9 +190,27 @@ of connections in use and of waiting calls.
   so raise `maxConnections` with care.
 - **A low priority can wait** for as long as higher ones keep coming, up to
   `acquireTimeoutMs`.
-- **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`), nothing was written and it can be run again. In a transaction it's `TRANSACTION_CONFLICT`, which the `retry` option handles.
+- **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`). Set `retry` to run it again, see below. In a transaction it's `TRANSACTION_CONFLICT`, set the `retry` option of the transaction.
+- **`close()` never blocks forever**: after `gracePeriodMs`, the connections still in use are interrupted and closed, ie: a stream that isn't read. `0` closes them right away.
 - **Don't query the manager while iterating over a stream with
   `maxConnections: 1`**: the stream holds the only connection.
+
+Retry the write conflicts, per query or for the datasource. It's off by default:
+
+```typescript
+const ds = new DuckdbDatasource({
+  connection: manager,
+  defaultOptions: { query: { retry: { maxRetries: 3 } } },
+});
+
+await ds.query(updateStock, { retry: { maxRetries: 5 } }); // the query wins
+```
+
+The delay is an exponential backoff with jitter (25-50ms, 50-100ms, 100-200ms...
+up to 1s), set `delayMs` to change it. The connection is released meanwhile, and
+`signal` and `timeout` cover all the attempts. Only conflicts are retried, not
+duplicate keys. Use it with a single statement: the previous ones of a
+multi-statement query would run again.
 
 `TEMP` tables, `USE` and variables only exist on their connection. Use
 `withConnection()` when several queries need the same one, or for a library

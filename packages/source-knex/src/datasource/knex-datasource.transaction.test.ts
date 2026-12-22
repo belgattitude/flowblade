@@ -1,3 +1,4 @@
+import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
@@ -196,6 +197,36 @@ describe("KnexDatasource transactions", () => {
 
       expect(result.error?.code).toBe("ABORTED");
       await expect(countBrands()).resolves.toBe(0);
+    });
+
+    it("should report a conflict outside of a transaction as QUERY_CONFLICT", async () => {
+      await db("brand").insert({ id: 90, name: "dup" });
+      // a duplicate key stands for a deadlock here
+      const isTransactionConflict = (error: unknown) =>
+        (error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY";
+      const insert = (target: KnexDatasource) =>
+        target.queryBuilder("brand").insert({ id: 90, name: "x" });
+      const conflictDs = new KnexDatasource({
+        connection: db,
+        isTransactionConflict,
+      });
+      const { error } = await conflictDs.query(insert(conflictDs));
+
+      expect(error?.code).toBe("QUERY_CONFLICT");
+      await expect(
+        conflictDs.queryOrThrow(insert(conflictDs))
+      ).rejects.toBeInstanceOf(QErrors.QueryConflict);
+
+      // the connection of the caller is a transaction: it must run again
+      await db.transaction(async (trx) => {
+        const inTransaction = new KnexDatasource({
+          connection: trx,
+          isTransactionConflict,
+        });
+        const result = await inTransaction.query(insert(inTransaction));
+
+        expect(result.error?.code).toBe("QUERY_FAILED");
+      });
     });
 
     it("should report a driver conflict received after a query-level abort", async () => {

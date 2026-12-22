@@ -85,6 +85,16 @@ describe("Postgres e2e", () => {
       await decrement(tx, 1);
     };
 
+    it("should return QUERY_CONFLICT outside of a transaction", async () => {
+      const { error } = await ds.query(
+        ds.queryBuilder.raw(
+          "DO $$ BEGIN RAISE EXCEPTION 'conflict' USING ERRCODE = '40001'; END $$"
+        )
+      );
+
+      expect(error?.code).toBe("QUERY_CONFLICT");
+    });
+
     it("should return TRANSACTION_CONFLICT on serialization failure", async () => {
       const result = await ds.transaction(
         (tx) => decrementAfterConcurrentChange(tx, true),

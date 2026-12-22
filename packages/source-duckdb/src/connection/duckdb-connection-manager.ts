@@ -10,7 +10,7 @@ import type {
 
 const DEFAULT_MAX_CONNECTIONS = 4;
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 30_000;
-const DEFAULT_CLOSE_TIMEOUT_MS = 5000;
+const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
 /** For p-queue, the highest first. */
 const PRIORITY_LEVELS: ReadonlyMap<DuckdbPriority, number> = new Map([
   ["low", -1],
@@ -217,44 +217,69 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   };
 
   /**
-   * Refuse the new calls and the waiting ones, wait for the connections in use
-   * to be released, then interrupt and close the ones that are still used after
-   * `timeoutMs`. The DuckDB instance isn't closed.
+   * Refuse the new calls and the waiting ones, and let the running queries,
+   * streams and transactions end during a grace period. The connections still
+   * in use are then interrupted and closed: their queries fail, and their
+   * transactions are rolled back. The DuckDB instance isn't closed.
    *
-   * @throws {RangeError} when `timeoutMs` isn't a positive number (or `Infinity`)
+   * It never waits longer than the grace period, whatever holds a connection:
+   * a stream that isn't read, a stuck callback... Calling it again returns
+   * the end of the first call.
+   *
+   * @throws {RangeError} when `gracePeriodMs` isn't a finite number, or is negative
    *
    * @example
    * ```typescript
    * process.on("SIGTERM", async () => {
-   *   await manager.close({ timeoutMs: 10_000 });
+   *   await manager.close({ gracePeriodMs: 10_000 });
    *   instance.closeSync();
    * });
    * ```
    */
   close = async (options?: {
-    /** @default 5_000 */
-    timeoutMs?: number;
+    /**
+     * Maximum time in milliseconds to wait for the connections in use, `0`
+     * interrupts them right away.
+     * @default 5_000
+     */
+    gracePeriodMs?: number;
   }): Promise<void> => {
-    const { timeoutMs = DEFAULT_CLOSE_TIMEOUT_MS } = options ?? {};
-    assertDelay("timeoutMs", timeoutMs);
-    this.#closing ??= this.#shutdown(timeoutMs);
+    const { gracePeriodMs = DEFAULT_CLOSE_GRACE_PERIOD_MS } = options ?? {};
+    // no Infinity: it could wait forever
+    if (!Number.isFinite(gracePeriodMs) || gracePeriodMs < 0) {
+      throw new RangeError(
+        `gracePeriodMs must be a non-negative finite number, got ${gracePeriodMs}`
+      );
+    }
+    this.#closing ??= this.#shutdown(gracePeriodMs);
     await this.#closing;
   };
 
-  readonly #shutdown = async (timeoutMs: number): Promise<void> => {
+  readonly #shutdown = async (gracePeriodMs: number): Promise<void> => {
     this.#closed.abort(new Error("DuckdbConnectionManager is closed"));
     const { promise, resolve } = Promise.withResolvers<undefined>();
-    const timer = Number.isFinite(timeoutMs)
-      ? setTimeout(resolve, Math.min(timeoutMs, MAX_TIMER_MS), undefined)
-      : undefined;
+    const timer = setTimeout(
+      resolve,
+      Math.min(gracePeriodMs, MAX_TIMER_MS),
+      undefined
+    );
     await Promise.race([this.#queue.onIdle(), promise]);
     clearTimeout(timer);
     // Their queries fail and release them, a paused stream never would
     for (const connection of this.#leased) {
       connection.interrupt();
+      this.#closeConnection(connection);
+    }
+  };
+
+  /**
+   * Close a connection once: `close()` might have done it already. A
+   * transaction left open is rolled back.
+   */
+  readonly #closeConnection = (connection: DuckDBConnection): void => {
+    if (this.#leased.delete(connection)) {
       connection.closeSync();
     }
-    this.#leased.clear();
   };
 
   /**
@@ -278,16 +303,21 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     let connection: DuckDBConnection | undefined;
     try {
       connection = await this.#instance.connect();
+      this.#leased.add(connection);
       await this.#onConnect?.(connection);
       signal?.throwIfAborted();
       this.#assertOpen();
     } catch (error) {
-      connection?.closeSync();
-      releaseSlot();
+      try {
+        if (connection !== undefined) {
+          this.#closeConnection(connection);
+        }
+      } finally {
+        releaseSlot();
+      }
       throw error;
     }
     const opened = connection;
-    this.#leased.add(opened);
     let released = false;
     return {
       connection: opened,
@@ -297,11 +327,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         }
         released = true;
         try {
-          // already closed when `close()` didn't wait for it. A transaction
-          // left open is rolled back.
-          if (this.#leased.delete(opened)) {
-            opened.closeSync();
-          }
+          this.#closeConnection(opened);
         } finally {
           releaseSlot();
         }

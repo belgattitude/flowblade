@@ -207,6 +207,43 @@ describe("KyselyDatasource transactions", () => {
       ).rejects.toBe(domainError);
     });
 
+    it("should report a conflict outside of a transaction as QUERY_CONFLICT", async () => {
+      const conflict = Object.assign(new Error("deadlock detected"), {
+        code: "40P01",
+      });
+      const { ds } = createDatasource({
+        handler: async () => {
+          throw conflict;
+        },
+      });
+      const insert = ds.queryBuilder
+        .insertInto("product")
+        .values({ id: 1, name: "a" });
+      const { error } = await ds.query(insert);
+
+      expect(error).toStrictEqual({
+        message: "deadlock detected",
+        code: "QUERY_CONFLICT",
+        cause: conflict,
+      });
+      await expect(ds.queryOrThrow(insert)).rejects.toBeInstanceOf(
+        QErrors.QueryConflict
+      );
+
+      // the connection of the caller is a transaction: it must run again
+      await ds
+        .getConnection()
+        .transaction()
+        .execute(async (trx) => {
+          const inTransaction = new KyselyDatasource<Database>({
+            connection: trx,
+          });
+          const result = await inTransaction.query(insert);
+
+          expect(result.error?.code).toBe("QUERY_FAILED");
+        });
+    });
+
     it("should retry the conflicts with defaultOptions.transaction.retry", async () => {
       const conflict = Object.assign(new Error("could not serialize access"), {
         code: "40001",

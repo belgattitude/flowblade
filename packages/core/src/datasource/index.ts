@@ -47,6 +47,8 @@ export {
   type SpanLogMethod,
 } from "../utils/datasource.helpers";
 export {
+  runQueryWithRetry,
+  type RunQueryWithRetryParams,
   runSavepoint,
   type RunSavepointParams,
   runTransaction,

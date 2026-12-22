@@ -73,7 +73,8 @@ type Params = {
   /**
    * Whether a driver error is a conflict with a concurrent transaction
    * (serialization failure, deadlock): reported as a "TRANSACTION_CONFLICT"
-   * error by `transaction()`, retried with its `retry` option.
+   * error by `transaction()`, retried with its `retry` option, and as a
+   * "QUERY_CONFLICT" by the queries run outside of a transaction.
    *
    * Defaults to recognize the Postgres ("40001", "40P01"), SQL Server (1205,
    * 3960) and MySQL (1213) errors.
@@ -306,6 +307,8 @@ export class KnexDatasource
    * It never throws: when the query fails, `error` holds a QError (message,
    * `code` "QUERY_FAILED" and the driver error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
+   * A deadlock or a serialization failure outside of a transaction has the `code`
+   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again.
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * Accepts a Knex query builder or a `knex.raw()` query. The rows are
@@ -421,6 +424,7 @@ export class KnexDatasource
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
+        isConflict: this.isQueryConflict(error),
       });
     }
   };
@@ -619,7 +623,12 @@ export class KnexDatasource
       );
       this.transactionContext?.addSpan(span);
       this.transactionContext?.onQueryFailed(error);
-      throw createStreamError(error, message, signal);
+      throw createStreamError(
+        error,
+        message,
+        signal,
+        this.isQueryConflict(error)
+      );
     } finally {
       // leaving the loop early or failing: release the connection
       if (closeStream !== undefined) {
@@ -780,6 +789,16 @@ export class KnexDatasource
 
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;
+
+  /**
+   * Whether running the query again is enough: in a transaction (of the
+   * datasource, or given as its connection), the whole transaction must run
+   * again.
+   */
+  private readonly isQueryConflict = (error: unknown): boolean =>
+    this.transactionContext === undefined &&
+    this.db.isTransaction !== true &&
+    this.isTransactionConflict(error);
 
   /**
    * Combine the query signal and timeout with the transaction signal, if any.

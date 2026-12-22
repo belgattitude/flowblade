@@ -19,6 +19,7 @@ import { QResult } from "../query-result/q-result";
 import type {
   AsyncQResult,
   QError,
+  QueryQError,
   TransactionQError,
 } from "../query-result/types";
 import { isError } from "./brand";
@@ -299,6 +300,11 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
 const isValidRetry = (retry: TransactionRetryOptions | undefined): boolean =>
   retry === undefined ||
   (Number.isInteger(retry.maxRetries) && retry.maxRetries >= 0);
+
+const invalidRetryMessage = (
+  retry: TransactionRetryOptions | undefined
+): string =>
+  `retry.maxRetries must be a non-negative integer, got ${retry?.maxRetries}`;
 
 /**
  * Wait, rejects with the abort reason when aborted.
@@ -700,7 +706,7 @@ export const runTransaction = async <TTx, TData>(
 
   const retry = mergeRetry(options?.retry, defaultRetry);
   if (!isValidRetry(retry)) {
-    const message = `retry.maxRetries must be a non-negative integer, got ${retry?.maxRetries}`;
+    const message = invalidRetryMessage(retry);
     // never throws, like the other failures
     return logResult(
       new QResult<TData, TransactionQError>({
@@ -737,6 +743,75 @@ export const runTransaction = async <TTx, TData>(
       }
     );
     onRetry?.({ retry: retries, delayMs: wait, error: result.error });
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
+      await sleep(wait, signal);
+    } catch {
+      // aborted while waiting: the next attempt returns "ABORTED"
+    }
+  }
+};
+
+export type RunQueryWithRetryParams<TData> = {
+  /**
+   * Run the query once.
+   */
+  run: () => AsyncQResult<TData, QueryQError>;
+  /**
+   * The `retry` option of the query, its fields win over `defaultRetry`.
+   */
+  retry: Partial<TransactionRetryOptions> | undefined;
+  defaultRetry?: Partial<TransactionRetryOptions> | undefined;
+  /**
+   * Ends the wait before a retry, `run` must use it as well: it then returns
+   * the "ABORTED" result.
+   */
+  signal: AbortSignal | undefined;
+  /**
+   * Called before waiting for a retry, ie: to log it.
+   */
+  onRetry?: (params: {
+    retry: number;
+    delayMs: number;
+    error: QueryQError;
+  }) => void;
+};
+
+/**
+ * Run a query again while it fails with a "QUERY_CONFLICT", and return the
+ * result of the last attempt. Same options and backoff as the transactions.
+ * Not for the queries of a transaction: the whole transaction must run again.
+ *
+ * @throws {RangeError} when `maxRetries` isn't a non-negative integer
+ *
+ * @example
+ * ```typescript
+ * return await runQueryWithRetry({
+ *   run: () => this.runQuery(rawQuery, { ...options, signal }),
+ *   retry: options?.retry,
+ *   defaultRetry: this.defaultOptions.query?.retry,
+ *   signal,
+ * });
+ * ```
+ */
+export const runQueryWithRetry = async <TData>(
+  params: RunQueryWithRetryParams<TData>
+): AsyncQResult<TData, QueryQError> => {
+  const { run, defaultRetry, signal, onRetry } = params;
+  const retry = { maxRetries: 0, ...defaultRetry, ...params.retry };
+  if (!isValidRetry(retry)) {
+    throw new RangeError(invalidRetryMessage(retry));
+  }
+  const { maxRetries, delayMs = defaultRetryDelayMs } = retry;
+  for (let retries = 1; ; retries++) {
+    // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
+    const result = await run();
+    const { error } = result;
+    if (error?.code !== "QUERY_CONFLICT" || retries > maxRetries) {
+      return result;
+    }
+    const wait = typeof delayMs === "number" ? delayMs : delayMs(retries);
+    onRetry?.({ retry: retries, delayMs: wait, error });
     try {
       // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
       await sleep(wait, signal);

@@ -2,11 +2,11 @@ import { addBrand, brandKey, hasBrand } from "../utils/brand";
 
 /**
  * Thrown when a query run outside of a transaction conflicts with a concurrent
- * write (ie: two connections updating the same rows), exported as
+ * write (ie: a deadlock, two DuckDB connections updating the same rows), exported as
  * `QErrors.QueryConflict`. The `cause` holds the driver error.
  *
- * The database rolled the statement back: nothing was written, and running it
- * again usually succeeds. In a transaction, the whole transaction must run
+ * The database rolled the statement back: running it again usually succeeds, see
+ * the `retry` option of the DuckDB `query()`. In a transaction, the whole transaction must run
  * again: it's reported as a `QErrors.TransactionConflict` instead.
  *
  * `instanceof` also recognizes errors created by another copy of the

@@ -23,6 +23,7 @@ import {
   type TransactionOptions,
   type TransactionQError,
   type TransactionOrThrowOptions,
+  type TransactionRetryOptions,
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
@@ -36,6 +37,7 @@ import {
   getDataOrThrow,
   getErrorMessage,
   getOneRowOrThrow,
+  runQueryWithRetry,
   runTransaction,
   type SpanLogger,
   toOneRowQResult,
@@ -186,6 +188,26 @@ export type DuckdbQueryOptions = QueryOptions & {
    * to `true`.
    */
   includeColumns?: boolean;
+  /**
+   * Run the query again when it conflicts with a concurrent write of another
+   * connection ("QUERY_CONFLICT"), with the options and the default backoff of
+   * the transactions: 25-50ms, 50-100ms, 100-200ms... up to 500ms-1s.
+   *
+   * The connection is released during the wait. `signal` and `timeout` cover
+   * all the attempts, `meta` is the one of the last attempt.
+   *
+   * Not used in a transaction, set the `retry` option of the transaction. For
+   * one statement: the previous ones of a multi-statement query would run again.
+   *
+   * The fields win over the datasource `defaultOptions.query.retry`, no retry
+   * by default.
+   *
+   * @example
+   * ```typescript
+   * await ds.query(updateStock, { retry: { maxRetries: 3 } });
+   * ```
+   */
+  retry?: Partial<TransactionRetryOptions>;
 } & DuckdbPriorityOptions;
 
 /**
@@ -203,7 +225,7 @@ export type DuckdbDatasourceDefaultOptions = DatasourceDefaultOptions & {
    * Default options of `query()`, also used by the methods running it
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
    */
-  query?: Pick<DuckdbQueryOptions, "includeColumns">;
+  query?: Pick<DuckdbQueryOptions, "includeColumns" | "retry">;
 };
 
 /**
@@ -433,7 +455,7 @@ export class DuckdbDatasource
     options?: DuckdbQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const session = this.resolveSession();
-    const result = this.runQuery<TData>(rawQuery, options, session);
+    const result = this.runQueryWithRetry<TData>(rawQuery, options, session);
     // in a transaction: it waits for the query, even when not awaited
     return await (session.txContext?.trackQuery(result) ?? result);
   };
@@ -441,6 +463,58 @@ export class DuckdbDatasource
   /**
    * Run a query, see `query()`.
    */
+  private readonly runQueryWithRetry = async <TData extends unknown[]>(
+    rawQuery: SqlTag<TData> | SqlTagInformation,
+    options: DuckdbQueryOptions | undefined,
+    session: Session
+  ): AsyncQResult<TData, QueryQError> => {
+    const defaultRetry = this.defaultOptions.query?.retry;
+    const retry = options?.retry;
+    if (
+      session.txContext !== undefined ||
+      (retry === undefined && defaultRetry === undefined)
+    ) {
+      return await this.runQuery(rawQuery, options, session);
+    }
+    const queryName = options?.name ?? "anonymous";
+    try {
+      // one signal for all the attempts: the timeout isn't restarted
+      const signal = this.getSignal(
+        options,
+        undefined,
+        this.defaultOptions.query?.timeout
+      );
+      const attemptOptions = { ...options, signal, timeout: Infinity };
+      return await runQueryWithRetry({
+        run: () => this.runQuery(rawQuery, attemptOptions, session),
+        retry,
+        defaultRetry,
+        signal,
+        onRetry: ({ retry: retryNumber, delayMs, error }) => {
+          this.logger.warn(
+            'Query "{queryName}" conflicts with a concurrent write, retry {retry} in {delayMs}ms: {errorMessage}',
+            {
+              queryName,
+              source: "duckdb",
+              method: "query",
+              retry: retryNumber,
+              delayMs,
+              errorMessage: error.message,
+            }
+          );
+        },
+      });
+    } catch (error) {
+      // invalid options: query() never throws
+      return createQueryFailure({
+        error,
+        message: getErrorMessage(error),
+        signal: undefined,
+        meta: new QMeta({ name: queryName }),
+      });
+    }
+  };
+
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options: DuckdbQueryOptions | undefined,
