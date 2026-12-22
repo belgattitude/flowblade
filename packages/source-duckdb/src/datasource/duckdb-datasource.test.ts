@@ -1351,6 +1351,33 @@ describe(DuckdbDatasource, () => {
       expect(bySignal.error?.cause).toBe(reason);
     });
 
+    it("should not interrupt the other queries of the connection", async ({
+      ds,
+    }) => {
+      const longQuery = sql`SELECT count(*) FROM range(1000000000) t(i) WHERE i % 7 = 3`;
+
+      const long = ds.query(longQuery);
+      const start = Date.now();
+      const waiting = await ds.query(slowQuery, { timeout: 20 });
+      const waitedMs = Date.now() - start;
+      const { error } = await long;
+
+      expect(waiting.error).toMatchObject(timeoutError);
+      // given up while waiting for its turn
+      expect(waitedMs).toBeLessThan(500);
+      expect(error).toBeUndefined();
+    });
+
+    it("should not deliver the rows already fetched after the timeout", async ({
+      ds,
+    }) => {
+      const stream = ds.stream(sql`SELECT * FROM range(3)`, { timeout: 20 });
+      await stream.next();
+      await sleep(40);
+
+      await expect(stream.next()).rejects.toMatchObject(timeoutError);
+    });
+
     it("should use the default of the datasource in all the query methods", async ({
       ds,
     }) => {

@@ -268,9 +268,10 @@ export class DatabricksDatasource implements DatasourceInterface {
       );
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
-      operation = await this.session.executeStatement(
+      operation = await this.submit(
         sql,
-        this.getStatementOptions(params, options)
+        this.getStatementOptions(params, options),
+        signal
       );
       // The abort happened while submitting: nothing could be cancelled yet
       signal?.throwIfAborted();
@@ -461,9 +462,10 @@ export class DatabricksDatasource implements DatasourceInterface {
     try {
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
-      operation = await this.session.executeStatement(
+      operation = await this.submit(
         sql,
-        this.getStatementOptions(params, options)
+        this.getStatementOptions(params, options),
+        signal
       );
       signal?.throwIfAborted();
       const rows = operation.iterateRows(
@@ -528,6 +530,53 @@ export class DatabricksDatasource implements DatasourceInterface {
       ...(queryTimeout === undefined ? {} : { queryTimeout }),
       ...(queryTags === undefined ? {} : { queryTags }),
     };
+  };
+
+  /**
+   * Submit a statement. The driver can't abort the submission: when `signal`
+   * aborts, stop waiting and cancel the statement once it's there.
+   *
+   * @throws {unknown} the error of the driver, or the abort reason
+   */
+  private readonly submit = async (
+    sql: string,
+    statementOptions: ReturnType<typeof this.getStatementOptions>,
+    signal: AbortSignal | undefined
+  ): Promise<DatabricksOperation> => {
+    const submitted = this.session.executeStatement(sql, statementOptions);
+    if (signal === undefined) {
+      return await submitted;
+    }
+    const aborted = Promise.withResolvers<"aborted">();
+    const onAbort = () => {
+      aborted.resolve("aborted");
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      const operation = await Promise.race([submitted, aborted.promise]);
+      if (operation !== "aborted") {
+        return operation;
+      }
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+    void this.discard(submitted);
+    throw signal.reason;
+  };
+
+  /** Cancel and release a statement nobody waits for anymore. */
+  private readonly discard = async (
+    submitted: Promise<DatabricksOperation>
+  ): Promise<void> => {
+    try {
+      const operation = await submitted;
+      await this.cancel(operation);
+      await this.close(operation);
+    } catch (error) {
+      this.logger.debug("Aborted statement failed: {errorMessage}", {
+        errorMessage: getDatabricksErrorMessage(error),
+      });
+    }
   };
 
   /**

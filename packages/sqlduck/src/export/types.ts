@@ -262,8 +262,8 @@ export type ExportQueryParams = (
    * Reading the response of `toResponse()` isn't included, see
    * `idleTimeoutMs` and `maxStreamTimeMs`.
    *
-   * No timeout by default, except the `defaultOptions.query.timeout` of the
-   * datasource, which applies to the export query alone.
+   * No timeout by default: the `defaultOptions.query.timeout` of the datasource
+   * doesn't apply to the exports.
    */
   timeout?: number;
 };

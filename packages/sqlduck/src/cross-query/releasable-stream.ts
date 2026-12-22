@@ -1,9 +1,14 @@
+import { AsyncLocalStorage } from "node:async_hooks";
+
 import { type QMetaSpan, QErrors } from "@flowblade/core";
 
 import { getErrorMessage } from "../utils/get-error-message.ts";
 
 // Longer delays overflow setTimeout, which then fires immediately
 const MAX_TIMER_MS = 2_147_483_647;
+
+const createAbortedError = (reason: unknown) =>
+  new QErrors.Aborted(getErrorMessage(reason), { cause: reason });
 
 type Params<TRow> = {
   rows: AsyncIterableIterator<TRow>;
@@ -28,7 +33,9 @@ type Params<TRow> = {
  * they close `rows` from the outside, the next read then throws a
  * `QErrors.Aborted`.
  *
- * `close()` does the same, and can be called more than once.
+ * `close()` does the same, and can be called more than once. It runs in the
+ * async context the stream was created in: in a transaction, waiting for the
+ * connection from another context would never end.
  */
 export const createReleasableStream = <TRow>({
   rows,
@@ -48,8 +55,10 @@ export const createReleasableStream = <TRow>({
   // Removes the abort listener once closed
   const listeners = new AbortController();
 
+  const runInContext = AsyncLocalStorage.snapshot();
+
   const close = async (): Promise<QMetaSpan> => {
-    closing ??= (async () => {
+    closing ??= runInContext(async () => {
       clearTimeout(idleTimer);
       listeners.abort();
       try {
@@ -58,16 +67,29 @@ export const createReleasableStream = <TRow>({
         // already reported to the consumer, the resources must be released
       }
       return await release();
-    })();
+    });
     return await closing;
   };
 
+  /**
+   * Never returns a row, nor the end of the stream, after an abort: the rows
+   * would look complete.
+   * @throws {QErrors.Aborted} If aborted meanwhile.
+   */
+  const readNext = async (): Promise<IteratorResult<TRow>> => {
+    const next = await rows.next();
+    if (signal.aborted) {
+      throw createAbortedError(signal.reason);
+    }
+    return next;
+  };
+
   const closePaused = (reason: unknown): void => {
-    // while a row is being read, the abort makes the read itself fail
+    // while a row is being read, it's seen at the end of the read
     if (pausedSince === undefined || closing !== undefined) {
       return;
     }
-    failure = new QErrors.Aborted(getErrorMessage(reason), { cause: reason });
+    failure = createAbortedError(reason);
     void close().catch(() => undefined);
   };
 
@@ -113,7 +135,7 @@ export const createReleasableStream = <TRow>({
       checkIdleIn(idleTimeoutMs);
     }
     try {
-      let next = await rows.next();
+      let next = await readNext();
       while (next.done !== true) {
         pausedSince = performance.now();
         yield next.value;
@@ -122,7 +144,7 @@ export const createReleasableStream = <TRow>({
         if (failure !== undefined) {
           throw failure;
         }
-        next = await rows.next();
+        next = await readNext();
       }
     } finally {
       await close();
