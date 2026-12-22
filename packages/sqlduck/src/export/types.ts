@@ -89,7 +89,10 @@ export type ExportFormat =
  * Default options of the `QueryExporter` methods, keyed by method name.
  */
 export type QueryExporterDefaultOptions = {
-  toResponse?: Pick<ToResponseParams, "idleTimeoutMs" | "maxStreamTimeMs">;
+  toResponse?: Pick<
+    ToResponseParams,
+    "directory" | "idleTimeoutMs" | "maxStreamTimeMs"
+  >;
 };
 
 export type QueryExporterParams = {
@@ -104,6 +107,7 @@ export type QueryExporterParams = {
    *   datasource,
    *   defaultOptions: {
    *     toResponse: {
+   *       directory: "/var/tmp/exports",
    *       idleTimeoutMs: 30_000,
    *       maxStreamTimeMs: 10 * 60_000,
    *     },
@@ -324,7 +328,10 @@ export type ToResponseParams = ExportQueryParams & {
   filename?: string;
   /**
    * Existing directory in which the temporary file backing the response is
-   * created. Defaults to `os.tmpdir()`.
+   * created. It needs enough space for the exports being downloaded. Set it
+   * for all the responses with the `defaultOptions.toResponse` of the exporter.
+   *
+   * @default os.tmpdir()
    */
   directory?: string;
   /**
