@@ -43,10 +43,10 @@ import {
 import { resolveTableDatabase } from "./utils/resolve-table-database.ts";
 
 /**
- * Time for a source to end once aborted. Less than the one of
+ * Time for a source or an `onProgress` to end once aborted. Less than the one of
  * `withConnectionLock()`: the session is closed while it holds the connection.
  */
-const SOURCE_SETTLE_MS = 500;
+const LOAD_SETTLE_MS = 500;
 
 /**
  * Iterate over the chunks, without waiting forever for an aborted source that
@@ -67,7 +67,7 @@ async function* iterateUntilAborted<T>(
       const next = await settleAfterAbort(
         chunks.next(),
         signal,
-        SOURCE_SETTLE_MS
+        LOAD_SETTLE_MS
       );
       isReading = false;
       if (next.done === true) {
@@ -369,7 +369,11 @@ export class DuckTableLoader {
         totalRows += columns[0]?.length ?? 0;
 
         if (progressReporter.isDue(previousRows, totalRows)) {
-          await progressReporter.report(totalRows);
+          await settleAfterAbort(
+            progressReporter.report(totalRows),
+            signal,
+            LOAD_SETTLE_MS
+          );
         }
 
         if (

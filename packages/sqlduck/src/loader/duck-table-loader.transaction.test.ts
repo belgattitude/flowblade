@@ -100,10 +100,16 @@ describe("DuckTableLoader when its rows stop coming", () => {
     });
   });
 
-  it.for(["the idle timeout", "the signal"] as const)(
-    "should close the appender after %s, even when the source never ends",
-    async (abortedBy, { conn }) => {
+  it.for([
+    ["the idle timeout", "the source"],
+    ["the signal", "the source"],
+    ["the idle timeout", "onProgress"],
+    ["the signal", "onProgress"],
+  ] as const)(
+    "should close the appender after %s, even when %s never ends",
+    async ([abortedBy, stuck], { conn }) => {
       const byIdle = abortedBy === "the idle timeout";
+      const never = () => Promise.withResolvers<never>().promise;
       const ds = new DuckdbDatasource({
         connection: conn,
         idleTimeoutMs: byIdle ? 50 : 60_000,
@@ -123,12 +129,19 @@ describe("DuckTableLoader when its rows stop coming", () => {
         });
       async function* stalledRows() {
         yield { id: 1 };
-        await Promise.withResolvers<never>().promise;
+        await never();
       }
       const load = new DuckTableLoader({ conn }).load({
-        table: new Table(byIdle ? "stalled_idle" : "stalled_signal"),
+        table: new Table(
+          `stalled_${byIdle ? "idle" : "signal"}_${stuck === "onProgress" ? "progress" : "source"}`
+        ),
         schema,
-        rows: stalledRows(),
+        ...(stuck === "onProgress"
+          ? {
+              rows: Array.from({ length: 5000 }, (_, id) => {return { id }}),
+              progress: { everyRows: 1000, onProgress: never },
+            }
+          : { rows: stalledRows() }),
         ...(byIdle ? {} : { signal: AbortSignal.timeout(50) }),
       });
       const settled = Promise.allSettled([load]);
