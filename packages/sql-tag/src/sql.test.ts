@@ -548,6 +548,68 @@ describe("in and notIn", () => {
   });
 });
 
+describe("groupBy and orderBy", () => {
+  const allowed = { name: sql`u.name`, newest: sql`coalesce(d, ${0})` };
+
+  it("skips the absent items, and the clause when none is left", () => {
+    const items = [
+      false,
+      sql`a`,
+      null,
+      sql.empty,
+      sql`b + ${1}`,
+      undefined,
+    ] as const;
+
+    expect(sql.groupBy(items).sql).toBe("GROUP BY a, b + ?");
+    expect(sql.orderBy(items).sql).toBe("ORDER BY a, b + ?");
+    expect(sql.orderBy(items).values).toStrictEqual([1]);
+    expect(sql.groupBy([false]).sql).toBe("");
+    expect(sql.orderBy([]).sql).toBe("");
+    expect(sql.orderBy([], allowed).sql).toBe("");
+  });
+
+  it("sorts by the allowed columns", () => {
+    const query = sql.orderBy(
+      [{ by: "newest", direction: "desc" }, { by: "name" }],
+      allowed
+    );
+
+    expect(query.sql).toBe("ORDER BY coalesce(d, ?) DESC, u.name ASC");
+    expect(query.values).toStrictEqual([0]);
+  });
+
+  it.each<[string, unknown, RegExp]>([
+    ["an unknown column", { by: "password" }, /allowed ones/],
+    ["an inherited property", { by: "constructor" }, /allowed ones/],
+    ["an array as column", { by: ["name"] }, /allowed ones/],
+    ["no column", {}, /allowed ones/],
+    ["sql as direction", { by: "name", direction: "asc; DROP" }, /asc or desc/],
+    [
+      "an uppercase direction",
+      { by: "name", direction: "DESC" },
+      /asc or desc/,
+    ],
+    ["a null direction", { by: "name", direction: null }, /asc or desc/],
+    ["an inherited direction", { by: "name", direction: "toString" }, /asc or/],
+  ])("rejects %s", (_name, item, message) => {
+    expect(() => sql.orderBy([item as never], allowed)).toThrow(message);
+  });
+
+  it("rejects the values, and the columns that aren't fragments", () => {
+    expect(() => sql.orderBy(["name" as never])).toThrow(/sql.orderBy must be/);
+    expect(() => sql.groupBy(["name" as never])).toThrow(/sql.groupBy must be/);
+    expect(() => sql.orderBy([{ by: "a" }], { a: "a" as never })).toThrow(
+      /must be a sql fragment/
+    );
+  });
+
+  it("checks the columns with the types", () => {
+    // @ts-expect-error not one of the allowed columns
+    expect(() => sql.orderBy([{ by: "other" }], allowed)).toThrow(TypeError);
+  });
+});
+
 describe("number", () => {
   it.each<[number | bigint, string]>([
     [10, "10"],

@@ -24,6 +24,15 @@ export type CompiledSql = {
 };
 
 /**
+ * Sort chosen by a user, see `sql.orderBy`. `K` are the allowed columns.
+ */
+export type SortItem<K extends string = string> = {
+  by: K;
+  /** Default to asc. */
+  direction?: "asc" | "desc" | undefined;
+};
+
+/**
  * Text searched by `sql.like`: exactly one of `contains`, `startsWith` or
  * `endsWith`.
  */

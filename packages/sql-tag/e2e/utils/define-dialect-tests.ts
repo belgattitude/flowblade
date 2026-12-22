@@ -117,6 +117,36 @@ export const defineDialectTests = ({
       ).resolves.toStrictEqual([first]);
     });
 
+    it("should sort and group", async () => {
+      const isFirst = sql`CASE WHEN ${idColumn} = 1 THEN 1 ELSE 0 END`;
+      const sorted = await run(sql`
+        SELECT ${idColumn} FROM ${table}
+        ${sql.orderBy(
+          [
+            { by: "first", direction: "desc" },
+            { by: "id", direction: "desc" },
+          ],
+          { first: isFirst, id: idColumn }
+        )}
+      `);
+
+      expect(sorted.map((row) => Number(row.id))).toStrictEqual([
+        1,
+        ...names.slice(1).map((_, i) => names.length - i),
+      ]);
+
+      const total = sql.identifier("total");
+      const grouped = await run(sql`
+        SELECT count(*) AS ${total} FROM ${table}
+        ${sql.groupBy([isFirst])} ${sql.orderBy([sql`count(*)`])}
+      `);
+
+      expect(grouped.map((row) => Number(row.total))).toStrictEqual([
+        1,
+        names.length - 1,
+      ]);
+    });
+
     it("should insert, update and delete", async () => {
       await run(
         sql`INSERT INTO ${table} (${idColumn}, ${nameColumn}) VALUES ${sql.bulk([[100, "it's"]])}`

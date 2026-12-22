@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~2.8kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~3kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -10,7 +10,7 @@ Fast and lightweight ([~2.8kB](#bundle-size)) sql template tag, without dependen
 - 🤲&nbsp; Queries are [composable](#compose-queries), with helpers for [optional filters](#optional-filters), [searches](#search-a-text) and [inserts](#insert-and-update).
 - 🗄️&nbsp; One query for [8 databases](#dialects): placeholders and quotes are chosen when it is [compiled](#run-the-query).
 - 🦄&nbsp; The type of the rows travels with the query.
-- 📐&nbsp; [~2.8kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
+- 📐&nbsp; [~3kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
 
 It builds queries, it doesn't run them: use it with a Flowblade datasource or with your own database client.
 
@@ -49,6 +49,7 @@ The type parameter describes a row of the result. It isn't checked against the d
 | [`sql.identifier`](#tables-and-columns) | The name of a table or a column |
 | [`sql.where`](#optional-filters) | A `WHERE` with optional filters |
 | [`sql.and`, `sql.or`](#optional-filters) | Optional filters after a mandatory one, or nested |
+| [`sql.orderBy`, `sql.groupBy`](#sort-and-group) | A sort, also chosen by a user, and groups |
 | [`sql.if`, `sql.empty`](#other-optional-parts) | Another optional part, ie: `LIMIT` |
 | [`sql.like`](#search-a-text) | A text typed by a user |
 | [`sql.insert`, `sql.set`](#insert-and-update) | `INSERT` and `UPDATE` from objects |
@@ -145,7 +146,7 @@ sql`SELECT u.name FROM users u ${sql.raw(joinType)} orders o ON o.user_id = u.id
 | Filters that are all optional | `sql.where([...])`, without writing `WHERE` |
 | Optional filters after a mandatory one | `AND ${sql.and([...])}` |
 | Another optional part (`LIMIT`, `JOIN`...) | `sql.if` |
-| A choice made by a user (ie: the sort) | [A list of allowed fragments](#choices-made-by-a-user) |
+| The sort and the groups | [`sql.orderBy` and `sql.groupBy`](#sort-and-group) |
 
 ### Optional filters
 
@@ -236,24 +237,41 @@ const getNames = (limit?: number) => sql`
 `;
 ```
 
-### Choices made by a user
+### Sort and group
+
+`sql.groupBy` and `sql.orderBy` skip the absent items, as `sql.where` does. When none is left, nothing is written.
 
 ```typescript
 import { sql } from "@flowblade/sql-tag";
 
-const sorts = {
-  name: sql`name ASC`,
-  newest: sql`created_at DESC`,
-};
+const getTotals = (byCity: boolean) => sql`
+  SELECT country, ${sql.if(byCity, () => sql`city,`)} count(*) AS total
+  FROM users
+  ${sql.groupBy([sql`country`, byCity && sql`city`])}
+  ${sql.orderBy([sql`total DESC`, sql`country`])}
+`;
 
-const getUsers = (sort: keyof typeof sorts) =>
-  sql`SELECT name FROM users ORDER BY ${sorts[sort]}`;
-
-getUsers("newest");
-// SELECT name FROM users ORDER BY created_at DESC
+getTotals(false);
+// SELECT country, count(*) AS total FROM users GROUP BY country ORDER BY total DESC, country
 ```
 
-Check that the value received is one of the keys (ie: with a zod enum). Don't write `ORDER BY ${"name"}`: it sorts by a constant text, not by the column.
+They only accept fragments. `ORDER BY ${"name"}` would sort by a constant text, not by the column.
+
+When a user chooses the sort, give the allowed columns as second parameter:
+
+```typescript
+import { sql, type SortItem } from "@flowblade/sql-tag";
+
+const columns = { name: sql`name`, newest: sql`created_at` };
+
+const getUsers = (sort: SortItem<keyof typeof columns>[]) =>
+  sql`SELECT name FROM users ${sql.orderBy(sort, columns)}`;
+
+getUsers([{ by: "newest", direction: "desc" }, { by: "name" }]);
+// SELECT name FROM users ORDER BY created_at DESC, name ASC
+```
+
+An unknown column or direction throws, so the names received are never written in the SQL. The position of the nulls depends on the database.
 
 ## Search a text
 
@@ -431,7 +449,7 @@ Prisma 8 has few helpers in its raw tag (`db.raw.sql`): they are in its [query b
 | Insert objects | `sql.insert(rows, columns)` | - | `sql(rows)` | - | 🔧 `.insert(rows)` |
 | Insert arrays | `sql.bulk(rows)` | `bulk(rows)` | - | An array of fragments | - |
 | Update from an object | `sql.set(row, columns)` | - | `sql(row)` | - | 🔧 `.update(row)` |
-| `GROUP BY`, `ORDER BY` | - | - | - | - | 🔧 `.groupBy()`, `.orderBy()` |
+| `GROUP BY`, `ORDER BY` | `sql.groupBy`, `sql.orderBy` | - | - | - | 🔧 `.groupBy()`, `.orderBy()` |
 | Inline number | `sql.number(10)` | - | - | - | - |
 | Raw SQL | `sql.raw` | `raw` | `sql.unsafe` | `sql.raw` | - |
 | JSON value | - | - | `sql.json` | `sql.json` | `param(value, { codecId })` |
@@ -454,8 +472,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.79 kB |
-| `import { sql } from '@flowblade/sql-tag'` |          ~ 2.7 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.98 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.89 kB |
 
 ## Compatibility
 

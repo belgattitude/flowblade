@@ -4,9 +4,89 @@ import {
   getFragmentParts,
   type SqlPart,
 } from "./fragment";
-import type { LikeOptions, SqlTag } from "./types";
+import type { LikeOptions, SortItem, SqlTag } from "./types";
 
 type Filter = SqlTag<unknown> | false | null | undefined;
+
+/** Keyword and items separated by commas, or nothing without item. */
+const createListClause = (
+  keyword: string,
+  items: readonly (readonly SqlPart[])[]
+): SqlTag<unknown> =>
+  createFragment(
+    items.flatMap((item, i): SqlPart[] => [i > 0 ? ", " : keyword, ...item])
+  );
+
+const sortDirections = { asc: " ASC", desc: " DESC" } as const;
+
+/**
+ * @throws {TypeError} If the column isn't allowed, or if the direction is unknown.
+ */
+const getSortParts = (
+  { by, direction = "asc" }: SortItem,
+  allowed: Readonly<Record<string, SqlTag<unknown>>>
+): readonly SqlPart[] => {
+  // hasOwn: `by` often comes from a request, ie: "constructor"
+  if (typeof by !== "string" || !Object.hasOwn(allowed, by)) {
+    throw new TypeError(
+      "sql.orderBy: the column isn't one of the allowed ones"
+    );
+  }
+  if (!Object.hasOwn(sortDirections, direction)) {
+    throw new TypeError("sql.orderBy: the direction must be asc or desc");
+  }
+  const column = getFragmentParts(allowed[by]);
+  if (column === null) {
+    throw new TypeError(
+      "sql.orderBy: an allowed column must be a sql fragment"
+    );
+  }
+  return [...column, sortDirections[direction]];
+};
+
+/**
+ * ORDER BY clause, or nothing without item.
+ *
+ * With one parameter, the items are fragments: `false`, `null`, `undefined`
+ * and the empty ones are skipped. A string is rejected, the database would
+ * sort by a constant.
+ *
+ * With two parameters, the sort is chosen by a user among allowed columns.
+ *
+ * @example
+ * ```typescript
+ * import { sql } from '@flowblade/sql-tag';
+ *
+ * sql`SELECT * FROM users ${sql.orderBy([sql`age DESC`, sql`name`])}`;
+ * // ORDER BY age DESC, name
+ *
+ * sql`SELECT * FROM users ${sql.orderBy(
+ *   [{ by: 'newest', direction: 'desc' }, { by: 'name' }],
+ *   { name: sql`name`, newest: sql`created_at` }
+ * )}`;
+ * // ORDER BY created_at DESC, name ASC
+ * ```
+ *
+ * @throws {TypeError} If an item isn't a sql fragment, or if a column or a direction isn't allowed.
+ */
+function orderBy(items: readonly Filter[]): SqlTag<unknown>;
+function orderBy<const K extends string>(
+  items: readonly SortItem<NoInfer<K>>[],
+  allowed: Readonly<Record<K, SqlTag<unknown>>>
+): SqlTag<unknown>;
+function orderBy(
+  items: readonly (Filter | SortItem)[],
+  allowed?: Readonly<Record<string, SqlTag<unknown>>>
+): SqlTag<unknown> {
+  return createListClause(
+    "ORDER BY ",
+    allowed === undefined
+      ? getFilters(items as readonly Filter[], "An item of sql.orderBy")
+      : (items as readonly SortItem[]).map((item) =>
+          getSortParts(item, allowed)
+        )
+  );
+}
 
 const appendList = (
   parts: SqlPart[],
@@ -65,7 +145,10 @@ const createInCondition = (
   return createFragment(parts);
 };
 
-const getFilters = (filters: readonly Filter[]): (readonly SqlPart[])[] => {
+const getFilters = (
+  filters: readonly Filter[],
+  label = "A filter"
+): (readonly SqlPart[])[] => {
   const kept: (readonly SqlPart[])[] = [];
   for (const filter of filters) {
     if (filter === false || filter === null || filter === undefined) {
@@ -74,7 +157,7 @@ const getFilters = (filters: readonly Filter[]): (readonly SqlPart[])[] => {
     const parts = getFragmentParts(filter);
     if (parts === null) {
       throw new TypeError(
-        "A filter must be a sql fragment, false, null or undefined"
+        `${label} must be a sql fragment, false, null or undefined`
       );
     }
     if (parts.some((part) => typeof part !== "string" || part.trim() !== "")) {
@@ -501,6 +584,32 @@ export const sql = Object.assign(
       assertNotEmpty(kept, "The filters of sql.or");
       return combineFilters(kept, " OR ");
     },
+
+    /**
+     * GROUP BY clause, or nothing without item: `false`, `null`, `undefined`
+     * and the empty fragments are skipped.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * sql`
+     *   SELECT count(*) AS total FROM users
+     *   ${sql.groupBy([sql`country`, byCity && sql`city`])}
+     * `;
+     * // GROUP BY country, city
+     * ```
+     *
+     * @throws {TypeError} If an item isn't a sql fragment.
+     */
+    groupBy(items: readonly Filter[]): SqlTag<unknown> {
+      return createListClause(
+        "GROUP BY ",
+        getFilters(items, "An item of sql.groupBy")
+      );
+    },
+
+    orderBy,
 
     /**
      * Condition matching the rows whose column is in the list. An empty list
