@@ -47,13 +47,21 @@ import { createDuckdbColumnModel } from "../column-model/create-duckdb-column-mo
 import { deduplicateColumnNames } from "../column-model/deduplicate-column-names.ts";
 import { hasOuterJoin } from "../column-model/has-outer-join.ts";
 import { stripStatementEnd } from "../column-model/mask-sql.ts";
+import type {
+  DuckdbAcquireOptions,
+  DuckdbConnectionProvider,
+  DuckdbPriority,
+} from "../connection/duckdb-connection-provider.ts";
 import {
   type ConnectionHold,
   type DuckdbTransactionContext,
   getConnectionLock,
   getContextHold,
+  getHeldConnection,
+  type ProviderHold,
   type ReleaseLock,
   runWithHold,
+  runWithProviderHold,
   type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
 import { getResultColumnModel } from "../internal/get-result-columns.ts";
@@ -61,7 +69,20 @@ import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-c
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
 
 export type DuckdbDatasourceParams = {
-  connection: DuckDBConnection;
+  /**
+   * A connection shared by all the queries, or a `DuckdbConnectionManager` to
+   * run them on several connections.
+   */
+  connection: DuckDBConnection | DuckdbConnectionProvider;
+  /**
+   * Priority of the queries, streams and transactions of this datasource when
+   * they wait for a connection of the `DuckdbConnectionManager`: the highest is
+   * served first. The `priority` option of a call wins. Not used with a single
+   * connection.
+   *
+   * @default "normal"
+   */
+  priority?: DuckdbPriority;
   /**
    * Optional logtape/logger to use for logging.
    * If not provided, a default logger will be used.
@@ -139,6 +160,18 @@ const compileQuery = (
     ? query.compile({ dialect: "duckdb" })
     : { sql: query.text, values: query.values };
 
+export type DuckdbPriorityOptions = {
+  /**
+   * Priority of the call when it waits for a connection of a
+   * `DuckdbConnectionManager`: the highest is served first. Not used with a
+   * single connection, nor in a transaction or `withConnection()` callback
+   * (they already have their connection).
+   *
+   * Defaults to the `priority` of the datasource.
+   */
+  priority?: DuckdbPriority;
+};
+
 /**
  * Options of `query()` (and of the methods running it), on top of the core
  * ones.
@@ -153,7 +186,13 @@ export type DuckdbQueryOptions = QueryOptions & {
    * to `true`.
    */
   includeColumns?: boolean;
-};
+} & DuckdbPriorityOptions;
+
+/**
+ * Options of `stream()`, on top of the core ones.
+ */
+export type DuckdbQueryStreamOptions = QueryStreamOptions &
+  DuckdbPriorityOptions;
 
 /**
  * Datasource default options of the `DuckdbDatasource`: the core defaults
@@ -175,7 +214,8 @@ export type DuckdbDatasourceDefaultOptions = DatasourceDefaultOptions & {
 export type DuckdbTransactionOptions = Omit<
   TransactionOptions,
   "isolationLevel" | "onFailedQuery"
->;
+> &
+  DuckdbPriorityOptions;
 
 /**
  * Options of the DuckDB `transactionOrThrow()`.
@@ -183,7 +223,8 @@ export type DuckdbTransactionOptions = Omit<
 export type DuckdbTransactionOrThrowOptions = Omit<
   TransactionOrThrowOptions,
   "isolationLevel" | "onFailedQuery"
->;
+> &
+  DuckdbPriorityOptions;
 
 /**
  * Datasource received by the `transaction()` / `transactionOrThrow()`
@@ -197,19 +238,39 @@ export type DuckdbTransactionDatasource = Omit<
   TransactionScopeInterface;
 
 /**
- * Connection lock state of a query, see `DuckdbDatasource.resolveLockState()`.
+ * What a query runs on, see `DuckdbDatasource.resolveSession()`.
  */
-type LockState = {
+type Session = {
   txContext: DuckdbTransactionContext | undefined;
-  lock: SharedExclusiveLock | undefined;
+} & (
+  | {
+      connection: DuckDBConnection;
+      lock: SharedExclusiveLock | undefined;
+    }
+  | { provider: DuckdbConnectionProvider }
+);
+
+/**
+ * A connection ready to run a query, to release once done.
+ */
+type AcquiredConnection = {
+  connection: DuckDBConnection;
+  release: ReleaseLock | undefined;
+  /** Whether it might have waited: the wait isn't part of the query time. */
+  waited: boolean;
 };
+
+const isConnectionProvider = (
+  connection: DuckDBConnection | DuckdbConnectionProvider
+): connection is DuckdbConnectionProvider => "acquire" in connection;
 
 export class DuckdbDatasource
   implements
     DatasourceInterface,
     TransactionalDatasourceInterface<DuckdbTransactionDatasource>
 {
-  private readonly db: DuckDBConnection;
+  private readonly db: DuckDBConnection | DuckdbConnectionProvider;
+  private readonly priority: DuckdbPriority | undefined;
   private readonly logger: Logger;
   private readonly logParams: boolean;
   private readonly spanLogger: SpanLogger;
@@ -223,6 +284,7 @@ export class DuckdbDatasource
   constructor(params: DuckdbDatasourceParams) {
     assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
+    this.priority = params.priority;
     this.logger = params.logger ?? duckdbDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
     this.spanLogger = createSpanLogger({
@@ -236,10 +298,75 @@ export class DuckdbDatasource
   /**
    * Return the underlying DuckDB connection.
    *
+   * With a `DuckdbConnectionManager`, there is a connection to return in a
+   * transaction or `withConnection()` callback only.
+   *
    * Warning: using the underlying driver connection isn't recommended
    *          and not covered by api stability. Use at your own risks.
+   *
+   * @throws {Error} with a `DuckdbConnectionManager`, outside of these callbacks
    */
-  getConnection = (): DuckDBConnection => this.db;
+  getConnection = (): DuckDBConnection => {
+    if (!isConnectionProvider(this.db)) {
+      return this.db;
+    }
+    const held = getHeldConnection(this.db);
+    if (held === undefined) {
+      throw new Error(
+        "A datasource using a DuckdbConnectionManager has no connection of its own, get one with ds.withConnection()"
+      );
+    }
+    return held;
+  };
+
+  /**
+   * Run a callback with a datasource whose queries all run on the same
+   * connection, ie: to use a `TEMP` table or a `SET VARIABLE` in the next
+   * query, or to give it to a library that needs `getConnection()`.
+   *
+   * With a `DuckdbConnectionManager`, the connection is held until the callback
+   * ends, then closed with its session state: await the queries of the callback.
+   * With a single connection, the callback simply receives this datasource.
+   *
+   * @throws {unknown} the error of the callback, or the one of getting a connection (ie: a `DuckdbAcquireTimeoutError`)
+   *
+   * @example
+   * ```typescript
+   * const top = await ds.withConnection(async (conn) => {
+   *   await conn.queryOrThrow(sql`CREATE TEMP TABLE top AS SELECT ...`);
+   *   const { data } = await conn.queryOrThrow(sql`SELECT * FROM top`);
+   *   return data;
+   * });
+   * ```
+   */
+  withConnection = async <T>(
+    fn: (ds: DuckdbDatasource) => Promise<T>,
+    options?: Pick<QueryOptions, "signal"> & DuckdbPriorityOptions
+  ): Promise<T> => {
+    if (!isConnectionProvider(this.db)) {
+      return await fn(this);
+    }
+    const held = getHeldConnection(this.db);
+    if (held !== undefined) {
+      return await fn(new DuckdbDatasource(this.getConnectionParams(held)));
+    }
+    const { connection, release } = await this.db.acquire(
+      this.getAcquireOptions(options, options?.signal)
+    );
+    const hold: ProviderHold = {
+      provider: this.db,
+      connection,
+      released: false,
+    };
+    try {
+      return await runWithProviderHold(hold, () =>
+        fn(new DuckdbDatasource(this.getConnectionParams(connection)))
+      );
+    } finally {
+      hold.released = true;
+      release();
+    }
+  };
 
   /**
    * Run a query and return a QResult object.
@@ -302,10 +429,10 @@ export class DuckdbDatasource
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options?: DuckdbQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const lockState = this.resolveLockState();
-    const result = this.runQuery<TData>(rawQuery, options, lockState);
+    const session = this.resolveSession();
+    const result = this.runQuery<TData>(rawQuery, options, session);
     // in a transaction: it waits for the query, even when not awaited
-    return await (lockState.txContext?.trackQuery(result) ?? result);
+    return await (session.txContext?.trackQuery(result) ?? result);
   };
 
   /**
@@ -314,8 +441,9 @@ export class DuckdbDatasource
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options: DuckdbQueryOptions | undefined,
-    { txContext, lock }: LockState
+    session: Session
   ): AsyncQResult<TData, QueryQError> => {
+    const { txContext } = session;
     const name = options?.name ?? "anonymous";
     let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
@@ -323,10 +451,10 @@ export class DuckdbDatasource
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
     // Interrupts the query running on the connection when aborted
+    let acquired: AcquiredConnection | undefined;
     const onAbort = () => {
-      this.db.interrupt();
+      acquired?.connection.interrupt();
     };
-    let releaseLock: ReleaseLock | undefined;
     try {
       signal = this.getSignal(
         options,
@@ -341,19 +469,27 @@ export class DuckdbDatasource
       txContext?.assertActive();
       // Waits for a running transaction, before listening to the abort:
       // the interrupt would hit the transaction query
-      const lockWaitStart = Date.now();
-      const waitsForLock = lock?.isSharedBusy() === true;
-      releaseLock = await lock?.acquireShared(signal);
-      if (waitsForLock) {
-        const lockWaitMs = Date.now() - lockWaitStart;
+      acquired = await this.acquireConnection(session, {
+        signal,
+        options,
+        logWait: (waitMs, reason) => {
+          this.logger.debug(
+            `Query "{queryName}" waited {lockWaitMs}ms for a ${reason}`,
+            {
+              ...this.spanLogger.props(name, span, "query"),
+              lockWaitMs: waitMs,
+            }
+          );
+        },
+      });
+      if (acquired.waited) {
         start = Date.now();
-        this.logger.debug(
-          'Query "{queryName}" waited {lockWaitMs}ms for a transaction',
-          { ...this.spanLogger.props(name, span, "query"), lockWaitMs }
-        );
       }
       signal?.addEventListener("abort", onAbort, { once: true });
-      const rows = await this.db.runAndReadAll(sql, params as DuckDBValue[]);
+      const rows = await acquired.connection.runAndReadAll(
+        sql,
+        params as DuckDBValue[]
+      );
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
@@ -392,7 +528,7 @@ export class DuckdbDatasource
       });
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      releaseLock?.();
+      acquired?.release?.();
     }
   };
 
@@ -584,11 +720,12 @@ export class DuckdbDatasource
    */
   async *stream<TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: QueryStreamOptions
+    options?: DuckdbQueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
-    // resolved once: the transaction the query runs in, and the lock to take
-    const { txContext, lock } = this.resolveLockState();
+    // resolved once: the transaction the query runs in, and its connection
+    const session = this.resolveSession();
+    const { txContext } = session;
     const signal = this.getSignal(
       options,
       txContext,
@@ -599,8 +736,9 @@ export class DuckdbDatasource
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
     // Interrupts the chunk being fetched when aborted
+    let acquired: AcquiredConnection | undefined;
     const onAbort = () => {
-      this.db.interrupt();
+      acquired?.connection.interrupt();
     };
 
     this.logger.debug(
@@ -611,25 +749,29 @@ export class DuckdbDatasource
     let rowCount = 0;
     let failed = false;
     let result: DuckDBResult | undefined;
-    let releaseLock: ReleaseLock | undefined;
 
     try {
       signal?.throwIfAborted();
       txContext?.assertActive();
       // Held until the stream ends: a transaction waits for it
-      const lockWaitStart = Date.now();
-      const waitsForLock = lock?.isSharedBusy() === true;
-      releaseLock = await lock?.acquireShared(signal);
-      if (waitsForLock) {
-        const lockWaitMs = Date.now() - lockWaitStart;
+      acquired = await this.acquireConnection(session, {
+        signal,
+        options,
+        logWait: (waitMs, reason) => {
+          this.logger.debug(
+            `Streaming query "{queryName}" waited {lockWaitMs}ms for a ${reason}`,
+            {
+              ...this.spanLogger.props(name, span, "stream"),
+              lockWaitMs: waitMs,
+            }
+          );
+        },
+      });
+      if (acquired.waited) {
         start = Date.now();
-        this.logger.debug(
-          'Streaming query "{queryName}" waited {lockWaitMs}ms for a transaction',
-          { ...this.spanLogger.props(name, span, "stream"), lockWaitMs }
-        );
       }
       signal?.addEventListener("abort", onAbort, { once: true });
-      result = await this.db.stream(sql, params as DuckDBValue[]);
+      result = await acquired.connection.stream(sql, params as DuckDBValue[]);
       for await (const rows of result.yieldRowObjectJson()) {
         // Also stops between chunks, when the interrupt didn't hit a fetch
         signal?.throwIfAborted();
@@ -665,7 +807,7 @@ export class DuckdbDatasource
       try {
         result?.closeSync();
       } finally {
-        releaseLock?.();
+        acquired?.release?.();
       }
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
@@ -744,41 +886,46 @@ export class DuckdbDatasource
    */
   getColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
-    options?: Pick<QueryOptions, "signal"> & {
-      /**
-       * Whether to report which columns can be null, with one more
-       * statement (`DESCRIBE`). A query with a bound parameter used as a
-       * column needs that statement for the names anyway, it is run once.
-       *
-       * @default true
-       */
-      includeNullable?: boolean;
-    }
+    options?: Pick<QueryOptions, "signal"> &
+      DuckdbPriorityOptions & {
+        /**
+         * Whether to report which columns can be null, with one more
+         * statement (`DESCRIBE`). A query with a bound parameter used as a
+         * column needs that statement for the names anyway, it is run once.
+         *
+         * @default true
+         */
+        includeNullable?: boolean;
+      }
   ): Promise<QColumnModel> => {
-    const lockState = this.resolveLockState();
-    const described = this.describeColumnModel(rawQuery, options, lockState);
+    const session = this.resolveSession();
+    const described = this.describeColumnModel(rawQuery, options, session);
     // in a transaction: it waits for the description, even when not awaited,
     // and a failure is not committed
-    return await (lockState.txContext?.trackQuery(described) ?? described);
+    return await (session.txContext?.trackQuery(described) ?? described);
   };
 
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:
-      | (Pick<QueryOptions, "signal"> & { includeNullable?: boolean })
+      | (Pick<QueryOptions, "signal"> &
+          DuckdbPriorityOptions & { includeNullable?: boolean })
       | undefined,
-    { txContext, lock }: ReturnType<typeof this.resolveLockState>
+    session: Session
   ): Promise<QColumnModel> => {
+    const { txContext } = session;
     const { sql, values: params } = compileQuery(rawQuery);
     const signal = this.getSignal(options, txContext);
-    let releaseLock: ReleaseLock | undefined;
+    let acquired: AcquiredConnection | undefined;
     try {
       signal?.throwIfAborted();
       txContext?.assertActive();
-      releaseLock = await lock?.acquireShared(signal);
-      const prepared = await this.db.prepare(sql);
+      acquired = await this.acquireConnection(session, { signal, options });
+      const { connection } = acquired;
+      const prepared = await connection.prepare(sql);
       try {
         const { names, types, described } = await this.readColumns(
+          connection,
           prepared,
           sql,
           params
@@ -787,7 +934,13 @@ export class DuckdbDatasource
         const nullable =
           options?.includeNullable !== false &&
           prepared.statementType === StatementType.SELECT
-            ? await this.describeNullable(sql, params, types.length, described)
+            ? await this.describeNullable(
+                connection,
+                sql,
+                params,
+                types.length,
+                described
+              )
             : undefined;
         // Never return the model of an aborted call
         signal?.throwIfAborted();
@@ -803,7 +956,7 @@ export class DuckdbDatasource
       txContext?.onQueryFailed(error);
       throw createStreamError(error, getErrorMessage(error), signal);
     } finally {
-      releaseLock?.();
+      acquired?.release?.();
     }
   };
 
@@ -818,6 +971,7 @@ export class DuckdbDatasource
    * reused for the nullability.
    */
   private readonly readColumns = async (
+    connection: DuckDBConnection,
     prepared: DuckDBPreparedStatement,
     sql: string,
     params: unknown[]
@@ -842,12 +996,12 @@ export class DuckdbDatasource
     // A newline before the closing parenthesis: the query may end with a line
     // comment. A terminator (and what follows it) can't be in a subquery.
     const inner = stripStatementEnd(sql);
-    const result = await this.db.runAndReadAll(
+    const result = await connection.runAndReadAll(
       `SELECT * FROM (${inner}\n) LIMIT 0`,
       params as DuckDBValue[]
     );
     const types = result.columnTypes();
-    const describedResult = await this.db.runAndReadAll(
+    const describedResult = await connection.runAndReadAll(
       `DESCRIBE ${sql}`,
       params as DuckDBValue[]
     );
@@ -872,6 +1026,7 @@ export class DuckdbDatasource
    * given.
    */
   private readonly describeNullable = async (
+    connection: DuckDBConnection,
     sql: string,
     params: unknown[],
     columnCount: number,
@@ -880,7 +1035,7 @@ export class DuckdbDatasource
     let rows = described;
     if (rows === undefined) {
       try {
-        const result = await this.db.runAndReadAll(
+        const result = await connection.runAndReadAll(
           `DESCRIBE ${sql}`,
           params as DuckDBValue[]
         );
@@ -979,8 +1134,9 @@ export class DuckdbDatasource
     const result = await runTransaction<
       {
         tx: DuckdbTransactionDatasourceImpl;
-        hold: ConnectionHold;
-        releaseLock: ReleaseLock;
+        connection: DuckDBConnection;
+        run: (fn: () => Promise<TData>) => Promise<TData>;
+        release: () => void;
       },
       TData
     >({
@@ -1000,21 +1156,10 @@ export class DuckdbDatasource
        * @throws {unknown} the error of the `BEGIN TRANSACTION` statement (the lock is released), or the abort reason when `signal` aborts while waiting for the lock
        */
       begin: async (context) => {
-        const lock = getConnectionLock(this.db);
-        const contextHold = getContextHold(lock);
-        if (
-          this.transactionContext !== undefined ||
-          contextHold?.transaction !== undefined
-        ) {
-          throw new Error(
-            "Nested transactions are not supported, run the queries with the transaction datasource"
-          );
-        }
-        if (contextHold !== undefined) {
-          // would wait for the lock held by this async context forever
-          throw new Error(
-            "Can't begin a transaction while the connection is held by this async context (ie: in a withConnectionLock() callback)"
-          );
+        const nestedMessage =
+          "Nested transactions are not supported, run the queries with the transaction datasource";
+        if (this.transactionContext !== undefined) {
+          throw new Error(nestedMessage);
         }
         // not in the types, but might be passed through TransactionalDatasourceInterface
         if (
@@ -1026,49 +1171,88 @@ export class DuckdbDatasource
             "DuckDB doesn't support isolation levels (snapshot isolation)"
           );
         }
-        const releaseLock = await lock.acquireExclusive(options?.signal);
+        const provider = isConnectionProvider(this.db) ? this.db : undefined;
+        const lease =
+          provider === undefined || getHeldConnection(provider) !== undefined
+            ? undefined
+            : await provider.acquire(
+                this.getAcquireOptions(options, options?.signal)
+              );
         try {
-          await this.db.run(
-            accessMode === "read only"
-              ? "BEGIN TRANSACTION READ ONLY"
-              : "BEGIN TRANSACTION"
+          const connection = lease?.connection ?? this.getConnection();
+          const lock = getConnectionLock(connection);
+          const contextHold = getContextHold(lock);
+          if (contextHold?.transaction !== undefined) {
+            throw new Error(nestedMessage);
+          }
+          if (contextHold !== undefined) {
+            // would wait for the lock held by this async context forever
+            throw new Error(
+              "Can't begin a transaction while the connection is held by this async context (ie: in a withConnectionLock() callback)"
+            );
+          }
+          const releaseLock = await lock.acquireExclusive(options?.signal);
+          try {
+            await connection.run(
+              accessMode === "read only"
+                ? "BEGIN TRANSACTION READ ONLY"
+                : "BEGIN TRANSACTION"
+            );
+          } catch (error) {
+            releaseLock();
+            throw error;
+          }
+          // oxlint-disable-next-line no-use-before-define -- subclass, defined after its parent
+          const tx = new DuckdbTransactionDatasourceImpl(
+            this.getConnectionParams(connection),
+            { ...context, signal: options?.signal }
           );
+          // The callback holds the connection: in its async context, the
+          // queries of the datasources on this connection (or on its manager)
+          // run in the transaction
+          const hold: ConnectionHold = {
+            lock,
+            released: false,
+            transaction: { ...context, signal: options?.signal },
+          };
+          const providerHold: ProviderHold | undefined =
+            provider === undefined
+              ? undefined
+              : { provider, connection, released: false };
+          return {
+            tx,
+            connection,
+            run: (runFn) =>
+              runWithHold(hold, () =>
+                providerHold === undefined
+                  ? runFn()
+                  : runWithProviderHold(providerHold, runFn)
+              ),
+            release: () => {
+              hold.released = true;
+              if (providerHold !== undefined) {
+                providerHold.released = true;
+              }
+              releaseLock();
+              lease?.release();
+            },
+          };
         } catch (error) {
-          releaseLock();
+          lease?.release();
           throw error;
         }
-        // oxlint-disable-next-line no-use-before-define -- subclass, defined after its parent
-        const tx = new DuckdbTransactionDatasourceImpl(
-          {
-            connection: this.db,
-            logger: this.logger,
-            logParams: this.logParams,
-            defaultOptions: this.defaultOptions,
-          },
-          { ...context, signal: options?.signal }
-        );
-        // The callback holds the connection: in its async context, the
-        // queries of the datasources on this connection run in the transaction
-        const hold: ConnectionHold = {
-          lock,
-          released: false,
-          transaction: { ...context, signal: options?.signal },
-        };
-        return { tx, hold, releaseLock };
       },
-      fn: ({ tx, hold }) => runWithHold(hold, () => fn(tx)),
-      commit: async ({ hold, releaseLock }) => {
-        // On failure, runTransaction() rolls back and releases the lock
-        await this.db.run("COMMIT");
-        hold.released = true;
-        releaseLock();
+      fn: ({ tx, run }) => run(() => fn(tx)),
+      commit: async ({ connection, release }) => {
+        // On failure, runTransaction() rolls back and releases the connection
+        await connection.run("COMMIT");
+        release();
       },
-      rollback: async ({ hold, releaseLock }) => {
+      rollback: async ({ connection, release }) => {
         try {
-          await this.db.run("ROLLBACK");
+          await connection.run("ROLLBACK");
         } finally {
-          hold.released = true;
-          releaseLock();
+          release();
         }
       },
     });
@@ -1145,26 +1329,99 @@ export class DuckdbDatasource
     });
 
   /**
-   * Resolve in one pass the connection lock state of a query (the lock
-   * lookup and the async context hold are not free, and used on every query):
+   * Params of a datasource running on one connection of the manager.
+   */
+  private readonly getConnectionParams = (
+    connection: DuckDBConnection
+  ): DuckdbDatasourceParams => {
+    return {
+      connection,
+      logger: this.logger,
+      logParams: this.logParams,
+      defaultOptions: this.defaultOptions,
+    };
+  };
+
+  private readonly getAcquireOptions = (
+    options: DuckdbPriorityOptions | undefined,
+    signal: AbortSignal | undefined
+  ): DuckdbAcquireOptions => {
+    return { priority: options?.priority ?? this.priority, signal };
+  };
+
+  /**
+   * Resolve in one pass what a query runs on (the lock lookup and the async
+   * context hold are not free, and used on every query):
    * - `txContext`: the transaction the query runs in, of the transaction
    *   datasource or of the transaction callback the query is run in (the
    *   connection is shared),
+   * - `connection`: the connection of the datasource, or the one of the manager
+   *   held by the current async context,
    * - `lock`: the lock to take in shared mode, to wait for a running
    *   transaction. Undefined when the connection is already held: by the
    *   transaction datasource, or by the current async context (a transaction
-   *   or `withConnectionLock()` callback).
+   *   or `withConnectionLock()` callback),
+   * - `provider`: the manager to get a connection from otherwise.
    */
-  private readonly resolveLockState = (): LockState => {
-    if (this.transactionContext !== undefined) {
-      return { txContext: this.transactionContext, lock: undefined };
+  private readonly resolveSession = (): Session => {
+    const connection = isConnectionProvider(this.db)
+      ? getHeldConnection(this.db)
+      : this.db;
+    if (connection === undefined) {
+      return {
+        txContext: undefined,
+        provider: this.db as DuckdbConnectionProvider,
+      };
     }
-    const lock = getConnectionLock(this.db);
+    if (this.transactionContext !== undefined) {
+      return {
+        txContext: this.transactionContext,
+        connection,
+        lock: undefined,
+      };
+    }
+    const lock = getConnectionLock(connection);
     const hold = getContextHold(lock);
     return {
       txContext: hold?.transaction,
+      connection,
       lock: hold === undefined ? lock : undefined,
     };
+  };
+
+  /**
+   * Wait for the connection of a query: for the end of a running transaction
+   * with a single connection, for an available one with a manager.
+   *
+   * @throws {unknown} the abort reason when `signal` aborts meanwhile, or the error of the manager
+   */
+  private readonly acquireConnection = async (
+    session: Session,
+    params: {
+      signal: AbortSignal | undefined;
+      options: DuckdbPriorityOptions | undefined;
+      logWait?: (waitMs: number, reason: string) => void;
+    }
+  ): Promise<AcquiredConnection> => {
+    const { signal, options, logWait } = params;
+    const start = Date.now();
+    if ("provider" in session) {
+      const { connection, release } = await session.provider.acquire(
+        this.getAcquireOptions(options, signal)
+      );
+      const waitMs = Date.now() - start;
+      if (waitMs > 0) {
+        logWait?.(waitMs, "connection");
+      }
+      return { connection, release, waited: true };
+    }
+    const { connection, lock } = session;
+    const waited = lock?.isSharedBusy() === true;
+    const release = await lock?.acquireShared(signal);
+    if (waited) {
+      logWait?.(Date.now() - start, "transaction");
+    }
+    return { connection, release, waited };
   };
 }
 

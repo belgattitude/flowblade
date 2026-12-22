@@ -1358,6 +1358,9 @@ importers:
       '@logtape/logtape':
         specifier: ^2.4.3
         version: 2.4.3
+      p-queue:
+        specifier: ^10.0.0
+        version: 10.0.0
     devDependencies:
       '@duckdb/node-api':
         specifier: 2.0.1-r.2

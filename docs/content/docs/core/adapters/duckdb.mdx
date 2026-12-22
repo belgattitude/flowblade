@@ -142,6 +142,75 @@ with datasource queries and transactions. Within a transaction callback, the
 locked code runs on the transaction connection and failures prevent commit.
 `isInConnectionTransaction(connection)` can be used to detect that context.
 
+## Several connections: `DuckdbConnectionManager`
+
+DuckDB runs one query at a time per connection. Queries sent concurrently on a
+single connection are accepted, but wait for each other, and aborting one
+interrupts the others. Give the datasource a `DuckdbConnectionManager` to run
+them on several connections of the same instance:
+
+```typescript
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+} from "@flowblade/source-duckdb";
+
+const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+
+// Datasources can share the manager, each with its default priority:
+// "low", "normal" (default) or "high"
+const dashboards = new DuckdbDatasource({ connection: manager, priority: "high" });
+const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
+
+await reports.query(slowQuery);
+await reports.query(urgentQuery, { priority: "high" }); // the query wins
+
+// Before closing the instance: waits for the running queries
+await manager.close();
+```
+
+Each query, stream and transaction holds a connection until it ends. When they
+are all in use, the calls wait in a queue.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `instance` | | The DuckDB instance, ie: `connection.instance` |
+| `maxConnections` | `4` | Connections used at the same time, `1` for a plain queue |
+| `scheduling` | `"priority"` | The highest `priority` first, then the first to ask. `"fifo"` ignores the priorities |
+| `acquireTimeoutMs` | `30_000` | Maximum wait for a connection, the query then fails with a `DuckdbAcquireTimeoutError` as `cause`. `Infinity` disables it |
+| `onConnect` | | Set up each connection (`USE`, `SET SESSION`...), it runs for every call |
+
+`signal` and `timeout` include the wait. `manager.getStats()` returns the number
+of connections in use and of waiting calls.
+
+- **Threads and memory belong to the instance.** A connection is opened for each
+  call and closed afterwards: it's cheap, and starts no thread. The queries
+  running at the same time share the `threads` and `max_memory` of the instance,
+  so raise `maxConnections` with care.
+- **A low priority can wait** for as long as higher ones keep coming, up to
+  `acquireTimeoutMs`.
+- **Write conflicts become possible** between concurrent writes, see the `retry`
+  option of the transactions.
+- **Don't query the manager while iterating over a stream with
+  `maxConnections: 1`**: the stream holds the only connection.
+
+`TEMP` tables, `USE` and variables only exist on their connection. Use
+`withConnection()` when several queries need the same one, or for a library
+that calls `getConnection()`, such as sqlduck:
+
+```typescript
+const rows = await ds.withConnection(async (conn) => {
+  await conn.queryOrThrow(sql`CREATE TEMP TABLE top AS SELECT 1 AS id`);
+  const { data } = await conn.queryOrThrow(sql`SELECT * FROM top`);
+  return data;
+});
+
+await ds.withConnection(async (conn) => {
+  const cross = new CrossQuery({ duckdb: conn });
+  return await cross.queryOrThrow(statement);
+});
+```
+
 ## Cancellation
 
 Query methods, streams and transactions accept an `AbortSignal`. DuckDB

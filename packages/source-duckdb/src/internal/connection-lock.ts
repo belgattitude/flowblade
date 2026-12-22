@@ -157,6 +157,46 @@ export const getContextHold = (
 export const runWithHold = <T>(hold: ConnectionHold, fn: () => T): T =>
   holdStorage.run([...(holdStorage.getStore() ?? []), hold], fn);
 
+/**
+ * The connection of a provider held by an async context (a transaction or
+ * `withConnection()` callback): the queries of the datasources using this
+ * provider run on it rather than waiting for another one, maybe forever.
+ *
+ * @internal
+ */
+export type ProviderHold = {
+  readonly provider: object;
+  readonly connection: DuckDBConnection;
+  /** Set when the connection is given back. */
+  released: boolean;
+};
+
+const providerHoldStorage = new AsyncLocalStorage<readonly ProviderHold[]>();
+
+/**
+ * Return the connection of the provider held by the current async context.
+ *
+ * @internal
+ */
+export const getHeldConnection = (
+  provider: object
+): DuckDBConnection | undefined =>
+  providerHoldStorage
+    .getStore()
+    ?.findLast((hold) => hold.provider === provider && !hold.released)
+    ?.connection;
+
+/**
+ * Run `fn` in an async context holding a connection of the provider.
+ *
+ * @internal
+ */
+export const runWithProviderHold = <T>(hold: ProviderHold, fn: () => T): T =>
+  providerHoldStorage.run(
+    [...(providerHoldStorage.getStore() ?? []), hold],
+    fn
+  );
+
 const connectionLocks = new WeakMap<DuckDBConnection, SharedExclusiveLock>();
 
 /**

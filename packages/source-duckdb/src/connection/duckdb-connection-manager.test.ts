@@ -1,0 +1,460 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { DuckDBInstance } from "@duckdb/node-api";
+import { it as base, describe, expect, vi } from "vitest";
+
+import {
+  DuckdbAcquireTimeoutError,
+  DuckdbConnectionManager,
+  type DuckdbConnectionManagerParams,
+  DuckdbDatasource,
+  type DuckdbPriority,
+  sql,
+} from "../index.ts";
+
+const it = base.extend<{
+  instance: DuckDBInstance;
+  createManager: (
+    params?: Omit<DuckdbConnectionManagerParams, "instance">
+  ) => DuckdbConnectionManager;
+}>({
+  // eslint-disable-next-line no-empty-pattern
+  instance: async ({}, use) => {
+    const instance = await DuckDBInstance.create();
+    await use(instance);
+    instance.closeSync();
+  },
+  createManager: async ({ instance }, use) => {
+    const managers: DuckdbConnectionManager[] = [];
+    await use((params) => {
+      const manager = new DuckdbConnectionManager({ instance, ...params });
+      managers.push(manager);
+      return manager;
+    });
+    await Promise.all(
+      managers.map((manager) => manager.close({ timeoutMs: 50 }))
+    );
+  },
+});
+
+const slowQuery = sql<{ n: string }>`
+  SELECT count(*) AS n FROM range(100000000000) t(i) WHERE i % 7 = 3`;
+
+const createGate = () => {
+  const { promise, resolve } = Promise.withResolvers<boolean>();
+  return { paused: promise, resume: () => resolve(true) };
+};
+
+describe("DuckdbConnectionManager", () => {
+  describe("scheduling", () => {
+    const getOrder = async (
+      manager: DuckdbConnectionManager,
+      priorities: (DuckdbPriority | undefined)[]
+    ) => {
+      const first = await manager.acquire();
+      const order: number[] = [];
+      const calls = priorities.map(async (priority, index) => {
+        const lease = await manager.acquire({ priority });
+        order.push(index);
+        lease.release();
+      });
+      first.release();
+      await Promise.all(calls);
+      return order;
+    };
+
+    it("serves the highest priority first, then the first to ask", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+
+      await expect(
+        getOrder(manager, ["low", undefined, "high", "normal", "high", "low"])
+      ).resolves.toStrictEqual([2, 4, 1, 3, 0, 5]);
+    });
+
+    it("ignores the priorities with fifo", async ({ createManager }) => {
+      const manager = createManager({ maxConnections: 1, scheduling: "fifo" });
+
+      await expect(
+        getOrder(manager, ["low", "high", "normal"])
+      ).resolves.toStrictEqual([0, 1, 2]);
+    });
+
+    it("never uses more than maxConnections", async ({ createManager }) => {
+      const manager = createManager({ maxConnections: 2 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      let maxActive = 0;
+
+      await Promise.all(
+        Array.from({ length: 20 }, () =>
+          ds.withConnection(async () => {
+            maxActive = Math.max(maxActive, manager.getStats().active);
+            await sleep(1);
+          })
+        )
+      );
+
+      expect(maxActive).toBe(2);
+
+      await vi.waitFor(() => {
+        expect(manager.getStats()).toStrictEqual({
+          active: 0,
+          waiting: 0,
+          maxConnections: 2,
+        });
+      });
+    });
+
+    it("uses the priority of the call, then of the datasource", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const normal = new DuckdbDatasource({ connection: manager });
+      const high = new DuckdbDatasource({
+        connection: manager,
+        priority: "high",
+      });
+      const lease = await manager.acquire();
+      const order: string[] = [];
+      const query = sql`SELECT 1`;
+      const run = async (name: string, call: Promise<unknown>) => {
+        await call;
+        order.push(name);
+      };
+
+      const calls = [
+        run("low query", high.query(query, { priority: "low" })),
+        run("normal", normal.query(query)),
+        run("high", high.query(query)),
+        run("high query", normal.query(query, { priority: "high" })),
+        run(
+          "high stream",
+          Array.fromAsync(normal.stream(query, { priority: "high" }))
+        ),
+        run(
+          "high tx",
+          normal.transaction((tx) => tx.query(query), { priority: "high" })
+        ),
+      ];
+      lease.release();
+      await Promise.all(calls);
+
+      expect(order).toStrictEqual([
+        "high",
+        "high query",
+        "high stream",
+        "high tx",
+        "normal",
+        "low query",
+      ]);
+    });
+  });
+
+  describe("waiting for a connection", () => {
+    it("fails after acquireTimeoutMs", async ({ createManager }) => {
+      const manager = createManager({
+        maxConnections: 1,
+        acquireTimeoutMs: 20,
+      });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const lease = await manager.acquire();
+
+      const { error } = await ds.query(sql`SELECT 1`);
+
+      expect(error).toMatchObject({
+        code: "QUERY_FAILED",
+        cause: expect.any(DuckdbAcquireTimeoutError),
+      });
+      expect(manager.getStats()).toMatchObject({ active: 1, waiting: 0 });
+
+      lease.release();
+
+      await expect(ds.query(sql`SELECT 1`)).resolves.toMatchObject({
+        error: undefined,
+      });
+    });
+
+    it("stops waiting when the signal or the timeout aborts", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await manager.acquire();
+      const reason = new Error("left");
+      const controller = new AbortController();
+
+      const bySignal = ds.query(sql`SELECT 1`, { signal: controller.signal });
+      const byTimeout = ds.query(sql`SELECT 1`, { timeout: 10 });
+      controller.abort(reason);
+      const [first, second] = await Promise.all([bySignal, byTimeout]);
+
+      expect(first.error).toMatchObject({ code: "ABORTED", cause: reason });
+      expect(second.error).toMatchObject({
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+      expect(manager.getStats().waiting).toBe(0);
+    });
+
+    it("keeps the slot of a connection in use when its signal aborts", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const controller = new AbortController();
+      const lease = await manager.acquire({ signal: controller.signal });
+
+      controller.abort();
+      await sleep(5);
+
+      expect(manager.getStats().active).toBe(1);
+
+      lease.release();
+      lease.release();
+      const next = await manager.acquire();
+      await sleep(5);
+
+      expect(manager.getStats().active).toBe(1);
+
+      next.release();
+    });
+
+    it("gives the connection back when onConnect fails", async ({
+      createManager,
+    }) => {
+      const onConnect = vi
+        .fn<() => Promise<void>>()
+        .mockRejectedValueOnce(new Error("no schema"));
+      const manager = createManager({ maxConnections: 1, onConnect });
+      const ds = new DuckdbDatasource({ connection: manager });
+
+      const failed = await ds.query(sql`SELECT 1`);
+      const next = await ds.query(sql`SELECT 1`);
+
+      expect(failed.error?.message).toContain("no schema");
+      expect(next.error).toBeUndefined();
+    });
+
+    it("refuses invalid params", async ({ instance, createManager }) => {
+      for (const maxConnections of [0, 1.5, Number.NaN, Infinity]) {
+        expect(
+          () => new DuckdbConnectionManager({ instance, maxConnections })
+        ).toThrow(RangeError);
+      }
+
+      expect(() => createManager({ acquireTimeoutMs: 0 })).toThrow(RangeError);
+      await expect(
+        // @ts-expect-error unknown level, ie: from a JS caller
+        createManager().acquire({ priority: "urgent" })
+      ).rejects.toThrow('priority must be "low", "normal" or "high"');
+    });
+  });
+
+  describe("datasource", () => {
+    it("runs queries while a stream and a transaction are open", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 3 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await ds.queryOrThrow(sql`CREATE TABLE product (id INTEGER)`);
+      const count = sql<{ n: number }>`SELECT count(*)::INT AS n FROM product`;
+      const gate = createGate();
+      const inserted = createGate();
+      const stream = ds.stream(sql`SELECT * FROM range(100000)`);
+      await stream.next();
+
+      const transaction = ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(sql`INSERT INTO product VALUES (1)`);
+        // the datasource of the manager runs in the transaction as well
+        const { data } = await ds.queryOneOrThrow(count);
+        inserted.resume();
+        await gate.paused;
+        return data.n;
+      });
+      await inserted.paused;
+      const outside = await ds.queryOneOrThrow(count);
+      gate.resume();
+
+      expect(outside.data.n).toBe(0);
+      await expect(transaction).resolves.toMatchObject({ data: 1 });
+      await expect(ds.queryOneOrThrow(count)).resolves.toMatchObject({
+        data: { n: 1 },
+      });
+
+      await stream.return?.(undefined);
+      await vi.waitFor(() => {
+        expect(manager.getStats().active).toBe(0);
+      });
+    });
+
+    it("only interrupts the aborted query", async ({ createManager }) => {
+      const ds = new DuckdbDatasource({
+        connection: createManager({ maxConnections: 2 }),
+      });
+
+      const [aborted, other] = await Promise.all([
+        ds.query(slowQuery, { timeout: 50 }),
+        ds.query(
+          sql`SELECT count(*) AS n FROM range(300000000) t(i) WHERE i % 7 = 3`
+        ),
+      ]);
+
+      expect(aborted.error?.code).toBe("ABORTED");
+      expect(other.error).toBeUndefined();
+    });
+
+    it("rolls back, reports the conflicts and gives the connection back", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 2 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 1 AS id, 0 AS n`);
+      const update = sql`UPDATE t SET n = n + 1`;
+
+      const outer = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(update);
+        tx.rollback("no");
+      });
+      const nested = await ds.transaction(() =>
+        ds.transactionOrThrow(async () => 1)
+      );
+      const gate = createGate();
+      const updated = createGate();
+      const first = ds.transaction(async (tx) => {
+        await tx.queryOrThrow(update);
+        updated.resume();
+        await gate.paused;
+      });
+      await updated.paused;
+      const second = await ds.transaction((tx) => tx.queryOrThrow(update));
+      gate.resume();
+
+      expect(outer.error?.code).toBe("ROLLED_BACK");
+      expect(nested.error?.message).toContain("Nested transactions");
+      expect(second.error?.code).toBe("TRANSACTION_CONFLICT");
+      await expect(first).resolves.toMatchObject({ error: undefined });
+      await expect(
+        ds.queryOneOrThrow(sql`SELECT n FROM t`)
+      ).resolves.toMatchObject({ data: { n: 1 } });
+
+      await vi.waitFor(() => {
+        expect(manager.getStats().active).toBe(0);
+      });
+    });
+
+    it("describes the columns", async ({ createManager }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+
+      const model = await ds.getColumnModel(sql`SELECT 1::INTEGER AS id`);
+
+      expect(model.getColumn("id")?.type).toMatchObject({ kind: "number" });
+    });
+
+    it("keeps the session state in withConnection() only", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const query = sql<{ id: number }>`SELECT id FROM top`;
+
+      const rows = await ds.withConnection(async (conn) => {
+        await conn.queryOrThrow(sql`CREATE TEMP TABLE top AS SELECT 1 AS id`);
+        // same connection: it doesn't wait for another one
+        const viaManager = await ds.queryOrThrow(query);
+        const inTransaction = await ds.transactionOrThrow((tx) =>
+          tx.queryOrThrow(query)
+        );
+
+        expect(ds.getConnection()).toBe(conn.getConnection());
+
+        return [viaManager.data, inTransaction.data.data];
+      });
+      const after = await ds.query(query);
+
+      expect(rows).toStrictEqual([[{ id: 1 }], [{ id: 1 }]]);
+      expect(after.error?.message).toContain("top does not exist");
+      expect(() => ds.getConnection()).toThrow("ds.withConnection()");
+    });
+
+    it("accepts concurrent queries on the same connection", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+
+      const results = await ds.withConnection(
+        async (conn) =>
+          await Promise.all(
+            [1, 2, 3].map((id) =>
+              conn.queryOneOrThrow(
+                sql<{ id: number }>`SELECT ${id}::INTEGER AS id`
+              )
+            )
+          )
+      );
+
+      expect(results.map(({ data }) => data.id)).toStrictEqual([1, 2, 3]);
+    });
+
+    it("runs withConnection() on a single connection too", async ({
+      instance,
+    }) => {
+      const connection = await instance.connect();
+      const ds = new DuckdbDatasource({ connection });
+
+      await expect(
+        ds.withConnection(async (conn) => conn.getConnection())
+      ).resolves.toBe(connection);
+    });
+  });
+
+  describe("close", () => {
+    it("waits for the running queries and refuses the others", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const running = ds.query(
+        sql`SELECT count(*) AS n FROM range(100000000) t(i) WHERE i % 7 = 3`
+      );
+      const waiting = ds.query(sql`SELECT 1`);
+      await sleep(5);
+
+      await manager.close();
+      const results = await Promise.all([
+        running,
+        waiting,
+        ds.query(sql`SELECT 1`),
+      ]);
+
+      expect(results.map(({ error }) => error?.message)).toStrictEqual([
+        undefined,
+        expect.stringContaining("DuckdbConnectionManager is closed"),
+        expect.stringContaining("DuckdbConnectionManager is closed"),
+      ]);
+    });
+
+    it("interrupts what still runs after timeoutMs", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 2 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const running = ds.query(slowQuery);
+      const paused = ds.stream(sql`SELECT * FROM range(1000000)`);
+      await paused.next();
+
+      await manager.close({ timeoutMs: 20 });
+      const { error } = await running;
+
+      expect(error).toMatchObject({
+        code: "QUERY_FAILED",
+        message: expect.stringMatching(/interrupt/i),
+      });
+
+      await paused.return?.(undefined);
+      await vi.waitFor(() => {
+        expect(manager.getStats().active).toBe(0);
+      });
+    });
+  });
+});

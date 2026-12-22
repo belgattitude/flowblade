@@ -63,7 +63,8 @@
   "dependencies": {
     "@flowblade/core": "workspace:^",
     "@flowblade/sql-tag": "workspace:^",
-    "@logtape/logtape": "^2.4.3"
+    "@logtape/logtape": "^2.4.3",
+    "p-queue": "^10.0.0"
   },
   "devDependencies": {
     "@duckdb/node-api": "2.0.1-r.2",

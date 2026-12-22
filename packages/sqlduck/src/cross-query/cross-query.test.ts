@@ -8,7 +8,10 @@ import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { QErrors } from "@flowblade/core";
 import type { DatasourceInterface } from "@flowblade/core";
-import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+} from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";
@@ -142,6 +145,44 @@ describe("CrossQuery", () => {
       expect.anything(),
       expect.objectContaining({ name: "orders" })
     );
+  });
+
+  it("runs on the connections of a manager with ds.withConnection()", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 2,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const run = async () =>
+      await ds.withConnection(async (held) => {
+        const cross = new CrossQuery({ duckdb: held });
+        const { data } = await cross.queryOrThrow(
+          joinStatement(cross, createDatasources())
+        );
+        return data;
+      });
+
+    const results = await Promise.all([run(), run(), run()]);
+
+    expect(results).toStrictEqual(
+      results.map(() => [
+        { name: "a", total: 15 },
+        { name: "b", total: 7 },
+      ])
+    );
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+    // no connection of its own to load the sources
+    const cross = new CrossQuery({ duckdb: ds });
+    const { error } = await cross.query(
+      joinStatement(cross, createDatasources())
+    );
+
+    expect(error?.message).toContain("ds.withConnection()");
+
+    await manager.close();
   });
 
   it("joins sources of different datasources and drops the tables", async ({
