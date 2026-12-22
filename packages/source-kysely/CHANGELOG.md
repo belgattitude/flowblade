@@ -1,5 +1,12 @@
 # @flowblade/source-kysely
 
+## 1.14.1
+
+### Patch Changes
+
+- Updated dependencies [[`b6ac557`](https://github.com/belgattitude/flowblade/commit/b6ac5573843ca05f688d723130d87e55af0b6380)]:
+  - @flowblade/sql-tag@0.7.0
+
 ## 1.14.0
 
 ### Minor Changes
