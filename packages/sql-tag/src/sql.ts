@@ -119,9 +119,10 @@ function orderBy(
     "ORDER BY ",
     allowed === undefined
       ? getFilters(items as readonly Filter[], "An item of sql.orderBy")
-      : (items as readonly SortItem[]).map((item) =>
-          getSortParts(item, allowed)
-        )
+      : // flatMap: map would keep the holes of a sparse array
+        (items as readonly SortItem[]).flatMap((item) => [
+          getSortParts(item, allowed),
+        ])
   );
 }
 
@@ -744,7 +745,8 @@ export const sql = Object.assign(
       assertNotEmpty(columns, "The columns of sql.insert");
       const parts = appendList(
         [],
-        columns.map((column) => identifier(column)),
+        // from: map would skip the holes of a sparse array, this throws
+        Array.from(columns, (column) => identifier(column)),
         ", ",
         "(",
         ") VALUES "
