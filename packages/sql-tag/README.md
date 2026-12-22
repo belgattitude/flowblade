@@ -149,7 +149,14 @@ sql`
 `;
 ```
 
-`sql.if` takes an optional third parameter for the other case. A ternary with `sql.empty` does the same: `${limit === undefined ? sql.empty : sql`LIMIT ${limit}`}`.
+`sql.if` takes an optional third parameter for the other case. A ternary with `sql.empty` does the same:
+
+```typescript
+sql`
+  SELECT id, name FROM users
+  ${limit === undefined ? sql.empty : sql`LIMIT ${limit}`}
+`;
+```
 
 A `false` or `null` written directly in a query isn't skipped, it is a value: `active = ${false}` sends `false`.
 
