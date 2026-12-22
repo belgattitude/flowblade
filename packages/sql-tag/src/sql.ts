@@ -627,6 +627,36 @@ export const sql = Object.assign(
     orderBy,
 
     /**
+     * Optional parts of a query, ie: joins. `false`, `null`, `undefined` and
+     * the empty fragments are skipped, and nothing is written when none is left.
+     *
+     * Only fragments are accepted, a string throws. They are separated by a new
+     * line: a `--` comment at the end of one doesn't hide the next.
+     *
+     * ⚠️ A skipped INNER JOIN can return more rows. Write a join that restricts
+     * the access in the query, not in the list.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * const query = sql`
+     *   SELECT u.id FROM users u
+     *   ${sql.fragments([
+     *     withOrders && sql`LEFT JOIN orders o ON o.user_id = u.id`,
+     *     withCountry && sql`JOIN countries c ON c.id = u.country_id`,
+     *   ])}
+     * `;
+     * ```
+     *
+     * @throws {TypeError} If an item isn't a sql fragment.
+     */
+    fragments(items: readonly Filter[]): SqlTag<unknown> {
+      const kept = getFilters(items, "An item of sql.fragments");
+      return kept.length === 0 ? emptyFragment : joinValues(kept, "\n");
+    },
+
+    /**
      * Condition matching the rows whose column is in the list. An empty list
      * matches no row.
      *

@@ -50,6 +50,7 @@ The type parameter describes a row of the result. It isn't checked against the d
 | [`sql.where`](#optional-filters) | A `WHERE` with optional filters |
 | [`sql.and`, `sql.or`](#optional-filters) | Optional filters after a mandatory one, or nested |
 | [`sql.orderBy`, `sql.groupBy`](#sort-and-group) | A sort, also chosen by a user, and groups |
+| [`sql.fragments`](#optional-joins) | Optional joins, or other parts that follow each other |
 | [`sql.if`, `sql.empty`](#other-optional-parts) | Another optional part, ie: `LIMIT` |
 | [`sql.like`](#search-a-text) | A text typed by a user |
 | [`sql.insert`, `sql.set`](#insert-and-update) | `INSERT` and `UPDATE` from objects |
@@ -145,7 +146,8 @@ sql`SELECT u.name FROM users u ${sql.raw(joinType)} orders o ON o.user_id = u.id
 | --- | --- |
 | Filters that are all optional | `sql.where([...])`, without writing `WHERE` |
 | Optional filters after a mandatory one | `AND ${sql.and([...])}` |
-| Another optional part (`LIMIT`, `JOIN`...) | `sql.if` |
+| Joins | [`sql.fragments([...])`](#optional-joins) |
+| Another optional part, ie: `LIMIT` | `sql.if` |
 | The sort and the groups | [`sql.orderBy` and `sql.groupBy`](#sort-and-group) |
 
 ### Optional filters
@@ -214,6 +216,39 @@ const getActiveUsers = (params: { name?: string; search?: string }) => sql`
 ```
 
 A `WHERE` written twice isn't detected when the query is built, the database rejects it.
+
+### Optional joins
+
+`sql.fragments` skips the absent parts, as `sql.where` does, and writes the others on separate lines. When none is left, nothing is written.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+const getUsers = (params: { withCountry: boolean; minTotal?: number }) => sql`
+  SELECT u.id FROM users u
+  ${sql.fragments([
+    params.withCountry && sql`JOIN countries c ON c.id = u.country_id`,
+    params.minTotal !== undefined &&
+      sql`JOIN orders o ON o.user_id = u.id AND o.total >= ${params.minTotal}`,
+  ])}
+`;
+
+getUsers({ withCountry: true, minTotal: 100 });
+// SELECT u.id FROM users u
+// JOIN countries c ON c.id = u.country_id
+// JOIN orders o ON o.user_id = u.id AND o.total >= $1
+
+getUsers({ withCountry: false });
+// SELECT u.id FROM users u
+```
+
+It only accepts fragments: a string throws. You write the joins, so `LEFT JOIN`, `LATERAL` or `CROSS APPLY` work too.
+
+- A join, its columns and its filters must be present together: use the same condition for them.
+- To only filter on another table, prefer `EXISTS (SELECT 1 FROM orders o WHERE ...)` in `sql.where`: a user with several orders isn't returned several times.
+- Choose the type of a join with fragments: ``${required ? sql`JOIN` : sql`LEFT JOIN`} orders o ON ...``.
+
+⚠️ A skipped `INNER JOIN` can return more rows. Write a join that restricts the access (ie: the tenant) in the query, not in the list.
 
 ### Other optional parts
 
@@ -446,7 +481,7 @@ Prisma 8 has few helpers in its raw tag (`db.raw.sql`): they are in its [query b
 | `AND`, `OR` | `sql.and`, `sql.or` | - | - | `sql.and`, `sql.or` | 🔧 `fns.and`, `fns.or` |
 | Skip the absent filters | ✅ | - | - | ✅ | - |
 | Optional `WHERE` | `sql.where([...])` | - | - | `sql.where(query, filter)`, `WHERE TRUE` without filter | 🔧 `.where()` |
-| Optional part | `sql.if`, `sql.empty` | `empty` | Empty `sql` tag | `sql.empty`, `sql.append` | - |
+| Optional part | `sql.if`, `sql.fragments`, `sql.empty` | `empty` | Empty `sql` tag | `sql.empty`, `sql.append` | - |
 | Literal text search | `sql.like`, wildcards escaped | - | - | - | 🔧 `fns.ilike` (Postgres), wildcards not escaped |
 | Insert objects | `sql.insert(rows, columns)` | - | `sql(rows)` | - | 🔧 `.insert(rows)` |
 | Insert arrays | `sql.bulk(rows)` | `bulk(rows)` | - | An array of fragments | - |
