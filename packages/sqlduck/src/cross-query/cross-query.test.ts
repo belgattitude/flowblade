@@ -333,7 +333,7 @@ describe("CrossQuery", () => {
       const cross = new CrossQuery({
         duckdb: new DuckdbDatasource({
           connection: conn,
-          defaultOptions: { query: { timeout: 20 }, stream: { timeout: 20 } },
+          defaultOptions: { query: { timeout: 1 }, stream: { timeout: 1 } },
         }),
       });
       const slow = cross.queryBuilder
@@ -342,7 +342,7 @@ describe("CrossQuery", () => {
           () =>
             sql<{
               n: number;
-            }>`SELECT count(*) AS n FROM range(1000000000) t(i) WHERE i % 7 = 3`
+            }>`SELECT count(*) AS n FROM range(50000000) t(i) WHERE i % 7 = 3`
         );
 
       const { error } = await cross.query(slow, { timeout: Infinity });
