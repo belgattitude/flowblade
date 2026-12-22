@@ -61,6 +61,7 @@ import {
   isUnsupportedAbortStrategyError,
 } from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
+import { skipWhenAborted } from "../internal/skip-when-aborted.ts";
 import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import {
   trackConnection,
@@ -416,7 +417,7 @@ export class KyselyDatasource<in out TDatabase>
       signal?.throwIfAborted();
 
       const r = await raceAbort(
-        this.executeQuery(compiled, tracked?.executor ?? this.db, {
+        this.executeQuery(compiled, this.getExecutor(tracked, signal), {
           signal,
           inflightQueryAbortStrategy:
             options?.inflightQueryAbortStrategy ??
@@ -496,6 +497,18 @@ export class KyselyDatasource<in out TDatabase>
       );
       return await executor.executeQuery(compiled, { signal });
     }
+  };
+
+  /**
+   * The executor of one query: aborted while it waits for a connection, the
+   * query isn't run.
+   */
+  private readonly getExecutor = (
+    tracked: TrackedConnection | undefined,
+    signal: AbortSignal | undefined
+  ): QueryExecutor => {
+    const executor = tracked?.executor ?? this.db.getExecutor();
+    return signal === undefined ? executor : skipWhenAborted(executor, signal);
   };
 
   private readonly trackTransactionConnection = ():
@@ -764,7 +777,7 @@ export class KyselyDatasource<in out TDatabase>
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
       const results = streamWithAbortStrategy({
-        executor: tracked?.executor ?? this.db.getExecutor(),
+        executor: this.getExecutor(tracked, signal),
         compiled,
         chunkSize: chunkSize ?? 100,
         signal,

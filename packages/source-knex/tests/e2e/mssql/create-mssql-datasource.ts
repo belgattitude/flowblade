@@ -35,7 +35,7 @@ export const getMssqlConnectionInfo = (
 
 export const createMssqlDatasource = (
   info: MssqlConnectionInfo,
-  options?: { poolMax?: number }
+  options?: { poolMax?: number; acquireConnectionTimeout?: number }
 ) =>
   new KnexDatasource({
     connection: knex({
@@ -49,5 +49,6 @@ export const createMssqlDatasource = (
         options: { encrypt: false, trustServerCertificate: true },
       },
       pool: { min: 0, max: options?.poolMax ?? 6 },
+      acquireConnectionTimeout: options?.acquireConnectionTimeout ?? 60_000,
     }),
   });

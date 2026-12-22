@@ -24,6 +24,8 @@ await ds.query(query, { timeout: 5_000, signal: request.signal });
 
 The error is the one of `AbortSignal.timeout()`: `ABORTED` with a `TimeoutError` as `cause`. `Infinity` disables the default. In `CrossQuery`, the timeout covers the sources and the DuckDB query. It replaces the default timeouts of the datasources used in it.
 
+- The timeout includes the wait for a connection. `@flowblade/source-knex` and `@flowblade/source-kysely` (Kysely 0.28) don't run a query aborted meanwhile: it was run later, once the pool had a connection.
+- `@flowblade/source-knex`: a query still running after its `timeout` is cancelled (Postgres, MySQL), or its connection is replaced (SQL Server, outside of a transaction), to give the connection back.
 - `@flowblade/source-duckdb`: an abort or a timeout only interrupts its own query, no longer the other ones sent on the same connection. `getColumnModel()` is interrupted too. New `runOnConnection()` to do the same with the queries sent directly on the connection.
 - `@flowblade/source-kysely`: when the dialect doesn't support the `inflightQueryAbortStrategy` (ie: SQLite), the query runs with `"ignore query"` and a warning (once) instead of failing.
 - `@flowblade/source-kysely`: a transaction waits for its aborted queries to end on the database before the commit or the rollback. With Kysely 0.28, a query with an already aborted signal isn't run.
