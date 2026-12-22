@@ -14,7 +14,11 @@
       "outputs": [".next/**", "!.next/cache/**", "!.next/dev/**"],
       // We rely on tsconfig path aliases to ease starting
       // Only exception @flowblade/sqlduck that is used for env
-      "dependsOn": ["@flowblade/sqlduck#build", "@flowblade/core#build"],
+      "dependsOn": [
+        "transit",
+        "@flowblade/sqlduck#build",
+        "@flowblade/core#build",
+      ],
     },
     "test-e2e": {
       // e2e runs `next start`, it needs the production build
@@ -26,17 +30,29 @@
     "typecheck": {
       // We rely on tsconfig path aliases to ease starting
       // Only exception @flowblade/sqlduck that is used for env
-      "dependsOn": ["@flowblade/sqlduck#build", "@flowblade/core#build"],
+      "dependsOn": [
+        "transit",
+        "@flowblade/sqlduck#build",
+        "@flowblade/core#build",
+      ],
     },
     "typecheck-bun": {
       // We rely on tsconfig path aliases to ease starting
       // Only exception @flowblade/sqlduck that is used for env
-      "dependsOn": ["@flowblade/sqlduck#build", "@flowblade/core#build"],
+      "dependsOn": [
+        "transit",
+        "@flowblade/sqlduck#build",
+        "@flowblade/core#build",
+      ],
     },
     "lint": {
       // We rely on tsconfig path aliases to ease starting
       // Only exception @flowblade/sqlduck that is used for env
-      "dependsOn": ["@flowblade/sqlduck#build", "@flowblade/core#build"],
+      "dependsOn": [
+        "transit",
+        "@flowblade/sqlduck#build",
+        "@flowblade/core#build",
+      ],
     },
     "lint-fix": {
       // We rely on tsconfig path aliases to ease starting
