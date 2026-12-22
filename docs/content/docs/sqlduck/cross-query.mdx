@@ -15,16 +15,18 @@ Applications often keep related data in separate databases. For example, a repor
 
 ## Quick start
 
-`user` lives in Postgres and `customer` in SQL Server: both are **sources**, queried with Kysely and materialized by `CrossQuery`. The order statistics come from Databricks, which has no Kysely dialect: they are loaded into DuckDB beforehand with the loader and joined by name (see [Sources that aren't Kysely](#sources-that-arent-kysely)).
+`user` lives in Postgres, `customer` in SQL Server and the order statistics in Databricks. Each one is a **source**, materialized by `CrossQuery`: the first two are queried with Kysely, Databricks with the `sql` tag.
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { KyselyDatasource } from "@flowblade/source-kysely";
 import { DatabricksDatasource } from "@flowblade/source-databricks-sql";
-import { Table } from "@flowblade/sqlduck";
-import { DuckTableLoader } from "@flowblade/sqlduck/loader";
-import { CrossQuery, kyselySource } from "@flowblade/sqlduck/cross-query";
+import {
+  CrossQuery,
+  databricksSource,
+  kyselySource,
+} from "@flowblade/sqlduck/cross-query";
 import { sql } from "@flowblade/sql-tag";
 import * as z from "zod";
 
@@ -35,23 +37,12 @@ const dsDatabricks = new DatabricksDatasource({ connection: databricksSession })
 
 // 2. The DuckDB where the sources are materialized and queried
 const instance = await DuckDBInstance.create();
-const conn = await instance.connect();
-const dsDuck = new DuckdbDatasource({ connection: conn });
+const dsDuck = new DuckdbDatasource({ connection: await instance.connect() });
 
-// 3. Databricks: load the statistics into DuckDB first
-await new DuckTableLoader({ conn }).load({
-  table: new Table({ name: "orders_stats" }),
-  schema: z.strictObject({ customer_id: z.int32(), total: z.int32() }),
-  rows: dsDatabricks.stream(
-    sql<{ customer_id: number; total: number }>`
-      SELECT customer_id, total FROM main.shop.orders_stats`
-  ),
-});
-
-// 4. Configure once...
+// 3. Configure once...
 const cross = new CrossQuery({ duckdb: dsDuck });
 
-// 5. ...build a statement (no I/O)...
+// 4. ...build a statement (no I/O)...
 const salesByUser = cross.queryBuilder
   .with({
     users: kyselySource(dsPg, {
@@ -63,18 +54,23 @@ const salesByUser = cross.queryBuilder
         qb.selectFrom("customer").select(["id", "user_id"]).where("active", "=", true),
       schema: z.strictObject({ id: z.int32(), user_id: z.int32() }),
     }),
+    stats: databricksSource(dsDatabricks, {
+      query: sql<{ customer_id: number; total: number }>`
+        SELECT customer_id, total FROM main.shop.orders_stats`,
+      schema: z.strictObject({ customer_id: z.int32(), total: z.int32() }),
+    }),
   })
   .sql(
     ({ ref }) => sql<{ name: string; total: number }>`
       SELECT u.name, sum(s.total)::INTEGER AS total
       FROM ${ref.users} u
       JOIN ${ref.customers} c ON c.user_id = u.id
-      JOIN orders_stats s ON s.customer_id = c.id
+      JOIN ${ref.stats} s ON s.customer_id = c.id
       GROUP BY u.name
       ORDER BY total DESC`
   );
 
-// 6. ...and run it as often as needed
+// 5. ...and run it as often as needed
 const result = await cross.query(salesByUser);
 
 if (result.error) {
@@ -90,7 +86,7 @@ if (result.error) {
 }
 ```
 
-`query()` never throws: it returns a `QResult`, like the datasources. This statement uses `.sql()` because it also reads the preloaded `orders_stats` table; when the query only uses the sources, `.kysely()` gives you a typed builder (see [Building the query with Kysely](#building-the-query-with-kysely)).
+`query()` never throws: it returns a `QResult`, like the datasources. `.kysely()` gives you a typed builder instead of `.sql()` (see [Building the query with Kysely](#building-the-query-with-kysely)).
 
 ## Statements: build, then run
 
@@ -212,18 +208,54 @@ sources: {
 }
 ```
 
-## Sources that aren't Kysely
+## Databricks sources: `databricksSource`
 
-A source is a **Kysely query run by a Flowblade datasource** (`kyselySource`), so the databases reachable through Kysely (Postgres, SQL Server, MySQL, SQLite) work out of the box. Databricks SQL, or any datasource without a query builder, isn't a `CrossQuery` source.
+`databricksSource(datasource, { query, schema })` does the same for a [`DatabricksDatasource`](/docs/core/adapters/databricks-sql), with a query written with the `sql` tag:
 
-You can still join it: load its rows into DuckDB with the [loader](/docs/sqlduck/load), then reference the table **by name** in a `.sql()` statement, like `orders_stats` in the quick start.
+```typescript
+import { DatabricksDatasource, sql } from "@flowblade/source-databricks-sql";
+import { zodCodecs } from "@flowblade/sqlduck";
+import { databricksSource } from "@flowblade/sqlduck/cross-query";
+
+const dsDatabricks = new DatabricksDatasource({ connection: session });
+
+const sales = databricksSource(dsDatabricks, {
+  query: sql<{ user_id: number; total: number; last_sale: Date }>`
+    SELECT user_id, CAST(sum(amount) AS DECIMAL(18, 2)) AS total, max(sold_at) AS last_sale
+    FROM main.shop.sales
+    WHERE country = ${country}
+    GROUP BY user_id`,
+  schema: z.strictObject({
+    user_id: z.int32(),
+    total: z.number().multipleOf(0.01),
+    last_sale: zodCodecs.dateToString, // DATE and TIMESTAMP
+  }),
+});
+
+// joined like any other source
+const statement = cross.queryBuilder.with({ users, sales }).sql(/* ... */);
+```
+
+- The row type given to `sql` is checked against the schema, but not against Databricks: you write it yourself, unlike a Kysely query. It can be omitted, the rows then have the type of the schema.
+- Aggregate and filter in the source query: only its result is sent to DuckDB.
+- The Databricks driver returns `BIGINT` as a `number`, which loses precision above 2^53: cast it to `STRING` when it matters.
+- With `cache`, the `namespace` must identify the workspace and the permissions of the session, and its default catalog and schema when the query doesn't qualify the tables.
+- `cache`, `dedupeConcurrentLoads`, aborts and exports work like with the other sources.
+
+## Other sources
+
+A source is a **Kysely query run by a Flowblade datasource** (`kyselySource`), so the databases reachable through Kysely (Postgres, SQL Server, MySQL, SQLite) work out of the box, or a Databricks query (`databricksSource`). Other datasources, or rows from an API or a file, aren't `CrossQuery` sources.
+
+You can still join them: load the rows into DuckDB with the [loader](/docs/sqlduck/load), then reference the table **by name** in a `.sql()` statement.
 
 ```typescript
 await new DuckTableLoader({ conn }).load({
   table: new Table({ name: "orders_stats" }),
   schema: z.strictObject({ customer_id: z.int32(), total: z.int32() }),
-  rows: dsDatabricks.stream(sql<{ customer_id: number; total: number }>`SELECT ...`),
+  rows: fetchOrdersStats(), // any iterable or async iterable of rows
 });
+
+// then: SELECT ... FROM ${ref.customers} c JOIN orders_stats s ON s.customer_id = c.id
 ```
 
 What differs from a source:
@@ -585,7 +617,7 @@ export const cross = getOrCreateCrossQuery("main", {
 
 ## Limitations
 
-- Sources are **Kysely select query builders** (Databricks SQL and other datasources without a query builder can only be joined once [loaded into DuckDB](#sources-that-arent-kysely)). Raw `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
+- Sources are **Kysely select query builders** or [Databricks queries](#databricks-sources-databrickssource) (other rows can only be joined once [loaded into DuckDB](#other-sources)). Raw Kysely `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
 - `stream()` keeps the DuckDB connection busy until the iteration ends (see above).
 - A statement is one DuckDB query: use `withTables()` for anything else.
 - With `.kysely()`, the query is compiled with the Postgres dialect of Kysely: DuckDB specific syntax needs Kysely's `sql` tag or `.sql()`.

@@ -296,8 +296,8 @@ export function CrossQueryFlow() {
   return (
     <Frame
       viewBox="0 0 800 420"
-      label="CrossQuery runs the Kysely queries of Postgres (user) and SQL Server (customer) and streams the rows into temporary DuckDB tables. The Databricks order statistics are loaded into a DuckDB table beforehand. One DuckDB query joins them, the result is returned and the temporary tables are dropped."
-      caption="One call to cross.query(): the sources are streamed in, DuckDB does the join. The Databricks table is loaded beforehand, and kept."
+      label="CrossQuery runs the queries of Postgres (user), SQL Server (customer) and Databricks (stats) and streams the rows into temporary DuckDB tables. One DuckDB query joins them, the result is returned and the temporary tables are dropped."
+      caption="One call to cross.query(): the sources are streamed in, DuckDB does the join, and the temporary tables are dropped."
     >
       <Group x={230} y={14} w={400} h={372} label="DUCKDB (memory or file)" />
 
@@ -312,11 +312,11 @@ export function CrossQueryFlow() {
       <Arrow d="M405 172 H448" accent />
 
       <Node x={10} y={240} w={170} h={64} title="Databricks" sub={["orders_stats", "SELECT customer_id, total ..."]} />
-      <Node x={255} y={240} w={150} h={64} title="orders_stats" sub="loaded beforehand, kept" mono />
-      <Arrow d="M180 272 H253" label="loader" lx={216} ly={264} />
-      <Arrow d="M405 272 C 430 272, 430 194, 448 194" />
+      <Node x={255} y={240} w={150} h={64} title="temp table" sub="stats" mono accent />
+      <Arrow d="M180 272 H253" accent label="streamed" lx={216} ly={264} />
+      <Arrow d="M405 272 C 430 272, 430 194, 448 194" accent />
 
-      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["FROM user u", "JOIN customer c ...", "JOIN orders_stats s ..."]} mono accent />
+      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["FROM user u", "JOIN customer c ...", "JOIN stats s ..."]} mono accent />
       <Node x={255} y={328} w={360} h={44} title="DROP the temp tables" sub="always, whatever the outcome" dashed />
       <Arrow d="M532 234 V326" />
 

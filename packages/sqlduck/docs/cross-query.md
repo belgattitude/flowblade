@@ -17,8 +17,10 @@ The approach is similar in spirit to [JetBrains DataGrip's DuckDB integration](h
 - [Statements: build, then run](#statements-build-then-run)
 - [Building the query with Kysely](#building-the-query-with-kysely)
 - [Binding a query to its datasource: `kyselySource`](#binding-a-query-to-its-datasource-kyselysource)
+- [Databricks sources: `databricksSource`](#databricks-sources-databrickssource)
 - [Memory or file storage](#memory-or-file-storage)
 - [Load strategy and concurrency](#load-strategy-and-concurrency)
+- [Deduplicating concurrent loads](#deduplicating-concurrent-loads)
 - [Caching the materialized tables](#caching-the-materialized-tables)
 - [Steps in the meta and the logs](#steps-in-the-meta-and-the-logs)
 - [Streaming the result](#streaming-the-result)
@@ -212,6 +214,40 @@ sources: {
   }),
 }
 ```
+
+## Databricks sources: `databricksSource`
+
+`databricksSource(datasource, { query, schema })` does the same for a [`DatabricksDatasource`](../../source-databricks-sql/README.md), with a query written with the `sql` tag:
+
+```typescript
+import { DatabricksDatasource, sql } from "@flowblade/source-databricks-sql";
+import { zodCodecs } from "@flowblade/sqlduck";
+import { databricksSource } from "@flowblade/sqlduck/cross-query";
+
+const dsDatabricks = new DatabricksDatasource({ connection: session });
+
+const sales = databricksSource(dsDatabricks, {
+  query: sql<{ user_id: number; total: number; last_sale: Date }>`
+    SELECT user_id, CAST(sum(amount) AS DECIMAL(18, 2)) AS total, max(sold_at) AS last_sale
+    FROM main.shop.sales
+    WHERE country = ${country}
+    GROUP BY user_id`,
+  schema: z.strictObject({
+    user_id: z.int32(),
+    total: z.number().multipleOf(0.01),
+    last_sale: zodCodecs.dateToString, // DATE and TIMESTAMP
+  }),
+});
+
+// joined like any other source
+const statement = cross.queryBuilder.with({ users, sales }).sql(/* ... */);
+```
+
+- The row type given to `sql` is checked against the schema, but not against Databricks: you write it yourself, unlike a Kysely query. It can be omitted, the rows then have the type of the schema.
+- Aggregate and filter in the source query: only its result is sent to DuckDB.
+- The Databricks driver returns `BIGINT` as a `number`, which loses precision above 2^53: cast it to `STRING` when it matters.
+- With `cache`, the `namespace` must identify the workspace and the permissions of the session, and its default catalog and schema when the query doesn't qualify the tables.
+- `cache`, `dedupeConcurrentLoads`, aborts and exports work like with the other sources.
 
 ## Memory or file storage
 
@@ -555,7 +591,7 @@ export const cross = getOrCreateCrossQuery("main", {
 
 ## Limitations
 
-- Sources are **Kysely select query builders**. Raw `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
+- Sources are **Kysely select query builders** or [Databricks queries](#databricks-sources-databrickssource). Raw Kysely `sql` queries are not streamable by Kysely 0.29 (`KyselyDatasource.stream()` rejects them); they are expected to work with Kysely 0.30.
 - `stream()` keeps the DuckDB connection busy until the iteration ends (see above).
 - A statement is one DuckDB query: use `withTables()` for anything else.
 - With `.kysely()`, the query is compiled with the Postgres dialect of Kysely: DuckDB specific syntax needs Kysely's `sql` tag or `.sql()`.

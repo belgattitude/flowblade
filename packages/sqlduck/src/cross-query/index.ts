@@ -10,6 +10,8 @@ export type {
   CrossQueryStatement,
   CrossQueryWithSources,
 } from "./cross-query-statement.ts";
+export { databricksSource } from "./databricks-source.ts";
+export type { DatabricksDatasourceLike } from "./databricks-source.ts";
 export { kyselySource } from "./kysely-source.ts";
 export type { QueryBuilderDatasource } from "./kysely-source.ts";
 export type {
@@ -17,6 +19,7 @@ export type {
   CrossQueryContext,
   CrossQueryParams,
   CrossQuerySource,
+  CrossQuerySourceQuery,
   CrossQuerySources,
   CrossQueryRefs,
   CrossQueryStorage,

@@ -46,7 +46,6 @@ import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
-import type { TableSchemaZod } from "../validation/zod/table-schema-zod.ts";
 import {
   type CrossQueryBuilder,
   createCrossQueryBuilder,
@@ -1107,7 +1106,7 @@ export class CrossQuery implements DatasourceInterface {
           cache,
           callCache?.ttl ?? cache.ttl ?? this.#defaultTtl
         );
-        const compiled = source.source.getQuery().compile();
+        const compiled = source.source.compile();
         item.cache = {
           isDedupe: false,
           options,
@@ -1136,7 +1135,7 @@ export class CrossQuery implements DatasourceInterface {
   ): Item["cache"] => {
     const namespace = `datasource:${getDatasourceId(datasource)}`;
     try {
-      const { sql, parameters } = source.getQuery().compile();
+      const { sql, parameters } = source.compile();
       const schema = source.getSchema();
       return {
         isDedupe: true,
@@ -1327,7 +1326,7 @@ export class CrossQuery implements DatasourceInterface {
       logger: this.#logger,
     }).load({
       table,
-      schema: source.getSchema() as TableSchemaZod,
+      schema: source.getSchema(),
       rows: datasource.stream(source.getQuery(), {
         // the name of the query in the datasource logs
         name: alias,

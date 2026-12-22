@@ -117,6 +117,10 @@ const ds = new DatabricksDatasource({
 });
 ```
 
+## Join with other databases
+
+`databricksSource` makes a Databricks query a source of [`CrossQuery`](/docs/sqlduck/cross-query#databricks-sources-databrickssource), to join it in DuckDB with Postgres, SQL Server and others.
+
 ## Good to know
 
 - Rows are the driver's objects keyed by column name. Columns sharing a name
