@@ -29,6 +29,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       columns: ["name", "id"],
       converters: { id: BigInt },
     });
+
     await expect(Array.fromAsync(gen)).resolves.toStrictEqual([
       [
         ["A", "B"],
@@ -49,6 +50,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       columns: ["id"],
       converters: {},
     });
+
     await expect(Array.fromAsync(gen)).resolves.toStrictEqual([[[1]], [[2]]]);
   });
 
@@ -60,6 +62,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       converters: {},
     });
     const out = await Array.fromAsync(gen);
+
     expect(out).toHaveLength(2);
     expect(out[1]).toStrictEqual([
       [3, 4],
@@ -74,6 +77,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       columns: ["id", "name"],
       converters: {},
     });
+
     await expect(Array.fromAsync(gen)).resolves.toStrictEqual([]);
   });
 
@@ -87,6 +91,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       columns: ["id"],
       converters: { id: (v: number) => v * 10 },
     });
+
     await expect(Array.fromAsync(gen)).resolves.toStrictEqual([
       [[10, 20]],
       [[30]],
@@ -104,6 +109,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       converters: { id: (v: number | undefined) => v ?? null },
     });
     const out = await Array.fromAsync(gen);
+
     expect(out).toStrictEqual([
       [
         [1, null],
@@ -120,6 +126,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       // @ts-expect-error testing unknown column
       converters: { nope: (v: unknown) => v },
     });
+
     await expect(Array.fromAsync(gen)).rejects.toThrow(
       "converters parameter contains unknown columns: nope"
     );
@@ -149,6 +156,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       })) {
         chunks.push(chunk);
       }
+
       expect(chunks.map((c) => c[0])).toStrictEqual(
         sync
           ? [
@@ -168,6 +176,7 @@ describe(rowsToConvertedColumnsChunks, () => {
       columns: ["id"],
       converters: {},
     });
+
     await expect(Array.fromAsync(gen)).rejects.toThrow(
       "chunkSize must be a positive integer, got 0"
     );
@@ -182,6 +191,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         converters: { id: BigInt },
         compile,
       });
+
       await expect(Array.fromAsync(gen)).resolves.toStrictEqual([
         [
           ["A", "B"],
@@ -209,6 +219,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         converters: { [keys[3]!]: (v: number) => v * 10 },
         compile,
       });
+
       await expect(Array.fromAsync(gen)).resolves.toStrictEqual([
         [[0], [1], [2], [30], [4]],
       ]);
@@ -221,10 +232,13 @@ describe(rowsToConvertedColumnsChunks, () => {
         ["a", "b"],
         [undefined, (v: number) => -v]
       );
+
       expect(fillRow).toBeInstanceOf(Function);
+
       const cols: unknown[][] = [[], []];
       fillRow!(cols, { a: 1, b: 2 }, 0);
       fillRow!(cols, { b: 3 }, 1);
+
       expect(cols).toStrictEqual([
         [1, undefined],
         [-2, -3],
@@ -247,6 +261,7 @@ describe(rowsToConvertedColumnsChunks, () => {
           throw new EvalError("Code generation from strings disallowed");
         });
       onTestFinished(() => spy.mockRestore());
+
       expect(compileFillRow(["a"], [undefined])).toBeNull();
     });
   });
@@ -268,6 +283,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         }
       }
       const received: unknown[] = [];
+
       await expect(async () => {
         for await (const chunk of rowsToConvertedColumnsChunks({
           rows: abortingRows(),
@@ -296,6 +312,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         converters: {},
         signal: AbortSignal.abort(),
       });
+
       await expect(Array.fromAsync(gen)).rejects.toThrow(
         expect.objectContaining({ name: "AbortError" })
       );
@@ -318,6 +335,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         }
       }
       const received: unknown[] = [];
+
       await expect(async () => {
         for await (const chunk of rowsToConvertedColumnsChunks({
           rows: abortingRows(),
@@ -354,8 +372,10 @@ describe(rowsToConvertedColumnsChunks, () => {
           [1, 2, 3],
           ["n1", "n2", "n3"],
         ]);
+
         break;
       }
+
       expect(closed).toBe(true);
     });
 
@@ -367,6 +387,7 @@ describe(rowsToConvertedColumnsChunks, () => {
         converters: {},
         signal: new AbortController().signal,
       });
+
       await expect(Array.fromAsync(gen)).resolves.toHaveLength(1);
     });
   });

@@ -110,6 +110,7 @@ describe(runSavepoint, () => {
       );
       await tx.query("INSERT 3");
     });
+
     expect(result.error).toBeUndefined();
     expect(calls).toStrictEqual([
       "BEGIN",
@@ -153,6 +154,7 @@ describe(runSavepoint, () => {
       });
       await tx.query("INSERT 3");
     });
+
     expect(result.error).toBeUndefined();
     expect(calls).toStrictEqual([
       "BEGIN",
@@ -184,6 +186,7 @@ describe(runSavepoint, () => {
       });
       await tx.query("INSERT 2");
     });
+
     // the failed query doesn't prevent the transaction commit
     expect(result.error).toBeUndefined();
     expect(calls).toStrictEqual([
@@ -215,6 +218,7 @@ describe(runSavepoint, () => {
       },
       { onFailedQuery: "commit" }
     );
+
     expect(result.data).toBe(1);
     expect(calls).toStrictEqual([
       "BEGIN",
@@ -236,6 +240,7 @@ describe(runSavepoint, () => {
         sp.failedQuery("UPDATE 1", conflictError);
       });
     });
+
     expect(savepointResult?.error).toMatchObject({
       code: "TRANSACTION_CONFLICT",
       cause: conflictError,
@@ -262,6 +267,7 @@ describe(runSavepoint, () => {
       const result = await run(async (tx) => {
         savepointResult = await tx.savepoint(async () => 1);
       });
+
       expect(calls).toContain(call);
       expect(savepointResult?.error).toMatchObject({
         code: "TRANSACTION_FAILED",
@@ -285,6 +291,7 @@ describe(runSavepoint, () => {
         Promise.reject(new Error("thrown"))
       );
     });
+
     expect(savepointResult?.error?.code).toBe("TRANSACTION_FAILED");
     expect(savepointResult?.error?.message).toBe(
       "Rollback to savepoint failed: rollback to failed"
@@ -304,6 +311,7 @@ describe(runSavepoint, () => {
         await outer.query("INSERT 3");
       });
     });
+
     expect(result.error).toBeUndefined();
     expect(calls).toStrictEqual([
       "BEGIN",
@@ -325,10 +333,12 @@ describe(runSavepoint, () => {
       await tx.savepoint(async (sp) => {
         kept = sp;
       });
+
       await expect(kept?.query("INSERT 1")).rejects.toThrow(
         "The transaction has ended"
       );
     });
+
     expect(result.error).toBeUndefined();
   });
 
@@ -339,6 +349,7 @@ describe(runSavepoint, () => {
       kept = tx;
     });
     const savepointResult = await kept?.savepoint(async () => 1);
+
     expect(savepointResult?.error?.code).toBe("TRANSACTION_FAILED");
     expect(savepointResult?.error?.message).toContain(
       "The transaction has ended"
@@ -353,6 +364,7 @@ describe(runSavepoint, () => {
         void sp.query("INSERT 1");
       });
     });
+
     expect(calls).toStrictEqual([
       "BEGIN",
       "SAVEPOINT sp_1",
@@ -367,8 +379,11 @@ describe(runSavepoint, () => {
     const thrown = new Error("thrown");
     await run(async (tx) => {
       const savepointResult = await tx.savepoint(() => Promise.reject(thrown));
+
       expect(() => getDataOrThrow(savepointResult)).toThrow(thrown);
+
       const onError = vi.fn<() => Error>(() => new Error("custom"));
+
       expect(() => getDataOrThrow(savepointResult, { onError })).toThrow(
         "custom"
       );

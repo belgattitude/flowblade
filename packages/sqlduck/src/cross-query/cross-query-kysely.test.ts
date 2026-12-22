@@ -104,8 +104,10 @@ describe("CrossQuery kysely statements", () => {
       { name: "a", total: 15 },
       { name: "b", total: 7 },
     ]);
+
     // the sql span is the compiled query, on the generated table names
     const [span] = result.meta.getSpansByType("sql");
+
     expect(span?.sql).toMatch(/from _mat_users_[a-z0-9]+ as "u"/);
     await expect(countTables(conn, "_mat_")).resolves.toBe(0);
   });
@@ -230,6 +232,7 @@ describe("CrossQuery kysely statements", () => {
     expect(second.meta.getSpansByType("sql")[0]?.sql).toContain(
       "_cache_users_"
     );
+
     await cross.close();
   });
 

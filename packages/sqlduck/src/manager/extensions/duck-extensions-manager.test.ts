@@ -17,6 +17,7 @@ describe("DuckExtensionsManagerTest", () => {
         installed: true,
         name: "core_functions",
       });
+
       expect(extensions).toStrictEqual([
         {
           description: expect.stringMatching(/.+/),
@@ -30,6 +31,7 @@ describe("DuckExtensionsManagerTest", () => {
   describe("load", () => {
     it("should load a built-in extension", async ({ conn }) => {
       const extManager = new DuckExtensionsManager(conn);
+
       await expect(extManager.load("json")).resolves.toBe(true);
     });
 
@@ -37,6 +39,7 @@ describe("DuckExtensionsManagerTest", () => {
       conn,
     }) => {
       const extManager = new DuckExtensionsManager(conn);
+
       await expect(extManager.load("fts; DROP TABLE users")).rejects.toThrow(
         "Invalid extension name 'fts; DROP TABLE users'"
       );
@@ -48,6 +51,7 @@ describe("DuckExtensionsManagerTest", () => {
       conn,
     }) => {
       const extManager = new DuckExtensionsManager(conn);
+
       await expect(extManager.install("fts; DROP TABLE users")).rejects.toThrow(
         "Invalid extension name 'fts; DROP TABLE users'"
       );
@@ -55,6 +59,7 @@ describe("DuckExtensionsManagerTest", () => {
 
     it("should escape the searched name", async ({ conn }) => {
       const extManager = new DuckExtensionsManager(conn);
+
       await expect(
         extManager.search({ name: "x' OR '1'='1" })
       ).resolves.toStrictEqual([]);
@@ -68,17 +73,20 @@ describe("DuckExtensionsManagerTest", () => {
       const installed = await extManager.install("fts", {
         force: true,
       });
+
       expect(installed).toBe(true);
     });
 
     it("should install an extension", async ({ conn }) => {
       const extManager = new DuckExtensionsManager(conn);
       const installed = await extManager.install("fts");
+
       expect(installed).toBe(true);
     });
 
     it("should fail on invalid extension", async ({ conn }) => {
       const extManager = new DuckExtensionsManager(conn);
+
       await expect(
         extManager.install("not_existing_extension")
       ).rejects.toThrow('Failed to run "DuckExtensionsManager.install"');

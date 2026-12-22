@@ -30,6 +30,7 @@ describe("QMeta", () => {
       const newSqlSpan = structuredClone(sqlSpan);
       const meta = createMeta();
       const newMeta = meta.withSpan(newSqlSpan);
+
       expect(newMeta).not.toStrictEqual(meta);
       expect(newMeta).toBeInstanceOf(QMeta);
       expect(newMeta.getSpans()).toHaveLength(meta.getSpans().length + 1);
@@ -38,9 +39,12 @@ describe("QMeta", () => {
     it("should not share the spans list with the original instance", () => {
       const meta = createMeta();
       const newMeta = meta.withSpan(structuredClone(sqlSpan));
+
       expect(meta.getSpans()).toHaveLength(1);
       expect(newMeta.getSpans()).toHaveLength(2);
+
       newMeta.addSpan({ type: "map", timeMs: 1 });
+
       expect(meta.getSpans()).toHaveLength(1);
     });
 
@@ -52,24 +56,30 @@ describe("QMeta", () => {
         // functions are not supported by structuredClone
         helper: () => "value",
       } as QMetaSpan);
+
       expect(meta.withSpan({ type: "map", timeMs: 1 }).getSpans()).toHaveLength(
         3
       );
     });
   });
+
   describe("span immutability", () => {
     it("should not freeze or keep a reference to the provided span", () => {
       const span = structuredClone(sqlSpan);
       const meta = new QMeta({ spans: span });
+
       expect(Object.isFrozen(span)).toBe(false);
       expect(meta.getSpans()[0]).not.toBe(span);
+
       span.timeMs = 999;
+
       expect(meta.getSpans()[0]!.timeMs).toBe(sqlSpan.timeMs);
     });
 
     it("should throw when modifying a stored span", () => {
       const meta = createMeta();
       const stored = meta.getSpans()[0] as { timeMs: number };
+
       expect(() => {
         stored.timeMs = 0;
       }).toThrow(TypeError);
@@ -80,6 +90,7 @@ describe("QMeta", () => {
         spans: { ...sqlSpan, params: [1, 2] },
       });
       const stored = meta.getSpans()[0] as unknown as QMetaSqlSpan;
+
       expect(() => {
         (stored.params as unknown[]).push(3);
       }).toThrow(TypeError);
@@ -89,6 +100,7 @@ describe("QMeta", () => {
       const columns = [{ name: "id", type: "INTEGER" }];
       const meta = new QMeta({ spans: { ...sqlSpan, columns } });
       const stored = meta.getSpans()[0] as unknown as QMetaSqlSpan;
+
       expect(stored.columns).toStrictEqual(columns);
       expect(stored.columns).not.toBe(columns);
       expect(() => {
@@ -105,6 +117,7 @@ describe("QMeta", () => {
       const meta = createMeta();
       meta.addSpan({ type: "map", timeMs: 1 });
       const newMeta = meta.withSpan({ type: "map", timeMs: 2 });
+
       expect(meta.getSpans().every((span) => Object.isFrozen(span))).toBe(true);
       expect(newMeta.getSpans().every((span) => Object.isFrozen(span))).toBe(
         true
@@ -114,6 +127,7 @@ describe("QMeta", () => {
     it("should share the same frozen span instances between metas", () => {
       const meta = createMeta();
       const newMeta = meta.withSpan({ type: "map", timeMs: 2 });
+
       expect(newMeta.getSpans()[0]).toBe(meta.getSpans()[0]);
     });
 
@@ -151,6 +165,7 @@ describe("QMeta", () => {
       const stored = meta.getSpans()[0] as unknown as {
         columns: { name: string; type: string }[];
       };
+
       expect(stored.columns).toStrictEqual([{ name: "id", type: "INTEGER" }]);
       expect(Object.isFrozen(stored.columns)).toBe(true);
     });
@@ -177,12 +192,15 @@ describe("QMeta", () => {
     describe("when there is only one span", () => {
       it("should return the time of the only span", () => {
         const meta = createMeta();
+
         expect(meta.getTotalTimeMs()).toBe(sqlSpan.timeMs);
       });
     });
+
     describe("when multiple spans", () => {
       it("should return the total time of all spans", () => {
         const meta = createMeta();
+
         expect(
           meta
             .withSpan({
@@ -199,6 +217,7 @@ describe("QMeta", () => {
     it("should return the latest span", () => {
       const meta = createMeta();
       const latestSpan = meta.getLatestSpan();
+
       expect(latestSpan).toStrictEqual(sqlSpan);
     });
   });
@@ -207,12 +226,14 @@ describe("QMeta", () => {
     it("should return spans of the specified type", () => {
       const meta = createMeta();
       const sqlSpans = meta.getSpansByType("sql");
+
       expect(sqlSpans).toHaveLength(1);
       expect(sqlSpans[0]).toStrictEqual(sqlSpan);
     });
 
     it("should narrow the span type from the requested type", () => {
       const meta = createMeta();
+
       expectTypeOf(meta.getSpansByType("sql")[0]!).toEqualTypeOf<
         Readonly<QMetaSqlSpan>
       >();
@@ -231,7 +252,9 @@ describe("QMeta", () => {
       };
       const meta = createMeta().withSpan(materializationSpan);
       const [span] = meta.getSpansByType("materialization");
+
       expectTypeOf(span!).toEqualTypeOf<Readonly<QMetaMaterializationSpan>>();
+
       expect(span?.tableName).toBe("t");
       expect(span?.affectedRows).toBe(42);
     });
@@ -243,13 +266,16 @@ describe("QMeta", () => {
         affectedRows: 7,
       });
       const [span] = meta.getSpansByType("custom");
+
       expectTypeOf(span!.affectedRows).toEqualTypeOf<number>();
+
       expect(span?.affectedRows).toBe(7);
     });
 
     it("should return an empty array if no spans of the specified type exist", () => {
       const meta = createMeta();
       const transformSpans = meta.getSpansByType("transform");
+
       expect(transformSpans).toHaveLength(0);
     });
   });
@@ -266,6 +292,7 @@ describe("QMeta", () => {
       };
       meta.addSpan(newSpan);
       const spans = meta.getSpans();
+
       expect(spans).toHaveLength(2);
       expect(spans[1]).toStrictEqual(newSpan);
     });
@@ -277,6 +304,7 @@ describe("QMeta", () => {
       const newSpan: QMetaMapSpan = { type: "map", timeMs: 5 };
       meta.prependSpan(newSpan);
       const spans = meta.getSpans();
+
       expect(spans).toHaveLength(2);
       expect(spans[0]).toStrictEqual(newSpan);
       expect(spans[1]).toStrictEqual(sqlSpan);
@@ -287,6 +315,7 @@ describe("QMeta", () => {
       const meta = createMeta();
       const newSpan: QMetaMapSpan = { type: "map", timeMs: 5 };
       meta.prependSpan(newSpan);
+
       expect(Object.isFrozen(newSpan)).toBe(false);
       expect(Object.isFrozen(meta.getSpans()[0])).toBe(true);
     });
@@ -294,6 +323,7 @@ describe("QMeta", () => {
     it("should be included in the total time", () => {
       const meta = createMeta();
       meta.prependSpan({ type: "map", timeMs: 5 });
+
       expect(meta.getTotalTimeMs()).toBe(sqlSpan.timeMs + 5);
     });
   });
@@ -314,6 +344,7 @@ describe("QMeta", () => {
 
     it("should return a json serializable content", () => {
       const jsonifiable = meta.toJSON();
+
       expect(jsonifiable).toStrictEqual({
         name: "test-unit",
         spans: [sqlSpan],
@@ -323,12 +354,14 @@ describe("QMeta", () => {
 
     it("should return a json serializable content type", () => {
       const jsonifiable = meta.toJSON();
+
       expectTypeOf(jsonifiable).toEqualTypeOf<QMetaJsonifiable>();
     });
 
     it("jsonifiable content should match a native JSON.stringify call", () => {
       const jsonifiable = meta.toJSON();
       const jsonified = JSON.stringify(meta);
+
       expect(JSON.stringify(jsonifiable)).toStrictEqual(jsonified);
     });
   });

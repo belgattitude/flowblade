@@ -8,11 +8,13 @@ describe(getSafeKnexErrorMessage, () => {
       new Error("select * from u where email = 'a@b.c' - boom"),
       { code: "23505" }
     );
+
     expect(getSafeKnexErrorMessage(error)).toBe("Query failed (code 23505)");
   });
 
   it("should hide an error without code looking like a driver error", () => {
     const error = Object.assign(new Error("secret"), { sqlMessage: "secret" });
+
     expect(getSafeKnexErrorMessage(error)).toBe("Query failed");
   });
 

@@ -26,6 +26,7 @@ describe(createKyselyMssqlDialect, () => {
         },
       },
     });
+
     expect(dialect).toBeInstanceOf(MssqlDialect);
   });
 });

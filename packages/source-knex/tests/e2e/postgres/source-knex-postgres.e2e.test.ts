@@ -47,6 +47,7 @@ describe("Postgres e2e", () => {
       },
       { isolationLevel: "serializable", accessMode: "read only" }
     );
+
     expect(data).toStrictEqual({ isolation: "serializable", readOnly: "on" });
 
     // 25006: read only sql transaction
@@ -59,6 +60,7 @@ describe("Postgres e2e", () => {
         ),
       { accessMode: "read only" }
     );
+
     expect(result.error?.code).toBe("ROLLED_BACK");
     expect(result.error?.cause).toHaveProperty(
       "cause",
@@ -88,6 +90,7 @@ describe("Postgres e2e", () => {
         (tx) => decrementAfterConcurrentChange(tx, true),
         { isolationLevel: "repeatable read" }
       );
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       // Knex prefixes the sql to the driver message
       expect(result.error?.message).toContain(
@@ -118,6 +121,7 @@ describe("Postgres e2e", () => {
         },
         { isolationLevel: "repeatable read", retry: { maxRetries: 2 } }
       );
+
       expect(result.error).toBeUndefined();
       expect(attempts).toBe(2);
       expect(result.meta.getSpans()[0]).toMatchObject({ retries: 1 });
@@ -158,14 +162,18 @@ describe("Postgres e2e", () => {
         ds.transaction((tx) => lockBoth(tx, 1, 2, ++attemptsA), options),
         ds.transaction((tx) => lockBoth(tx, 2, 1, ++attemptsB), options),
       ]);
+
       expect(a.error).toBeUndefined();
       expect(b.error).toBeUndefined();
+
       const retries = [a, b].map(
         (result) => result.meta.getSpansByType("transaction")[0]?.retries ?? 0
       );
+
       expect(retries.toSorted((x, y) => x - y)).toStrictEqual([0, 1]);
     });
   });
+
   describe("deferred constraints and write envelopes", () => {
     beforeAll(async () => {
       await ds.getConnection().raw(
@@ -187,11 +195,14 @@ describe("Postgres e2e", () => {
           tx.queryBuilder("deferred_unique").insert([{ id: 1 }, { id: 1 }])
         );
       });
+
       expect(result.error).toBeDefined();
       expect(result.error?.code).not.toBe("ROLLED_BACK");
+
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("deferred_unique").select("id")
       );
+
       expect(data).toStrictEqual([]);
     });
 
@@ -208,11 +219,15 @@ describe("Postgres e2e", () => {
         await iterator.next();
         // returns without closing the iterator: COMMIT must not hang
       });
+
       expect(result.error).toBeUndefined();
+
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("deferred_unique").select("id").where({ id: 20 })
       );
+
       expect(data).toStrictEqual([{ id: 20 }]);
+
       await ds.queryOrThrow(
         ds.queryBuilder("deferred_unique").where({ id: 20 }).del()
       );
@@ -222,9 +237,11 @@ describe("Postgres e2e", () => {
       const { data, meta, error } = await ds.queryOne(
         ds.queryBuilder("deferred_unique").insert({ id: 10 })
       );
+
       expect(error).toBeUndefined();
       expect(data).toBeNull();
       expect(meta.getSpansByType("sql")[0]?.affectedRows).toBe(1);
+
       await ds.queryOrThrow(
         ds.queryBuilder("deferred_unique").where({ id: 10 }).del()
       );

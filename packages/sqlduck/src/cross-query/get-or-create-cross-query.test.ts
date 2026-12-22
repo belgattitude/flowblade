@@ -67,11 +67,13 @@ describe("getOrCreateCrossQuery", () => {
         [REGISTRY]?: Map<string, { cross: CrossQuery }>;
       }
     )[REGISTRY];
+
     expect(registry?.get(k)?.cross).toBe(instance);
 
     // another copy of the module (ie: a second bundle) gets the same instance
     vi.resetModules();
     const copy = await import("./get-or-create-cross-query.ts");
+
     expect(copy.getOrCreateCrossQuery).not.toBe(getOrCreateCrossQuery);
     expect(copy.getOrCreateCrossQuery(k, params)).toBe(instance);
   });

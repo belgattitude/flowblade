@@ -25,6 +25,7 @@ describe("generate-openfoodfact-image", () => {
         },
       ],
     });
+
     expect(image).toMatchSnapshot();
   });
 });

@@ -14,6 +14,7 @@ describe(createDuckdbColumnModel, () => {
       names: result.deduplicatedColumnNames(),
       types: result.columnTypes(),
     });
+
     expect(model.columns).toStrictEqual([
       {
         id: "id",
@@ -41,6 +42,7 @@ describe(createDuckdbColumnModel, () => {
       names: result.deduplicatedColumnNames(),
       types: result.columnTypes(),
     });
+
     expect(model.ids()).toStrictEqual(["a", "a:1"]);
   });
 

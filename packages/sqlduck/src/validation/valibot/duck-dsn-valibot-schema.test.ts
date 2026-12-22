@@ -7,6 +7,7 @@ describe("duckDsnValibotSchema", () => {
   it("should parse a memory DSN", () => {
     const dsn = "duckdb://memory/memory_db?compress=true";
     const result = v.safeParse(duckDsnValibotSchema, dsn);
+
     expect(result.success).toBe(true);
     expect(result.output).toStrictEqual({
       type: "memory",
@@ -21,6 +22,7 @@ describe("duckDsnValibotSchema", () => {
     const dsn =
       "duckdb://filesystem/main_db?path=/tmp/duckdb.db&accessMode=READ_WRITE&rowGroupSize=8192&blockSize=16384&encryptionKey=A2345678&encryptionCipher=CBC";
     const result = v.safeParse(duckDsnValibotSchema, dsn);
+
     expect(result.success).toBe(true);
     expect(result.output).toStrictEqual({
       type: "filesystem",
@@ -39,6 +41,7 @@ describe("duckDsnValibotSchema", () => {
   it("should fail on invalid DSN format", () => {
     const dsn = "invalid-dsn";
     const result = v.safeParse(duckDsnValibotSchema, dsn);
+
     expect(result.success).toBe(false);
     expect(result.issues?.[0]?.message).toBe("Cannot parse DSN");
   });
@@ -46,6 +49,7 @@ describe("duckDsnValibotSchema", () => {
   it("should fail on wrong option", () => {
     const dsn = "duckdb://memory/memory_db?compress=AHAH";
     const result = v.safeParse(duckDsnValibotSchema, dsn);
+
     expect(result.success).toBe(false);
     expect(result.issues?.[0]?.path?.[0]?.key).toBe("options");
     expect(result.issues?.[0]?.path?.[1]?.key).toBe("compress");

@@ -25,6 +25,7 @@ describe("rowsToColumnsChunk", () => {
       chunkSize: 2,
     });
     const out = await Array.fromAsync(gen);
+
     expectTypeOf(out).toEqualTypeOf<
       { id: number[]; name: (string | null)[] }[]
     >();
@@ -90,6 +91,7 @@ describe("rowsToColumnsChunk", () => {
       chunkSize: 3,
     });
     const out = await Array.fromAsync(gen);
+
     expect(out).toHaveLength(0);
   });
 
@@ -150,6 +152,7 @@ describe("rowsToColumnsChunk", () => {
         }
       }
       const received: unknown[] = [];
+
       await expect(async () => {
         for await (const chunk of rowsToColumnsChunks({
           rows: abortingRows(),
@@ -174,6 +177,7 @@ describe("rowsToColumnsChunk", () => {
         chunkSize: 3,
         signal: AbortSignal.abort(),
       });
+
       await expect(Array.fromAsync(gen)).rejects.toThrow(
         expect.objectContaining({ name: "AbortError" })
       );
@@ -186,6 +190,7 @@ describe("rowsToColumnsChunk", () => {
         chunkSize: 3,
         signal: new AbortController().signal,
       });
+
       await expect(Array.fromAsync(gen)).resolves.toHaveLength(1);
     });
   });

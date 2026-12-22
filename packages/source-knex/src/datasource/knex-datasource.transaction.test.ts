@@ -40,6 +40,7 @@ describe("KnexDatasource transactions", () => {
         },
         { name: "createBrands" }
       );
+
       expect(error).toBeUndefined();
       expect(data).toBe("done");
       expect(meta.name).toBe("createBrands");
@@ -53,6 +54,7 @@ describe("KnexDatasource transactions", () => {
         await tx.queryOrThrow(ds.queryBuilder("brand").insert({ name: "a" }));
         tx.rollback("nope");
       });
+
       expect(error?.code).toBe("ROLLED_BACK");
       await expect(countBrands()).resolves.toBe(0);
     });
@@ -64,12 +66,14 @@ describe("KnexDatasource transactions", () => {
         await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "a" }));
         const { data } = await tx.queryOrThrow(builder);
         const { data: rawData } = await tx.queryOrThrow(raw);
+
         expect(data).toStrictEqual([{ name: "a" }]);
         expect(rawData).toStrictEqual([{ name: "a" }]);
       });
       // the transaction is completed: the queries still run on the parent
       const { data } = await ds.queryOrThrow(builder);
       const { data: rawData } = await ds.queryOrThrow(raw);
+
       expect(data).toStrictEqual([{ name: "a" }]);
       expect(rawData).toStrictEqual([{ name: "a" }]);
     });
@@ -84,11 +88,14 @@ describe("KnexDatasource transactions", () => {
         // returns without closing the iterator
         return first.value as { name: string };
       });
+
       expect(result.error).toBeUndefined();
+
       // the transaction is committed and the (single) connection released
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("brand").select("name").where({ name: "w" })
       );
+
       expect(data).toStrictEqual([{ name: "w" }]);
     });
 
@@ -100,6 +107,7 @@ describe("KnexDatasource transactions", () => {
         );
         return rows as { name: string }[];
       });
+
       expect(data).toStrictEqual([{ name: "a" }]);
     });
 
@@ -108,6 +116,7 @@ describe("KnexDatasource transactions", () => {
         await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "a" }));
         return tx.rollback("changed my mind");
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       await expect(countBrands()).resolves.toBe(0);
     });
@@ -117,6 +126,7 @@ describe("KnexDatasource transactions", () => {
         await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "a" }));
         throw new Error("boom");
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(result.error?.message).toContain("boom");
       expect(result.error?.cause).toStrictEqual(new Error("boom"));
@@ -130,9 +140,12 @@ describe("KnexDatasource transactions", () => {
         const failed = await tx.query(
           tx.queryBuilder("brand").insert({ name: "a" })
         );
+
         expect(failed.error?.code).toBe("QUERY_FAILED");
+
         return "ignored";
       });
+
       expect(result.error).toBeDefined();
       await expect(countBrands()).resolves.toBe(0);
     });
@@ -143,6 +156,7 @@ describe("KnexDatasource transactions", () => {
           name: "insert",
         });
       });
+
       expect(meta.getSpansByType("sql")).toHaveLength(1);
     });
 
@@ -159,8 +173,11 @@ describe("KnexDatasource transactions", () => {
         const nested = tx as unknown as KnexDatasource;
         return await nested.transaction(async () => "nested");
       });
+
       expect(result.error).toBeUndefined();
+
       const inner = result.data as { error?: { message: string } };
+
       expect(inner.error?.message).toContain("Nested transactions");
     });
 
@@ -176,6 +193,7 @@ describe("KnexDatasource transactions", () => {
         },
         { signal: controller.signal }
       );
+
       expect(result.error?.code).toBe("ABORTED");
       await expect(countBrands()).resolves.toBe(0);
     });
@@ -197,8 +215,10 @@ describe("KnexDatasource transactions", () => {
         // aborted before the driver reports its error
         controller.abort(new Error("stop"));
         const { error } = await running;
+
         expect(error?.code).toBe("ABORTED");
       });
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
     });
 
@@ -208,6 +228,7 @@ describe("KnexDatasource transactions", () => {
           throw new Error("boom");
         });
       }
+
       await expect(countBrands()).resolves.toBe(0);
     });
   });
@@ -220,6 +241,7 @@ describe("KnexDatasource transactions", () => {
           await sp.queryOrThrow(sp.queryBuilder("brand").insert({ name: "b" }));
         });
       });
+
       await expect(countBrands()).resolves.toBe(2);
     });
 
@@ -232,13 +254,18 @@ describe("KnexDatasource transactions", () => {
           );
           throw new Error("savepoint boom");
         });
+
         expect(sp.error?.message).toContain("savepoint boom");
+
         await tx.queryOrThrow(tx.queryBuilder("brand").insert({ name: "c" }));
       });
+
       expect(error).toBeUndefined();
+
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("brand").select("name").orderBy("name")
       );
+
       expect(data).toStrictEqual([{ name: "a" }, { name: "c" }]);
     });
 
@@ -259,6 +286,7 @@ describe("KnexDatasource transactions", () => {
       const { data } = await ds.queryOrThrow(
         ds.queryBuilder("brand").select("name")
       );
+
       expect(data).toStrictEqual([{ name: "a" }]);
     });
 
@@ -270,6 +298,7 @@ describe("KnexDatasource transactions", () => {
           sp.rollback();
         });
       });
+
       await expect(countBrands()).resolves.toBe(0);
     });
   });

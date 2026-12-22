@@ -32,6 +32,7 @@ describe("createTemporaryFileStream", () => {
     });
 
     await expect(new Response(stream).text()).resolves.toBe("hello");
+
     // Reported once the file handle is closed, right after the last read
     await vi.waitFor(() => {
       expect(onClose.mock.calls).toStrictEqual([["completed"]]);
@@ -52,6 +53,7 @@ describe("createTemporaryFileStream", () => {
     await expect(new Response(stream).text()).rejects.toThrow(
       "already aborted"
     );
+
     // Reported once the file handle is closed, right after the last read
     await vi.waitFor(() => {
       expect(onClose.mock.calls).toStrictEqual([["aborted"]]);
@@ -70,7 +72,9 @@ describe("createTemporaryFileStream", () => {
     await setTimeout(20);
 
     expect(onClose).not.toHaveBeenCalled();
+
     await stream.cancel();
+
     expect(onClose.mock.calls).toStrictEqual([["cancelled"]]);
   });
 
@@ -84,6 +88,7 @@ describe("createTemporaryFileStream", () => {
     });
 
     await expect(new Response(stream).text()).rejects.toThrow("ENOENT");
+
     // Reported once the file handle is closed, right after the last read
     await vi.waitFor(() => {
       expect(onClose.mock.calls).toStrictEqual([["failed"]]);

@@ -35,6 +35,7 @@ describe(getZodDuckDBSchema, () => {
         const fieldMeta = schema.meta();
         meta.push({ key, ...fieldMeta });
       }
+
       expect(meta).toStrictEqual(a);
       expect(meta).toMatchSnapshot();
     });

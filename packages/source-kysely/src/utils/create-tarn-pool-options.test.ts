@@ -5,6 +5,7 @@ import { createTarnPoolOptions } from "./create-tarn-pool-options.ts";
 describe(createTarnPoolOptions, () => {
   it("should return the defaults", () => {
     const options = createTarnPoolOptions({});
+
     expect(options).toStrictEqual({
       min: 0,
       max: 10,
@@ -24,6 +25,7 @@ describe(createTarnPoolOptions, () => {
       max: 20,
       acquireTimeoutMillis: 60_000,
     });
+
     expect(options).toStrictEqual({
       min: 1,
       max: 20,

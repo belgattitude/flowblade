@@ -189,7 +189,7 @@ export const assertCacheOptions = (options: CrossQueryCacheOptions): void => {
 };
 
 /**
- * @param ttl The ttl in force: of the call, else of the source, else the default.
+ * @param ttl - The ttl in force: of the call, else of the source, else the default.
  * @throws {Error} If the options are invalid or no TTL is available.
  */
 export const normalizeCacheOptions = (

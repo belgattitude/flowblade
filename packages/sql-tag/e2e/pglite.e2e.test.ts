@@ -35,6 +35,7 @@ describe("sql-tag pglite e2e", () => {
     `;
     const { text, values } = insert;
     const result = await db.query(text, values, {});
+
     expect(result.affectedRows).toBe(3);
   });
 
@@ -45,6 +46,7 @@ describe("sql-tag pglite e2e", () => {
     `;
     const { text, values } = query;
     const result = await db.query(text, values, {});
+
     expect(result.rows).toHaveLength(1);
   });
 });

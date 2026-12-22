@@ -29,7 +29,9 @@ describe("InferQResult", () => {
     };
     const ds = new DummyDatasource({ connection: null });
     const result = ds.queryOne(sql<Row>`SELECT id FROM users`);
+
     expectTypeOf<InferQResult<typeof result>>().toEqualTypeOf<Row | null>();
+
     await result;
   });
 });

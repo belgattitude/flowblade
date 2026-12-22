@@ -10,6 +10,7 @@ describe("zod duckdb meta typing", () => {
     z.string().meta({ duckdbCollate: "NOCASE.NOACCENT" });
     z.string().meta({ duckdbCollate: "en_US" });
     z.number().meta({ duckdbType: "DECIMAL(10,2)" });
+
     expectTypeOf<DuckdbZodMeta["duckdbType"]>().not.toBeAny();
   });
 
@@ -27,7 +28,9 @@ describe("zod duckdb meta typing", () => {
   describe("duckMeta", () => {
     it("should accept valid meta and return it unchanged", () => {
       const meta = duckMeta({ duckdbCollate: "NOCASE", primaryKey: true });
+
       expectTypeOf(meta.duckdbCollate).toEqualTypeOf<"NOCASE">();
+
       z.string().meta(duckMeta({ duckdbType: "VARCHAR", duckdbCollate: "fr" }));
       z.number().meta(duckMeta({ duckdbType: "DECIMAL(10,2)" }));
     });

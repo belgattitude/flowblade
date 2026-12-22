@@ -50,8 +50,8 @@ export class QTransactionConflictError extends Error {
   readonly statusCode = 409 as const;
 
   /**
-   * @param message the error message, prefixed with "Transaction conflict: "
-   * @param options the error as `cause`
+   * @param message - the error message, prefixed with "Transaction conflict: "
+   * @param options - the error as `cause`
    */
   constructor(message: string, options?: ErrorOptions) {
     super(`Transaction conflict: ${message}`, options);

@@ -92,6 +92,7 @@ describe("Postgres e2e transactions", () => {
       },
       { name: "insertStock" }
     );
+
     expect(result.error).toBeUndefined();
     expect(result.data).toStrictEqual([1, 2, 3, 4]);
     await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 4]);
@@ -131,6 +132,7 @@ describe("Postgres e2e transactions", () => {
       // unique violation
       await insert(tx, 1);
     });
+
     expect(result.error?.code).toBe("ROLLED_BACK");
     expect(result.error?.cause).toHaveProperty(
       "cause",
@@ -154,6 +156,7 @@ describe("Postgres e2e transactions", () => {
       const { error } = await tx.query(sql`SELECT 1`);
       nextQueryCode = (error?.cause as { code?: unknown } | undefined)?.code;
     });
+
     // 25P02: in failed sql transaction
     expect(nextQueryCode).toBe("25P02");
     expect(result.error?.code).toBe("TRANSACTION_FAILED");
@@ -195,7 +198,9 @@ describe("Postgres e2e transactions", () => {
             .insertInto("stock")
             .values({ id: 3, name: "trigger-rejected", quantity: 1 })
         );
+
         expect(error?.code).toBe("QUERY_FAILED");
+
         throw domainError;
       });
 
@@ -228,6 +233,7 @@ describe("Postgres e2e transactions", () => {
         await insert(tx, 4);
         return duplicate.error;
       });
+
       expect(result.error).toBeUndefined();
       expect(result.data).toMatchObject({ code: "ROLLED_BACK" });
       expect(result.data?.cause).toHaveProperty(
@@ -251,6 +257,7 @@ describe("Postgres e2e transactions", () => {
           await insert(outer, 5);
         });
       });
+
       await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 5]);
     });
 
@@ -259,6 +266,7 @@ describe("Postgres e2e transactions", () => {
         await tx.savepointOrThrow((sp) => insert(sp, 3));
         tx.rollback();
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       await expect(getIds()).resolves.toStrictEqual([1, 2]);
     });
@@ -278,12 +286,14 @@ describe("Postgres e2e transactions", () => {
       },
       { isolationLevel: "serializable", accessMode: "read only" }
     );
+
     expect(data).toStrictEqual({ isolation: "serializable", readOnly: "on" });
 
     // 25006: read only sql transaction
     const result = await ds.transaction((tx) => insert(tx, 3), {
       accessMode: "read only",
     });
+
     expect(result.error?.code).toBe("ROLLED_BACK");
     expect(result.error?.cause).toHaveProperty(
       "cause",
@@ -313,6 +323,7 @@ describe("Postgres e2e transactions", () => {
         (tx) => decrementAfterConcurrentChange(tx, true),
         { isolationLevel: "repeatable read" }
       );
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(result.error?.message).toBe(
         "could not serialize access due to concurrent update"
@@ -335,6 +346,7 @@ describe("Postgres e2e transactions", () => {
         },
         { isolationLevel: "repeatable read", retry: { maxRetries: 2 } }
       );
+
       expect(result.error).toBeUndefined();
       expect(attempts).toBe(2);
       expect(result.meta.getSpans()[0]).toMatchObject({ retries: 1 });
@@ -356,12 +368,15 @@ describe("Postgres e2e transactions", () => {
         ds.transaction((tx) => lockBoth(tx, 1, 2), options),
         ds.transaction((tx) => lockBoth(tx, 2, 1), options),
       ]);
+
       expect(a.error).toBeUndefined();
       expect(b.error).toBeUndefined();
+
       // the victim retried: 40P01 deadlock detected
       const retries = [a, b].map(
         (result) => result.meta.getSpansByType("transaction")[0]?.retries ?? 0
       );
+
       expect(retries.toSorted((x, y) => x - y)).toStrictEqual([0, 1]);
       await expect(getQuantity(1)).resolves.toBe(8);
       await expect(getQuantity(2)).resolves.toBe(8);
@@ -378,6 +393,7 @@ describe("Postgres e2e transactions", () => {
       },
       { signal: AbortSignal.timeout(200) }
     );
+
     expect(result.error?.code).toBe("ABORTED");
     expect(result.meta.getSpans()[0]).toMatchObject({ status: "rolled back" });
     await expect(getIds()).resolves.toStrictEqual([1, 2]);

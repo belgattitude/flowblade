@@ -65,12 +65,14 @@ describe(DuckdbDatasource, () => {
       expect.assert(data);
       expect(data).toHaveLength(90);
       expect(data).toMatchSnapshot();
+
       expectTypeOf(data).toEqualTypeOf<Row[]>();
     });
 
     it("should return expected meta", async ({ ds }) => {
       const result = await ds.query(rawSql);
       const { meta } = result;
+
       expect(meta.getSpans()).toHaveLength(1);
       expect(
         meta.getSpans().map((span) => {
@@ -90,6 +92,7 @@ describe(DuckdbDatasource, () => {
       const { meta } = await ds.query(
         sql`SELECT 1::INTEGER AS id, 'a' AS name, 1.5::DECIMAL(10,2) AS price, [1, 2]::INTEGER[] AS tags`
       );
+
       expect(meta.columnModel).toBeInstanceOf(QColumnModel);
       expect(
         [...meta.columnModel!].map(({ id, source }) => {
@@ -112,6 +115,7 @@ describe(DuckdbDatasource, () => {
       const { data, meta } = await ds.query(
         sql`SELECT 1::BIGINT AS id WHERE false`
       );
+
       expect(data).toStrictEqual([]);
       expect(meta.columnModel?.ids()).toStrictEqual(["id"]);
       expect(meta.columnModel?.getColumn("id")?.source).toStrictEqual({
@@ -128,6 +132,7 @@ describe(DuckdbDatasource, () => {
       );
       const names = meta.columnModel?.ids();
       const row = data?.[0] as Record<string, unknown> | undefined;
+
       expect(Object.keys(data?.[0] ?? {})).toStrictEqual(names);
       expect(names).toStrictEqual(["a", "a:1"]);
       expect(row?.["a:1"]).toBe(3.5);
@@ -146,6 +151,7 @@ describe(DuckdbDatasource, () => {
 
       // the model always matches the row
       const keys = Object.keys(data?.[0] ?? {});
+
       expect(keys).toStrictEqual(
         rowsOmitProtoKey ? ["id"] : ["__proto__", "id"]
       );
@@ -180,6 +186,7 @@ describe(DuckdbDatasource, () => {
       ds,
     }) => {
       const { meta } = await ds.query(sql`SELECT * FROM nope`);
+
       expect(meta.columnModel).toBeUndefined();
     });
 
@@ -221,19 +228,23 @@ describe(DuckdbDatasource, () => {
 
       const result = await ds.query(sql`SELECT * FROM all_types`);
       const { data, error, meta } = result;
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual([]);
 
       const columns = meta.columnModel?.columns ?? [];
+
       // same names, in order
       expect(columns.map((c) => c.id)).toStrictEqual(
         schema.map(([name]) => name)
       );
+
       // same types as the ones DuckDB describes: the driver always quotes the
       // field names of the nested types (STRUCT("x" INTEGER)), DESCRIBE only
       // when needed (STRUCT(x INTEGER)), both are equivalent
       const unquote = (type: string) => type.replaceAll(/"(\w+)"/g, "$1");
       const described = await connection.runAndReadAll("DESCRIBE all_types");
+
       expect(
         columns.map((c) => {
           return { name: c.id, type: unquote(c.source?.sqlType ?? "") };
@@ -250,10 +261,12 @@ describe(DuckdbDatasource, () => {
       expect(columns.find((c) => c.id === "c_struct")?.source?.sqlType).toBe(
         'STRUCT("x" INTEGER, "y" VARCHAR)'
       );
+
       // the DuckDB type id of the column
       const typeIds = Object.fromEntries(
         columns.map((c) => [c.id, c.source?.typeId])
       );
+
       expect(typeIds).toMatchObject({
         c_boolean: DuckDBTypeId.BOOLEAN,
         c_integer: DuckDBTypeId.INTEGER,
@@ -276,8 +289,10 @@ describe(DuckdbDatasource, () => {
       expect(columns.every((column) => column.nullable === undefined)).toBe(
         true
       );
+
       // the meta stays serializable
       const jsonifiable = result.toJsonifiable();
+
       expect(structuredClone(jsonifiable)).toStrictEqual(jsonifiable);
       // the JSON round trip is the point, not a deep clone
       // oxlint-disable-next-line unicorn/prefer-structured-clone
@@ -294,14 +309,19 @@ describe(DuckdbDatasource, () => {
         ds,
       }) => {
         const { meta } = await ds.query(query, { includeColumns: false });
+
         expect(columnModel(meta)).toBeUndefined();
+
         const { meta: metaOrThrow } = await ds.queryOrThrow(query, {
           includeColumns: false,
         });
+
         expect(columnModel(metaOrThrow)).toBeUndefined();
+
         const { meta: metaOne } = await ds.queryOne(query, {
           includeColumns: false,
         });
+
         expect(columnModel(metaOne)).toBeUndefined();
       });
 
@@ -313,22 +333,27 @@ describe(DuckdbDatasource, () => {
           defaultOptions: { query: { includeColumns: false } },
         });
         const byDefault = await noColumnsDs.query(query);
+
         expect(columnModel(byDefault.meta)).toBeUndefined();
+
         // the query option wins over the default
         const byOption = await noColumnsDs.query(query, {
           includeColumns: true,
         });
+
         expect(
           byOption.meta.columnModel?.getColumn("id")?.source
         ).toStrictEqual({
           sqlType: "INTEGER",
           typeId: DuckDBTypeId.INTEGER,
         });
+
         // and the datasource of a transaction inherits the default
         const { meta } = await noColumnsDs.transactionOrThrow(async (tx) => {
           await tx.queryOrThrow(query);
           await Array.fromAsync(tx.stream(query));
         });
+
         expect(
           meta.getSpansByType("sql").map((span) => span.columns)
         ).toStrictEqual([undefined, undefined]);
@@ -339,6 +364,7 @@ describe(DuckdbDatasource, () => {
         const { meta } = await ds.transactionOrThrow(async (tx) => {
           await Array.fromAsync(tx.stream(query));
         });
+
         expect(meta.columnModel).toBeUndefined();
         expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
       });
@@ -350,6 +376,7 @@ describe(DuckdbDatasource, () => {
           await Array.fromAsync(tx.stream(sql`SELECT 1::INTEGER AS id`));
           return "done";
         });
+
         expect(data).toBe("done");
         expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
         expect(meta.columnModel).toBeUndefined();
@@ -378,6 +405,7 @@ describe(DuckdbDatasource, () => {
       const model = await ds.getColumnModel(
         sql`SELECT 1::INTEGER AS id, 'a' AS name, [1.5]::DOUBLE[] AS scores`
       );
+
       expect(model.ids()).toStrictEqual(["id", "name", "scores"]);
       expect(model.getColumn("id")?.type).toStrictEqual({
         kind: "number",
@@ -417,6 +445,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id, name, note, id + 1 AS next FROM product`
         );
+
         expect(nullableOf(model)).toStrictEqual({
           id: undefined,
           name: undefined,
@@ -430,6 +459,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id, note FROM product WHERE id = ${1}::BIGINT`
         );
+
         expect(nullableOf(model)).toStrictEqual({
           id: undefined,
           note: true,
@@ -443,6 +473,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id AS a, note AS a FROM product`
         );
+
         expect(model.columns.map((c) => [c.id, c.nullable])).toStrictEqual([
           ["a", undefined],
           ["a:1", true],
@@ -457,11 +488,14 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT a.id, b.name FROM product a LEFT JOIN product b ON a.id = b.id + 1`
         );
+
         expect(nullableOf(model)).toStrictEqual({ id: true, name: true });
+
         // an inner join keeps the NOT NULL columns
         const inner = await ds.getColumnModel(
           sql`SELECT a.id, b.name FROM product a JOIN product b ON a.id = b.id + 1`
         );
+
         expect(nullableOf(inner)).toStrictEqual({
           id: undefined,
           name: undefined,
@@ -473,6 +507,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT a.id, b.name FROM product a LEFT /* comment */ JOIN product b ON a.id = b.id + 1`
         );
+
         expect(nullableOf(model)).toStrictEqual({ id: true, name: true });
       });
 
@@ -483,6 +518,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id, 'LEFT JOIN' AS phrase FROM product`
         );
+
         expect(nullableOf(model)).toStrictEqual({
           id: undefined,
           phrase: true,
@@ -501,6 +537,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`SELECT id, name FROM joined_products`
         );
+
         expect(Object.values(nullableOf(model))).not.toContain(false);
       });
 
@@ -511,6 +548,7 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(sql`SELECT id FROM product`, {
           includeNullable: false,
         });
+
         expect(model.getColumn("id")?.nullable).toBeUndefined();
       });
 
@@ -521,12 +559,15 @@ describe(DuckdbDatasource, () => {
         const model = await ds.getColumnModel(
           sql`INSERT INTO product VALUES (1, 'a', NULL) RETURNING id`
         );
+
         expect(model.ids()).toStrictEqual(["id"]);
         expect(model.getColumn("id")?.nullable).toBeUndefined();
+
         // not executed
         const count = await ds.queryOneOrThrow(
           sql<{ n: number }>`SELECT count(*)::INTEGER AS n FROM product`
         );
+
         expect(count.data.n).toBe(0);
       });
 
@@ -535,6 +576,7 @@ describe(DuckdbDatasource, () => {
         const { data } = await ds.transactionOrThrow((tx) =>
           tx.getColumnModel(sql`SELECT id, note FROM product`)
         );
+
         expect(nullableOf(data)).toStrictEqual({ id: undefined, note: true });
       });
     });
@@ -544,12 +586,14 @@ describe(DuckdbDatasource, () => {
     }) => {
       const query = sql`SELECT 1::BIGINT AS id, TIMESTAMP '2025-01-02 10:11:12' AS at, [DATE '2025-01-02'] AS days`;
       const model = await ds.getColumnModel(query);
+
       expect(model.getColumn("at")?.type).toStrictEqual({
         kind: "datetime",
         as: "string",
         format: "duckdb",
       });
       expect(model.getJsType("id")).toBe("string");
+
       // what is delivered matches the model
       const row = await ds.queryOneOrThrow(
         sql<{
@@ -557,14 +601,17 @@ describe(DuckdbDatasource, () => {
           at: unknown;
         }>`SELECT 1::BIGINT AS id, TIMESTAMP '2025-01-02 10:11:12' AS at`
       );
+
       expect(row.data.at).toBeTypeOf("string");
       expect(row.data.id).toBeTypeOf("string");
+
       // after a mapping of the values
       const mapped = model.withRepresentations({
         datetime: "date",
         date: "date",
         bigint: "bigint",
       });
+
       expect(mapped.getJsType("at")).toBe("date");
       expect(mapped.getJsType("id")).toBe("bigint");
       expect(mapped.getColumn("days")?.type).toStrictEqual({
@@ -580,6 +627,7 @@ describe(DuckdbDatasource, () => {
       const model = await ds.getColumnModel(
         sql`SELECT ${42} AS id, ${"a"} AS name;`
       );
+
       expect(model.columns.map((c) => [c.id, c.type.kind])).toStrictEqual([
         ["id", "number"],
         ["name", "string"],
@@ -594,6 +642,7 @@ describe(DuckdbDatasource, () => {
         text: "SELECT ? AS id -- a comment",
         values: [42],
       });
+
       expect(model.ids()).toStrictEqual(["id"]);
       expect(model.getColumn("id")?.type.kind).toBe("number");
     });
@@ -605,6 +654,7 @@ describe(DuckdbDatasource, () => {
         text: "SELECT ? AS id; -- a comment",
         values: [42],
       });
+
       expect(model.ids()).toStrictEqual(["id"]);
     });
 
@@ -619,6 +669,7 @@ describe(DuckdbDatasource, () => {
         const describes = run.mock.calls.filter(([text]) =>
           text.startsWith("DESCRIBE")
         );
+
         // the names come from it: never a second one for the nullability
         expect(describes).toHaveLength(1);
         expect(model.getColumn("id")?.nullable).toBe(
@@ -633,6 +684,7 @@ describe(DuckdbDatasource, () => {
       const query = sql<{ a: unknown }>`SELECT ${42} AS a, 'x' AS a`;
       const model = await ds.getColumnModel(query);
       const { data } = await ds.queryOneOrThrow(query);
+
       // the same names as the row keys, not the "a_1" of a subquery
       expect(model.ids()).toStrictEqual(Object.keys(data));
       expect(model.ids()).toStrictEqual(["a", "a:1"]);
@@ -648,10 +700,13 @@ describe(DuckdbDatasource, () => {
         tx.getColumnModel(sql`SELECT * FROM nope`).catch(() => undefined);
         return "done";
       });
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
+
       const count = await ds.queryOneOrThrow(
         sql<{ n: number }>`SELECT count(*)::INTEGER AS n FROM t`
       );
+
       expect(count.data.n).toBe(0);
     });
 
@@ -659,8 +714,11 @@ describe(DuckdbDatasource, () => {
       // fails when executed, only prepared here
       const query = sql`SELECT error('boom')::VARCHAR AS c`;
       const executed = await ds.query(query);
+
       expect(executed.error?.code).toBe("QUERY_FAILED");
+
       const model = await ds.getColumnModel(query);
+
       expect(model.ids()).toStrictEqual(["c"]);
     });
 
@@ -671,6 +729,7 @@ describe(DuckdbDatasource, () => {
       const model = await ds.getColumnModel(
         sql`SELECT id, name FROM product WHERE id = ${1}::BIGINT`
       );
+
       expect(model.columns.map((c) => [c.id, c.type.kind])).toStrictEqual([
         ["id", "bigint"],
         ["name", "string"],
@@ -682,6 +741,7 @@ describe(DuckdbDatasource, () => {
       const model = described.with({
         id: { display: { label: "Identifier", hidden: true } },
       });
+
       expect(model.getColumn("id")).toMatchObject({
         display: { label: "Identifier", hidden: true },
       });
@@ -693,6 +753,7 @@ describe(DuckdbDatasource, () => {
       const error = await ds
         .getColumnModel(sql`SELECT * FROM nope`)
         .catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.QueryFailed);
       expect((error as Error).message).toContain("nope");
     });
@@ -703,6 +764,7 @@ describe(DuckdbDatasource, () => {
       const model = await ds.getColumnModel(
         sql`SELECT 1 AS a, 2 AS "a:1", 3 AS a`
       );
+
       expect(model.ids()).toStrictEqual(["a", "a:1", "a:2"]);
     });
 
@@ -715,6 +777,7 @@ describe(DuckdbDatasource, () => {
           includeNullable,
         });
         controller.abort(new Error("stop"));
+
         await expect(pending).rejects.toBeInstanceOf(QErrors.Aborted);
       }
     );
@@ -728,6 +791,7 @@ describe(DuckdbDatasource, () => {
           signal: AbortSignal.abort(reason),
         })
         .catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
     });
@@ -738,7 +802,9 @@ describe(DuckdbDatasource, () => {
       const events: string[] = [];
       const transaction = ds.transactionOrThrow(async (tx) => {
         const inside = await tx.getColumnModel(sql`SELECT 1 AS id`);
+
         expect(inside.ids()).toStrictEqual(["id"]);
+
         await sleep(50);
         events.push("transaction ended");
       });
@@ -750,6 +816,7 @@ describe(DuckdbDatasource, () => {
       })();
       await transaction;
       const model = await outside;
+
       expect(model.ids()).toStrictEqual(["other"]);
       expect(events).toStrictEqual(["transaction ended", "outside described"]);
     });
@@ -759,11 +826,13 @@ describe(DuckdbDatasource, () => {
     it("should not throw when the query is ok", async ({ ds }) => {
       const rawSql = sql<{ ok: number }>`SELECT 1 as ok`;
       const { data } = await ds.queryOrThrow(rawSql);
+
       expect(data).toStrictEqual([{ ok: 1 }]);
     });
 
     it("should throw when the query couldn't be executed", async ({ ds }) => {
       const rawSql = sql<{ ok: number }>`SELECT FRM 1`;
+
       await expect(
         ds.queryOrThrow(rawSql, {
           name: "nok query",
@@ -781,8 +850,10 @@ describe(DuckdbDatasource, () => {
       const { data, error } = await ds.queryOne(
         sql<Row>`SELECT range::INTEGER as id FROM range(1, 10) WHERE id = ${5}::INTEGER`
       );
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual({ id: 5 });
+
       expectTypeOf(data).toEqualTypeOf<Row | null | undefined>();
     });
 
@@ -793,7 +864,9 @@ describe(DuckdbDatasource, () => {
       if (result.error) {
         throw new Error("Should not fail");
       }
+
       expect(result.data).toBeNull();
+
       expectTypeOf(result.data).toEqualTypeOf<Row | null>();
     });
 
@@ -804,6 +877,7 @@ describe(DuckdbDatasource, () => {
       const { data } = result.map((row) => {
         return { key: `key-${row.id}` };
       });
+
       expect(data).toStrictEqual({ key: "key-5" });
     });
 
@@ -813,6 +887,7 @@ describe(DuckdbDatasource, () => {
       const { error } = await ds.queryOne(
         sql<Row>`SELECT range::INTEGER as id FROM range(1, 10)`
       );
+
       expect(error).toMatchObject({
         message: "Expected exactly one row, received 9",
         code: "TOO_MANY_RESULTS",
@@ -822,6 +897,7 @@ describe(DuckdbDatasource, () => {
 
     it("should return the query error when the query fails", async ({ ds }) => {
       const { error } = await ds.queryOne(sql<Row>`SELECT FRM 1`);
+
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.message).toContain("Parser Error");
     });
@@ -834,8 +910,10 @@ describe(DuckdbDatasource, () => {
       const { data, meta } = await ds.queryOneOrThrow(
         sql<Row>`SELECT range::INTEGER as id FROM range(1, 10) WHERE id = ${5}::INTEGER`
       );
+
       expect(data).toStrictEqual({ id: 5 });
       expect(meta.getSpans()).toHaveLength(1);
+
       expectTypeOf(data).toEqualTypeOf<Row>();
     });
 
@@ -888,9 +966,11 @@ describe(DuckdbDatasource, () => {
       const { data, meta } = await ds.queryOneOrThrow(noRow, {
         defaultValue: defaultRow,
       });
+
       expect(data).toBe(defaultRow);
       expect(meta.getSpans()).toHaveLength(1);
       expect(meta.columnModel).toBeUndefined();
+
       expectTypeOf(data).toEqualTypeOf<
         Row | { id: number; isDefault: boolean }
       >();
@@ -900,8 +980,10 @@ describe(DuckdbDatasource, () => {
       const { data, meta } = await ds.queryOneOrThrow(noRow, {
         defaultValue: null,
       });
+
       expect(data).toBeNull();
       expect(meta.columnModel).toBeUndefined();
+
       expectTypeOf(data).toEqualTypeOf<Row | null>();
     });
 
@@ -932,6 +1014,7 @@ describe(DuckdbDatasource, () => {
           },
         },
       });
+
       await expect(customDs.queryOneOrThrow(noRow)).rejects.toThrow(
         expect.objectContaining({
           message: "default not found",
@@ -941,8 +1024,10 @@ describe(DuckdbDatasource, () => {
       await expect(customDs.queryOneOrThrow(manyRows)).rejects.toThrow(
         "default got 9"
       );
+
       // Not used by queryOne(), which never throws
       const { error } = await customDs.queryOne(manyRows);
+
       expect(error?.code).toBe("TOO_MANY_RESULTS");
       // Overridden per query
       await expect(
@@ -964,6 +1049,7 @@ describe(DuckdbDatasource, () => {
         message: "custom",
         cause: expect.any(QErrors.QueryFailed),
       });
+
       await expect(ds.queryOrThrow(invalid, { onError })).rejects.toThrow(
         expected
       );
@@ -985,6 +1071,7 @@ describe(DuckdbDatasource, () => {
           },
         },
       });
+
       await expect(customDs.queryOrThrow(invalid)).rejects.toThrow(
         "queryOrThrow default"
       );
@@ -1000,6 +1087,7 @@ describe(DuckdbDatasource, () => {
   describe("Error cause", () => {
     it("should keep the duckdb error as the error cause", async ({ ds }) => {
       const result = await ds.query(sql`SELECT FRM 1`);
+
       expect(result.error).toStrictEqual({
         message: expect.stringContaining("Parser Error"),
         code: "QUERY_FAILED",
@@ -1016,6 +1104,7 @@ describe(DuckdbDatasource, () => {
       ds,
     }) => {
       const result = await ds.query(sql`SELECT FRM 1`);
+
       await expect(ds.queryOrThrow(sql`SELECT FRM 1`)).rejects.toThrow(
         expect.objectContaining({ cause: result.error?.cause })
       );
@@ -1041,6 +1130,7 @@ describe(DuckdbDatasource, () => {
         sql`SELECT count(*) FROM range(100000000000) t1`,
         { signal: AbortSignal.timeout(100) }
       );
+
       expect(result.error?.message).toMatch(/Interrupted/);
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toMatchObject({ name: "TimeoutError" });
@@ -1054,6 +1144,7 @@ describe(DuckdbDatasource, () => {
       const { data } = await ds.queryOrThrow(
         sql<{ ok: number }>`SELECT 1 as ok`
       );
+
       expect(data).toStrictEqual([{ ok: 1 }]);
     });
 
@@ -1066,6 +1157,7 @@ describe(DuckdbDatasource, () => {
           signal: AbortSignal.abort(),
         }
       );
+
       // The abort reason, its message differs between runtimes
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toMatchObject({ name: "AbortError" });
@@ -1078,11 +1170,13 @@ describe(DuckdbDatasource, () => {
           cause: expect.objectContaining({ name: "AbortError" }),
         })
       );
+
       const { data } = await ds.queryOrThrow(
         sql<{
           count: number;
         }>`SELECT count(*)::INTEGER as count FROM duckdb_tables() WHERE table_name = 'aborted'`
       );
+
       expect(data).toStrictEqual([{ count: 0 }]);
     });
   });
@@ -1111,8 +1205,10 @@ describe(DuckdbDatasource, () => {
     it("should stream the same rows as query", async ({ ds }) => {
       const streamed = await Array.fromAsync(ds.stream(rowsSql));
       const { data } = await ds.queryOrThrow(rowsSql);
+
       expect(streamed).toHaveLength(5000);
       expect(streamed).toStrictEqual(data);
+
       expectTypeOf(streamed).toEqualTypeOf<Row[]>();
     });
 
@@ -1121,6 +1217,7 @@ describe(DuckdbDatasource, () => {
     }) => {
       const { logger, loggedDs } = createLoggedDatasource(ds);
       await Array.fromAsync(loggedDs.stream(rowsSql, { name: "rows" }));
+
       expect(logger.info).toHaveBeenCalledExactlyOnceWith(
         'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
         expect.objectContaining({
@@ -1136,16 +1233,20 @@ describe(DuckdbDatasource, () => {
       const { logger, loggedDs } = createLoggedDatasource(ds);
       for await (const row of loggedDs.stream(rowsSql)) {
         expect(row).toStrictEqual({ id: 0, name: "name-0" });
+
         break;
       }
+
       expect(logger.info).toHaveBeenCalledExactlyOnceWith(
         expect.any(String),
         expect.objectContaining({ affectedRows: 1 })
       );
+
       // The connection is still usable
       const { data } = await ds.queryOrThrow(
         sql<{ ok: number }>`SELECT 1 as ok`
       );
+
       expect(data).toStrictEqual([{ ok: 1 }]);
     });
 
@@ -1153,6 +1254,7 @@ describe(DuckdbDatasource, () => {
       ds,
     }) => {
       const { logger, loggedDs } = createLoggedDatasource(ds);
+
       await expect(
         Array.fromAsync(loggedDs.stream(sql`SELECT FRM 1`, { name: "nok" }))
       ).rejects.toThrow(
@@ -1186,17 +1288,20 @@ describe(DuckdbDatasource, () => {
           cause: expect.objectContaining({ name: "AbortError" }),
         })
       );
+
       const { data } = await ds.queryOrThrow(
         sql<{
           count: number;
         }>`SELECT count(*)::INTEGER as count FROM duckdb_tables() WHERE table_name = 'aborted_stream'`
       );
+
       expect(data).toStrictEqual([{ count: 0 }]);
     });
 
     it("should stop between chunks when aborted", async ({ ds }) => {
       const controller = new AbortController();
       let received = 0;
+
       await expect(async () => {
         for await (const _row of ds.stream(rowsSql, {
           signal: controller.signal,
@@ -1211,9 +1316,11 @@ describe(DuckdbDatasource, () => {
       );
       // The rest of the first chunk is still yielded, not the next chunks
       expect(received).toBeLessThanOrEqual(2048);
+
       const { data } = await ds.queryOrThrow(
         sql<{ ok: number }>`SELECT 1 as ok`
       );
+
       expect(data).toStrictEqual([{ ok: 1 }]);
     });
 
@@ -1221,6 +1328,7 @@ describe(DuckdbDatasource, () => {
       ds,
     }) => {
       const start = Date.now();
+
       await expect(
         Array.fromAsync(
           ds.stream(sql`SELECT count(*) FROM range(100000000000) t1`, {
@@ -1260,6 +1368,7 @@ describe(DuckdbDatasource, () => {
         sql<Row>`SELECT range::INTEGER as id FROM range(1, 4)`,
         { name: "tooMany" }
       );
+
       expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
         'Query "{queryName}" expected one row, received {rowCount}',
         expect.objectContaining({
@@ -1273,6 +1382,7 @@ describe(DuckdbDatasource, () => {
       await loggedDs.queryOne(
         sql<Row>`SELECT range::INTEGER as id FROM range(1, 4) WHERE id = ${50}::INTEGER`
       );
+
       expect(logger.debug).toHaveBeenCalledWith(
         'Query "{queryName}" returned no row',
         expect.objectContaining({ method: "queryOne", rowCount: 0 })
@@ -1306,10 +1416,13 @@ describe(DuckdbDatasource, () => {
         ...logger.debug.mock.calls,
         ...logger.info.mock.calls,
       ] as unknown[][];
+
       expect(logged).toHaveLength(4);
+
       for (const [, properties] of logged) {
         expect(properties).not.toHaveProperty("params");
       }
+
       expect(JSON.stringify(logged)).not.toContain(secret);
       // Still available in the result meta
       expect(meta.getSpans()[0]).toMatchObject({ params: [secret] });
@@ -1318,6 +1431,7 @@ describe(DuckdbDatasource, () => {
 
   describe("Logger", () => {
     let logBuffer: LogRecord[] = [];
+
     beforeEach(async () => {
       await configure({
         sinks: {
@@ -1356,6 +1470,7 @@ describe(DuckdbDatasource, () => {
       const { meta } = await ds.query(sql`SELECT 'test'`, {
         name: "TEST",
       });
+
       expect(logBuffer[0]).toMatchObject({
         category: flowbladeLogtapeDuckdbConfig.categories,
         level: "debug",
@@ -1395,6 +1510,7 @@ describe(DuckdbDatasource, () => {
       const { meta } = await ds.query(sql`SELECT err`, {
         name: "ERROR",
       });
+
       expect(logBuffer[0]).toMatchObject({
         category: flowbladeLogtapeDuckdbConfig.categories,
         level: "debug",

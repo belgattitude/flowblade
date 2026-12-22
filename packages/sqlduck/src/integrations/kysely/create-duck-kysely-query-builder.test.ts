@@ -46,6 +46,7 @@ describe(createDuckKysekyQueryBuilder, () => {
       .limit(3);
 
     const { sql, parameters } = query.compile();
+
     expect(parameters).toStrictEqual([
       1,
       "%cool%",
@@ -56,6 +57,7 @@ describe(createDuckKysekyQueryBuilder, () => {
       createdAt.toISOString(),
       3,
     ]);
+
     const formattedSql = formatDialect(sql, {
       dialect: duckDbDialect,
       useTabs: false,
@@ -95,6 +97,7 @@ describe(createDuckKysekyQueryBuilder, () => {
         tabWidth: 2,
       })
     );
+
     const result = await query.executeTakeFirst();
 
     expectTypeOf(result!).toEqualTypeOf<{

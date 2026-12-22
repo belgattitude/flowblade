@@ -130,7 +130,7 @@ export interface TransactionScopeInterface {
    * `transaction()` then returns a "ROLLED_BACK" error with the
    * `QErrors.RolledBack` as cause, `transactionOrThrow()` throws it.
    *
-   * @param reason appended to the error message
+   * @param reason - appended to the error message
    */
   rollback: (reason?: string) => never;
 }

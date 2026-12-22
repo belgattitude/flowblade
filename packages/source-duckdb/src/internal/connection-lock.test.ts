@@ -20,8 +20,10 @@ describe(SharedExclusiveLock, () => {
     const lock = new SharedExclusiveLock();
     const r1 = await lock.acquireShared();
     const r2 = await lock.acquireShared();
+
     expect(r1).toBeTypeOf("function");
     expect(r2).toBeTypeOf("function");
+
     r1();
     r2();
   });
@@ -32,9 +34,12 @@ describe(SharedExclusiveLock, () => {
     const shared = await lock.acquireShared();
     const exclusive = track(events, "exclusive", lock.acquireExclusive());
     await flush();
+
     expect(events).toStrictEqual([]);
+
     shared();
     (await exclusive)();
+
     expect(events).toStrictEqual(["exclusive"]);
   });
 
@@ -45,9 +50,12 @@ describe(SharedExclusiveLock, () => {
     const s1 = track(events, "s1", lock.acquireShared());
     const s2 = track(events, "s2", lock.acquireShared());
     await flush();
+
     expect(events).toStrictEqual([]);
+
     exclusive();
     await Promise.all([s1, s2]);
+
     expect(events).toStrictEqual(["s1", "s2"]);
   });
 
@@ -57,9 +65,12 @@ describe(SharedExclusiveLock, () => {
     const e1 = await lock.acquireExclusive();
     const e2 = track(events, "e2", lock.acquireExclusive());
     await flush();
+
     expect(events).toStrictEqual([]);
+
     e1();
     (await e2)();
+
     expect(events).toStrictEqual(["e2"]);
   });
 
@@ -72,12 +83,17 @@ describe(SharedExclusiveLock, () => {
     const e2 = track(events, "e2", lock.acquireExclusive());
     s1();
     await flush();
+
     expect(events).toStrictEqual(["e1"]);
+
     (await e1)();
     await flush();
+
     expect(events).toStrictEqual(["e1", "s2"]);
+
     (await s2)();
     (await e2)();
+
     expect(events).toStrictEqual(["e1", "s2", "e2"]);
   });
 
@@ -90,8 +106,10 @@ describe(SharedExclusiveLock, () => {
     const events: string[] = [];
     const exclusive = track(events, "exclusive", lock.acquireExclusive());
     await flush();
+
     // s2 still held
     expect(events).toStrictEqual([]);
+
     s2();
     (await exclusive)();
   });
@@ -104,16 +122,23 @@ describe(SharedExclusiveLock, () => {
     const exclusive = lock.acquireExclusive(controller.signal);
     const s2 = track(events, "s2", lock.acquireShared());
     await flush();
+
     expect(events).toStrictEqual([]);
+
     controller.abort(new Error("timeout"));
+
     await expect(exclusive).rejects.toThrow("timeout");
+
     (await s2)();
+
     expect(events).toStrictEqual(["s2"]);
+
     shared();
   });
 
   it("should reject an already aborted signal", async () => {
     const lock = new SharedExclusiveLock();
+
     await expect(
       lock.acquireShared(AbortSignal.abort(new Error("aborted")))
     ).rejects.toThrow("aborted");
@@ -121,6 +146,7 @@ describe(SharedExclusiveLock, () => {
 
   it("should share the lock of a connection", () => {
     const conn = {} as never;
+
     expect(getConnectionLock(conn)).toBe(getConnectionLock(conn));
     expect(getConnectionLock({} as never)).not.toBe(getConnectionLock(conn));
   });

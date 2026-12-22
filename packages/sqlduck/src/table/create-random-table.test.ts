@@ -11,6 +11,7 @@ describe("createRandomTable", () => {
       schema: "test_schema",
       database: "test_database",
     });
+
     expect(createdTable).toBeInstanceOf(Table);
     expect(isDuckdbValidIdentifier(createdTable.tableName)).toBe(true);
     expect(createdTable.tableName).toMatch(/^tmp_([a-z0-9_]){16}$/);

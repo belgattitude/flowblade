@@ -61,6 +61,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     const described = await conn.runAndReadAll(
       `SELECT column_name, column_type FROM (DESCRIBE ${tableName})`
     );
+
     expect(
       described.getRowObjectsJson().map((r) => [r.column_name, r.column_type])
     ).toStrictEqual(
@@ -70,6 +71,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     const counts = await conn.runAndReadAll(
       `SELECT count(*)::INTEGER AS total, count(DISTINCT id)::INTEGER AS ids FROM ${tableName}`
     );
+
     expect(counts.getRowObjects()).toStrictEqual([
       { total: rowCount, ids: rowCount },
     ]);
@@ -81,6 +83,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     const reader = await conn.runAndReadAll(
       `SELECT * FROM ${tableName} WHERE id < 3 ORDER BY id`
     );
+
     expect(reader.getRowObjectsJson()).toStrictEqual(
       expectedFullSupportedEdgeRows
     );
@@ -94,6 +97,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
               is_active, js_enum::VARCHAR AS js_enum
        FROM ${tableName} ORDER BY id`
     );
+
     expect(reader.getRowObjectsJS()).toStrictEqual(
       rows.map((row) => {
         return {
@@ -122,6 +126,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
               sum(len(list_of_timestamps))::INTEGER AS list_timestamps
        FROM ${tableName}`
     );
+
     expect(reader.getRowObjects()).toStrictEqual([
       {
         emails: rows.filter((r) => r.email !== null).length,
@@ -143,6 +148,7 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     const reader = await conn.runAndReadAll(
       `SELECT count(*)::INTEGER AS count FROM ${tableName} WHERE name_nocase = 'name-10'`
     );
+
     expect(reader.getRowObjects()).toStrictEqual([{ count: 1 }]);
   });
 });
@@ -173,6 +179,7 @@ describe("strategies parity", () => {
       fingerprints[name] = String(reader.getRowObjects()[0]?.fingerprint);
     }
     const [reference] = Object.values(fingerprints);
+
     expect(reference).toMatch(/^[0-9a-f]{32}$/);
     // On a mismatch the diff shows which strategies differ
     expect(fingerprints).toStrictEqual(

@@ -20,6 +20,7 @@ describe("DuckSecretsManager", () => {
       conn,
     }) => {
       const secrets = new DuckSecretsManager(conn);
+
       await expect(
         secrets.create({
           name: "api_token",
@@ -54,6 +55,7 @@ describe("DuckSecretsManager", () => {
       });
 
       const [secret] = await secrets.list({ name: "proxy" });
+
       expect(secret?.scope).toStrictEqual([
         "https://a.example.com/",
         "https://b.example.com/",
@@ -79,6 +81,7 @@ describe("DuckSecretsManager", () => {
         { onConflict: "ignore" }
       );
       const [ignored] = await secrets.list();
+
       expect(ignored?.secretString).toContain("first");
 
       await secrets.create(
@@ -86,6 +89,7 @@ describe("DuckSecretsManager", () => {
         { onConflict: "replace" }
       );
       const [replaced] = await secrets.list();
+
       expect(replaced?.secretString).toContain("second");
     });
 
@@ -99,6 +103,7 @@ describe("DuckSecretsManager", () => {
           type: "http",
           bearerToken: "s3cret",
         });
+
         await expect(
           new DuckSecretsManager(otherConn).list({ type: "http" })
         ).resolves.toMatchObject([{ name: "shared" }]);
@@ -114,6 +119,7 @@ describe("DuckSecretsManager", () => {
     it("should drop a secret", async ({ conn }) => {
       const secrets = new DuckSecretsManager(conn);
       await secrets.create({ name: "api_token", type: "http" });
+
       await expect(secrets.drop("api_token")).resolves.toBe(true);
       await expect(secrets.list()).resolves.toStrictEqual([]);
     });
@@ -122,6 +128,7 @@ describe("DuckSecretsManager", () => {
       conn,
     }) => {
       const secrets = new DuckSecretsManager(conn);
+
       await expect(secrets.drop("missing")).rejects.toThrow(
         "non-existent secret"
       );
@@ -169,15 +176,18 @@ describe("DuckSecretsManager", () => {
         async (name) => {
           expect(name).toMatch(/^flowblade_tmp_[\da-f]{32}$/);
           await expect(secrets.list({ name })).resolves.toHaveLength(1);
+
           return "done";
         }
       );
+
       expect(result).toBe("done");
       await expect(secrets.list()).resolves.toStrictEqual([]);
     });
 
     it("should drop the secret when the function throws", async ({ conn }) => {
       const secrets = new DuckSecretsManager(conn);
+
       await expect(
         secrets.withSecret({ name: "named", type: "http" }, () => {
           throw new Error("boom");
@@ -192,6 +202,7 @@ describe("DuckSecretsManager", () => {
       conn,
     }) => {
       const secrets = new DuckSecretsManager(conn);
+
       await expect(
         secrets.create({ name: "x; DROP TABLE users", type: "http" })
       ).rejects.toThrow("Invalid secret name 'x; DROP TABLE users'");
@@ -229,6 +240,7 @@ describe("DuckSecretsManager", () => {
         scope: "https://it's.example.com/",
       });
       const [secret] = await secrets.list({ name: "quoted" });
+
       expect(secret?.secretString).toContain("http_proxy=http://it's', X 'y");
       expect(secret?.scope).toStrictEqual(["https://it's.example.com/"]);
       await expect(
@@ -239,9 +251,11 @@ describe("DuckSecretsManager", () => {
 
   describe("logging", () => {
     let logBuffer: LogRecord[] = [];
+
     beforeEach(async () => {
       await configureTestLogger(logBuffer);
     });
+
     afterEach(async () => {
       await reset();
       logBuffer = [];
@@ -261,15 +275,19 @@ describe("DuckSecretsManager", () => {
         .catch((error_: unknown) => error_);
 
       expect(error).toBeInstanceOf(Error);
+
       const errorRecord = logBuffer.find((record) => record.level === "error");
+
       expect(errorRecord?.properties.sql).toBe(
         "CREATE TEMPORARY SECRET failing (TYPE http, BEARER_TOKEN $1, UNKNOWN_OPTION $2)"
       );
+
       const logged = JSON.stringify([
         logBuffer.map((record) => [record.message, record.properties]),
         (error as Error).message,
         String((error as Error).cause),
       ]);
+
       expect(logged).not.toContain("s3cret");
     });
   });

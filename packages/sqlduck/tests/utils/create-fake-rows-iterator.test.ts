@@ -53,12 +53,14 @@ describe("Generate fake data", () => {
       count: 5,
     });
     const rowGen = iter();
+
     expect(rowGen.next()).toStrictEqual({
       done: false,
       value: firstRow,
     });
 
     const rows = await Array.fromAsync(iter());
+
     expect(rows).toBeInstanceOf(Array);
     expect(rows).toHaveLength(5);
   });
@@ -108,19 +110,23 @@ describe("Generate fake data", () => {
 
     // should be AsyncIterableIterator
     const asyncIter = rowsGenAsync();
+
     expect(asyncIter[Symbol.asyncIterator]).toBeTypeOf("function");
 
     // for-await iteration should yield firstRow first
     const received: z.infer<typeof userSchema>[] = [];
     for await (const row of rowsGenAsync()) {
       received.push(row);
+
       expect(() => userSchema.parse(row)).not.toThrow();
     }
+
     expect(received).toHaveLength(5);
     expect(received[0]).toStrictEqual(firstRow);
 
     // Array.fromAsync should also work
     const rows = await Array.fromAsync(rowsGenAsync());
+
     expect(rows).toBeInstanceOf(Array);
     expect(rows).toHaveLength(5);
 

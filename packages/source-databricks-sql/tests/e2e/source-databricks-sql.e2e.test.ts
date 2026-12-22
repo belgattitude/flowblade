@@ -36,6 +36,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
     const { data, error } = await ds.query(
       sql<{ a: number; b: string }>`SELECT ${1} AS a, ${"x"} AS b`
     );
+
     expect(error).toBeUndefined();
     expect(data).toStrictEqual([{ a: 1, b: "x" }]);
   });
@@ -46,20 +47,27 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
         chunkSize: 1000,
       })
     );
+
     expect(rows).toHaveLength(2500);
   });
 
   it("should return a QUERY_FAILED error for an unknown table", async () => {
     const { error } = await ds.query(sql`SELECT * FROM does_not_exist_xyz`);
+
     expect(error?.code).toBe("QUERY_FAILED");
   });
 
   it("should return the single row, or null, with queryOne", async () => {
     const one = await ds.queryOne(sql<{ a: number }>`SELECT ${1} AS a`);
+
     expect(one.data).toStrictEqual({ a: 1 });
+
     const none = await ds.queryOne(sql`SELECT 1 AS a WHERE 1 = 0`);
+
     expect(none.data).toBeNull();
+
     const many = await ds.queryOne(sql`SELECT id FROM range(0, 3)`);
+
     expect(many.error?.code).toBe("TOO_MANY_RESULTS");
   });
 
@@ -67,6 +75,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
     const { error } = await ds.query(sql`SELECT 1`, {
       queryTags: { app: "flowblade-e2e" },
     });
+
     expect(error).toBeUndefined();
   });
 
@@ -85,6 +94,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
           CAST(NULL AS STRING) AS nul,
           'é' AS str
       `);
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual([
         {
@@ -111,6 +121,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
           CAST(9007199254740993 AS BIGINT) AS big,
           CAST(CAST(9007199254740993 AS BIGINT) AS STRING) AS big_str
       `);
+
       // 2^53 + 1 isn't representable as a number
       expect(data).toStrictEqual({
         big: 9_007_199_254_740_992,
@@ -120,6 +131,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
 
     it("should return an empty array for a statement without rows", async () => {
       const { data, error } = await ds.query(sql`SELECT 1 AS a WHERE 1 = 0`);
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual([]);
     });
@@ -144,6 +156,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
       const { data, error } = await ds.query(slow, {
         signal: controller.signal,
       });
+
       expect(data).toBeUndefined();
       expect(error?.code).toBe("ABORTED");
       expect(error?.cause).toBe(reason);
@@ -155,6 +168,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
       const { data } = await ds.queryOneOrThrow(
         sql<{ a: number }>`SELECT 1 AS a`
       );
+
       expect(data).toStrictEqual({ a: 1 });
     });
 
@@ -172,6 +186,7 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
       const error = await Array.fromAsync(
         ds.stream(slow, { signal: controller.signal })
       ).catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
     });
   });

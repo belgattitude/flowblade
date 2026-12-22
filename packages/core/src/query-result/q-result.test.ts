@@ -80,6 +80,7 @@ describe(QResult, () => {
         expectTypeOf(successResult.meta).toEqualTypeOf<QMeta>();
       });
     });
+
     describe("When  dereferencing the result", () => {
       const arbitraryResult = new QResult({
         data: [{ name: "Seb" }],
@@ -102,6 +103,7 @@ describe(QResult, () => {
         }
       });
     });
+
     describe("With a error result", () => {
       const errorResult = new QResult<{ name: string }[], QError>({
         error: {
@@ -132,12 +134,14 @@ describe(QResult, () => {
       it("should return a jsonifiable success paybload", () => {
         const result = createSuccessResult();
         const jsonifiable = result.toJsonifiable();
+
         expect(jsonifiable).toStrictEqual({
           data: [{ name: "Sébastien" }],
           meta: {
             spans: [initialSqlSpan],
           },
         });
+
         expectTypeOf(jsonifiable).toEqualTypeOf<{
           data?: { name: string }[] | undefined;
           error?: Omit<QError, "cause">;
@@ -145,10 +149,12 @@ describe(QResult, () => {
         }>();
       });
     });
+
     describe("when a result is an error", () => {
       it("should return a jsonifiable error payload", () => {
         const result = createErrorResult();
         const jsonifiable = result.toJsonifiable();
+
         expect(jsonifiable).toStrictEqual({
           error: {
             message: "An error occurred",
@@ -158,6 +164,7 @@ describe(QResult, () => {
             spans: [initialSqlSpan],
           },
         });
+
         expectTypeOf(jsonifiable).toEqualTypeOf<{
           data?: { name: string }[] | undefined;
           error?: Omit<QError, "cause">;
@@ -174,6 +181,7 @@ describe(QResult, () => {
           },
         });
         const jsonifiable = result.toJsonifiable();
+
         expect(jsonifiable.error).toStrictEqual({
           message: "An error occurred",
           code: "QUERY_FAILED",
@@ -188,7 +196,9 @@ describe(QResult, () => {
     it("should return the result value if a success", () => {
       const successResult = createSuccessResult();
       const value = successResult.getOrThrow();
+
       expect(value).toStrictEqual(successData);
+
       expectTypeOf(value).toEqualTypeOf<SuccessData>();
     });
 
@@ -197,6 +207,7 @@ describe(QResult, () => {
       const errorResult = new QResult<undefined, QError>({
         error: { message: "errorMessage", code: "QUERY_FAILED", cause },
       });
+
       expect(() => errorResult.getOrThrow()).toThrow(QErrors.QueryFailed);
       expect(() => errorResult.getOrThrow()).toThrow(
         expect.objectContaining({
@@ -213,6 +224,7 @@ describe(QResult, () => {
       const timedOut = new QResult<undefined, QError>({
         error: { message: "timed out", code: "ABORTED", cause: timeout },
       });
+
       expect(() => timedOut.getOrThrow()).toThrow(
         expect.objectContaining({
           message: "Query aborted: timed out",
@@ -221,10 +233,12 @@ describe(QResult, () => {
           cause: timeout,
         })
       );
+
       const reason = new DOMException("aborted", "AbortError");
       const aborted = new QResult<undefined, QError>({
         error: { message: "aborted", code: "ABORTED", cause: reason },
       });
+
       expect(() => aborted.getOrThrow()).toThrow(QErrors.Aborted);
       expect(() => aborted.getOrThrow()).toThrow(
         expect.objectContaining({ statusCode: 499, cause: reason })
@@ -236,6 +250,7 @@ describe(QResult, () => {
       const result = new QResult<undefined, QError>({
         error: { message: cause.message, code: "TOO_MANY_RESULTS", cause },
       });
+
       expect(() => result.getOrThrow()).toThrow(cause);
     });
 
@@ -247,6 +262,7 @@ describe(QResult, () => {
       const mapFailed = createSuccessResult().map(() => {
         throw cause;
       });
+
       expect(mapFailed.error).toMatchObject({ code: "MAP_FAILED", cause });
       expect(() => mapFailed.getOrThrow()).toThrow(
         expect.objectContaining({ message: "mapper bug", cause })
@@ -257,6 +273,7 @@ describe(QResult, () => {
 
     it("should throw custom error if a failure", () => {
       const errorResult = createErrorResult("qErrMsg");
+
       expect(() =>
         errorResult.getOrThrow(
           (qErr) => new EvalError(`${qErr.message} & custom`)
@@ -281,6 +298,7 @@ describe(QResult, () => {
         const onError = vi.fn<QErrorFactory>(
           ({ error }) => new EvalError("custom", { cause: error })
         );
+
         expect(() => errorResult.getOrThrow({ onError })).toThrow(
           expect.objectContaining({
             name: "EvalError",
@@ -301,6 +319,7 @@ describe(QResult, () => {
         const onTooManyResults = vi.fn<QTooManyResultsErrorFactory>(
           ({ rowCount }) => new RangeError(`got ${rowCount}`)
         );
+
         expect(() => result.getOrThrow({ onError, onTooManyResults })).toThrow(
           new RangeError("got 3")
         );
@@ -314,6 +333,7 @@ describe(QResult, () => {
 
       it("should not use onError for too many results", () => {
         const onError = vi.fn<QErrorFactory>(() => new Error("onError"));
+
         expect(() => createTooManyResult().getOrThrow({ onError })).toThrow(
           tooManyCause
         );
@@ -337,6 +357,7 @@ describe(QResult, () => {
 
       it("should return the data on success", () => {
         const onError = vi.fn<QErrorFactory>(() => new Error("onError"));
+
         expect(createSuccessResult().getOrThrow({ onError })).toStrictEqual(
           successData
         );
@@ -367,6 +388,7 @@ describe(QResult, () => {
         const mapped = result.map((row) => {
           return { name: row.name };
         });
+
         expect(mapped.meta.getSpans().map((span) => span.type)).toStrictEqual([
           "sql",
           "materialization",
@@ -394,7 +416,9 @@ describe(QResult, () => {
         >();
 
         expect(mappedResult.isOk()).toBe(true);
+
         const { meta, data } = mappedResult;
+
         expect(meta.getSpans()).toHaveLength(2);
         expect(meta.getLatestSpan()?.type).toBe("map");
         expect(meta.getLatestSpan()?.timeMs).toBeGreaterThanOrEqual(1000);
@@ -405,6 +429,7 @@ describe(QResult, () => {
             name: 9,
           },
         ]);
+
         expectTypeOf(meta).toEqualTypeOf<QMeta>();
         expectTypeOf(data).toEqualTypeOf<
           | {
@@ -453,6 +478,7 @@ describe(QResult, () => {
         vi.advanceTimersByTime(10);
         throw thrown;
       });
+
       expect(mappedResult.isError()).toBe(true);
       expect(mappedResult.meta.columnModel).toBeUndefined();
       expect(successResult.meta.columnModel).toBe(originalModel);
@@ -461,7 +487,9 @@ describe(QResult, () => {
         code: "MAP_FAILED",
         cause: thrown,
       });
+
       const span = mappedResult.meta.getLatestSpan();
+
       expect(span?.type).toBe("map");
       expect(span?.timeMs).toBeGreaterThanOrEqual(10);
     });
@@ -471,6 +499,7 @@ describe(QResult, () => {
         // oxlint-disable-next-line no-throw-literal, typescript/only-throw-error
         throw "Hello string";
       });
+
       expect(mappedResult.isError()).toBe(true);
       expect(mappedResult.error).toStrictEqual({
         message: "Hello string",
@@ -485,6 +514,7 @@ describe(QResult, () => {
         // oxlint-disable-next-line no-throw-literal, typescript/only-throw-error
         throw [new Error("first"), new Error("second")];
       });
+
       expect(mappedResult.isError()).toBe(true);
       expect(mappedResult.error).toStrictEqual({
         message: "mapper: unknown error",
@@ -500,6 +530,7 @@ describe(QResult, () => {
       ).map((row) => {
         return { id: row.id };
       });
+
       expect(mappedResult.isError()).toBe(true);
       expect(mappedResult.error).toStrictEqual({
         message:
@@ -516,6 +547,7 @@ describe(QResult, () => {
       }).map((row) => {
         return { id: row.id };
       });
+
       expect(mappedResult.isError()).toBe(true);
       expect(mappedResult.error).toStrictEqual({
         message:
@@ -535,9 +567,11 @@ describe(QResult, () => {
         }).map((row) => {
           return { key: `key-${row.id}` };
         });
+
         expect(mappedResult.isOk()).toBe(true);
         expect(mappedResult.data).toStrictEqual({ key: "key-1" });
         expect(mappedResult.meta.getLatestSpan()?.type).toBe("map");
+
         expectTypeOf(mappedResult.data).toEqualTypeOf<
           { key: string } | null | undefined
         >();
@@ -549,6 +583,7 @@ describe(QResult, () => {
           data: null,
           shape: "one",
         }).map(transformFn);
+
         expect(mappedResult.isOk()).toBe(true);
         expect(mappedResult.data).toBeNull();
         expect(transformFn).not.toHaveBeenCalled();
@@ -565,6 +600,7 @@ describe(QResult, () => {
           .map((row) => {
             return { id: row.id + 1 };
           });
+
         expect(mappedResult.data).toBeNull();
       });
 
@@ -574,6 +610,7 @@ describe(QResult, () => {
         }).map(() => {
           throw new Error("failed");
         });
+
         expect(mappedResult.error).toStrictEqual({
           message: "failed",
           code: "MAP_FAILED",
@@ -586,8 +623,10 @@ describe(QResult, () => {
           data: null,
           shape: "one",
         });
+
         expect(result.toJsonifiable().data).toBeNull();
         expect(result.getOrThrow()).toBeNull();
+
         expectTypeOf(result.getOrThrow()).toEqualTypeOf<Row | null>();
       });
     });
@@ -598,6 +637,7 @@ describe(QResult, () => {
       }).map((row) => {
         return { id: row.id };
       });
+
       expect(mappedResult.isOk()).toBe(true);
       expect(mappedResult.data).toStrictEqual([]);
     });
@@ -611,6 +651,7 @@ describe(QResult, () => {
         .map((row) => {
           return { ...row, second: true };
         });
+
       expect(mappedResult.data).toStrictEqual(
         successData.map((row) => {
           return { ...row, first: true, second: true };

@@ -73,6 +73,7 @@ describe("detectKyselySourceDatabase", () => {
         return { adapter: { constructor: { name: "CustomAdapter" } } };
       },
     };
+
     expect(detectKyselySourceDatabase(custom)).toBe("kysely");
     expect(detectKyselySourceDatabase({})).toBe("kysely");
     expect(detectKyselySourceDatabase(undefined)).toBe("kysely");

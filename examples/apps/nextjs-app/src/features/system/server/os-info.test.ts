@@ -11,6 +11,7 @@ VERSION_CODENAME=bookworm
 # a comment
 
 ID=debian`;
+
     expect(parseOsRelease(debian)).toStrictEqual({
       PRETTY_NAME: "Debian GNU/Linux 12 (bookworm)",
       NAME: "Debian GNU/Linux",
@@ -24,6 +25,7 @@ ID=debian`;
     const alpine = `NAME="Alpine Linux"
 ID=alpine
 VERSION_ID=3.20.3`;
+
     expect(parseOsRelease(alpine).VERSION_CODENAME).toBeUndefined();
   });
 });

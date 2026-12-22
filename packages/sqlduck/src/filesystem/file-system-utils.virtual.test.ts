@@ -52,6 +52,7 @@ describe("FileSystemUtils", () => {
     it("should create a directory recursively", () => {
       const fsUtils = new FileSystemUtils();
       fsUtils.createDirectory("/some/path");
+
       expect(fs.mkdirSync).toHaveBeenCalledWith("/some/path", {
         recursive: true,
       });
@@ -83,6 +84,7 @@ describe("FileSystemUtils", () => {
   describe("createOrEnsureWritableDirectory", () => {
     it("should return if path is undefined", () => {
       const fsUtils = new FileSystemUtils();
+
       expect(
         fsUtils.createAndEnsureWritableDirectory("label", undefined)
       ).toBeUndefined();
@@ -110,6 +112,7 @@ describe("FileSystemUtils", () => {
         throw error;
       });
       const fsUtils = new FileSystemUtils();
+
       expect(() =>
         fsUtils.createAndEnsureWritableDirectory("test-dir", "/new/path")
       ).toThrow("Failed to create test-dir '/new/path' - Permission denied");
@@ -121,6 +124,7 @@ describe("FileSystemUtils", () => {
         isDirectory: () => false,
       } as unknown as fs.Stats);
       const fsUtils = new FileSystemUtils();
+
       expect(() =>
         fsUtils.createAndEnsureWritableDirectory("test-dir", "/existing/file")
       ).toThrow("test-dir '/existing/file' must be a directory");
@@ -135,6 +139,7 @@ describe("FileSystemUtils", () => {
         throw new Error("Not writable");
       });
       const fsUtils = new FileSystemUtils();
+
       expect(() =>
         fsUtils.createAndEnsureWritableDirectory("test-dir", "/readonly/dir")
       ).toThrow("test-dir '/readonly/dir' must be writable");
@@ -147,6 +152,7 @@ describe("FileSystemUtils", () => {
       } as unknown as fs.Stats);
       vi.mocked(fs.accessSync).mockReturnValue(undefined);
       const fsUtils = new FileSystemUtils();
+
       expect(() =>
         fsUtils.createAndEnsureWritableDirectory("test-dir", "/ok/dir")
       ).not.toThrow();

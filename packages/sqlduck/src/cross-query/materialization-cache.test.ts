@@ -70,6 +70,7 @@ describe("createCacheKey", () => {
 
   it("is stable and depends on every part", () => {
     expect(createCacheKey(base)).toBe(createCacheKey({ ...base }));
+
     const keys = new Set([
       createCacheKey(base),
       createCacheKey({ ...base, namespace: "b" }),
@@ -77,6 +78,7 @@ describe("createCacheKey", () => {
       createCacheKey({ ...base, parameters: [2] }),
       createCacheKey({ ...base, schema: z.object({ id: z.int64() }) }),
     ]);
+
     expect(keys.size).toBe(5);
   });
 
@@ -84,6 +86,7 @@ describe("createCacheKey", () => {
     const first = z.object({ id: z.int32(), name: z.string() });
     const same = z.object({ id: z.int32(), name: z.string() });
     const other = z.object({ id: z.int32(), name: z.string().nullable() });
+
     // the second call of an instance reads the memoized digest
     expect(createCacheKey({ ...base, schema: first })).toBe(
       createCacheKey({ ...base, schema: first })
@@ -151,8 +154,10 @@ describe("MaterializationCache", () => {
         maxAgeMs: 500,
         load,
       });
+
       expect(hit.hit).toBe(true);
       expect(hit.entry.expiresAt).toBe(expiresAt);
+
       cache.release(hit.entry);
       // the next caller still gets the table for the original ttl
       vi.advanceTimersByTime(2000);
@@ -161,6 +166,7 @@ describe("MaterializationCache", () => {
         options: options(10_000),
         load,
       });
+
       expect(later.hit).toBe(true);
       expect(loads()).toBe(1);
     } finally {
@@ -182,11 +188,13 @@ describe("MaterializationCache", () => {
         maxAgeMs: 200,
         load,
       });
+
       expect(stricter.hit).toBe(false);
       expect(loads()).toBe(2);
       // the table loaded by this run expires after its own ttl
       expect(stricter.entry.expiresAt - stricter.entry.loadedAt).toBe(5000);
       expect(dropped).toStrictEqual(["t1"]);
+
       cache.release(stricter.entry);
       // within the max age: served
       vi.advanceTimersByTime(100);
@@ -196,6 +204,7 @@ describe("MaterializationCache", () => {
         maxAgeMs: 200,
         load,
       });
+
       expect(lenient.hit).toBe(true);
       expect(loads()).toBe(2);
     } finally {
@@ -210,6 +219,7 @@ describe("MaterializationCache", () => {
       cache.acquire({ key: "k", options: options(), load }),
       cache.acquire({ key: "k", options: options(), load }),
     ]);
+
     expect(loads()).toBe(1);
     expect(results.every((r) => r.entry === results[0]?.entry)).toBe(true);
     expect(results[0]?.entry.refs).toBe(3);
@@ -226,10 +236,13 @@ describe("MaterializationCache", () => {
         options: options(),
         load,
       });
+
       expect(second.hit).toBe(true);
+
       cache.release(second.entry);
       vi.advanceTimersByTime(1001);
       const third = await cache.acquire({ key: "k", options: options(), load });
+
       expect(third.hit).toBe(false);
       expect(loads()).toBe(2);
       // the replaced table was unused
@@ -256,9 +269,11 @@ describe("MaterializationCache", () => {
         options: options(100, ["tag-b"]),
         load,
       });
+
       expect(stricter.hit).toBe(false);
       expect(loads()).toBe(2);
       expect(stricter.entry.tags).toStrictEqual(["tag-a", "tag-b"]);
+
       cache.release(stricter.entry);
 
       const shared = await cache.acquire({
@@ -266,9 +281,12 @@ describe("MaterializationCache", () => {
         options: options(5000, ["tag-c"]),
         load,
       });
+
       expect(shared.hit).toBe(true);
       expect(shared.entry.tags).toStrictEqual(["tag-a", "tag-b", "tag-c"]);
+
       cache.release(shared.entry);
+
       expect(cache.invalidate({ tags: ["tag-c"] })).toBe(1);
     } finally {
       vi.useRealTimers();
@@ -296,9 +314,11 @@ describe("MaterializationCache", () => {
       });
       gate.resolve(undefined);
       const [a, b] = await Promise.all([first, second]);
+
       expect(a.entry).toBe(b.entry);
       expect(a.entry.tags).toStrictEqual(["tag-a", "tag-b"]);
       expect(a.entry.expiresAt - a.entry.loadedAt).toBe(100);
+
       cache.release(a.entry);
       cache.release(b.entry);
     } finally {
@@ -344,9 +364,12 @@ describe("MaterializationCache", () => {
       cleared = true;
     })();
     await Promise.resolve();
+
     expect(cleared).toBe(false);
+
     gate.resolve(undefined);
     await clearing;
+
     expect(cleared).toBe(true);
   });
 
@@ -357,8 +380,11 @@ describe("MaterializationCache", () => {
       const inUse = await cache.acquire({ key: "k", options: options(), load });
       vi.advanceTimersByTime(1001);
       const fresh = await cache.acquire({ key: "k", options: options(), load });
+
       expect(dropped).toStrictEqual([]);
+
       cache.release(inUse.entry);
+
       expect(dropped).toStrictEqual(["t1"]);
       expect(fresh.entry.table.tableName).toBe("t2");
     } finally {
@@ -379,11 +405,14 @@ describe("MaterializationCache", () => {
       load,
     });
     cache.release(a.entry);
+
     expect(cache.invalidate({ tags: ["x"] })).toBe(1);
     expect(dropped).toStrictEqual(["t1"]);
     expect(cache.invalidate({ namespace: "ns" })).toBe(1);
     expect(dropped).toStrictEqual(["t1"]);
+
     cache.release(b.entry);
+
     expect(dropped).toStrictEqual(["t1", "t2"]);
     expect(cache.size).toBe(0);
     expect(() => cache.invalidate({})).toThrow("needs tags or a namespace");
@@ -407,24 +436,30 @@ describe("MaterializationCache", () => {
         options: options(1000, ["users"]),
         load: slow.load,
       });
+
       // a write, then the invalidation: nothing is cached yet
       expect(cache.invalidate({ tags: ["users"] })).toBe(1);
+
       slow.finish();
 
       // the run that waited for it still gets its table
       const { entry } = await loading;
+
       expect(entry.table.tableName).toBe("read_before_the_write");
       expect(cache.size).toBe(0);
       expect(dropped).toStrictEqual([]);
 
       // dropped once the run is done, and the next run loads again
       cache.release(entry);
+
       expect(dropped).toStrictEqual(["read_before_the_write"]);
+
       const next = await cache.acquire({
         key: "k",
         options: options(1000, ["users"]),
         load,
       });
+
       expect(next.hit).toBe(false);
       expect(next.entry.table.tableName).toBe("t1");
       expect(cache.size).toBe(1);
@@ -443,10 +478,15 @@ describe("MaterializationCache", () => {
       cache.invalidate({ namespace: "ns" });
       slow.finish();
       const [a, b] = await Promise.all([first, second]);
+
       expect(a.entry).toBe(b.entry);
+
       cache.release(a.entry);
+
       expect(dropped).toStrictEqual([]);
+
       cache.release(b.entry);
+
       expect(dropped).toStrictEqual(["shared"]);
       expect(cache.size).toBe(0);
     });
@@ -459,6 +499,7 @@ describe("MaterializationCache", () => {
         options: options(1000, ["users"]),
         load: old.load,
       });
+
       expect(cache.invalidate({ tags: ["users"] })).toBe(1);
 
       const second = await cache.acquire({
@@ -468,14 +509,18 @@ describe("MaterializationCache", () => {
           return { table: new Table("new_snapshot"), result: 2 };
         },
       });
+
       expect(second.entry.table.tableName).toBe("new_snapshot");
+
       old.finish();
       const firstResult = await first;
+
       expect(firstResult.entry.table.tableName).toBe("old_snapshot");
       expect(cache.entries()).toStrictEqual([second.entry]);
 
       cache.release(firstResult.entry);
       cache.release(second.entry);
+
       expect(dropped).toStrictEqual(["old_snapshot"]);
     });
 
@@ -487,11 +532,14 @@ describe("MaterializationCache", () => {
         options: options(1000, ["orders"]),
         load: slow.load,
       });
+
       expect(cache.invalidate({ tags: ["users"] })).toBe(0);
       expect(cache.invalidate({ namespace: "other" })).toBe(0);
+
       slow.finish();
       const { entry } = await loading;
       cache.release(entry);
+
       expect(cache.size).toBe(1);
     });
 
@@ -518,10 +566,14 @@ describe("MaterializationCache", () => {
         });
 
         expect(cache.invalidate({ tags: ["users"] })).toBe(2);
+
         refresh.finish();
         const { entry } = await loading;
+
         expect(cache.entries()).toStrictEqual([]);
+
         cache.release(entry);
+
         expect(dropped.toSorted()).toStrictEqual(["old", "refresh"]);
       } finally {
         vi.useRealTimers();
@@ -540,8 +592,11 @@ describe("MaterializationCache", () => {
       slow.finish();
       await clearing;
       const { entry } = await loading;
+
       expect(cache.size).toBe(0);
+
       cache.release(entry);
+
       expect(dropped).toStrictEqual(["after_close"]);
     });
 
@@ -557,7 +612,9 @@ describe("MaterializationCache", () => {
       });
       cache.invalidate({ namespace: "ns" });
       controller.abort(new Error("stop"));
+
       await expect(loading).rejects.toThrow("stop");
+
       slow.finish();
       await vi.waitFor(() => {
         expect(dropped).toStrictEqual(["abandoned"]);
@@ -568,6 +625,7 @@ describe("MaterializationCache", () => {
   it("doesn't cache a failed load", async () => {
     const { cache, load, loads } = setup();
     const failing = () => Promise.reject(new Error("boom"));
+
     await expect(
       Promise.all([
         cache.acquire({ key: "k", options: options(), load: failing }),
@@ -575,7 +633,9 @@ describe("MaterializationCache", () => {
       ])
     ).rejects.toThrow("boom");
     expect(cache.size).toBe(0);
+
     await cache.acquire({ key: "k", options: options(), load });
+
     expect(loads()).toBe(1);
   });
 
@@ -595,15 +655,22 @@ describe("MaterializationCache", () => {
       signal: controller.signal,
     });
     controller.abort(new Error("stop"));
+
     await expect(aborted).rejects.toThrow("stop");
+
     resolve(undefined);
     const { entry } = await first;
     await Promise.resolve();
+
     // the aborted run no longer holds the table
     expect(entry.refs).toBe(1);
+
     cache.release(entry);
+
     expect(dropped).toStrictEqual([]);
+
     await cache.clear();
+
     expect(dropped).toStrictEqual(["slow"]);
   });
 
@@ -632,6 +699,7 @@ describe("MaterializationCache", () => {
 
     await expect(waiting).rejects.toThrow("stop");
     expect(loadSignal?.aborted).toBe(true);
+
     await cache.clear();
   });
 });

@@ -12,6 +12,7 @@ describe("findLibraryInMaps", () => {
 7f1c2a000000-7f1c2c000000 r-xp 00000000 00:2f 5678  /app/node_modules/@duckdb/node-bindings-linux-x64/libduckdb.so
 7f1c2e000000-7f1c2e001000 rw-p 00000000 00:00 0
 7f1c30000000-7f1c30010000 r-xp 00000000 00:2f 9012  /my app/libduckdb.so`;
+
     expect(findLibraryInMaps(maps)).toBe(
       "/app/node_modules/@duckdb/node-bindings-linux-x64/libduckdb.so"
     );

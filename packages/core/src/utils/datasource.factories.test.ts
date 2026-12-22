@@ -34,6 +34,7 @@ describe(createSqlSpan, () => {
 
   it("should keep the columns when set", () => {
     const columns = [{ name: "id", type: "INTEGER" }];
+
     expect(
       createSqlSpan({ sql: "select 1", params: [], columns }).columns
     ).toBe(columns);
@@ -48,9 +49,11 @@ describe(toOneRowQResult, () => {
     const result = toOneRowQResult(
       createQResultSuccess<Row[]>([{ id: 1 }], meta)
     );
+
     expect(result.error).toBeUndefined();
     expect(result.data).toStrictEqual({ id: 1 });
     expect(result.meta).toBe(meta);
+
     expectTypeOf(result).toEqualTypeOf<
       QResult<Row | null, TooManyResultsQError>
     >();
@@ -58,6 +61,7 @@ describe(toOneRowQResult, () => {
 
   it("should return null when there's no row", () => {
     const result = toOneRowQResult(createQResultSuccess<Row[]>([], meta));
+
     expect(result.error).toBeUndefined();
     expect(result.data).toBeNull();
     expect(result.meta).toBe(meta);
@@ -73,7 +77,9 @@ describe(toOneRowQResult, () => {
     ).map((row) => {
       return { key: `key-${row.id}` };
     });
+
     expect(mapped.data).toStrictEqual({ key: "key-1" });
+
     expectTypeOf(mapped.data).toEqualTypeOf<
       { key: string } | null | undefined
     >();
@@ -82,6 +88,7 @@ describe(toOneRowQResult, () => {
     const mappedNull = toOneRowQResult(
       createQResultSuccess<Row[]>([], meta)
     ).map(transformFn);
+
     expect(mappedNull.error).toBeUndefined();
     expect(mappedNull.data).toBeNull();
     expect(transformFn).not.toHaveBeenCalled();
@@ -91,6 +98,7 @@ describe(toOneRowQResult, () => {
     const result = toOneRowQResult(
       createQResultSuccess<Row[]>([{ id: 1 }, { id: 2 }], meta)
     );
+
     expect(result.data).toBeUndefined();
     expect(result.error).toStrictEqual({
       message: "Expected exactly one row, received 2",
@@ -116,6 +124,7 @@ describe(toOneRowQResult, () => {
         meta
       ) as QResult<Row[], QError>
     );
+
     expect(result.error).toStrictEqual({
       message: "driver error",
       code: "QUERY_FAILED",
@@ -132,7 +141,9 @@ describe(getDataOrThrow, () => {
   it("should return the data on success", () => {
     const result = createQResultSuccess<Row[]>([{ id: 1 }], meta);
     const data = getDataOrThrow(result);
+
     expect(data).toStrictEqual([{ id: 1 }]);
+
     expectTypeOf(data).toEqualTypeOf<Row[]>();
   });
 
@@ -141,6 +152,7 @@ describe(getDataOrThrow, () => {
       { message: "boom", code: "QUERY_FAILED" },
       meta
     );
+
     expect(() => getDataOrThrow(result)).toThrow(QErrors.QueryFailed);
   });
 
@@ -151,6 +163,7 @@ describe(getDataOrThrow, () => {
       { message: "boom", code: "QUERY_FAILED" },
       meta
     );
+
     expect(() => getDataOrThrow(result, { onError })).toThrow(custom);
     expect(onError).toHaveBeenCalledOnce();
     expect(onError.mock.calls[0]?.[0].error).toBeInstanceOf(
@@ -163,6 +176,7 @@ describe(getDataOrThrow, () => {
     const result = toOneRowQResult(
       createQResultSuccess<Row[]>([{ id: 1 }, { id: 2 }], meta)
     );
+
     expect(() =>
       getDataOrThrow(result, { onTooManyResults: () => custom })
     ).toThrow(custom);
@@ -180,7 +194,9 @@ describe(getOneRowOrThrow, () => {
 
   it("should return the row", () => {
     const row = getOneRowOrThrow(one());
+
     expect(row).toStrictEqual({ id: 1 });
+
     expectTypeOf(row).toEqualTypeOf<Row>();
   });
 
@@ -196,6 +212,7 @@ describe(getOneRowOrThrow, () => {
     const onTooManyResults = vi.fn<QTooManyResultsErrorFactory>(
       ({ rowCount }) => new Error(`got ${rowCount}`)
     );
+
     expect(() => getOneRowOrThrow(none(), { onNoResult })).toThrow(
       expect.objectContaining({
         message: "not found",
@@ -222,6 +239,7 @@ describe(getOneRowOrThrow, () => {
       onNoResult: () => new Error("from defaults"),
       onTooManyResults: () => new Error("too many from defaults"),
     };
+
     expect(() => getOneRowOrThrow(none(), options, defaults)).toThrow(
       "from options"
     );
@@ -239,13 +257,17 @@ describe(getOneRowOrThrow, () => {
 
     it("should return the default value when there's no row", () => {
       const row = getOneRowOrThrow(none(), { defaultValue: defaultRow });
+
       expect(row).toBe(defaultRow);
+
       expectTypeOf(row).toEqualTypeOf<Row | { id: number }>();
     });
 
     it("should accept null as default value", () => {
       const row = getOneRowOrThrow(none(), { defaultValue: null });
+
       expect(row).toBeNull();
+
       expectTypeOf(row).toEqualTypeOf<Row | null>();
     });
 
@@ -259,6 +281,7 @@ describe(getOneRowOrThrow, () => {
       const onNoResult = vi.fn<QNoResultErrorFactory>(
         () => new Error("not found")
       );
+
       expect(
         getOneRowOrThrow(none(), { defaultValue: defaultRow }, { onNoResult })
       ).toBe(defaultRow);
@@ -269,12 +292,14 @@ describe(getOneRowOrThrow, () => {
       expect(() =>
         getOneRowOrThrow(many(), { defaultValue: defaultRow })
       ).toThrow(QTooManyResultsError);
+
       const failed = toOneRowQResult(
         createQResultError(
           { message: "driver error", code: "QUERY_FAILED" },
           meta
         ) as QResult<Row[], QError>
       );
+
       expect(() =>
         getOneRowOrThrow(failed, { defaultValue: defaultRow })
       ).toThrow(QErrors.QueryFailed);
@@ -302,6 +327,7 @@ describe(getOneRowOrThrow, () => {
         meta
       ) as QResult<Row[], QError>
     );
+
     expect(() => getOneRowOrThrow(failed, { onNoResult })).toThrow(
       expect.objectContaining({ message: "Query failed: driver error", cause })
     );
@@ -325,6 +351,7 @@ describe(getOneRowOrThrow, () => {
       const onError = vi.fn<QErrorFactory>(
         ({ error }) => new Error("custom", { cause: error })
       );
+
       expect(() => getOneRowOrThrow(failed(), { onError })).toThrow(
         expect.objectContaining({
           message: "custom",
@@ -340,6 +367,7 @@ describe(getOneRowOrThrow, () => {
 
     it("should not use onError for the row count errors", () => {
       const onError = vi.fn<QErrorFactory>(() => new Error("custom"));
+
       expect(() => getOneRowOrThrow(none(), { onError })).toThrow(
         QNoResultError
       );
@@ -351,6 +379,7 @@ describe(getOneRowOrThrow, () => {
 
     it("should prefer the option over the default", () => {
       const defaults = { onError: () => new Error("default") };
+
       expect(() => getOneRowOrThrow(failed(), undefined, defaults)).toThrow(
         "default"
       );

@@ -44,7 +44,7 @@ export class DemoCrossQueryRepo {
   readonly #cross: CrossQuery;
 
   /**
-   * @param params.cross created with `getOrCreateCrossQuery()`, see
+   * @param params.cross - created with `getOrCreateCrossQuery()`, see
    *        `cross-query.config.ts`
    */
   constructor(params: { dsPg: KyselyDatasource<Database>; cross: CrossQuery }) {

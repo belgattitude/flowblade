@@ -175,6 +175,7 @@ describe(KyselyDatasource, () => {
       });
 
       const result = await ds.query(query, { signal: controller.signal });
+
       expect(result.error).toStrictEqual({
         message: "driver aborted",
         code: "ABORTED",
@@ -216,6 +217,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }] })
       );
       const { data, error } = await ds.queryOne(query);
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual({ id: 1 });
     });
@@ -225,6 +227,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [] })
       );
       const { data, error } = await ds.queryOne(query);
+
       expect(error).toBeUndefined();
       expect(data).toBeNull();
     });
@@ -234,6 +237,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] })
       );
       const { error } = await ds.queryOne(query);
+
       expect(error?.code).toBe("TOO_MANY_RESULTS");
     });
   });
@@ -244,6 +248,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }] })
       );
       const { data } = await ds.queryOneOrThrow(query);
+
       expect(data).toStrictEqual({ id: 1 });
     });
 
@@ -251,6 +256,7 @@ describe(KyselyDatasource, () => {
       const { ds, query } = createQueryDatasource(() =>
         Promise.resolve({ rows: [] })
       );
+
       await expect(ds.queryOneOrThrow(query)).rejects.toThrow(
         expect.objectContaining({
           name: "QNoResultError",
@@ -264,6 +270,7 @@ describe(KyselyDatasource, () => {
       const { ds, query } = createQueryDatasource(() =>
         Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] })
       );
+
       await expect(ds.queryOneOrThrow(query)).rejects.toThrow(
         expect.objectContaining({
           name: "QTooManyResultsError",
@@ -279,6 +286,7 @@ describe(KyselyDatasource, () => {
       const { ds, query } = createQueryDatasource(() =>
         Promise.reject(driverError)
       );
+
       await expect(ds.queryOneOrThrow(query)).rejects.toThrow(
         expect.objectContaining({
           message: "Query failed: Incorrect syntax near 'FROM'.",
@@ -294,6 +302,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] })
       );
       await ds.queryOne(query, { name: "getBrand" });
+
       expect(logger.warn).toHaveBeenCalledExactlyOnceWith(
         'Query "{queryName}" expected one row, received {rowCount}',
         expect.objectContaining({
@@ -310,6 +319,7 @@ describe(KyselyDatasource, () => {
       const { ds, logger, query } = createQueryDatasource(() =>
         Promise.resolve({ rows: [] })
       );
+
       await expect(ds.queryOne(query)).resolves.toMatchObject({
         data: null,
       });
@@ -325,6 +335,7 @@ describe(KyselyDatasource, () => {
         Promise.reject(new Error("driver error"))
       );
       await ds.queryOne(query);
+
       expect(logger.error).toHaveBeenCalledOnce();
       expect(logger.warn).not.toHaveBeenCalled();
       expect(logger.debug).toHaveBeenCalledOnce(); // "Executing query" only
@@ -335,6 +346,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }] })
       );
       await ds.queryOneOrThrow(query);
+
       expect(logger.warn).not.toHaveBeenCalled();
       expect(logger.debug).toHaveBeenCalledOnce(); // "Executing query" only
     });
@@ -343,6 +355,7 @@ describe(KyselyDatasource, () => {
       const { ds, logger, query } = createQueryDatasource(() =>
         Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] })
       );
+
       await expect(
         ds.queryOneOrThrow(query, {
           onTooManyResults: () => new Error("custom"),
@@ -368,6 +381,7 @@ describe(KyselyDatasource, () => {
       const { data } = await ds.queryOneOrThrow(query, {
         defaultValue: defaultRow,
       });
+
       expect(data).toBe(defaultRow);
     });
 
@@ -376,6 +390,7 @@ describe(KyselyDatasource, () => {
         Promise.resolve({ rows: [{ id: 1 }] })
       );
       const { data } = await ds.queryOneOrThrow(query, { defaultValue: null });
+
       expect(data).toStrictEqual({ id: 1 });
     });
 
@@ -383,6 +398,7 @@ describe(KyselyDatasource, () => {
       const { ds, query } = createQueryDatasource(() =>
         Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] })
       );
+
       await expect(
         ds.queryOneOrThrow(query, { defaultValue: null })
       ).rejects.toThrow(
@@ -406,6 +422,7 @@ describe(KyselyDatasource, () => {
         () => Promise.resolve({ rows: [] }),
         { defaultOptions }
       );
+
       await expect(noneDs.queryOneOrThrow(query)).rejects.toThrow(
         expect.objectContaining({
           message: "default not found",
@@ -421,6 +438,7 @@ describe(KyselyDatasource, () => {
         () => Promise.resolve({ rows: [{ id: 1 }, { id: 2 }] }),
         { defaultOptions }
       );
+
       await expect(manyDs.queryOneOrThrow(query)).rejects.toThrow(
         "default got 2"
       );
@@ -435,6 +453,7 @@ describe(KyselyDatasource, () => {
         () => Promise.resolve({ rows: [] }),
         { defaultOptions }
       );
+
       await expect(
         ds.queryOneOrThrow(query, {
           onNoResult: () => new Error("query not found"),
@@ -514,6 +533,7 @@ describe(KyselyDatasource, () => {
       await ds.queryOneOrThrow(query, { signal });
 
       expect(executeQuery).toHaveBeenCalledTimes(3);
+
       for (const call of executeQuery.mock.calls) {
         expect(call).toStrictEqual([
           expect.anything(),
@@ -642,10 +662,13 @@ describe(KyselyDatasource, () => {
         ...logger.debug.mock.calls,
         ...logger.info.mock.calls,
       ] as unknown[][];
+
       expect(logged).toHaveLength(4);
+
       for (const [, properties] of logged) {
         expect(properties).not.toHaveProperty("params");
       }
+
       expect(JSON.stringify(logged)).not.toContain(secret);
       // Still available in the result meta
       expect(meta.getSpans()[0]).toMatchObject({ params: [secret] });
@@ -702,10 +725,12 @@ describe(KyselyDatasource, () => {
 
       // Partially consume the stream
       const first = await stream.next();
+
       expect(first.value).toStrictEqual({ id: 1 });
 
       // Stop here and trigger generator return
       expect.assert(typeof stream.return === "function");
+
       await stream.return();
 
       expect(logger.info).toHaveBeenCalledExactlyOnceWith(

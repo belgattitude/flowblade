@@ -60,9 +60,11 @@ describe("Azure Blob Storage export e2e tests", () => {
       rowCount: 1000,
       timeMs: expect.any(Number),
     });
+
     const { data } = await datasource.queryOrThrow(
       sql`SELECT count(*)::INTEGER AS total, max(name) AS last FROM read_parquet(${url})`
     );
+
     expect(data).toStrictEqual([{ total: 1000, last: "user-999" }]);
   });
 
@@ -88,6 +90,7 @@ describe("Azure Blob Storage export e2e tests", () => {
     const { data } = await datasource.queryOrThrow(
       sql`SELECT "User ID"::INTEGER AS "User ID", "Name" FROM read_csv(${url})`
     );
+
     expect(data).toStrictEqual([
       { "User ID": 1, Name: "A" },
       { "User ID": 2, Name: "B" },
@@ -124,6 +127,7 @@ describe("Azure Blob Storage export e2e tests", () => {
     const { data } = await datasource.queryOrThrow<{ count: string }[]>(
       sql`SELECT count(*) AS count FROM read_csv(${`az://${container}/failed/**`}, header = false, columns = { 'id': 'VARCHAR' }, union_by_name = true)`
     );
+
     expect(Number(data[0]?.count)).toBe(0);
   });
 
@@ -151,6 +155,7 @@ describe("Azure Blob Storage export e2e tests", () => {
             url,
           })
       );
+
       expect(exported.rowCount).toBe(1);
       await expect(secrets.list({ type: "azure" })).resolves.toStrictEqual([]);
     } finally {
@@ -161,6 +166,7 @@ describe("Azure Blob Storage export e2e tests", () => {
         scope: `az://${container}/`,
       });
     }
+
     await expect(listBlobs("temporary")).resolves.toStrictEqual([url]);
   });
 });

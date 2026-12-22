@@ -57,6 +57,7 @@ describe.each(loadStrategies)(
       });
 
       expect(totalRows).toBe(2);
+
       const query = await conn.runAndReadAll(
         `SELECT uuid_v7::VARCHAR as uuid_v7,
               nullable_uuid::VARCHAR as nullable_uuid,
@@ -65,6 +66,7 @@ describe.each(loadStrategies)(
               list_of_bigints::VARCHAR as list_of_bigints
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(query.getRowObjects()).toStrictEqual([
         {
           uuid_v7: uuid,
@@ -110,6 +112,7 @@ describe.each(loadStrategies)(
       expect(createTableDDL).toContain("dates DATE[] NOT NULL");
       expect(createTableDDL).toContain("timestamps TIMESTAMP_MS[] NOT NULL");
       expect(createTableDDL).toContain("bigints BIGINT[] NOT NULL");
+
       const query = await conn.runAndReadAll(
         `SELECT uuids::VARCHAR as uuids,
               dates::VARCHAR as dates,
@@ -117,6 +120,7 @@ describe.each(loadStrategies)(
               bigints::VARCHAR as bigints
        FROM ${table.getFullName()}`
       );
+
       expect(query.getRowObjects()).toStrictEqual([
         {
           uuids: `[${uuid}]`,
@@ -165,6 +169,7 @@ describe.each(loadStrategies)(
               ts_epoch::VARCHAR as ts_epoch, ts_list::VARCHAR as ts_list
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(query.getRowObjects()).toStrictEqual([
         {
           ts_type: "TIMESTAMP",
@@ -208,6 +213,7 @@ describe.each(loadStrategies)(
       });
 
       expect(totalRows).toBe(2);
+
       const query = await conn.runAndReadAll(
         `SELECT typeof(price) as price_type,
               price::VARCHAR as price,
@@ -216,6 +222,7 @@ describe.each(loadStrategies)(
               default_dec::VARCHAR as default_dec
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(query.getRowObjects()).toStrictEqual([
         {
           price_type: "DECIMAL(10,2)",
@@ -260,6 +267,7 @@ describe.each(loadStrategies)(
               typeof(huge) as huge_type, huge::VARCHAR as huge
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(query.getRowObjects()).toStrictEqual([
         {
           price_type: "DECIMAL(18,2)",
@@ -300,6 +308,7 @@ describe.each(loadStrategies)(
       });
 
       expect(totalRows).toBe(2);
+
       const fq = table.getFullName();
       const query = await conn.runAndReadAll(
         `SELECT
@@ -308,6 +317,7 @@ describe.each(loadStrategies)(
          (SELECT count(*) FROM ${fq} WHERE code = 'ECLAIR') as noaccent_count,
          (SELECT count(DISTINCT code) FROM ${fq}) as distinct_codes`
       );
+
       expect(query.getRowObjectsJson()).toStrictEqual([
         {
           nocase_match: 1,
@@ -344,6 +354,7 @@ describe.each(loadStrategies)(
         expect(createTableDDL).toContain(
           "status ENUM('draft', 'published', 'archived') NOT NULL"
         );
+
         const query = await conn.runAndReadAll(
           `SELECT typeof(status) as status_type,
                 status::VARCHAR as status,
@@ -351,6 +362,7 @@ describe.each(loadStrategies)(
                 nullable_status::VARCHAR as nullable_status
          FROM ${table.getFullName()} ORDER BY id`
         );
+
         expect(query.getRowObjects()).toStrictEqual([
           {
             status_type: "ENUM('draft', 'published', 'archived')",
@@ -370,6 +382,7 @@ describe.each(loadStrategies)(
         const types = await conn.runAndReadAll(
           `SELECT count(*) as count_star FROM duckdb_types() WHERE internal = false`
         );
+
         expect(types.getRowObjects()).toStrictEqual([{ count_star: 0n }]);
       });
 
@@ -395,6 +408,7 @@ describe.each(loadStrategies)(
         const query = await conn.runAndReadAll(
           `SELECT count(*) as count_star FROM ${tableOf("enums_invalid").getFullName()}`
         );
+
         expect(query.getRowObjects()).toStrictEqual([{ count_star: 0n }]);
       });
 
@@ -421,10 +435,12 @@ describe.each(loadStrategies)(
           expect(createTableDDL).toContain(
             "tags ENUM('red', 'green', 'blue')[]"
           );
+
           const query = await conn.runAndReadAll(
             `SELECT typeof(tags) as tags_type, tags::VARCHAR as tags
            FROM ${table.getFullName()} ORDER BY id`
           );
+
           expect(query.getRowObjects()).toStrictEqual([
             {
               tags_type: "ENUM('red', 'green', 'blue')[]",

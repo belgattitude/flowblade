@@ -35,6 +35,7 @@ describe(deduplicateColumnNames, () => {
     for (let i = 0; i < result.columnCount; i++) {
       names.push(result.columnName(i));
     }
+
     expect(deduplicateColumnNames(names)).toStrictEqual(
       result.deduplicatedColumnNames()
     );
@@ -50,9 +51,12 @@ describe(deduplicateColumnNames, () => {
     for (let index = 0; index < result.columnCount; index++) {
       names.push(result.columnName(index));
     }
+
     // DuckDB reports "a:1" twice (the row object keeps the last one)
     expect(result.deduplicatedColumnNames()).toStrictEqual(["a", "a:1", "a:1"]);
+
     const unique = deduplicateColumnNames(names);
+
     expect(unique).toStrictEqual(["a", "a:2", "a:1"]);
     expect(new Set(unique).size).toBe(unique.length);
   });

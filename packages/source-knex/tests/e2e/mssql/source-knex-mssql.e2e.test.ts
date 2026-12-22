@@ -37,6 +37,7 @@ describe("MSSQL e2e", () => {
       );
       return data;
     };
+
     await expect(getLevel("read uncommitted")).resolves.toBe(1);
     await expect(getLevel("serializable")).resolves.toBe(4);
   });
@@ -89,6 +90,7 @@ describe("MSSQL e2e", () => {
         (tx) => updateAfterConcurrentChange(tx, true),
         { isolationLevel: "snapshot" }
       );
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       // 3960: snapshot isolation update conflict
       expect(result.error?.cause).toHaveProperty(
@@ -107,6 +109,7 @@ describe("MSSQL e2e", () => {
         },
         { isolationLevel: "snapshot", retry: { maxRetries: 2, delayMs: 0 } }
       );
+
       expect(result.error).toBeUndefined();
       expect(attempts).toBe(2);
       expect(result.meta.getSpans()[0]).toMatchObject({

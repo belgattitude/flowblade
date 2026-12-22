@@ -236,7 +236,7 @@ const dim = (text) => styleText("dim", text);
 /**
  * Formats the sections with the labels aligned across all of them.
  *
- * @param {[string, [string, string][]][]} sections title and rows
+ * @param {[string, [string, string][]][]} sections - title and rows
  * @returns {string}
  */
 const formatSections = (sections) => {

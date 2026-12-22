@@ -23,6 +23,7 @@ describe("hack", () => {
 
       `;
     const fixed = fixSqlServerNullUniqueIndexes([ddl]);
+
     expect(fixed).toMatchSnapshot();
   });
 });

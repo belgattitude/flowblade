@@ -52,6 +52,7 @@ describe("seed on postgres", () => {
 
   it("creates the brands and the nested categories", async () => {
     const result = await seed(db);
+
     expect(result).toStrictEqual({
       brands: seedBrands.length,
       categories: countNodes(seedCategories),
@@ -59,16 +60,19 @@ describe("seed on postgres", () => {
     });
 
     const brands = await db.selectFrom("brand").select("name").execute();
+
     expect(brands.map((b) => b.name).toSorted()).toStrictEqual(
       seedBrands.toSorted()
     );
 
     const paths = await tree();
+
     expect(paths).toHaveLength(countNodes(seedCategories));
     expect(paths).toContain("Food > Sweets > Chocolate > Dark");
     // same name, different parents
     expect(paths).toContain("Food > Dairy > Milk");
     expect(paths).toContain("Food > Sweets > Chocolate > Milk");
+
     // the roots have no parent
     const roots = await db
       .selectFrom("category")
@@ -76,6 +80,7 @@ describe("seed on postgres", () => {
       .where("parent_id", "is", null)
       .orderBy("name")
       .execute();
+
     expect(roots.map((r) => r.name)).toStrictEqual([
       "Drinks",
       "Food",
@@ -93,7 +98,9 @@ describe("seed on postgres", () => {
         "product_category.category_id",
       ])
       .execute();
+
     expect(products).toHaveLength(seedProducts.length);
+
     for (const product of products) {
       expect(product.brand_id).not.toBeNull();
       expect(product.category_id).not.toBeNull();
@@ -124,11 +131,13 @@ describe("seed on postgres", () => {
         )
       )
       .execute();
+
     expect(empty).toStrictEqual([]);
   });
 
   it("can run again: nothing is duplicated", async () => {
     const before = await tree();
+
     await expect(seed(db)).resolves.toStrictEqual({
       brands: 0,
       categories: 0,

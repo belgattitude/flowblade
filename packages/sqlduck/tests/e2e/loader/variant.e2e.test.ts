@@ -58,9 +58,11 @@ describe.each(loadStrategies)(
       });
 
       expect(totalRows).toBe(7);
+
       const columns = await conn.runAndReadAll(
         `SELECT column_type FROM (DESCRIBE ${table.getFullName()}) WHERE column_name IN ('payload','nullable_payload') ORDER BY column_name`
       );
+
       expect(columns.getRowObjects()).toStrictEqual([
         { column_type: "VARIANT" },
         { column_type: "VARIANT" },
@@ -71,6 +73,7 @@ describe.each(loadStrategies)(
               nullable_payload::JSON::VARCHAR AS nj
        FROM ${table.getFullName()} ORDER BY id`
       );
+
       expect(rows.getRowObjects()).toStrictEqual([
         { id: 1, t: "BOOL_TRUE", j: "true", nj: null },
         { id: 2, t: "INT32", j: "42", nj: "1.5" },
@@ -91,6 +94,7 @@ describe.each(loadStrategies)(
       conn,
     }) => {
       const table = new Table(strategyTableName("variant_null", name));
+
       await expect(
         loaderOf(conn).load({
           table,
@@ -105,6 +109,7 @@ describe.each(loadStrategies)(
       conn,
     }) => {
       const table = new Table(strategyTableName("variant_reject", name));
+
       await expect(
         loaderOf(conn).load({
           table,

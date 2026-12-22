@@ -33,6 +33,7 @@ describe("QResult internal inference test", () => {
     describe("when a result is success", () => {
       it("should return the type of data", () => {
         const successResult = createSuccessResult();
+
         expectTypeOf(successResult.$inferData).toEqualTypeOf<
           {
             name: string;
@@ -52,6 +53,7 @@ describe("QResult internal inference test", () => {
               spans: initialSqlSpan,
             }),
           });
+
           expectTypeOf(errorResult.$inferData).toEqualTypeOf<undefined>();
         });
       });
@@ -61,6 +63,7 @@ describe("QResult internal inference test", () => {
       describe("when a result is success", () => {
         it("should return undefined", () => {
           const successResult = createSuccessResult();
+
           expectTypeOf(successResult.$inferError).toEqualTypeOf<undefined>();
         });
 
@@ -76,6 +79,7 @@ describe("QResult internal inference test", () => {
                 spans: initialSqlSpan,
               }),
             });
+
             // Inferred from the given error ({ message, code }), a valid QError
             expectTypeOf(errorResult.$inferError).toExtend<QError>();
           });

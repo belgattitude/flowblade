@@ -27,6 +27,7 @@ describe("DatabricksDatasource", () => {
   describe("getConnection", () => {
     it("should return the session", () => {
       const { ds, session } = createDs();
+
       expect(ds.getConnection()).toBe(session);
     });
   });
@@ -40,10 +41,13 @@ describe("DatabricksDatasource", () => {
         sql<{ id: number; name: string }>`SELECT id, name FROM product`,
         { name: "getProducts" }
       );
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual(rows);
       expect(meta.name).toBe("getProducts");
+
       const [span] = meta.getSpansByType("sql");
+
       expect(span).toMatchObject({
         sql: "SELECT id, name FROM product",
         params: [],
@@ -60,6 +64,7 @@ describe("DatabricksDatasource", () => {
       await ds.query(
         sql`SELECT id FROM product WHERE brand = ${brand} AND price > ${10}`
       );
+
       expect(executeStatement).toHaveBeenCalledWith(
         "SELECT id FROM product WHERE brand = ? AND price > ?",
         { ordinalParameters: ["acme", 10] }
@@ -70,12 +75,14 @@ describe("DatabricksDatasource", () => {
       const { ds, executeStatement } = createDs();
       await ds.query(sql`SELECT ${"x'; DROP TABLE t; --"} AS c`);
       const [statement] = executeStatement.mock.calls[0] ?? [];
+
       expect(statement).toBe("SELECT ? AS c");
     });
 
     it("should accept a sql and values object", async () => {
       const { ds, executeStatement } = createDs();
       await ds.query({ sql: "SELECT ? AS c", values: [1] });
+
       expect(executeStatement).toHaveBeenCalledWith("SELECT ? AS c", {
         ordinalParameters: [1],
       });
@@ -90,12 +97,15 @@ describe("DatabricksDatasource", () => {
         },
       });
       await ds.query(sql`SELECT 1`);
+
       expect(fake.executeStatement).toHaveBeenLastCalledWith("SELECT 1", {
         ordinalParameters: [],
         queryTimeout: 30,
         queryTags: { app: "default" },
       });
+
       await ds.query(sql`SELECT 1`, { queryTimeout: 5 });
+
       expect(fake.executeStatement).toHaveBeenLastCalledWith("SELECT 1", {
         ordinalParameters: [],
         queryTimeout: 5,
@@ -107,6 +117,7 @@ describe("DatabricksDatasource", () => {
       const cause = new Error("[TABLE_OR_VIEW_NOT_FOUND] nope");
       const { ds } = createDs(createFakeOperation({ fetchError: cause }));
       const { data, error, meta } = await ds.query(sql`SELECT * FROM nope`);
+
       expect(data).toBeUndefined();
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.message).toContain("TABLE_OR_VIEW_NOT_FOUND");
@@ -118,6 +129,7 @@ describe("DatabricksDatasource", () => {
       const cause = { name: "Status Error", message: "[PARSE_SYNTAX_ERROR] x" };
       const { ds } = createDs(undefined, cause);
       const { error } = await ds.query(sql`SELEC 1`);
+
       expect(error?.message).toContain("[PARSE_SYNTAX_ERROR] x");
       expect(error?.cause).toBe(cause);
     });
@@ -126,6 +138,7 @@ describe("DatabricksDatasource", () => {
       const cause = new Error("connection closed");
       const { ds } = createDs(undefined, cause);
       const { error } = await ds.query(sql`SELECT 1`);
+
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.cause).toBe(cause);
     });
@@ -135,6 +148,7 @@ describe("DatabricksDatasource", () => {
         createFakeOperation({ rows, closeError: new Error("close failed") })
       );
       const { data, error } = await ds.query(sql`SELECT 1`);
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual(rows);
     });
@@ -151,6 +165,7 @@ describe("DatabricksDatasource", () => {
         const { data, error } = await ds.query(sql`SELECT 1`, {
           signal: controller.signal,
         });
+
         expect(data).toBeUndefined();
         expect(error?.code).toBe("ABORTED");
       });
@@ -161,6 +176,7 @@ describe("DatabricksDatasource", () => {
         const { error } = await ds.query(sql`SELECT 1`, {
           signal: AbortSignal.abort(reason),
         });
+
         expect(error?.code).toBe("ABORTED");
         expect(error?.cause).toBe(reason);
         expect(executeStatement).not.toHaveBeenCalled();
@@ -211,6 +227,7 @@ describe("DatabricksDatasource", () => {
         controller.abort(new Error("stop"));
         open();
         const { error } = await pending;
+
         expect(error?.code).toBe("ABORTED");
       });
     });
@@ -220,6 +237,7 @@ describe("DatabricksDatasource", () => {
     it("should return the rows and the meta", async () => {
       const { ds } = createDs(createFakeOperation({ rows }));
       const { data, meta } = await ds.queryOrThrow(sql`SELECT 1`);
+
       expect(data).toStrictEqual(rows);
       expect(meta.getSpansByType("sql")).toHaveLength(1);
     });
@@ -230,6 +248,7 @@ describe("DatabricksDatasource", () => {
       const error = await ds
         .queryOrThrow(sql`SELECT 1`)
         .catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.QueryFailed);
       expect((error as Error).message).toBe("Query failed: boom");
       expect((error as Error).cause).toBe(cause);
@@ -241,6 +260,7 @@ describe("DatabricksDatasource", () => {
       const error = await ds
         .queryOrThrow(sql`SELECT 1`, { signal: AbortSignal.abort(reason) })
         .catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
     });
@@ -256,6 +276,7 @@ describe("DatabricksDatasource", () => {
           queryOrThrow: { onError: () => new MyError("default") },
         },
       });
+
       await expect(ds.queryOrThrow(sql`SELECT 1`)).rejects.toThrow(
         new MyError("default")
       );
@@ -271,6 +292,7 @@ describe("DatabricksDatasource", () => {
     it("should return the row", async () => {
       const { ds } = createDs(createFakeOperation({ rows: [rows[0]!] }));
       const { data, error } = await ds.queryOne(sql`SELECT 1`);
+
       expect(error).toBeUndefined();
       expect(data).toStrictEqual(rows[0]);
     });
@@ -278,6 +300,7 @@ describe("DatabricksDatasource", () => {
     it("should return null without a row", async () => {
       const { ds } = createDs();
       const { data, error } = await ds.queryOne(sql`SELECT 1`);
+
       expect(error).toBeUndefined();
       expect(data).toBeNull();
     });
@@ -285,6 +308,7 @@ describe("DatabricksDatasource", () => {
     it("should return TOO_MANY_RESULTS with several rows", async () => {
       const { ds } = createDs(createFakeOperation({ rows }));
       const { error } = await ds.queryOne(sql`SELECT 1`);
+
       expect(error?.code).toBe("TOO_MANY_RESULTS");
     });
 
@@ -293,6 +317,7 @@ describe("DatabricksDatasource", () => {
         createFakeOperation({ fetchError: new Error("boom") })
       );
       const { error } = await ds.queryOne(sql`SELECT 1`);
+
       expect(error?.code).toBe("QUERY_FAILED");
     });
   });
@@ -301,22 +326,27 @@ describe("DatabricksDatasource", () => {
     it("should return the row", async () => {
       const { ds } = createDs(createFakeOperation({ rows: [rows[0]!] }));
       const { data } = await ds.queryOneOrThrow(sql`SELECT 1`);
+
       expect(data).toStrictEqual(rows[0]);
     });
 
     it("should throw NoResult without a row, unless a default value is given", async () => {
       const { ds } = createDs();
+
       await expect(ds.queryOneOrThrow(sql`SELECT 1`)).rejects.toBeInstanceOf(
         QErrors.NoResult
       );
+
       const { data } = await ds.queryOneOrThrow(sql`SELECT 1`, {
         defaultValue: { id: 0 },
       });
+
       expect(data).toStrictEqual({ id: 0 });
     });
 
     it("should throw TooManyResults with several rows", async () => {
       const { ds } = createDs(createFakeOperation({ rows }));
+
       await expect(ds.queryOneOrThrow(sql`SELECT 1`)).rejects.toBeInstanceOf(
         QErrors.TooManyResults
       );
@@ -331,6 +361,7 @@ describe("DatabricksDatasource", () => {
           queryOneOrThrow: { onNoResult: () => new NotFound("not found") },
         },
       });
+
       await expect(ds.queryOneOrThrow(sql`SELECT 1`)).rejects.toBeInstanceOf(
         NotFound
       );
@@ -346,6 +377,7 @@ describe("DatabricksDatasource", () => {
       for await (const row of ds.stream(sql`SELECT ${1} AS id`)) {
         streamed.push(row);
       }
+
       expect(streamed).toStrictEqual(rows);
       expect(executeStatement).toHaveBeenCalledWith("SELECT ? AS id", {
         ordinalParameters: [1],
@@ -356,6 +388,7 @@ describe("DatabricksDatasource", () => {
     it("should read the rows by chunks of chunkSize", async () => {
       const { ds, operation } = createDs(createFakeOperation({ rows }));
       await Array.fromAsync(ds.stream(sql`SELECT 1`, { chunkSize: 500 }));
+
       expect(operation.iterateRows).toHaveBeenCalledWith({ maxRows: 500 });
     });
 
@@ -363,8 +396,10 @@ describe("DatabricksDatasource", () => {
       const { ds, operation } = createDs(createFakeOperation({ rows }));
       for await (const row of ds.stream(sql`SELECT 1`)) {
         expect(row).toStrictEqual(rows[0]);
+
         break;
       }
+
       expect(operation.close).toHaveBeenCalledOnce();
     });
 
@@ -384,6 +419,7 @@ describe("DatabricksDatasource", () => {
         }
         return undefined;
       })();
+
       expect(streamed).toStrictEqual(rows);
       expect(error).toBeInstanceOf(QErrors.QueryFailed);
       expect((error as Error).cause).toBe(cause);
@@ -392,6 +428,7 @@ describe("DatabricksDatasource", () => {
 
     it("should throw a QueryFailed error when the statement can't be submitted", async () => {
       const { ds } = createDs(undefined, new Error("connection closed"));
+
       await expect(Array.fromAsync(ds.stream(sql`SELECT 1`))).rejects.toThrow(
         QErrors.QueryFailed
       );
@@ -403,6 +440,7 @@ describe("DatabricksDatasource", () => {
       const error = await Array.fromAsync(
         ds.stream(sql`SELECT 1`, { signal: AbortSignal.abort(reason) })
       ).catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect((error as Error).cause).toBe(reason);
       expect(executeStatement).not.toHaveBeenCalled();
@@ -419,6 +457,7 @@ describe("DatabricksDatasource", () => {
       const error = await Array.fromAsync(
         ds.stream(sql`SELECT 1`, { signal: controller.signal })
       ).catch((error_: unknown) => error_);
+
       expect(error).toBeInstanceOf(QErrors.Aborted);
     });
 
@@ -439,6 +478,7 @@ describe("DatabricksDatasource", () => {
         }
         return undefined;
       })();
+
       expect(streamed).toHaveLength(1);
       expect(error).toBeInstanceOf(QErrors.Aborted);
       expect(operation.close).toHaveBeenCalledOnce();

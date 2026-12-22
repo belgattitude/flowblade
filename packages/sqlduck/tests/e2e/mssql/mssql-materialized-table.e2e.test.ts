@@ -84,8 +84,10 @@ describe("MSSQL materialized e2e tests", () => {
       });
 
       expect(result.data).toStrictEqual(normalizedData);
+
       const [materializationSpan] =
         result.meta.getSpansByType("materialization");
+
       expect(materializationSpan?.affectedRows).toStrictEqual(testDataCount);
     });
   });

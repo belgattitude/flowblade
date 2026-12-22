@@ -72,6 +72,7 @@ describe("DuckdbDatasource transactions", () => {
         reason: "OUT_OF_STOCK",
         details: { productId: 1 },
       });
+
       if (result.error?.code === "DOMAIN_ROLLBACK") {
         expectTypeOf(result.error.reason).toEqualTypeOf<string>();
         expectTypeOf(result.error.details).toEqualTypeOf<unknown>();
@@ -79,6 +80,7 @@ describe("DuckdbDatasource transactions", () => {
           QErrors.DomainRollback | undefined
         >();
       }
+
       expect(result.error?.cause).toBe(domainError);
       expect(result.meta.getSpans()[0]).toMatchObject({
         status: "rolled back",
@@ -91,6 +93,7 @@ describe("DuckdbDatasource transactions", () => {
     }) => {
       const cause = new Error("stock validation failed");
       const domainError = new OutOfStockError(1, { cause });
+
       expect(domainError.cause).toBe(cause);
       await expect(
         ds.transactionOrThrow(async (tx) => {
@@ -115,9 +118,12 @@ describe("DuckdbDatasource transactions", () => {
         },
         { name: "insertProducts" }
       );
+
       expect(result.error).toBeUndefined();
       expect(result.data).toBe(2);
+
       expectTypeOf(result.data).toEqualTypeOf<number | undefined>();
+
       await expect(getIds(ds)).resolves.toStrictEqual([1, 2]);
       expect(result.meta.name).toBe("insertProducts");
       expect(result.meta.getSpans().map((span) => span.type)).toStrictEqual([
@@ -140,6 +146,7 @@ describe("DuckdbDatasource transactions", () => {
         }
         return ids;
       });
+
       expect(data).toStrictEqual([1]);
     });
 
@@ -148,6 +155,7 @@ describe("DuckdbDatasource transactions", () => {
         await insert(tx, 1);
         await insert(tx, 1);
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(result.error?.cause).toBeInstanceOf(QErrors.QueryFailed);
       expect(result.error?.message).toContain("PRIMARY KEY");
@@ -168,7 +176,9 @@ describe("DuckdbDatasource transactions", () => {
         const { error } = await tx.query(
           sql`INSERT INTO product VALUES (1::INTEGER)`
         );
+
         expect(error?.code).toBe("QUERY_FAILED");
+
         throw domainError;
       });
 
@@ -186,6 +196,7 @@ describe("DuckdbDatasource transactions", () => {
         await insert(tx, 1);
         tx.rollback("changed my mind");
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(result.error?.message).toBe(
         "Transaction rolled back: changed my mind"
@@ -204,6 +215,7 @@ describe("DuckdbDatasource transactions", () => {
         );
         return error?.code;
       });
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       expect(result.error?.message).toContain(
         "A query failed in the transaction, it can't be committed"
@@ -235,6 +247,7 @@ describe("DuckdbDatasource transactions", () => {
         // @ts-expect-error - not supported by DuckDB
         { onFailedQuery: "commit" }
       );
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       await expect(getIds(ds)).resolves.toStrictEqual([]);
     });
@@ -244,6 +257,7 @@ describe("DuckdbDatasource transactions", () => {
         await insert(tx, 1);
         await insert(tx, 1).catch(() => undefined);
       });
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       await expect(getIds(ds)).resolves.toStrictEqual([]);
     });
@@ -265,6 +279,7 @@ describe("DuckdbDatasource transactions", () => {
       const { error } = await kept!.query(
         sql`INSERT INTO product VALUES (2::INTEGER)`
       );
+
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.message).toContain("The transaction has ended");
       await expect(async () => {
@@ -272,8 +287,10 @@ describe("DuckdbDatasource transactions", () => {
           // never reached
         }
       }).rejects.toThrow("The transaction has ended");
+
       resume();
       const { error: secondError } = await second;
+
       expect(secondError).toBeUndefined();
       await expect(getIds(ds)).resolves.toStrictEqual([1]);
     });
@@ -287,11 +304,14 @@ describe("DuckdbDatasource transactions", () => {
           sql`INSERT INTO product SELECT range::INTEGER FROM range(100000)`
         );
       });
+
       expect(result.error).toBeUndefined();
       expect(result.meta.getSpansByType("sql")).toHaveLength(1);
+
       const { data } = await ds.queryOneOrThrow(
         sql<{ count: number }>`SELECT count(*)::INTEGER as count FROM product`
       );
+
       expect(data.count).toBe(100_000);
     });
 
@@ -299,6 +319,7 @@ describe("DuckdbDatasource transactions", () => {
       const result = await ds.transaction((tx) => insert(tx, 1), {
         accessMode: "read only",
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(result.error?.message).toContain("read-only");
       expect(result.meta.getSpans()[0]).toMatchObject({
@@ -312,6 +333,7 @@ describe("DuckdbDatasource transactions", () => {
         // @ts-expect-error - not supported by DuckDB
         isolationLevel: "serializable",
       });
+
       expect(fn).not.toHaveBeenCalled();
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       expect(result.error?.message).toContain("isolation levels");
@@ -325,6 +347,7 @@ describe("DuckdbDatasource transactions", () => {
         );
         return nested.error;
       });
+
       expect(data).toMatchObject({
         code: "TRANSACTION_FAILED",
         message: expect.stringContaining("Nested transactions"),
@@ -350,9 +373,12 @@ describe("DuckdbDatasource transactions", () => {
         return ids;
       });
       await flush();
+
       expect(events).toStrictEqual(["inserted"]);
+
       resume();
       await transaction;
+
       // the query sees the committed row
       await expect(query).resolves.toStrictEqual([1]);
       expect(events).toStrictEqual(["inserted", "committing", "query"]);
@@ -378,6 +404,7 @@ describe("DuckdbDatasource transactions", () => {
       await sleep(60);
       resume();
       const [{ meta }] = await Promise.all([query, transaction]);
+
       expect(meta.getTotalTimeMs()).toBeLessThan(40);
       expect(logger.debug).toHaveBeenCalledWith(
         'Query "{queryName}" waited {lockWaitMs}ms for a transaction',
@@ -386,9 +413,11 @@ describe("DuckdbDatasource transactions", () => {
           lockWaitMs: expect.any(Number),
         })
       );
+
       const waitLog = logger.debug.mock.calls.find(([message]) =>
         message.includes("waited")
       );
+
       expect(waitLog?.[1]).toHaveProperty(
         "lockWaitMs",
         expect.toSatisfy((ms: number) => ms >= 50)
@@ -411,9 +440,12 @@ describe("DuckdbDatasource transactions", () => {
         return ids;
       });
       await flush();
+
       expect(events).toStrictEqual([]);
+
       resume();
       await transaction;
+
       await expect(query).resolves.toStrictEqual([1]);
     });
 
@@ -430,9 +462,12 @@ describe("DuckdbDatasource transactions", () => {
         events.push("transaction");
       });
       await flush();
+
       expect(events).toStrictEqual([]);
+
       await stream.return?.(undefined);
       await transaction;
+
       expect(events).toStrictEqual(["transaction"]);
     });
 
@@ -448,6 +483,7 @@ describe("DuckdbDatasource transactions", () => {
           })
         )
       );
+
       expect(results.map((r) => r.error)).toStrictEqual([
         undefined,
         undefined,
@@ -467,10 +503,13 @@ describe("DuckdbDatasource transactions", () => {
       const query = ds.query(sql`SELECT 1`, { signal: controller.signal });
       controller.abort(new Error("timeout"));
       const { error } = await query;
+
       expect(error?.code).toBe("ABORTED");
+
       resume();
       // the aborted query didn't interrupt the transaction
       await transaction;
+
       await expect(getIds(ds)).resolves.toStrictEqual([1]);
     });
 
@@ -483,8 +522,10 @@ describe("DuckdbDatasource transactions", () => {
       const second = ds.transaction(fn, { signal: controller.signal });
       controller.abort(new Error("timeout"));
       const { error } = await second;
+
       expect(error?.code).toBe("ABORTED");
       expect(fn).not.toHaveBeenCalled();
+
       resume();
       await first;
     });
@@ -506,6 +547,7 @@ describe("DuckdbDatasource transactions", () => {
         }
         tx.rollback(ids.join(","));
       });
+
       expect(result.error?.message).toBe("Transaction rolled back: 1,2");
       // reported to the transaction
       expect(result.meta.getSpansByType("sql")).toHaveLength(3);
@@ -519,6 +561,7 @@ describe("DuckdbDatasource transactions", () => {
         await insert(tx, 1);
         await ds.query(sql`INSERT INTO product VALUES (1::INTEGER)`);
       });
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       await expect(getIds(ds)).resolves.toStrictEqual([]);
     });
@@ -530,6 +573,7 @@ describe("DuckdbDatasource transactions", () => {
         const nested = await ds.transaction(async () => 1);
         return nested.error?.message;
       });
+
       expect(data).toContain("Nested transactions are not supported");
     });
 
@@ -555,6 +599,7 @@ describe("DuckdbDatasource transactions", () => {
       resume();
       await second;
       await later;
+
       await expect(getIds(ds)).resolves.toStrictEqual([1, 2]);
     });
   });
@@ -574,9 +619,12 @@ describe("DuckdbDatasource transactions", () => {
         events.push("transaction");
       });
       await flush();
+
       expect(events).toStrictEqual([]);
+
       resume();
       await Promise.all([locked, transaction]);
+
       expect(events).toStrictEqual(["locked", "transaction"]);
     });
 
@@ -598,6 +646,7 @@ describe("DuckdbDatasource transactions", () => {
       await flush();
       resume();
       await Promise.all([locked, transaction]);
+
       await expect(getIds(ds)).resolves.toStrictEqual([1, 2, 3]);
     });
 
@@ -616,6 +665,7 @@ describe("DuckdbDatasource transactions", () => {
         events.push("rollback");
         tx.rollback();
       });
+
       expect(result.error?.code).toBe("ROLLED_BACK");
       expect(events).toStrictEqual(["rollback", "locked"]);
       // run in the transaction, not after it
@@ -626,6 +676,7 @@ describe("DuckdbDatasource transactions", () => {
       const result = await withConnectionLock(ds.getConnection(), () =>
         ds.transaction(async () => 1)
       );
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       expect(result.error?.message).toContain(
         "Can't begin a transaction while the connection is held"
@@ -645,6 +696,7 @@ describe("DuckdbDatasource transactions", () => {
           conn.run("INSERT INTO product VALUES (2)")
         ).catch(() => undefined);
       });
+
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
       await expect(getIds(ds)).resolves.toStrictEqual([]);
     });
@@ -653,11 +705,13 @@ describe("DuckdbDatasource transactions", () => {
       const { paused, resume } = createGate();
       const transaction = ds.transactionOrThrow(async () => await paused);
       await flush();
+
       await expect(
         withConnectionLock(ds.getConnection(), async () => 1, {
           signal: AbortSignal.abort(new Error("timeout")),
         })
       ).rejects.toThrow("timeout");
+
       resume();
       await transaction;
     });
@@ -711,6 +765,7 @@ describe("DuckdbDatasource transactions", () => {
       });
       await flush();
       const result = await ds2.transaction(decrement);
+
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(result.error?.message).toBe(
         "TransactionContext Error: Conflict on update!"
@@ -718,6 +773,7 @@ describe("DuckdbDatasource transactions", () => {
       await expect(ds2.transactionOrThrow(decrement)).rejects.toThrow(
         QErrors.TransactionConflict
       );
+
       resume();
       await first;
     });
@@ -736,12 +792,17 @@ describe("DuckdbDatasource transactions", () => {
         retry: { maxRetries: 10, delayMs: 20 },
       });
       await first;
+
       expect(result.error).toBeUndefined();
+
       const [span] = result.meta.getSpansByType("transaction");
+
       expect(span?.retries).toBeGreaterThanOrEqual(1);
+
       const { data } = await ds1.queryOneOrThrow(
         sql<{ quantity: number }>`SELECT quantity FROM stock WHERE id = 1`
       );
+
       expect(data.quantity).toBe(8);
     });
 
@@ -767,8 +828,11 @@ describe("DuckdbDatasource transactions", () => {
       setTimeout(resume, 30);
       const result = await ds2.transaction(decrement);
       await first;
+
       expect(result.error).toBeUndefined();
+
       const [span] = result.meta.getSpansByType("transaction");
+
       expect(span?.retries).toBeGreaterThanOrEqual(1);
     });
   });
@@ -783,6 +847,7 @@ describe("DuckdbDatasource transactions", () => {
     ) =>
       await ds.transactionOrThrow(async (tx) => {
         expectTypeOf(tx).toEqualTypeOf<TransactionDatasourceInterface>();
+
         for (const query of queries) {
           // oxlint-disable-next-line no-await-in-loop -- sequential on purpose
           await tx.queryOrThrow(query);
@@ -792,10 +857,12 @@ describe("DuckdbDatasource transactions", () => {
 
     it("should be implemented by the datasource", async ({ ds }) => {
       expectTypeOf(ds).toExtend<TransactionalDatasourceInterface>();
+
       const { data } = await insertAll(ds, [
         sql`INSERT INTO product VALUES (1::INTEGER)`,
         sql`INSERT INTO product VALUES (2::INTEGER)`,
       ]);
+
       expect(data).toBe(2);
       await expect(getIds(ds)).resolves.toStrictEqual([1, 2]);
     });
@@ -804,6 +871,7 @@ describe("DuckdbDatasource transactions", () => {
   describe("transactionOrThrow", () => {
     it("should rethrow the callback error as is", async ({ ds }) => {
       const thrown = new QErrors.NoResult();
+
       await expect(
         ds.transactionOrThrow(async () => {
           throw thrown;

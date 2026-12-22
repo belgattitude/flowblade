@@ -19,6 +19,7 @@ describe("DuckSettingsManagerTest", () => {
         "threads",
         "temp_directory",
       ]);
+
       expect(currentSettings).toStrictEqual({
         threads: "1",
         temp_directory: expect.stringMatching(/.+/),
@@ -27,6 +28,7 @@ describe("DuckSettingsManagerTest", () => {
 
     it("should not run sql injected in a setting name", async ({ conn }) => {
       const settingsManager = new DuckSettingsManager(conn);
+
       // Escaped: read as an (unknown) setting name, not as sql
       await expect(
         settingsManager.getCurrentSettings(["threads') as x; SELECT ('1"])
@@ -82,9 +84,11 @@ describe("DuckSettingsManagerTest", () => {
           await expect(
             get(other, "write_buffer_row_group_count")
           ).resolves.toBe("5");
+
           return "result";
         }
       );
+
       expect(result).toBe("result");
       await expect(get(conn, "preserve_insertion_order")).resolves.toBe("true");
       await expect(get(conn, "enable_optimistic_write")).resolves.toBe("true");
@@ -97,6 +101,7 @@ describe("DuckSettingsManagerTest", () => {
       onTestFinished,
     }) => {
       const { conn } = await openTwoConnections(onTestFinished);
+
       await expect(
         new DuckSettingsManager(conn).withSessionSettings(
           { preserve_insertion_order: false },
@@ -113,6 +118,7 @@ describe("DuckSettingsManagerTest", () => {
     }) => {
       const { conn } = await openTwoConnections(onTestFinished);
       let called = false;
+
       await expect(
         new DuckSettingsManager(conn).withSessionSettings(
           {
@@ -149,6 +155,7 @@ describe("DuckSettingsManagerTest", () => {
               ).resolves.toBe("9");
             }
           );
+
           await expect(get(conn, "write_buffer_row_group_count")).resolves.toBe(
             "7"
           );
@@ -157,6 +164,7 @@ describe("DuckSettingsManagerTest", () => {
           );
         }
       );
+
       await expect(get(conn, "write_buffer_row_group_count")).resolves.toBe(
         "5"
       );
@@ -173,6 +181,7 @@ describe("DuckSettingsManagerTest", () => {
         { preserve_insertion_order: false },
         () => blocked
       );
+
       await expect(
         manager.withSessionSettings({ enable_optimistic_write: false }, () => 1)
       ).rejects.toThrow(/already running on this connection/);
@@ -183,8 +192,10 @@ describe("DuckSettingsManagerTest", () => {
           () => 1
         )
       ).resolves.toBe(1);
+
       release(undefined);
       await first;
+
       // Sequential calls are fine once the first one is done
       await expect(
         manager.withSessionSettings({ enable_optimistic_write: false }, () => 2)
@@ -212,6 +223,7 @@ describe("DuckSettingsManagerTest", () => {
       );
       release(undefined);
       await nested;
+
       await expect(
         manager.withSessionSettings({ enable_optimistic_write: false }, () => 1)
       ).resolves.toBe(1);
@@ -221,6 +233,7 @@ describe("DuckSettingsManagerTest", () => {
       onTestFinished,
     }) => {
       const { conn } = await openTwoConnections(onTestFinished);
+
       await expect(
         new DuckSettingsManager(conn).withSessionSettings(
           { default_order: "asc'; DROP TABLE x; --" },
