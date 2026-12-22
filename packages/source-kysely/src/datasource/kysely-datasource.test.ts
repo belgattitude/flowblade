@@ -1023,5 +1023,47 @@ describe(KyselyDatasource, () => {
         })
       );
     });
+
+    it("should not wait for a close that never ends once aborted", async () => {
+      const controller = new AbortController();
+      async function* rows() {
+        try {
+          yield { id: 1 };
+          yield { id: 2 };
+        } finally {
+          // the database doesn't answer anymore
+          await Promise.withResolvers<never>().promise;
+        }
+      }
+      const paused = createStreamDatasource(rows, controller.signal);
+      const left = createStreamDatasource(rows, controller.signal);
+      const reason = new Error("client left");
+      const read: unknown[] = [];
+
+      const reading = (async () => {
+        for await (const row of paused.stream) {
+          read.push(row);
+          controller.abort(reason);
+        }
+      })();
+      const leaving = (async () => {
+        for await (const row of left.stream) {
+          read.push(row);
+          break;
+        }
+      })();
+
+      await expect(
+        Promise.race([
+          Promise.allSettled([reading, leaving]),
+          sleep(1000, "stuck"),
+        ])
+      ).resolves.toMatchObject([
+        { status: "rejected", reason: { code: "ABORTED", cause: reason } },
+        // it had what it needed
+        { status: "fulfilled" },
+      ]);
+      expect(read).toStrictEqual([{ id: 1 }, { id: 1 }]);
+    });
   });
 });
