@@ -1507,13 +1507,14 @@ export class DuckdbDatasource
                 this.getAcquireOptions(options, signal)
               );
         const leaseSignal = lease?.signal;
-        leaseSignal?.addEventListener(
-          "abort",
-          () => {
-            closing?.abort(leaseSignal.reason);
-          },
-          { once: true }
-        );
+        const onLeaseAbort = () => {
+          closing?.abort(leaseSignal?.reason);
+        };
+        leaseSignal?.addEventListener("abort", onLeaseAbort, { once: true });
+        if (leaseSignal?.aborted === true) {
+          // before the listener: closed just after giving the connection
+          onLeaseAbort();
+        }
         try {
           const connection = lease?.connection ?? this.getConnection();
           const lock = getConnectionLock(connection);

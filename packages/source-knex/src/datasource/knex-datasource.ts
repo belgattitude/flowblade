@@ -296,7 +296,8 @@ export class KnexDatasource
         // query() and transaction() never throw
         this.logger.warn(
           "isTransactionConflict failed, the error isn't seen as a conflict: {errorMessage}",
-          { errorMessage: getErrorMessage(predicateError) }
+          // often the driver error itself, thrown again
+          { errorMessage: this.getErrorMessage(predicateError) }
         );
         return false;
       }

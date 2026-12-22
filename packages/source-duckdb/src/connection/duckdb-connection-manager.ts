@@ -474,6 +474,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     connection: DuckDBConnection,
     signal: AbortSignal
   ): Promise<void> => {
+    // it can abort between the end of `#connect()` and this call
+    signal.throwIfAborted();
     if (this.#onConnect === undefined) {
       return;
     }

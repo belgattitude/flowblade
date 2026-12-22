@@ -52,6 +52,13 @@ const createGate = () => {
   return { paused: promise, resume: () => resolve(true) };
 };
 
+const microtasks = async (count: number): Promise<void> => {
+  for (let i = 0; i < count; i++) {
+    // oxlint-disable-next-line no-await-in-loop -- one after the other
+    await Promise.resolve();
+  }
+};
+
 // Captured at the top level: runs out of the transaction async context
 const outside = AsyncLocalStorage.snapshot();
 
@@ -316,6 +323,56 @@ describe("DuckdbConnectionManager", () => {
       const lease = await manager.acquire();
       lease.release();
       spy.mockRestore();
+    });
+
+    it("gives up whenever it aborts between connect and onConnect", async ({
+      instance,
+      createManager,
+    }) => {
+      const connect = instance.connect.bind(instance);
+      const never = Promise.withResolvers<undefined>();
+      const manager = createManager({
+        maxConnections: 1,
+        acquireTimeoutMs: Infinity,
+        onConnect: () => never.promise,
+      });
+      // one more microtask each time
+      const acquireAndAbort = async (ticks: number) => {
+        const controller = new AbortController();
+        const abortLater = async () => {
+          await microtasks(ticks);
+          controller.abort(new Error("client left"));
+        };
+        const spy = vi
+          .spyOn(instance, "connect")
+          .mockImplementationOnce(async () => {
+            const connection = await connect();
+            void abortLater();
+            return connection;
+          });
+        try {
+          await manager.acquire({ signal: controller.signal });
+          return "acquired";
+        } catch (error) {
+          return (error as Error).message;
+        } finally {
+          spy.mockRestore();
+        }
+      };
+      for (let ticks = 0; ticks < 12; ticks++) {
+        // oxlint-disable-next-line no-await-in-loop -- one connection
+        const outcome = await Promise.race([
+          acquireAndAbort(ticks),
+          sleep(3000, "waiting"),
+        ]);
+
+        expect({ ticks, outcome }).toStrictEqual({
+          ticks,
+          outcome: "client left",
+        });
+      }
+
+      await expect.poll(() => manager.getStats().active).toBe(0);
     });
 
     it("doesn't run onConnect when aborted as the connection opens", async ({
@@ -861,6 +918,42 @@ describe("DuckdbConnectionManager", () => {
       ]);
 
       connection.closeSync();
+    });
+
+    it("rolls back a transaction whose lease aborts as soon as it's given", async ({
+      instance,
+    }) => {
+      const outcomes: unknown[] = [];
+      for (let ticks = 0; ticks < 12; ticks++) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        const connection = await instance.connect();
+        const closing = new AbortController();
+        const abortLater = async () => {
+          await microtasks(ticks);
+          closing.abort(new DuckdbManagerClosedError());
+        };
+        const ds = new DuckdbDatasource({
+          connection: {
+            acquire: async () => {
+              void abortLater();
+              return {
+                connection,
+                signal: closing.signal,
+                release: () => {
+                  connection.closeSync();
+                },
+              };
+            },
+          },
+        });
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        const { error } = await ds.transaction(async () => {
+          await sleep(1);
+        });
+        outcomes.push(error?.code);
+      }
+
+      expect(new Set(outcomes)).toStrictEqual(new Set(["ABORTED"]));
     });
 
     it("reports a conflict without waiting for the next queries of the connection", async ({
