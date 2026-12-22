@@ -77,11 +77,11 @@ export const toDuckdbDatasource = (
  * (`cross.query(cross.queryBuilder.with(sources).sql(...))`): it supports
  * several sources, any datasource, file storage and reports aborts as "ABORTED".
  *
- * Materialization failures are returned as `QResult` errors. Failures while
- * counting the materialized rows or errors thrown/rejected by `query` propagate
+ * Materialization failures (including while counting the materialized rows) are
+ * returned as `QResult` errors, the errors thrown/rejected by `query` propagate
  * from this function.
  *
- * @throws {unknown} If counting the materialized rows or `query` fails.
+ * @throws {unknown} If `query` throws.
  */
 export const withMaterializedKyselyQuery = async <
   TData extends unknown[] = unknown[],

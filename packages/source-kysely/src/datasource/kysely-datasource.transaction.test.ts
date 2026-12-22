@@ -61,6 +61,8 @@ const createDatasource = (
      * Awaited when acquiring a connection, ie: an exhausted pool
      */
     acquire?: () => Promise<void>;
+    /** Awaited before the rows of a stream. */
+    beforeRows?: () => Promise<void>;
     defaultOptions?: KyselyDatasourceDefaultOptions;
   } = {}
 ) => {
@@ -87,6 +89,7 @@ const createDatasource = (
       async *streamQuery<R>(query: CompiledQuery) {
         const where = inTransaction.has(connection) ? "in" : "outside";
         calls.push(`stream ${where} transaction: ${query.sql}`);
+        await params.beforeRows?.();
         yield { rows: [{ id: 1, name: "p1" }] } as QueryResult<R>;
       },
     };
@@ -163,6 +166,58 @@ const insertProduct = (tx: KyselyTransactionDatasource<Database>, id: number) =>
   tx.queryBuilder.insertInto("product").values({ id, name: `p${id}` });
 
 describe("KyselyDatasource transactions", () => {
+  describe("aborted query", () => {
+    const timeoutError = expect.objectContaining({ name: "TimeoutError" });
+
+    it.each(["query", "stream"] as const)(
+      "should wait for the end of the %s before ending the transaction",
+      async (method) => {
+        const gate = Promise.withResolvers<undefined>();
+        const steps: string[] = [];
+        const slow = async () => {
+          await gate.promise;
+          steps.push("query ended");
+        };
+        const { ds, calls } = createDatasource({
+          handler: async () => {
+            await slow();
+            return { rows: [] };
+          },
+          beforeRows: slow,
+        });
+        let cause: unknown;
+
+        const pending = ds.transaction(async (tx) => {
+          const query = tx.queryBuilder.selectFrom("product").select("id");
+          try {
+            await (method === "query"
+              ? tx.queryOrThrow(query, { timeout: 10 })
+              : Array.fromAsync(tx.stream(query, { timeout: 10 })));
+          } catch (error) {
+            ({ cause } = error as Error);
+            throw error;
+          } finally {
+            steps.push("callback ended");
+          }
+        });
+        await vi.waitFor(() => {
+          expect(steps).toStrictEqual(["callback ended"]);
+        });
+        // time for the rollback to be sent, if it didn't wait
+        await sleep(20);
+        const callsWhileRunning = [...calls];
+        gate.resolve(undefined);
+        const { error } = await pending;
+
+        expect(cause).toStrictEqual(timeoutError);
+        expect(callsWhileRunning).not.toContain("rollback");
+        expect(steps).toStrictEqual(["callback ended", "query ended"]);
+        expect(calls.at(-1)).toBe("rollback");
+        expect(error?.code).toBe("ROLLED_BACK");
+      }
+    );
+  });
+
   describe("transaction", () => {
     it("should classify a domain rollback and preserve its details", async () => {
       const { ds, calls } = createDatasource();

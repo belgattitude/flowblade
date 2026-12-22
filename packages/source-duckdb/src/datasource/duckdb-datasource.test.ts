@@ -1351,6 +1351,21 @@ describe(DuckdbDatasource, () => {
       expect(bySignal.error?.cause).toBe(reason);
     });
 
+    it("should not wait for a statement sent directly on the connection", async ({
+      ds,
+    }) => {
+      const direct = ds
+        .getConnection()
+        .run("SELECT count(*) FROM range(100000000000)")
+        .then(() => "done")
+        .catch(() => "interrupted");
+
+      const { error } = await ds.query(slowQuery, { timeout: 50 });
+
+      expect(error).toMatchObject(timeoutError);
+      await expect(direct).resolves.toBe("interrupted");
+    });
+
     it("should not interrupt the other queries of the connection", async ({
       ds,
     }) => {

@@ -9,7 +9,7 @@ export type FakeOperationParams = {
   /** Rejects `fetchAll()` and the stream with this error */
   fetchError?: unknown;
   /** Resolves `fetchAll()` only when called (to abort in the meantime) */
-  fetchGate?: Promise<void>;
+  fetchGate?: Promise<unknown>;
   /** Rejects `close()` with this error */
   closeError?: unknown;
 };

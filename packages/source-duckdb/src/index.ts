@@ -14,6 +14,7 @@ export {
   isInConnectionTransaction,
   withConnectionLock,
 } from "./internal/connection-lock.ts";
+export { runOnConnection } from "./internal/run-on-connection.ts";
 export { duckdbDefaultLogtapeLogger } from "./logger/duckdb-default-logtape-logger.ts";
 
 // re-export from @flowblade/sql-tag

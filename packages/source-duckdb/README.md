@@ -398,7 +398,7 @@ const result = await ds.query(rawSql, {
 // In both cases the error cause is the abort reason (ie: AbortError, TimeoutError)
 ```
 
-> **Note**: only the aborted query is interrupted, not the other queries sent with a datasource on the same connection. A query run directly on the connection (`getConnection()`) can still be interrupted.
+> **Note**: only the aborted query is interrupted, not the other queries sent with a datasource on the same connection. A query run directly on the connection (`getConnection()`) can still be interrupted: run it with `runOnConnection(connection, signal, () => connection.run(...))`.
 
 ### Logging
 

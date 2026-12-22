@@ -44,6 +44,12 @@ export type LoadStrategyContext = {
    */
   columnTypes: DuckDBType[];
   logger: Logger;
+  /**
+   * Aborted when the load is. Run each DuckDB call with `runOnConnection()`
+   * from `@flowblade/source-duckdb`, for the other queries of the connection
+   * not to be interrupted.
+   */
+  signal?: AbortSignal | undefined;
 };
 
 /**

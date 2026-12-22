@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { runOnConnection } from "@flowblade/source-duckdb";
 
 import type { Table } from "../../objects/table.ts";
 
@@ -23,13 +24,16 @@ export type TableDatabase = {
  */
 export const resolveTableDatabase = async (
   conn: DuckDBConnection,
-  table: Table
+  table: Table,
+  signal: AbortSignal | undefined
 ): Promise<TableDatabase> => {
-  const reader = await conn.runAndReadAll(
-    `SELECT database_name, path
+  const reader = await runOnConnection(conn, signal, () =>
+    conn.runAndReadAll(
+      `SELECT database_name, path
      FROM duckdb_databases()
      WHERE lower(database_name) = lower(coalesce($database::VARCHAR, current_database()))`,
-    { database: table.databaseName ?? null }
+      { database: table.databaseName ?? null }
+    )
   );
   const [row] = reader.getRowObjects();
   if (row === undefined) {

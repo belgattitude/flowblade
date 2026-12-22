@@ -1,5 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
 
 import { DuckExec } from "./duck-exec.ts";
 
@@ -67,7 +67,7 @@ export class DuckMemory {
     );
 
     const res = await withConnectionLock(this.#conn, () =>
-      this.#conn.run(query)
+      runOnConnection(this.#conn, undefined, () => this.#conn.run(query))
     );
     return (await res.getRowObjectsJS()) as DuckMemoryRow[];
   };

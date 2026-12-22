@@ -2,7 +2,7 @@ import type {
   DuckDBConnection,
   DuckDBMaterializedResult,
 } from "@duckdb/node-api";
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
 
 type GenericJSRowObject = Awaited<
   ReturnType<DuckDBMaterializedResult["getRowObjectsJS"]>
@@ -16,16 +16,20 @@ export class DuckExec {
   constructor(duckConn: DuckDBConnection) {
     this.#conn = duckConn;
   }
+  readonly #run = async (sql: string): Promise<DuckDBMaterializedResult> =>
+    await withConnectionLock(this.#conn, () =>
+      runOnConnection(this.#conn, undefined, () => this.#conn.run(sql))
+    );
   getRowObjectJS = async <T extends GenericJSRowObject[]>(
     sql: string
   ): Promise<T> => {
-    const res = await withConnectionLock(this.#conn, () => this.#conn.run(sql));
+    const res = await this.#run(sql);
     return (await res.getRowObjectsJS()) as T;
   };
   getRowObjectJson = async <T extends GenericJSRowObject[]>(
     sql: string
   ): Promise<T> => {
-    const res = await withConnectionLock(this.#conn, () => this.#conn.run(sql));
+    const res = await this.#run(sql);
     return (await res.getRowObjectsJson()) as T;
   };
   /**

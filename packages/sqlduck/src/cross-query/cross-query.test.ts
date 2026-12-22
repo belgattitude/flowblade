@@ -355,6 +355,75 @@ describe("CrossQuery", () => {
       expect(byDatasource.error?.code).toBe("ABORTED");
     });
 
+    it("returns ABORTED when a source is aborted by its default timeout", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const reason = new DOMException("timeout", "TimeoutError");
+      const statement = joinStatement(
+        cross,
+        createDatasources({
+          // oxlint-disable-next-line require-yield -- fails first
+          orders: async function* orders() {
+            throw new QErrors.Aborted("timeout", { cause: reason });
+          },
+        })
+      );
+
+      const { error } = await cross.query(statement);
+
+      expect(error?.code).toBe("ABORTED");
+      expect(error?.cause).toBe(reason);
+      await expect(
+        Array.fromAsync(cross.stream(statement))
+      ).rejects.toMatchObject({ code: "ABORTED", cause: reason });
+    });
+
+    it.each([false, true])(
+      "doesn't wait long to drop the tables (dedupe: %s)",
+      async (dedupeConcurrentLoads) => {
+        const instance = await DuckDBInstance.create();
+        const conn = await instance.connect();
+        const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads });
+        const held = Promise.withResolvers<undefined>();
+        const controller = new AbortController();
+        const other = new DuckdbDatasource({ connection: conn });
+        let transaction: Promise<unknown> | undefined;
+        const statement = cross.queryBuilder
+          .with(createSources(createDatasources()))
+          .sql(() => {
+            // takes the connection once the sources are loaded
+            transaction = other.transaction(async () => {
+              await held.promise;
+            });
+            setTimeout(() => {
+              controller.abort(new Error("stop"));
+            }, 20);
+            return sql`SELECT 1 AS one`;
+          });
+        // not the lock of the connection: its queries are run right away
+        const pending = cross.query(statement, { signal: controller.signal });
+
+        const first = await Promise.race([pending, sleep(3500, "stuck")]);
+        held.resolve(undefined);
+        await transaction;
+        const { error, meta } = await pending;
+
+        expect(first).not.toBe("stuck");
+        expect(error?.code).toBe("ABORTED");
+        // not dropped yet: not counted
+        expect(meta.getSpansByType("cross-query:cleanup")).toStrictEqual([
+          expect.objectContaining({ affectedRows: 0 }),
+        ]);
+        await expect
+          .poll(async () => await countMaterializedTables(conn))
+          .toBe(0);
+
+        conn.closeSync();
+        instance.closeSync();
+      }
+    );
+
     it("doesn't wait for a transaction holding the connection", async ({
       conn,
     }) => {

@@ -384,7 +384,7 @@ export type CacheEntry<out TResult> = {
 };
 
 type Pending<out TResult> = {
-  readonly key: string;
+  readonly loadKey: string;
   /** Runs waiting for the load, each one gets a ref on the entry. */
   waiters: number;
   options: NormalizedCacheOptions;
@@ -469,6 +469,11 @@ export class MaterializationCache<in out TResult> {
    */
   acquire = async (params: {
     key: string;
+    /**
+     * Identifies the loads in progress that can be shared, the `key` when not
+     * set.
+     */
+    loadKey?: string;
     options: NormalizedCacheOptions;
     /**
      * A table loaded longer ago is not reused, even if it isn't expired.
@@ -481,7 +486,7 @@ export class MaterializationCache<in out TResult> {
     }>;
     signal?: AbortSignal | undefined;
   }): Promise<Acquired<TResult>> => {
-    const { key, options, maxAgeMs, load, signal } = params;
+    const { key, loadKey = key, options, maxAgeMs, load, signal } = params;
     signal?.throwIfAborted();
     const current = this.#entries.get(key);
     const now = Date.now();
@@ -495,10 +500,10 @@ export class MaterializationCache<in out TResult> {
       current.refs++;
       return { entry: current, hit: true };
     }
-    let pending = this.#pending.get(key);
+    let pending = this.#pending.get(loadKey);
     if (pending === undefined) {
       const created: Pending<TResult> = {
-        key,
+        loadKey,
         waiters: 0,
         options: {
           ...options,
@@ -509,7 +514,7 @@ export class MaterializationCache<in out TResult> {
         promise: Promise.resolve() as unknown as Promise<CacheEntry<TResult>>,
       };
       created.promise = this.#load(key, load, created);
-      this.#pending.set(key, created);
+      this.#pending.set(loadKey, created);
       this.#loads.add(created);
       pending = created;
     } else {
@@ -579,8 +584,8 @@ export class MaterializationCache<in out TResult> {
       return entry;
     } finally {
       // synchronous with the entry registration: no run can join in between
-      if (this.#pending.get(key) === pending) {
-        this.#pending.delete(key);
+      if (this.#pending.get(pending.loadKey) === pending) {
+        this.#pending.delete(pending.loadKey);
       }
       this.#loads.delete(pending);
     }
@@ -680,8 +685,8 @@ export class MaterializationCache<in out TResult> {
    */
   readonly #invalidatePending = (pending: Pending<TResult>): void => {
     pending.invalidated = true;
-    if (this.#pending.get(pending.key) === pending) {
-      this.#pending.delete(pending.key);
+    if (this.#pending.get(pending.loadKey) === pending) {
+      this.#pending.delete(pending.loadKey);
     }
   };
 

@@ -582,7 +582,7 @@ The signal stops the source streams (support depends on the datasource), the loa
 | Situation | `query()` | `stream()`, exports, `withTables()` |
 | --- | --- | --- |
 | A source fails (down, invalid value...) | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
-| Aborted with `signal` | error result `ABORTED`, `cause` is the reason | throws `QErrors.Aborted`, `cause` is the reason |
+| Aborted with `signal`, a `timeout` or the default one of a source | error result `ABORTED`, `cause` is the reason | throws `QErrors.Aborted`, `cause` is the reason |
 | Your DuckDB query fails | error result `QUERY_FAILED` | what `dsDuck.stream` / the exporter throws |
 | The `sql` function (or the `withTables` callback) throws | error result `QUERY_FAILED` (or `ABORTED` when aborted) | what it throws |
 | No source, or an invalid alias | error result `QUERY_FAILED` | throws `QErrors.QueryFailed` |
