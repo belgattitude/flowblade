@@ -426,7 +426,7 @@ Each query, stream and transaction holds a connection until it ends. When they a
 
 `signal` and `timeout` include the wait. `manager.getStats()` returns the number of connections in use and of waiting calls.
 
-- **Threads and memory belong to the instance.** A connection is opened for each call and closed afterwards: it's cheap, and starts no thread. The queries running at the same time share the `threads` and `max_memory` of the instance, so raise `maxConnections` with care.
+- **An open connection costs almost nothing, running queries do.** `threads` and `max_memory` are limits of the instance, not of a connection: two connections don't double them. Two heavy queries running together share the threads, and each needs its own working memory. When they reach `max_memory` together, DuckDB spills to disk when it can, or fails with an out of memory error: lower `maxConnections` in that case.
 - **A low priority can wait** for as long as higher ones keep coming, up to `acquireTimeoutMs`.
 - **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`). Set `retry` to run it again, see below. In a transaction it's `TRANSACTION_CONFLICT`, set the `retry` option of the transaction.
 - **`close()` never blocks forever**: after `gracePeriodMs`, the connections still in use are interrupted and closed, ie: a stream that isn't read. `0` closes them right away.
