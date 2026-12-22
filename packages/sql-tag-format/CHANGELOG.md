@@ -1,5 +1,12 @@
 # @flowblade/sql-tag-format
 
+## 1.6.1
+
+### Patch Changes
+
+- Updated dependencies [[`8170e97`](https://github.com/belgattitude/flowblade/commit/8170e9763ca01c937e5990091b902fda6a02a9ad)]:
+  - @flowblade/sql-tag@0.8.0
+
 ## 1.6.0
 
 ### Minor Changes

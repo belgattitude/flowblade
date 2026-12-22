@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-databricks-sql",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Databricks SQL datasource",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",
