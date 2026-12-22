@@ -349,7 +349,7 @@ query.compile({ dialect: "databricks" });
 | `sqlite` | `?` | `"users"` |
 | `sqlserver` | `@p1` | `[users]` |
 
-A dialect changes the placeholders, the quotes and `sql.like`. The rest of the SQL is sent as you wrote it. Every dialect is tested on a real database, except Databricks and Snowflake.
+A dialect changes the placeholders, the quotes and `sql.like`. The rest of the SQL is sent as you wrote it. Every dialect is tested on a real database, except Snowflake.
 
 - **SQL Server**: name the parameters `p1`, `p2`... in the driver, ie: `request.input("p1", value)` with mssql.
 - **Oracle and Snowflake**: a table created without quotes has an uppercase name. Write `sql.identifier("USERS")`, and the same for the columns of `sql.insert` and `sql.set`.
@@ -425,8 +425,8 @@ Bundle size is tracked by a
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |           ~ 2.62 kB |
-| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.54 kB |
+| `import * from '@flowblade/sql-tag'`       |           ~ 2.65 kB |
+| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.57 kB |
 
 ## Compatibility
 

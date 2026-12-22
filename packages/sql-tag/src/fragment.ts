@@ -33,8 +33,18 @@ const fragmentKey = Symbol.for("@flowblade/sql-tag/fragment");
 /** Version of the representation, to change if `SqlPart` does. */
 const fragmentVersion = 1;
 
+/** Version of the package, replaced at build time (see tsdown.config.ts). */
+declare const __FLOWBLADE_SQL_TAG_VERSION__: string | undefined;
+
+/** Only for the error messages: `fragmentVersion` tells what is compatible. */
+const packageVersion =
+  typeof __FLOWBLADE_SQL_TAG_VERSION__ === "string"
+    ? __FLOWBLADE_SQL_TAG_VERSION__
+    : "dev";
+
 type FragmentData = {
   readonly version: number;
+  readonly packageVersion: string;
   readonly parts: readonly SqlPart[];
 };
 
@@ -155,7 +165,7 @@ class Fragment {
   #fingerprint: string | undefined;
 
   constructor(parts: readonly SqlPart[]) {
-    this[fragmentKey] = { version: fragmentVersion, parts };
+    this[fragmentKey] = { version: fragmentVersion, packageVersion, parts };
   }
 
   get sql(): string {
@@ -213,7 +223,7 @@ export const getFragmentParts = (value: unknown): readonly SqlPart[] | null => {
   }
   if (data.version !== fragmentVersion) {
     throw new TypeError(
-      "The sql fragment comes from an incompatible version of @flowblade/sql-tag"
+      `The sql fragment was created by @flowblade/sql-tag ${data.packageVersion}, which is incompatible with ${packageVersion}: install a single version`
     );
   }
   return data.parts;

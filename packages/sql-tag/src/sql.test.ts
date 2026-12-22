@@ -700,10 +700,38 @@ describe("fragments of another copy of the library", () => {
 
   it("rejects the ones of an incompatible version", () => {
     const fragment = {
-      [Symbol.for("@flowblade/sql-tag/fragment")]: { version: 99, parts: [] },
+      [Symbol.for("@flowblade/sql-tag/fragment")]: {
+        version: 99,
+        packageVersion: "9.9.9",
+        parts: [],
+      },
     };
 
-    expect(() => sql`SELECT ${fragment}`).toThrow(/incompatible version/);
+    expect(() => sql`SELECT ${fragment}`).toThrow(
+      new TypeError(
+        "The sql fragment was created by @flowblade/sql-tag 9.9.9, which is incompatible with dev: install a single version"
+      )
+    );
+  });
+
+  it("keeps the same representation", () => {
+    const query = sql`SELECT ${sql.identifier("a")} ${1} ${sql.like({ contains: "b" })}`;
+    const key = Symbol.for("@flowblade/sql-tag/fragment");
+
+    // The other versions of the library read it. If this test fails, increment
+    // `fragmentVersion`: they reject the fragment instead of misreading it
+    expect((query as unknown as Record<symbol, unknown>)[key]).toStrictEqual({
+      version: 1,
+      packageVersion: "dev",
+      parts: [
+        "SELECT ",
+        { identifier: ["a"] },
+        " ",
+        { value: 1 },
+        " ",
+        { like: "b", before: "%", after: "%", ignoreCase: false },
+      ],
+    });
   });
 
   it("binds the objects that look like a fragment", () => {
