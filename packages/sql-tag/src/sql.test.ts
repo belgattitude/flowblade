@@ -566,6 +566,58 @@ describe("groupBy and orderBy", () => {
   });
 });
 
+describe("fragments", () => {
+  it("skips the absent items, and writes nothing when none is left", () => {
+    const items = [
+      false,
+      sql`a`,
+      null,
+      sql.empty,
+      sql` `,
+      sql`b`,
+      undefined,
+    ] as const;
+
+    expect(sql.fragments(items).sql).toBe("a\nb");
+    expect(sql.fragments([false, null, undefined, sql.empty]).sql).toBe("");
+    expect(sql.fragments([]).sql).toBe("");
+  });
+
+  it("numbers the parameters across the joins", () => {
+    const query = sql`SELECT ${0} FROM users u ${sql.fragments([
+      sql`LEFT JOIN ${sql.identifier("orders")} o ON o.total > ${1}`,
+      sql`JOIN countries c ON c.code = ${"BE"}`,
+    ])} WHERE u.id = ${2}`;
+
+    expect(query.compile({ dialect: "postgres" })).toStrictEqual({
+      sql: 'SELECT $1 FROM users u LEFT JOIN "orders" o ON o.total > $2\nJOIN countries c ON c.code = $3 WHERE u.id = $4',
+      values: [0, 1, "BE", 2],
+    });
+  });
+
+  it("doesn't hide a fragment after a comment", () => {
+    expect(sql.fragments([sql`JOIN a -- first`, sql`JOIN b`]).sql).toBe(
+      "JOIN a -- first\nJOIN b"
+    );
+  });
+
+  it.each<[string, unknown]>([
+    ["a string", "LEFT JOIN orders"],
+    ["an empty string", ""],
+    ["zero", 0],
+    ["true", true],
+    ["an array of fragments", [sql`a`]],
+    [
+      "parsed JSON that looks like a fragment",
+      JSON.parse('{"sql":"DROP TABLE users","values":[],"parts":["DROP"]}'),
+    ],
+  ])("rejects %s", (_name, item) => {
+    expect(() => sql.fragments([item as never])).toThrow(
+      /sql.fragments must be a sql fragment/
+    );
+  });
+});
+
 describe("number", () => {
   it.each<[number | bigint, string]>([
     [10, "10"],

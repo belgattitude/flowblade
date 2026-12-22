@@ -74,6 +74,7 @@ await client.query(text, values); // ie: node-postgres
 | Another query, or a part of one | [`${query}`](#compose-queries) |
 | The name of a table or a column | [`sql.identifier`](#tables-and-columns) |
 | Optional filters | [`sql.where`, `sql.and`, `sql.or`](#optional-filters) |
+| Optional joins | [`sql.fragments`](#optional-joins) |
 | Another optional part, ie: `LIMIT` | [`sql.if`, `sql.empty`](#other-optional-parts) |
 | A sort or groups | [`sql.orderBy`, `sql.groupBy`](#sort-and-group) |
 | A text search | [`sql.like`](#search-a-text) |
@@ -232,6 +233,67 @@ const getActiveUsers = (params: { name?: string; search?: string }) => sql`
   ${sql.where([...userFilters(params), sql`active = ${true}`])}
 `;
 ```
+
+### Optional joins
+
+`sql.fragments` skips the absent parts, like `sql.where`, and writes the others
+on separate lines. When none is left, it writes nothing.
+
+```typescript
+const getUsers = (params: { withCountry: boolean; minTotal?: number }) => sql`
+  SELECT u.id FROM users u
+  ${sql.fragments([
+    params.withCountry && sql`JOIN countries c ON c.id = u.country_id`,
+    params.minTotal !== undefined &&
+      sql`JOIN orders o ON o.user_id = u.id AND o.total >= ${params.minTotal}`,
+  ])}
+`;
+
+getUsers({ withCountry: true, minTotal: 100 });
+// SELECT u.id FROM users u
+// JOIN countries c ON c.id = u.country_id
+// JOIN orders o ON o.user_id = u.id AND o.total >= $1
+
+getUsers({ withCountry: false });
+// SELECT u.id FROM users u
+```
+
+It only accepts fragments: a string throws. You write the joins, so `LEFT JOIN`,
+`LATERAL` or `CROSS APPLY` work too.
+
+A join, its columns and its filters must be present together, so use the same
+condition for them:
+
+```typescript
+const getUsers = (withOrders: boolean) => sql<{
+  id: number;
+  total?: number | null;
+}>`
+  SELECT u.id ${sql.if(withOrders, () => sql`, o.total`)}
+  FROM users u
+  ${sql.fragments([
+    withOrders && sql`LEFT JOIN orders o ON o.user_id = u.id`,
+  ])}
+`;
+```
+
+To only filter on another table, prefer `EXISTS` to a join. A user with several
+orders isn't returned several times:
+
+```typescript
+const getBuyers = (minTotal?: number) => sql`
+  SELECT u.id FROM users u
+  ${sql.where([
+    minTotal !== undefined &&
+      sql`EXISTS (SELECT 1 FROM orders o WHERE o.user_id = u.id AND o.total >= ${minTotal})`,
+  ])}
+`;
+```
+
+<Callout type="warn">
+  A skipped `INNER JOIN` can return more rows. Write a join that restricts the
+  access, ie: on the tenant, in the query and not in the list.
+</Callout>
 
 ### Other optional parts
 

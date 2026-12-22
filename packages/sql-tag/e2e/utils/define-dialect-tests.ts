@@ -147,6 +147,28 @@ export const defineDialectTests = ({
       ]);
     });
 
+    it.each([
+      { first: false, second: false, expected: names.length },
+      { first: true, second: false, expected: 2 },
+      { first: true, second: true, expected: 1 },
+    ])(
+      "should add the optional joins: $first, $second",
+      async ({ first, second, expected }) => {
+        const rows = await run(sql`
+          SELECT count(*) AS ${sql.identifier("total")} FROM ${table} a
+          ${sql.fragments([
+            first &&
+              sql`INNER JOIN ${table} b ON b.${idColumn} = a.${idColumn} AND b.${idColumn} <= ${2} -- first`,
+            second &&
+              sql`INNER JOIN ${table} c ON c.${idColumn} = a.${idColumn} AND c.${idColumn} >= ${2}`,
+          ])}
+          WHERE a.${idColumn} >= ${1}
+        `);
+
+        expect(Number(rows[0]?.total)).toBe(expected);
+      }
+    );
+
     it("should insert, update and delete", async () => {
       await run(
         sql`INSERT INTO ${table} (${idColumn}, ${nameColumn}) VALUES ${sql.bulk([[100, "it's"]])}`
