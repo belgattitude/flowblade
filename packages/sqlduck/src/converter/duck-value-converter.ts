@@ -15,6 +15,8 @@ import {
 } from "@duckdb/node-api";
 import type { DuckDBValue } from "@duckdb/node-api";
 
+import { copyListItems } from "./get-list-items.ts";
+
 const stringTimestampRegexp =
   /^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d{3,6})?Z?$/i;
 
@@ -33,6 +35,27 @@ const charUpperT = 84; // T
 const charLowerT = 116; // t
 const charUpperZ = 90; // Z
 const charLowerZ = 122; // z
+
+/**
+ * Copy of a struct value, its nested struct and list values included: a
+ * producer may reuse and change them once the row is read.
+ */
+const copyStructValue = (value: DuckDBStructValue): DuckDBStructValue => {
+  const entries = Object.create(null) as Record<string, DuckDBValue>;
+  for (const [name, entry] of Object.entries(value.entries)) {
+    entries[name] = copyNestedValue(entry);
+  }
+  return structValue(entries);
+};
+
+const copyNestedValue = (value: DuckDBValue): DuckDBValue => {
+  if (value instanceof DuckDBStructValue) {
+    return copyStructValue(value);
+  }
+  return value instanceof DuckDBListValue
+    ? listValue(value.items.map((item) => copyNestedValue(item)))
+    : value;
+};
 
 /**
  * Parse `len` ascii digits starting at `start`, returns -1 if a non-digit is found.
@@ -249,6 +272,7 @@ export class DuckValueConverter {
   createDecimalConverter = (width: number, scale: number) => {
     const scaleFactor = 10 ** scale;
     const maxScaled = 10 ** width;
+    const maxScaledBigInt = 10n ** BigInt(width);
     return (
       value: number | bigint | null | undefined
     ): DuckDBDecimalValue | null => {
@@ -276,6 +300,12 @@ export class DuckValueConverter {
         return DuckDBDecimalValue.fromDouble(value, width, scale);
       }
       if (typeof value === "bigint") {
+        // The scaled value, DuckDB doesn't check that it fits in the width
+        if (value >= maxScaledBigInt || value <= -maxScaledBigInt) {
+          throw new RangeError(
+            `[DuckValueConverter.createDecimalConverter]: Scaled value ${value} does not fit in DECIMAL(${width},${scale})`
+          );
+        }
         return new DuckDBDecimalValue(value, width, scale);
       }
       throw createDuckValueConverterTypeError({
@@ -396,7 +426,7 @@ export class DuckValueConverter {
         return null;
       }
       if (value instanceof DuckDBStructValue) {
-        return value;
+        return copyStructValue(value);
       }
       if (typeof value !== "object" || Array.isArray(value)) {
         throw createDuckValueConverterTypeError({
@@ -422,13 +452,25 @@ export class DuckValueConverter {
       }
       return structValue(entries);
     };
+  /**
+   * A list of items that need no conversion. The array is copied: a producer
+   * may reuse and change it once the row is read.
+   */
   toList = (
-    arrayValue: (string | number | boolean | bigint | null)[] | null | undefined
+    arrayValue:
+      | readonly (string | number | boolean | bigint | null)[]
+      | DuckDBListValue
+      | null
+      | undefined
   ) => {
     if (arrayValue === undefined || arrayValue === null) {
       return null;
     }
-    return listValue(arrayValue);
+    return listValue(
+      copyListItems(
+        arrayValue instanceof DuckDBListValue ? arrayValue.items : arrayValue
+      )
+    );
   };
   /**
    * Create a list converter applying `itemConverter` to each item, ie: to

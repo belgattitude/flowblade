@@ -166,8 +166,8 @@ also throw, as a `STRUCT` needs its fields. Named objects (`.meta({ id })`)
 are supported, recursive ones throw.
 
 Loading a struct column works with every strategy.
-`NativeChunkAppenderStrategy` writes it through node-api (it isn't written
-natively).
+`NativeChunkAppenderStrategy` writes it natively, its fields included. A struct
+object reused between rows is copied when the row is read.
 
 ## Variant
 
@@ -236,8 +236,8 @@ is stored as a `VARCHAR`).
 
 Requires `@duckdb/node-api` `>= 2.0.1-r.2`: earlier versions refuse to create a
 VARIANT chunk, so `ChunkAppenderStrategy` couldn't write the column. It works
-with every strategy. `NativeChunkAppenderStrategy` writes a VARIANT column
-through node-api (it isn't written natively).
+with every strategy. `NativeChunkAppenderStrategy` encodes VARIANT values with
+node-api's variant vector, in a struct or a list too.
 
 ## Explicit types (`duckdbType`)
 

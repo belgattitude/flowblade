@@ -9,6 +9,7 @@ import {
   UUID,
   VARCHAR,
   listValue,
+  structValue,
 } from "@duckdb/node-api";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
@@ -159,12 +160,18 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
       day: z.iso.date(),
       bigs: z.array(zodCodecs.bigintToString),
       days: z.array(z.iso.date()),
+      place: z.strictObject({
+        name: z.string(),
+        tags: z.array(z.string()),
+        inner: z.strictObject({ n: z.int32() }),
+      }),
     });
-    // One Date and one array of each kind, changed before each row
+    // One Date, array and object of each kind, changed before each row
     const at = new Date(0);
     const day = new Date(0);
     const bigs: bigint[] = [];
     const days = [new Date(0)];
+    const place = { name: "", tags: [""], inner: { n: 0 } };
     function* rows() {
       for (let id = 0; id < 3; id++) {
         at.setTime(id * 1000);
@@ -172,7 +179,10 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
         bigs.length = 0;
         bigs.push(BigInt(id));
         days[0]?.setTime(Date.UTC(2026, 0, 1 + id));
-        yield { id, seen_at: at, day, bigs, days };
+        place.name = `p${id}`;
+        place.tags[0] = `t${id}`;
+        place.inner.n = id;
+        yield { id, seen_at: at, day, bigs, days, place };
       }
     }
     const table = `${tableName}_reused`;
@@ -184,7 +194,8 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
     });
     const reader = await conn.runAndReadAll(
       `SELECT id, seen_at::VARCHAR AS at, day::VARCHAR AS day,
-              bigs::VARCHAR AS bigs, days::VARCHAR AS days
+              bigs::VARCHAR AS bigs, days::VARCHAR AS days,
+              place::VARCHAR AS place
        FROM ${table} ORDER BY id`
     );
 
@@ -196,9 +207,213 @@ describe.each(loadStrategies)("%s", (name, createStrategy) => {
           day: `2025-01-0${id + 1}`,
           bigs: `[${id}]`,
           days: `[2026-01-0${id + 1}]`,
+          place: `{'name': p${id}, 'tags': [t${id}], 'inner': {'n': ${id}}}`,
         };
       })
     );
+  });
+
+  it("should keep the items of DuckDBListValues and typed arrays reused between rows", async ({
+    conn,
+  }) => {
+    const schema = z.strictObject({
+      id: z.int32(),
+      names: z.array(z.string()),
+      huges: z.array(zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" })),
+      typed: z.array(zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" })),
+    });
+    const names = listValue([""]);
+    const huges = listValue([0n]);
+    const typed = new BigInt64Array(1);
+    function* rows() {
+      for (let id = 0; id < 3; id++) {
+        (names.items as unknown[])[0] = `n${id}`;
+        (huges.items as unknown[])[0] = BigInt(id);
+        typed[0] = BigInt(id);
+        // These lists are accepted at runtime, not by the row type
+        yield { id, names, huges, typed } as unknown as z.infer<typeof schema>;
+      }
+    }
+    const table = `${tableName}_reused_lists`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema,
+      rows: rows(),
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT names::VARCHAR AS names, huges::VARCHAR AS huges,
+              typed::VARCHAR AS typed
+       FROM ${table} ORDER BY id`
+    );
+
+    expect(reader.getRowObjectsJson()).toStrictEqual(
+      [0, 1, 2].map((id) => {
+        return {
+          names: `[n${id}]`,
+          huges: `[${id}]`,
+          typed: `[${id}]`,
+        };
+      })
+    );
+  });
+
+  it("should keep the values of Buffers and DuckDBStructValues reused between rows", async ({
+    conn,
+  }) => {
+    const schema = z.strictObject({
+      id: z.int32(),
+      bytes: z.array(z.int32()),
+      place: z.strictObject({
+        name: z.string(),
+        tags: z.array(z.string()),
+        inner: z.strictObject({ n: z.int32() }),
+      }),
+    });
+    // The slice of a Buffer shares its memory, unlike the other typed arrays
+    const bytes = Buffer.alloc(1);
+    const tags = listValue([""]);
+    const inner = structValue({ n: 0 });
+    const place = structValue({ name: "", tags, inner });
+    function* rows() {
+      for (let id = 0; id < 3; id++) {
+        bytes[0] = id;
+        (place.entries as Record<string, unknown>).name = `p${id}`;
+        (tags.items as unknown[])[0] = `t${id}`;
+        (inner.entries as Record<string, unknown>).n = id;
+        // These values are accepted at runtime, not by the row type
+        yield { id, bytes, place } as unknown as z.infer<typeof schema>;
+      }
+    }
+    const table = `${tableName}_reused_values`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema,
+      rows: rows(),
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT bytes::VARCHAR AS bytes, place::VARCHAR AS place
+       FROM ${table} ORDER BY id`
+    );
+
+    expect(reader.getRowObjectsJson()).toStrictEqual(
+      [0, 1, 2].map((id) => {
+        return {
+          bytes: `[${id}]`,
+          place: `{'name': p${id}, 'tags': [t${id}], 'inner': {'n': ${id}}}`,
+        };
+      })
+    );
+  });
+
+  it.for([
+    [4, 2],
+    [9, 3],
+    [18, 3],
+    [38, 10],
+  ] as const)(
+    "should check the width of a bigint given for a DECIMAL(%i,%i)",
+    async ([width, scale], { conn }) => {
+      const table = `${tableName}_bigint_decimal_${width}`;
+      const load = async (value: bigint) =>
+        await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+          table: new Table(table),
+          schema: z.strictObject({
+            d: z.number().meta({ duckdbType: `DECIMAL(${width},${scale})` }),
+          }),
+          // A bigint, the scaled value, is accepted at runtime only
+          rows: [{ d: value }] as never,
+          mode: "createOrReplace",
+        });
+      const limit = 10n ** BigInt(width);
+
+      await expect(load(limit)).rejects.toThrow(/does not fit/);
+      await expect(load(-limit)).rejects.toThrow(/does not fit/);
+
+      await load(1n - limit);
+      const reader = await conn.runAndReadAll(
+        `SELECT d::VARCHAR AS d FROM ${table}`
+      );
+
+      const nines = "9".repeat(width);
+
+      expect(reader.getRowObjectsJson()).toStrictEqual([
+        { d: `-${nines.slice(0, -scale)}.${nines.slice(-scale)}` },
+      ]);
+    }
+  );
+
+  it("should load decimals of every storage width, hugeints and variants", async ({
+    conn,
+  }) => {
+    const table = `${tableName}_wide_types`;
+    await new DuckTableLoader({ conn, strategy: createStrategy() }).load({
+      table: new Table(table),
+      schema: z.strictObject({
+        id: z.int32(),
+        d4: z.nullable(z.number().meta({ duckdbType: "DECIMAL(4,2)" })),
+        d9: z.number().meta({ duckdbType: "DECIMAL(9,3)" }),
+        d38: z.number().meta({ duckdbType: "DECIMAL(38,10)" }),
+        huge: zodCodecs.bigintToString.meta({ duckdbType: "HUGEINT" }),
+        v: z.nullable(zodCodecs.variant),
+        nested: z.strictObject({
+          v: zodCodecs.variant,
+          d: z.number().meta({ duckdbType: "DECIMAL(4,1)" }),
+        }),
+        vs: z.array(zodCodecs.variant),
+      }),
+      rows: [
+        {
+          id: 1,
+          d4: 12.34,
+          d9: -123_456.789,
+          d38: 1234.5,
+          huge: 2n ** 100n,
+          v: 42,
+          nested: { v: "x", d: 1.5 },
+          vs: [1, "a", true],
+        },
+        {
+          id: 2,
+          d4: null,
+          d9: 0.001,
+          d38: -1.25,
+          huge: -1n,
+          v: null,
+          nested: { v: 2n ** 70n, d: -0.5 },
+          vs: [],
+        },
+      ],
+      mode: "createOrReplace",
+    });
+    const reader = await conn.runAndReadAll(
+      `SELECT d4::VARCHAR AS d4, d9::VARCHAR AS d9, d38::VARCHAR AS d38,
+              huge::VARCHAR AS huge, v::VARCHAR AS v,
+              nested::VARCHAR AS nested, vs::VARCHAR AS vs
+       FROM ${table} ORDER BY id`
+    );
+
+    expect(reader.getRowObjectsJson()).toStrictEqual([
+      {
+        d4: "12.34",
+        d9: "-123456.789",
+        d38: "1234.5000000000",
+        huge: "1267650600228229401496703205376",
+        v: "42",
+        nested: "{'v': x, 'd': 1.5}",
+        vs: "[1, a, true]",
+      },
+      {
+        d4: null,
+        d9: "0.001",
+        d38: "-1.2500000000",
+        huge: "-1",
+        v: null,
+        nested: "{'v': 1180591620717411303424, 'd': -0.5}",
+        vs: "[]",
+      },
+    ]);
   });
 
   it("should load columns named like Object.prototype members", async ({

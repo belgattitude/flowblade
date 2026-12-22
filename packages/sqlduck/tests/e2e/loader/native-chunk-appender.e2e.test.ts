@@ -34,10 +34,7 @@ describe("NativeChunkAppenderStrategy", () => {
 
       // Guards against a silent fallback to node-api, which would make the
       // other e2e tests pass without testing the native path
-      expect(names.filter((_, i) => !flags[i])).toStrictEqual([
-        "hugeint",
-        "decimal_38_10",
-      ]);
+      expect(names.filter((_, i) => !flags[i])).toStrictEqual([]);
     }
   );
 

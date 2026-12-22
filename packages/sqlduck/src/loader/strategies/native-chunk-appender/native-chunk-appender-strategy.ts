@@ -46,13 +46,16 @@ export type NativeChunkAppenderStrategyOptions = {
  * values of the rows as is: ISO strings, Dates, safe integers and dashed uuids
  * are converted without a BigInt or a DuckDB value per item, other inputs go
  * through the usual converters. About 2x faster than `ChunkAppenderStrategy`
- * on simple columns, and 1.5x (Node) to 1.8x (Bun) on the full supported
- * schema.
+ * on simple columns, and 1.5x (Node) to 2x (Bun) on the full supported
+ * schema and on nested structs.
  *
- * Columns of a type that isn't handled (ie: HUGEINT, BIGNUM, DECIMAL widths
- * other than 10-18) are written by node-api, and so is every column when the
- * native bindings used by `@duckdb/node-api` can't be loaded (or on big endian
- * platforms). The columns written natively are logged at the debug level.
+ * Every type a Zod schema maps to is written natively, nested in structs and
+ * lists too (VARIANT values are encoded by node-api's variant vector). The
+ * other DuckDB types (ie: TIME, BLOB, MAP), which only a direct session can
+ * write, are written by node-api, and so is a STRUCT or LIST holding one. So
+ * is every column when the native bindings used by `@duckdb/node-api` can't be
+ * loaded (or on big endian platforms). The columns written natively are logged
+ * at the debug level.
  *
  * It relies on the `@duckdb/node-bindings` functions node-api itself uses, which
  * aren't a public API: the behavior may change between `@duckdb/node-api`

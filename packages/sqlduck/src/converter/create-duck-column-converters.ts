@@ -1,7 +1,8 @@
-import { DuckDBTypeId } from "@duckdb/node-api";
+import { DuckDBStructValue, DuckDBTypeId } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 
 import { DuckValueConverter } from "./duck-value-converter.ts";
+import { copyListItems, getListItems } from "./get-list-items.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ValueMapperFn<in TIn = any, out TOut = any> = (v: TIn) => TOut;
@@ -141,7 +142,7 @@ export const createDuckColumnConverters = <
  * For a column whose values are passed as is to the load strategy (see
  * `LoadStrategy.getRawValueColumns`), a mapper run when the row is read that
  * copies its mutable inputs: a `Date` (to its epoch, or a DATE value) and the
- * arrays of a list. The strategy converts the values once the chunk is full,
+ * items of a list. The strategy converts the values once the chunk is full,
  * a producer reusing and changing a Date or an array between rows would
  * otherwise change the rows already read. `false` when the values are kept
  * as is (strings, numbers, bigints).
@@ -162,17 +163,51 @@ const getRawValueSnapshot = (
   if (typeId === DuckDBTypeId.DATE) {
     return (v: unknown) => (v instanceof Date ? converter.toDate(v) : v);
   }
+  if (typeId === DuckDBTypeId.STRUCT) {
+    // A copy of the declared fields (own properties only), each one with its
+    // own snapshot
+    const names = duckType.entryNames;
+    const fieldSnapshots = duckType.entryTypes.map((entryType) =>
+      getRawValueSnapshot(converter, entryType)
+    );
+    const numFields = names.length;
+    return (v: unknown) => {
+      if (v === null || typeof v !== "object" || Array.isArray(v)) {
+        return v;
+      }
+      const record = (v instanceof DuckDBStructValue ? v.entries : v) as Record<
+        string,
+        unknown
+      >;
+      const copy = Object.create(null) as Record<string, unknown>;
+      for (let i = 0; i < numFields; i++) {
+        const name = names[i] ?? "";
+        if (Object.hasOwn(record, name)) {
+          const snapshot = fieldSnapshots[i];
+          copy[name] =
+            snapshot === undefined || snapshot === false
+              ? record[name]
+              : (snapshot(record[name]) as unknown);
+        }
+      }
+      return copy;
+    };
+  }
   if (typeId === DuckDBTypeId.LIST) {
     const item = getRawValueSnapshot(converter, duckType.valueType);
     return (v: unknown) => {
-      if (!Array.isArray(v)) {
-        return v;
-      }
-      const items = v as readonly unknown[];
-      if (item === false) {
+      // The usual case, kept inline: it runs for each list of each row
+      if (item === false && Array.isArray(v)) {
         // Faster than a spread on V8 for the short arrays of a row
         // eslint-disable-next-line unicorn/prefer-spread
-        return items.slice();
+        return v.slice() as unknown[];
+      }
+      const items = getListItems(v);
+      if (items === null) {
+        return v;
+      }
+      if (item === false) {
+        return copyListItems(items);
       }
       const len = items.length;
       // eslint-disable-next-line unicorn/no-new-array
