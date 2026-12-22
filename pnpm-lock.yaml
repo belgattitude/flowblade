@@ -194,7 +194,7 @@ overrides:
   esbuild: ^0.28.2
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
   glob@>=9.0.0 <=14.0.1: 15.0.5
-  mysql2@<=3.23.0: 3.27.0
+  mysql2@<=3.24.6: 3.27.0
   path-to-regexp@>=4.0.0 <6.3.0: 9.0.1
   postcss-selector-parser@<7.1.6: 7.2.1
   seroval@<=1.6.2: 1.9.4
@@ -609,7 +609,7 @@ importers:
         version: 17.0.0
       better-auth:
         specifier: 1.7.31
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
+        version: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
       cn:
         specifier: 0.5.2
         version: 0.5.2
@@ -790,7 +790,7 @@ importers:
     dependencies:
       '@better-auth/sso':
         specifier: 1.7.31
-        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2))(better-call@1.4.9(zod@4.6.7))
+        version: 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2))(better-call@1.4.9(zod@4.6.7))
       '@flowblade/core':
         specifier: workspace:^
         version: link:../../../packages/core
@@ -802,7 +802,7 @@ importers:
         version: link:../../../packages/sql-tag
       better-auth:
         specifier: 1.7.31
-        version: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
+        version: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
       jose:
         specifier: 6.3.1
         version: 6.3.1
@@ -857,7 +857,7 @@ importers:
         version: 0.29.10
       kysely-codegen:
         specifier: 0.20.0
-        version: 0.20.0(@tediousjs/connection-string@1.1.3)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1(@types/pg@8.23.1))(tarn@3.1.2)(tedious@20.6.0(supports-color@7.2.0))(typescript@7.1.2)
+        version: 0.20.0(@tediousjs/connection-string@1.1.3)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1(@types/pg@8.23.1))(tarn@3.1.2)(tedious@20.6.0(supports-color@7.2.0))(typescript@7.1.2)
       picocolors:
         specifier: 1.1.1
         version: 1.1.1
@@ -1431,7 +1431,7 @@ importers:
         version: 13.2.0
       knex:
         specifier: 3.3.0
-        version: 3.3.0(better-sqlite3@13.2.0)(mysql2@3.24.4(@types/node@26.6.12))(pg-query-stream@4.17.1(@types/pg@8.23.1)(pg@8.23.1(@types/pg@8.23.1)))(pg@8.23.1(@types/pg@8.23.1))(supports-color@7.2.0)(tedious@20.6.0(supports-color@7.2.0))
+        version: 3.3.0(better-sqlite3@13.2.0)(mysql2@3.27.0(@types/node@26.6.12))(pg-query-stream@4.17.1(@types/pg@8.23.1)(pg@8.23.1(@types/pg@8.23.1)))(pg@8.23.1(@types/pg@8.23.1))(supports-color@7.2.0)(tedious@20.6.0(supports-color@7.2.0))
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
@@ -10550,15 +10550,11 @@ packages:
     engines: {node: '>=18.19.0'}
     hasBin: true
 
-  mysql2@3.24.4:
-    resolution: {integrity: sha512-DT0YGaIy/M0e8DwYndXj1Hm6ATN/lngTSv1S9KR5OU9Nt6bbdCgSGSn8zQctXp14HeygJF1woa4HgK5cNshUSA==}
+  mysql2@3.27.0:
+    resolution: {integrity: sha512-uQWnxODtlp31xNCjbvJy96bikwfhpvLTe+VLcd0hJ96UKI80E5l8dXpKwf+WnTW9XkTkZtrdJdQsxZLYaQElXg==}
     engines: {node: '>= 8.0'}
     peerDependencies:
       '@types/node': '>= 8'
-
-  named-placeholders@1.1.6:
-    resolution: {integrity: sha512-eEZhRgdpHR0iLMelcoXL8skpK5oJJHFIRBmvUEZ5SnT9nymSFb5v9Tl3cUrZPSKPsq3vJYozweALMl9UnLenrg==}
-    engines: {node: '>=8.0.0'}
 
   nan@2.30.0:
     resolution: {integrity: sha512-NLfmf/n0a4sQzBFt0AOzOS0FzUhu+8tgQZO7yaD/YYpSY5AAXcbwpuOYf9QOADmjyr2+HznOgAyLrPCLPygOLQ==}
@@ -13674,13 +13670,13 @@ snapshots:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
 
-  '@better-auth/sso@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2))(better-call@1.4.9(zod@4.6.7))':
+  '@better-auth/sso@1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2))(better-call@1.4.9(zod@4.6.7))':
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.9(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
       '@better-auth/utils': 0.5.3
       '@better-fetch/fetch': 1.3.3
       '@xmldom/xmldom': 0.9.12
-      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
+      better-auth: 1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2)
       better-call: 1.4.9(zod@4.6.7)
       fast-xml-parser: 5.12.1
       jose: 6.3.1
@@ -17694,7 +17690,7 @@ snapshots:
     dependencies:
       tweetnacl: 0.14.5
 
-  better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2):
+  better-auth@1.7.31(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(mysql2@3.27.0(@types/node@26.6.12))(next@16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(pg@8.23.1(@types/pg@8.23.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(solid-js@1.9.21)(vitest@5.1.2):
     dependencies:
       '@better-auth/core': 1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5)
       '@better-auth/drizzle-adapter': 1.7.31(@better-auth/core@1.7.31(@better-auth/utils@0.5.3)(@better-fetch/fetch@1.3.3)(@opentelemetry/api@1.10.0)(better-call@1.4.6(zod@4.6.7))(jose@6.3.1)(kysely@0.29.10)(nanostores@1.5.5))(@better-auth/utils@0.5.3)
@@ -17717,6 +17713,7 @@ snapshots:
       '@types/pg': 8.23.1
       '@types/react': 19.3.4
       '@types/react-dom': 19.3.0(@types/react@19.3.4)
+      mysql2: 3.27.0(@types/node@26.6.12)
       next: 16.5.3(@babel/core@7.29.20(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
       pg: 8.23.1(@types/pg@8.23.1)
       react: 19.3.1
@@ -19877,7 +19874,7 @@ snapshots:
 
   kleur@4.1.5: {}
 
-  knex@3.3.0(better-sqlite3@13.2.0)(mysql2@3.24.4(@types/node@26.6.12))(pg-query-stream@4.17.1(@types/pg@8.23.1)(pg@8.23.1(@types/pg@8.23.1)))(pg@8.23.1(@types/pg@8.23.1))(supports-color@7.2.0)(tedious@20.6.0(supports-color@7.2.0)):
+  knex@3.3.0(better-sqlite3@13.2.0)(mysql2@3.27.0(@types/node@26.6.12))(pg-query-stream@4.17.1(@types/pg@8.23.1)(pg@8.23.1(@types/pg@8.23.1)))(pg@8.23.1(@types/pg@8.23.1))(supports-color@7.2.0)(tedious@20.6.0(supports-color@7.2.0)):
     dependencies:
       colorette: 2.0.19
       commander: 10.0.1
@@ -19895,7 +19892,7 @@ snapshots:
       tildify: 2.0.0
     optionalDependencies:
       better-sqlite3: 13.2.0
-      mysql2: 3.24.4(@types/node@26.6.12)
+      mysql2: 3.27.0(@types/node@26.6.12)
       pg: 8.23.1(@types/pg@8.23.1)
       pg-query-stream: 4.17.1(@types/pg@8.23.1)(pg@8.23.1(@types/pg@8.23.1))
       tedious: 20.6.0(supports-color@7.2.0)
@@ -19906,7 +19903,7 @@ snapshots:
 
   ky@2.3.0: {}
 
-  kysely-codegen@0.20.0(@tediousjs/connection-string@1.1.3)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(kysely@0.29.10)(pg@8.23.1(@types/pg@8.23.1))(tarn@3.1.2)(tedious@20.6.0(supports-color@7.2.0))(typescript@7.1.2):
+  kysely-codegen@0.20.0(@tediousjs/connection-string@1.1.3)(@types/better-sqlite3@9.6.0)(@types/pg@8.23.1)(kysely@0.29.10)(mysql2@3.27.0(@types/node@26.6.12))(pg@8.23.1(@types/pg@8.23.1))(tarn@3.1.2)(tedious@20.6.0(supports-color@7.2.0))(typescript@7.1.2):
     dependencies:
       chalk: 4.1.2
       cosmiconfig: 9.0.2(typescript@7.1.2)
@@ -19922,6 +19919,7 @@ snapshots:
       '@tediousjs/connection-string': 1.1.3
       '@types/better-sqlite3': 9.6.0
       '@types/pg': 8.23.1
+      mysql2: 3.27.0(@types/node@26.6.12)
       pg: 8.23.1(@types/pg@8.23.1)
       tarn: 3.1.2
       tedious: 20.6.0(supports-color@7.2.0)
@@ -20717,7 +20715,7 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  mysql2@3.24.4(@types/node@26.6.12):
+  mysql2@3.27.0(@types/node@26.6.12):
     dependencies:
       '@types/node': 26.6.12
       aws-ssl-profiles: 1.1.2
@@ -20725,12 +20723,7 @@ snapshots:
       iconv-lite: 0.7.3
       long: 5.3.2
       lru.min: 1.1.5
-      named-placeholders: 1.1.6
       sql-escaper: 1.10.5
-
-  named-placeholders@1.1.6:
-    dependencies:
-      lru.min: 1.1.5
 
   nan@2.30.0:
     optional: true
@@ -21549,7 +21542,7 @@ snapshots:
       '@prisma/dev': 0.24.17(typescript@7.1.2)
       '@prisma/engines': 7.10.1
       '@prisma/studio-core': 0.33.0(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
-      mysql2: 3.24.4(@types/node@26.6.12)
+      mysql2: 3.27.0(@types/node@26.6.12)
       postgres: 3.4.7
     optionalDependencies:
       '@types/better-sqlite3': 9.6.0
