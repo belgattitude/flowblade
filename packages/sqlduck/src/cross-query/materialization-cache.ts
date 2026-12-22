@@ -222,17 +222,7 @@ const getSchemaDigest = (schema: z.ZodType): string => {
   let digest = schemaDigests.get(schema);
   if (digest === undefined) {
     digest = createHash("sha256")
-      .update(
-        serialize(
-          z.toJSONSchema(schema, {
-            unrepresentable: "any",
-            // without it, the types JSON doesn't have (Date, bigint) are equal
-            override: ({ zodSchema, jsonSchema }) => {
-              jsonSchema.zodType = zodSchema._zod.def.type;
-            },
-          })
-        )
-      )
+      .update(serialize(z.toJSONSchema(schema, { unrepresentable: "any" })))
       .digest("hex");
     schemaDigests.set(schema, digest);
   }

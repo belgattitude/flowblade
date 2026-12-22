@@ -13,5 +13,3 @@ const cross = new CrossQuery({ duckdb, dedupeConcurrentLoads: true });
 // the source queries run once
 await Promise.all([cross.query(statement), cross.query(statement)]);
 ```
-
-Fix: cached sources with the same query but schemas that only differ by a type JSON Schema doesn't have (`z.date()`, `z.bigint()`) no longer share a table.

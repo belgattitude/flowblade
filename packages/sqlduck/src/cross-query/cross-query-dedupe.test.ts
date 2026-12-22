@@ -11,7 +11,6 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
-import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
 
@@ -327,29 +326,5 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     expect(results.every((r) => r.error !== undefined)).toBe(true);
     expect(gated.signals[0]?.aborted).toBe(true);
     await expect(countTables(conn)).resolves.toBe(0);
-  });
-
-  it("doesn't mix the types JSON Schema can't tell apart", async ({ conn }) => {
-    const gated = createGatedDatasource();
-    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
-    const withId = (id: z.ZodType) => {
-      return {
-        ...usersSource(gated.ds),
-        source: new KyselyQueryWithZodSchema({
-          query: gated.ds.queryBuilder
-            .selectFrom("user")
-            .select(["id", "name"]),
-          schema: z.strictObject({ id, name: z.string() }) as never,
-        }),
-      };
-    };
-    const runs = [run(cross, withId(z.bigint())), run(cross, withId(z.date()))];
-    await waitForStreams(gated, 2);
-    gated.open();
-    await Promise.all(runs);
-
-    expect(gated.stream).toHaveBeenCalledTimes(2);
-
-    await cross.close();
   });
 });
