@@ -21,10 +21,13 @@ The datasources, the sqlduck exports and `sql-tag-format` compile the query for 
 
 Fixed: `sql.bulk` inlines the fragments created by another copy of the library, they were bound as parameters.
 
-Breaking:
+Breaking, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#unreleased):
 
-- `SqlTag` isn't the `Sql` class of `sql-template-tag` any more: no `instanceof Sql`, `.strings` or `.inspect()`.
-- A function or a symbol as a value, and `sql` called without a template, throw.
-- Upgrade the Flowblade packages together: the fragments of an older `@flowblade/sql-tag` are not recognized.
+- Upgrade the Flowblade packages together: the fragments of an older `@flowblade/sql-tag` are bound as parameters.
+- Fragments created with `sql-template-tag` are bound as parameters too, use the helpers of `sql`.
+- `SqlTag` isn't the `Sql` class of `sql-template-tag` any more: no `instanceof Sql`, `.strings` or `.inspect()`. `{ ...query }` and `JSON.stringify(query)` are empty, use the result of `compile()`.
+- `query.values` is a new array on each access, changing it doesn't change the query.
+- A function or a symbol as a value, and `sql` called as a function with a string or a plain array, throw.
+- `QueryExporter` (sqlduck) only accepts a query of the `sql` tag, not an object with `text` and `values`.
 
 The bundle of `sql-tag` grows from about 0.9 kB to 1.7 kB (compressed), and the ones of the datasources that re-export `sql` by as much.
