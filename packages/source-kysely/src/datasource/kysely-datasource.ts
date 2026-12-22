@@ -61,7 +61,6 @@ import {
   isUnsupportedAbortStrategyError,
 } from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
-import { skipWhenAborted } from "../internal/skip-when-aborted.ts";
 import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import {
   trackConnection,
@@ -413,11 +412,10 @@ export class KyselyDatasource<in out TDatabase>
         this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
-      // Kysely 0.28 would run the query
       signal?.throwIfAborted();
 
       const r = await raceAbort(
-        this.executeQuery(compiled, this.getExecutor(tracked, signal), {
+        this.executeQuery(compiled, this.getExecutor(tracked), {
           signal,
           inflightQueryAbortStrategy:
             options?.inflightQueryAbortStrategy ??
@@ -499,17 +497,9 @@ export class KyselyDatasource<in out TDatabase>
     }
   };
 
-  /**
-   * The executor of one query: aborted while it waits for a connection, the
-   * query isn't run.
-   */
   private readonly getExecutor = (
-    tracked: TrackedConnection | undefined,
-    signal: AbortSignal | undefined
-  ): QueryExecutor => {
-    const executor = tracked?.executor ?? this.db.getExecutor();
-    return signal === undefined ? executor : skipWhenAborted(executor, signal);
-  };
+    tracked: TrackedConnection | undefined
+  ): QueryExecutor => tracked?.executor ?? this.db.getExecutor();
 
   private readonly trackTransactionConnection = ():
     | TrackedConnection
@@ -777,7 +767,7 @@ export class KyselyDatasource<in out TDatabase>
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
       const results = streamWithAbortStrategy({
-        executor: this.getExecutor(tracked, signal),
+        executor: this.getExecutor(tracked),
         compiled,
         chunkSize: chunkSize ?? 100,
         signal,

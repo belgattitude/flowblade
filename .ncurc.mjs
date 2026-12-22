@@ -17,9 +17,6 @@ export default {
     // cause v11 removed some useful components
     "primereact",
 
-    // the oldest version supported by @flowblade/source-kysely, to test it
-    "kysely-0-28",
-
     // duckdb-wasm depends on an older version of arrow
     "apache-arrow",
 

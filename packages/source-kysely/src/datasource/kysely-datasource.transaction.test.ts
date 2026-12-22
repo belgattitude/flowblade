@@ -20,7 +20,6 @@ import {
 } from "kysely";
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { isKysely028 } from "../../tests/utils/is-kysely-0-28.ts";
 import type { KyselyTransactionDatasource } from "../index.ts";
 import { QErrors } from "../index.ts";
 import {
@@ -221,58 +220,55 @@ describe("KyselyDatasource transactions", () => {
     );
 
     // the transaction has a single connection, busy with the query to cancel
-    it.skipIf(isKysely028)(
-      "should end the transaction when MySQL can't cancel the query",
-      async () => {
-        const sent: string[] = [];
-        const release = vi.fn<() => void>();
-        /* oxlint-disable promise/prefer-await-to-callbacks -- the mysql2 API */
-        const db = new Kysely<Database>({
-          dialect: new MysqlDialect({
-            pool: {
-              getConnection: (callback) => {
-                callback(null, {
-                  threadId: 1,
-                  config: undefined,
-                  query: (
-                    query: string,
-                    _parameters: readonly unknown[],
-                    done: (error: unknown, rows: unknown[]) => void
-                  ) => {
-                    sent.push(query);
-                    setTimeout(done, query === "SLOW" ? 50 : 0, null, []);
-                  },
-                  release,
-                } as unknown as MysqlPoolConnection);
-              },
-              end: (callback) => {
-                callback(null);
-              },
+    it("should end the transaction when MySQL can't cancel the query", async () => {
+      const sent: string[] = [];
+      const release = vi.fn<() => void>();
+      /* oxlint-disable promise/prefer-await-to-callbacks -- the mysql2 API */
+      const db = new Kysely<Database>({
+        dialect: new MysqlDialect({
+          pool: {
+            getConnection: (callback) => {
+              callback(null, {
+                threadId: 1,
+                config: undefined,
+                query: (
+                  query: string,
+                  _parameters: readonly unknown[],
+                  done: (error: unknown, rows: unknown[]) => void
+                ) => {
+                  sent.push(query);
+                  setTimeout(done, query === "SLOW" ? 50 : 0, null, []);
+                },
+                release,
+              } as unknown as MysqlPoolConnection);
             },
-          }),
-        });
-        /* oxlint-enable promise/prefer-await-to-callbacks */
-        const { logger } = createDatasource();
-        const ds = new KyselyDatasource({
-          connection: db,
-          logger: logger as never,
-          defaultOptions: {
-            query: { inflightQueryAbortStrategy: "cancel query" },
+            end: (callback) => {
+              callback(null);
+            },
           },
-        });
+        }),
+      });
+      /* oxlint-enable promise/prefer-await-to-callbacks */
+      const { logger } = createDatasource();
+      const ds = new KyselyDatasource({
+        connection: db,
+        logger: logger as never,
+        defaultOptions: {
+          query: { inflightQueryAbortStrategy: "cancel query" },
+        },
+      });
 
-        const { error } = await ds.transaction(async (tx) => {
-          await tx.queryOrThrow(sql`SLOW`, { timeout: 10 });
-        });
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`SLOW`, { timeout: 10 });
+      });
 
-        expect(error?.code).toBe("ROLLED_BACK");
-        expect(sent).toStrictEqual(["begin", "SLOW", "rollback"]);
-        expect(release).toHaveBeenCalledOnce();
-        expect(logger.warn).toHaveBeenCalledWith(
-          expect.stringContaining("can't be cancelled")
-        );
-      }
-    );
+      expect(error?.code).toBe("ROLLED_BACK");
+      expect(sent).toStrictEqual(["begin", "SLOW", "rollback"]);
+      expect(release).toHaveBeenCalledOnce();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("can't be cancelled")
+      );
+    });
   });
 
   describe("transaction", () => {
@@ -477,28 +473,24 @@ describe("KyselyDatasource transactions", () => {
       expect(result.error?.cause).toBeInstanceOf(QErrors.RolledBack);
     });
 
-    // Kysely 0.28 doesn't release the connection when begin fails
-    it.skipIf(isKysely028)(
-      "should return TRANSACTION_FAILED when begin fails",
-      async () => {
-        const beginError = new Error("connection refused");
-        const { ds, getReleased, logger } = createDatasource({
-          failOn: { begin: beginError },
-        });
-        const fn = vi.fn<() => Promise<void>>();
-        const result = await ds.transaction(fn);
+    it("should return TRANSACTION_FAILED when begin fails", async () => {
+      const beginError = new Error("connection refused");
+      const { ds, getReleased, logger } = createDatasource({
+        failOn: { begin: beginError },
+      });
+      const fn = vi.fn<() => Promise<void>>();
+      const result = await ds.transaction(fn);
 
-        expect(fn).not.toHaveBeenCalled();
-        expect(getReleased()).toBe(1);
-        expect(result.error).toMatchObject({
-          message: "connection refused",
-          code: "TRANSACTION_FAILED",
-          cause: beginError,
-        });
-        expect(result.error).toBeInstanceOf(QErrors.TransactionFailed);
-        expect(logger.error).toHaveBeenCalledOnce();
-      }
-    );
+      expect(fn).not.toHaveBeenCalled();
+      expect(getReleased()).toBe(1);
+      expect(result.error).toMatchObject({
+        message: "connection refused",
+        code: "TRANSACTION_FAILED",
+        cause: beginError,
+      });
+      expect(result.error).toBeInstanceOf(QErrors.TransactionFailed);
+      expect(logger.error).toHaveBeenCalledOnce();
+    });
 
     it("should roll back and release the connection when commit fails", async () => {
       const commitError = new Error("deadlock");
@@ -517,36 +509,32 @@ describe("KyselyDatasource transactions", () => {
       expect(result.error).toBeInstanceOf(QErrors.TransactionFailed);
     });
 
-    // Kysely 0.28 doesn't release the connection when the rollback fails
-    it.skipIf(isKysely028)(
-      "should preserve the callback error if SQL Server already rolled back",
-      async () => {
-        const rollbackError = Object.assign(
-          new Error("No corresponding BEGIN TRANSACTION"),
-          { number: 3903 }
-        );
-        const { ds, calls, getReleased } = createDatasource({
-          failOn: { rollback: rollbackError },
-        });
-        const domainError = new QErrors.DomainRollback("OUT_OF_STOCK", {
-          details: { productId: 7 },
-        });
+    it("should preserve the callback error if SQL Server already rolled back", async () => {
+      const rollbackError = Object.assign(
+        new Error("No corresponding BEGIN TRANSACTION"),
+        { number: 3903 }
+      );
+      const { ds, calls, getReleased } = createDatasource({
+        failOn: { rollback: rollbackError },
+      });
+      const domainError = new QErrors.DomainRollback("OUT_OF_STOCK", {
+        details: { productId: 7 },
+      });
 
-        const result = await ds.transaction(async () => {
-          throw domainError;
-        });
+      const result = await ds.transaction(async () => {
+        throw domainError;
+      });
 
-        expect(calls).toStrictEqual(["begin", "rollback"]);
-        expect(getReleased()).toBe(1);
-        expect(result.error).toBeInstanceOf(QErrors.TransactionDomainRollback);
-        expect(result.error).toMatchObject({
-          code: "DOMAIN_ROLLBACK",
-          reason: "OUT_OF_STOCK",
-          details: { productId: 7 },
-          cause: domainError,
-        });
-      }
-    );
+      expect(calls).toStrictEqual(["begin", "rollback"]);
+      expect(getReleased()).toBe(1);
+      expect(result.error).toBeInstanceOf(QErrors.TransactionDomainRollback);
+      expect(result.error).toMatchObject({
+        code: "DOMAIN_ROLLBACK",
+        reason: "OUT_OF_STOCK",
+        details: { productId: 7 },
+        cause: domainError,
+      });
+    });
 
     it("should report other rollback errors as transaction failures", async () => {
       const rollbackError = Object.assign(new Error("rollback failed"), {
@@ -613,36 +601,32 @@ describe("KyselyDatasource transactions", () => {
       expect(result.error?.code).toBe("TRANSACTION_FAILED");
     });
 
-    // Kysely 0.28 doesn't give the signal to the driver
-    it.skipIf(isKysely028)(
-      "should abort an in-flight query with the transaction signal",
-      async () => {
-        const txController = new AbortController();
-        let driverSignalAborted: boolean | undefined;
-        const { ds } = createDatasource({
-          handler: async (_query, signal) => {
-            txController.abort(new Error("transaction aborted"));
-            driverSignalAborted = signal?.aborted;
-            signal?.throwIfAborted();
-            return { rows: [] };
-          },
-        });
-        const result = await ds.transaction(
-          async (tx) => {
-            // the query has its own signal: combined with the transaction one
-            const { error } = await tx.query(insertProduct(tx, 1), {
-              signal: new AbortController().signal,
-            });
-            return error?.code;
-          },
-          { signal: txController.signal }
-        );
+    it("should abort an in-flight query with the transaction signal", async () => {
+      const txController = new AbortController();
+      let driverSignalAborted: boolean | undefined;
+      const { ds } = createDatasource({
+        handler: async (_query, signal) => {
+          txController.abort(new Error("transaction aborted"));
+          driverSignalAborted = signal?.aborted;
+          signal?.throwIfAborted();
+          return { rows: [] };
+        },
+      });
+      const result = await ds.transaction(
+        async (tx) => {
+          // the query has its own signal: combined with the transaction one
+          const { error } = await tx.query(insertProduct(tx, 1), {
+            signal: new AbortController().signal,
+          });
+          return error?.code;
+        },
+        { signal: txController.signal }
+      );
 
-        expect(driverSignalAborted).toBe(true);
-        expect(result.error?.code).toBe("ABORTED");
-        expect(result.error?.cause).toBe(txController.signal.reason);
-      }
-    );
+      expect(driverSignalAborted).toBe(true);
+      expect(result.error?.code).toBe("ABORTED");
+      expect(result.error?.cause).toBe(txController.signal.reason);
+    });
 
     it("should not wait for a connection once aborted", async () => {
       const controller = new AbortController();
@@ -740,6 +724,43 @@ describe("KyselyDatasource transactions", () => {
         "The transaction has ended, run its queries in the callback and await them"
       );
       expect(calls).toStrictEqual(["begin", "commit"]);
+    });
+
+    // Kysely ignores the signal of a query waiting for the previous one
+    it("should abort a query waiting for its turn, without running it", async () => {
+      const running = Promise.withResolvers<undefined>();
+      const { ds, calls } = createDatasource({
+        handler: async () => {
+          await running.promise;
+          return { rows: [] };
+        },
+      });
+      const timeoutError = {
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+      };
+      const errors: unknown[] = [];
+      await ds.transaction(async (tx) => {
+        const first = tx.query(insertProduct(tx, 1));
+        const select = tx.queryBuilder.selectFrom("product").selectAll();
+        const [query, stream] = await Promise.all([
+          tx.query(insertProduct(tx, 2), { timeout: 10 }),
+          Array.fromAsync(tx.stream(select, { timeout: 10 })).catch(
+            (error: unknown) => error
+          ),
+        ]);
+        // both are aborted while the first one still runs
+        running.resolve(undefined);
+        await first;
+        errors.push(query.error, stream);
+      });
+
+      expect(errors).toMatchObject([timeoutError, timeoutError]);
+      expect(calls).toStrictEqual([
+        "begin",
+        'insert into "product" ("id", "name") values (?, ?)',
+        "rollback",
+      ]);
     });
 
     it("should wait for the queries not awaited by the callback", async () => {
