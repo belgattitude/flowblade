@@ -15,3 +15,14 @@ export const getListItems = (v: unknown): readonly unknown[] | null => {
     ? (v as unknown as readonly unknown[])
     : null;
 };
+
+/**
+ * Independent copy of the items of a list. The `slice` of a `Buffer` shares
+ * its memory, so typed arrays are copied to an array.
+ */
+export const copyListItems = <T>(items: readonly T[]): readonly T[] =>
+  ArrayBuffer.isView(items)
+    ? [...items]
+    : // Faster than a spread on V8 for the short arrays of a row
+      // eslint-disable-next-line unicorn/prefer-spread
+      items.slice();

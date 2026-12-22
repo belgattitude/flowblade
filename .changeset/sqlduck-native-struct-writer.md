@@ -14,10 +14,10 @@ Every type a Zod schema maps to now has a native writer, so no column of a Zod l
 
 The full supported schema (which has `HUGEINT` and `DECIMAL(38,10)` columns) loads about 6% faster with the native strategy. The other DuckDB types (ie: `TIME`, `BLOB`, `MAP`), only reachable from a session opened directly with them, are still written by node-api.
 
-The struct writer accepts plain objects and `DuckDBStructValue`s, ignores extra keys and inherited properties, and rejects other values with the `createStructConverter` error. Struct objects reused between rows are copied when the row is read, like Dates and arrays.
+The struct writer accepts plain objects and `DuckDBStructValue`s, ignores extra keys and inherited properties, and rejects other values with the `createStructConverter` error. Struct objects and `DuckDBStructValue`s reused between rows are copied when the row is read, like Dates and arrays, with every strategy.
 
 Also fixed: `DuckValueConverter.toList` (lists of strings, numbers, booleans and bigints) now copies the array, so a producer reusing it between rows no longer changes rows already read with `ChunkAppenderStrategy`, `RowAppenderStrategy` and `PreparedInsertStrategy`. It also accepts a `DuckDBListValue`, whose items are copied too.
 
-A `DuckDBDecimalValue` given to the native strategy must now have the scale of its DECIMAL column and fit in its width, an error is thrown otherwise. Its digits were stored as is: 1.234 became 123.4 in a `DECIMAL(4,1)` column.
+A `DuckDBDecimalValue` given to the native strategy must now have the scale of its DECIMAL column and fit in its width, an error is thrown otherwise. Its digits were stored as is: 1.234 became 123.4 in a `DECIMAL(4,1)` column. A bigint given for a DECIMAL column (its scaled value) must also fit in the width, with every strategy: it was stored without a check.
 
 The loader benchmark gets a nested structs profile.

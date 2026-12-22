@@ -2,7 +2,7 @@ import { DuckDBStructValue, DuckDBTypeId } from "@duckdb/node-api";
 import type { DuckDBType } from "@duckdb/node-api";
 
 import { DuckValueConverter } from "./duck-value-converter.ts";
-import { getListItems } from "./get-list-items.ts";
+import { copyListItems, getListItems } from "./get-list-items.ts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type ValueMapperFn<in TIn = any, out TOut = any> = (v: TIn) => TOut;
@@ -172,15 +172,13 @@ const getRawValueSnapshot = (
     );
     const numFields = names.length;
     return (v: unknown) => {
-      if (
-        v === null ||
-        typeof v !== "object" ||
-        Array.isArray(v) ||
-        v instanceof DuckDBStructValue
-      ) {
+      if (v === null || typeof v !== "object" || Array.isArray(v)) {
         return v;
       }
-      const record = v as Record<string, unknown>;
+      const record = (v instanceof DuckDBStructValue ? v.entries : v) as Record<
+        string,
+        unknown
+      >;
       const copy = Object.create(null) as Record<string, unknown>;
       for (let i = 0; i < numFields; i++) {
         const name = names[i] ?? "";
@@ -198,14 +196,18 @@ const getRawValueSnapshot = (
   if (typeId === DuckDBTypeId.LIST) {
     const item = getRawValueSnapshot(converter, duckType.valueType);
     return (v: unknown) => {
+      // The usual case, kept inline: it runs for each list of each row
+      if (item === false && Array.isArray(v)) {
+        // Faster than a spread on V8 for the short arrays of a row
+        // eslint-disable-next-line unicorn/prefer-spread
+        return v.slice() as unknown[];
+      }
       const items = getListItems(v);
       if (items === null) {
         return v;
       }
       if (item === false) {
-        // Faster than a spread on V8 for the short arrays of a row
-        // eslint-disable-next-line unicorn/prefer-spread
-        return items.slice();
+        return copyListItems(items);
       }
       const len = items.length;
       // eslint-disable-next-line unicorn/no-new-array
