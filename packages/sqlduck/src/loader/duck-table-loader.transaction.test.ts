@@ -138,7 +138,9 @@ describe("DuckTableLoader when its rows stop coming", () => {
         schema,
         ...(stuck === "onProgress"
           ? {
-              rows: Array.from({ length: 5000 }, (_, id) => {return { id }}),
+              rows: Array.from({ length: 5000 }, (_, id) => {
+                return { id };
+              }),
               progress: { everyRows: 1000, onProgress: never },
             }
           : { rows: stalledRows() }),
