@@ -31,6 +31,40 @@ const assertNotEmpty = (items: readonly unknown[], label: string): void => {
  * Filters to combine: without the skipped ones, and the empty fragments (ie:
  * `sql.empty`) that would give `()`.
  */
+/**
+ * Condition on a list. The column is part of it: no list is empty for every
+ * database, `IN ()` is often invalid and `NOT IN (NULL)` never matches.
+ */
+const createInCondition = (
+  helper: "sql.in" | "sql.notIn",
+  column: SqlTag<unknown>,
+  values: readonly unknown[]
+): SqlTag<unknown> => {
+  const columnParts = getFragmentParts(column);
+  if (columnParts === null) {
+    throw new TypeError(
+      `The column of ${helper} must be a sql fragment, ie: sql\`id\``
+    );
+  }
+  if (!Array.isArray(values)) {
+    throw new TypeError(`The values of ${helper} must be an array`);
+  }
+  // includes: also finds the holes of a sparse array
+  if (values.includes(null) || values.includes(undefined)) {
+    throw new TypeError(
+      `The values of ${helper} can't be null or undefined, use IS NULL`
+    );
+  }
+  const isNegated = helper === "sql.notIn";
+  if (values.length === 0) {
+    return createFragment([isNegated ? "1 = 1" : "1 = 0"]);
+  }
+  const parts: SqlPart[] = [...columnParts, isNegated ? " NOT IN (" : " IN ("];
+  appendList(parts, values, ", ");
+  parts.push(")");
+  return createFragment(parts);
+};
+
 const getFilters = (filters: readonly Filter[]): (readonly SqlPart[])[] => {
   const kept: (readonly SqlPart[])[] = [];
   for (const filter of filters) {
@@ -333,17 +367,15 @@ export const sql = Object.assign(
      *
      * @example
      * ```typescript
-     * const userIds: string[] = []; // Parameters
+     * import { sql } from '@flowblade/sql-tag';
      *
-     * const query = sql<{ id: number; username: string }>`
-     *    SELECT id, username FROM users
-     *    WHERE 1=1
-     *    ${sql.if(
-     *      userIds.length > 0,
-     *      () => sql`AND id IN (${sql.join(userIds)})`, // 👈 "then" as second parameter
-     *      () => sql.empty   // 👈 Optional 'else' as third parameter (default to sql.empty)
-     *    )}
-     *  `;
+     * const getUsers = (limit?: number) => sql`
+     *   SELECT id FROM users
+     *   ${sql.if(
+     *     limit !== undefined,
+     *     () => sql`LIMIT ${limit}` // 👈 "then" as second parameter
+     *   )}
+     * `;
      * ```
      *
      * @throws {unknown} If the selected callback throws.
@@ -468,6 +500,51 @@ export const sql = Object.assign(
       const kept = getFilters(filters);
       assertNotEmpty(kept, "The filters of sql.or");
       return combineFilters(kept, " OR ");
+    },
+
+    /**
+     * Condition matching the rows whose column is in the list. An empty list
+     * matches no row.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * sql`SELECT * FROM users WHERE ${sql.in(sql`id`, [1, 2])}`;
+     * // SELECT * FROM users WHERE id IN (?, ?)
+     *
+     * sql`SELECT * FROM users WHERE ${sql.in(sql`id`, [])}`;
+     * // SELECT * FROM users WHERE 1 = 0
+     * ```
+     *
+     * @throws {TypeError} If the column isn't a sql fragment, or if a value is null or undefined.
+     */
+    in(column: SqlTag<unknown>, values: readonly unknown[]): SqlTag<unknown> {
+      return createInCondition("sql.in", column, values);
+    },
+
+    /**
+     * Condition matching the rows whose column isn't in the list. An empty
+     * list matches every row.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * sql`SELECT * FROM users WHERE ${sql.notIn(sql`id`, [1, 2])}`;
+     * // SELECT * FROM users WHERE id NOT IN (?, ?)
+     *
+     * sql`SELECT * FROM users WHERE ${sql.notIn(sql`id`, [])}`;
+     * // SELECT * FROM users WHERE 1 = 1
+     * ```
+     *
+     * @throws {TypeError} If the column isn't a sql fragment, or if a value is null or undefined.
+     */
+    notIn(
+      column: SqlTag<unknown>,
+      values: readonly unknown[]
+    ): SqlTag<unknown> {
+      return createInCondition("sql.notIn", column, values);
     },
 
     /**

@@ -505,6 +505,49 @@ describe("filters", () => {
   });
 });
 
+describe("in and notIn", () => {
+  const id = sql`u.id`;
+
+  it("renders the list, or a constant when it is empty", () => {
+    const query = sql`${sql.in(id, [1, 2])} AND ${sql.notIn(id, [3])} AND ${sql.in(id, [])} AND ${sql.notIn(id, [])}`;
+
+    expect(query.sql).toBe(
+      "u.id IN (?, ?) AND u.id NOT IN (?) AND 1 = 0 AND 1 = 1"
+    );
+    expect(query.values).toStrictEqual([1, 2, 3]);
+  });
+
+  it("accepts an identifier, the parameters of the column and a subquery", () => {
+    expect(
+      sql
+        .in(sql.identifier("u", "id"), [sql`SELECT id FROM t WHERE a = ${1}`])
+        .compile({ dialect: "duckdb" })
+    ).toStrictEqual({
+      sql: '"u"."id" IN (SELECT id FROM t WHERE a = $1)',
+      values: [1],
+    });
+    expect(sql.in(sql`coalesce(a, ${0})`, [1]).values).toStrictEqual([0, 1]);
+  });
+
+  it("keeps an empty list as a filter", () => {
+    expect(sql.where([sql.in(id, [])]).sql).toBe("WHERE (1 = 0)");
+  });
+
+  it.each<[string, unknown, unknown, RegExp]>([
+    ["a column name", "id", [1], /column of sql.* must be a sql fragment/],
+    ["a string as values", id, "12", /must be an array/],
+    ["a set as values", id, new Set([1]), /must be an array/],
+    ["no values", id, undefined, /must be an array/],
+    ["a null value", id, [1, null], /use IS NULL/],
+    ["an undefined value", id, [undefined], /use IS NULL/],
+    // eslint-disable-next-line no-sparse-arrays -- the case to test
+    ["a hole", id, [1, , 2], /use IS NULL/],
+  ])("rejects %s", (_name, column, values, message) => {
+    expect(() => sql.in(column as never, values as never)).toThrow(message);
+    expect(() => sql.notIn(column as never, values as never)).toThrow(message);
+  });
+});
+
 describe("number", () => {
   it.each<[number | bigint, string]>([
     [10, "10"],

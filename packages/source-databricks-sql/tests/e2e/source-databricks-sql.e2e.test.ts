@@ -60,6 +60,21 @@ describe.skipIf(!hasWorkspace)("source-databricks-sql e2e", () => {
     expect(schemaError).toBeUndefined();
   });
 
+  it("should match a list with sql.in, even when it is empty", async () => {
+    const id = sql`id`;
+    const { data, error } = await ds.query(sql<Record<string, number>>`
+      SELECT
+        count_if(${sql.in(id, [1, 2])}) AS a,
+        count_if(${sql.notIn(id, [1, 2])}) AS b,
+        count_if(${sql.in(id, [])}) AS c,
+        count_if(${sql.notIn(id, [])}) AS d
+      FROM range(0, 5)
+    `);
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ a: 2, b: 3, c: 0, d: 5 }]);
+  });
+
   it("should match a text literally with sql.like", async () => {
     const names = [
       "Ada",

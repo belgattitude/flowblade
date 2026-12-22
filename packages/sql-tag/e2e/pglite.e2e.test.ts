@@ -2,6 +2,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { afterAll, beforeAll, expect, describe, it } from "vitest";
 
 import { type LikeOptions, sql, type SqlTag } from "../src";
+import { defineDialectTests } from "./utils/define-dialect-tests";
 
 const getDDLCreateTableProduct = () => sql`
   CREATE TABLE product (
@@ -145,4 +146,19 @@ describe("sql-tag pglite e2e", () => {
 
     expect(actual).toStrictEqual(expected);
   });
+});
+
+defineDialectTests({
+  dialect: "postgres",
+  isLikeCaseSensitive: true,
+  connect: () => {
+    const db = new PGlite();
+    return {
+      run: async (text, values) => {
+        const { rows } = await db.query<Record<string, unknown>>(text, values);
+        return rows;
+      },
+      close: async () => await db.close(),
+    };
+  },
 });

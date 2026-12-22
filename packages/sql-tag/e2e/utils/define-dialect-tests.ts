@@ -31,7 +31,7 @@ const nameColumn = sql.identifier("name");
 
 const getFilter = (params: { ids?: number[]; name?: string }) =>
   sql.where([
-    params.ids !== undefined && sql`${idColumn} IN (${sql.join(params.ids)})`,
+    params.ids !== undefined && sql.in(idColumn, params.ids),
     params.name !== undefined && sql`${nameColumn} = ${params.name}`,
   ]);
 
@@ -92,6 +92,29 @@ export const defineDialectTests = ({
       await expect(
         getNames(getFilter({ ids: [3, 4], name: "500" }))
       ).resolves.toStrictEqual(["500"]);
+    });
+
+    it("should match a list, even when it is empty", async () => {
+      const [first, ...others] = names;
+
+      await expect(
+        getNames(sql`WHERE ${sql.in(idColumn, [1])}`)
+      ).resolves.toStrictEqual([first]);
+      await expect(
+        getNames(sql`WHERE ${sql.notIn(idColumn, [1])}`)
+      ).resolves.toStrictEqual(others);
+      // Numbers and texts: some databases compare the type of an empty list
+      for (const column of [idColumn, nameColumn]) {
+        await expect(
+          getNames(sql`WHERE ${sql.in(column, [])}`)
+        ).resolves.toStrictEqual([]);
+        await expect(
+          getNames(sql`WHERE ${sql.notIn(column, [])}`)
+        ).resolves.toStrictEqual(names);
+      }
+      await expect(
+        getNames(sql`WHERE NOT ${sql.in(idColumn, [])} AND ${idColumn} = ${1}`)
+      ).resolves.toStrictEqual([first]);
     });
 
     it("should insert, update and delete", async () => {

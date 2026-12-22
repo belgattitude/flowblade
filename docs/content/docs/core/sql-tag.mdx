@@ -3,7 +3,7 @@ title: "SQL tag"
 description: "Fast and lightweight sql template tag, without dependencies."
 ---
 
-Fast and lightweight ([~2.6kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.8kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag)
 [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md)
@@ -20,7 +20,7 @@ Fast and lightweight ([~2.6kB](#bundle-size)) sql template tag, without dependen
 - 🤲&nbsp; Queries are [composable](#compose-queries), with helpers for [optional filters](#optional-filters), [searches](#search-a-text) and [inserts](#insert-and-update).
 - 🗄️&nbsp; One query for [8 databases](#dialects): placeholders and quotes are chosen when it is [compiled](#run-the-query).
 - 🦄&nbsp; The type of the rows travels with the query.
-- 📐&nbsp; [~2.6kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
+- 📐&nbsp; [~2.8kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
 
 It builds queries, it doesn't run them: use it with a Flowblade datasource or with your own database client.
 
@@ -40,7 +40,7 @@ const params = { country: "BE", names: ["Ada", "Alan"] };
 const query = sql<{ id: number; name: string }>`
   SELECT id, name FROM users
   WHERE country = ${params.country}
-  AND name IN (${sql.join(params.names)})
+  AND ${sql.in(sql`name`, params.names)}
 `;
 
 const { sql: text, values } = query.compile({ dialect: "postgres" });
@@ -54,7 +54,8 @@ The type parameter describes a row of the result. It isn't checked against the d
 
 | Helper | Use it for |
 | --- | --- |
-| [`sql.join`](#values-and-lists) | A list of values, ie: `IN (...)` |
+| [`sql.in`, `sql.notIn`](#values-and-lists) | `IN` and `NOT IN`, with a list that can be empty |
+| [`sql.join`](#values-and-lists) | Any other list of values or fragments |
 | [`sql.identifier`](#tables-and-columns) | The name of a table or a column |
 | [`sql.where`](#optional-filters) | A `WHERE` with optional filters |
 | [`sql.and`, `sql.or`](#optional-filters) | Optional filters after a mandatory one, or nested |
@@ -76,12 +77,14 @@ import { sql } from "@flowblade/sql-tag";
 
 const ids = [1, 2, 3];
 
-sql`SELECT name FROM users WHERE active = ${true} AND id IN (${sql.join(ids)})`;
+sql`SELECT name FROM users WHERE active = ${true} AND ${sql.in(sql`id`, ids)}`;
 // SELECT name FROM users WHERE active = $1 AND id IN ($2, $3, $4)
 ```
 
-- `sql.join` throws on an empty list, since `IN ()` isn't valid SQL. Skip the filter instead, see [optional filters](#optional-filters).
-- An array without `sql.join` is sent as a single value, for the databases that accept it.
+- An empty list is safe: `sql.in` matches no row (`1 = 0`), and `sql.notIn` every row (`1 = 1`). ⚠️ Don't skip the filter when the list is empty, it would return every row.
+- `sql.in` throws if a value is `null` or `undefined`: `NOT IN (1, NULL)` never matches. Write `IS NULL` for them.
+- `sql.join` writes any other list, ie: `coalesce(${sql.join([a, b])})`. It throws when the list is empty.
+- An array written directly is sent as a single value, for the databases that accept it.
 - `false` and `null` are values too: `active = ${false}` sends `false`.
 
 ### Compose queries
@@ -178,7 +181,7 @@ getUsers({});
 // SELECT id FROM users
 ```
 
-Write the conditions explicitly (`!== undefined`, `!== ""`, `.length > 0`): `""` and `0` aren't skipped, they throw.
+Write the conditions explicitly (`!== undefined`, `!== ""`): `""` and `0` aren't skipped, they throw.
 
 `sql.and` and `sql.or` don't write `WHERE`. Use them after a mandatory condition, or to nest filters:
 
@@ -427,8 +430,8 @@ Prisma 8 has few helpers in its raw tag (`db.raw.sql`): they are in its [query b
 | Helper | `@flowblade/sql-tag` | `sql-template-tag` | Bun SQL | `typed-sql` | Prisma 8 |
 | --- | --- | --- | --- | --- | --- |
 | Nested query | `${query}` | `${query}` | `${query}` | `${sql.fragment}` | `${query}` |
-| List of values | `sql.join(ids)` | `join(ids)` | `sql(ids)` | `sql.join(values)` | 🔧 `fns.in(col, ids)` |
-| Empty list | Throws | Throws | `IN (NULL)` or `IN ()` | Renders nothing | - |
+| `IN` with a list | `sql.in(column, ids)`, `sql.notIn` | `join(ids)` | `sql(ids)` | `sql.join(values)` | 🔧 `fns.in(column, ids)`, `fns.notIn` |
+| `IN` with an empty list | No row, or every row for `notIn` | Throws | No row, but `NOT IN` matches no row either (Postgres, MySQL) | `IN ()` | - |
 | Table or column name | `sql.identifier("a", "b")` | - | `sql("a.b")` | `sql.ident("a")`, one part | 🔧 Typed from the schema |
 | `AND`, `OR` | `sql.and`, `sql.or` | - | - | `sql.and`, `sql.or` | 🔧 `fns.and`, `fns.or` |
 | Skip the absent filters | ✅ | - | - | ✅ | - |
@@ -462,8 +465,8 @@ Bundle size is tracked by a
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |           ~ 2.65 kB |
-| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.57 kB |
+| `import * from '@flowblade/sql-tag'`       |           ~ 2.79 kB |
+| `import { sql } from '@flowblade/sql-tag'` |           ~ 2.7 kB |
 
 ## Compatibility
 
