@@ -37,7 +37,27 @@ export const raceAbort = async <T>(
 };
 
 /**
- * Iterate until `signal` aborts, without waiting for the pending read.
+ * Wait for the close of a stream, it goes on in the background once `signal`
+ * aborts.
+ *
+ * @throws {unknown} the error of the close, unless aborted
+ */
+const waitForClose = async (
+  closed: Promise<unknown>,
+  signal: AbortSignal | undefined
+): Promise<void> => {
+  try {
+    await raceAbort(closed, signal);
+  } catch (error) {
+    if (signal?.aborted !== true) {
+      throw error;
+    }
+  }
+};
+
+/**
+ * Iterate until `signal` aborts, without waiting for the pending read nor for
+ * the close: the database might not answer.
  *
  * @yields Each item
  * @throws {unknown} the error of the iterator, or the abort reason
@@ -67,8 +87,8 @@ export async function* iterateUntilAborted<T>(
     if (reading) {
       // would wait for the read, which can last as long as the query
       void closed?.catch(() => undefined);
-    } else {
-      await closed;
+    } else if (closed !== undefined) {
+      await waitForClose(closed, signal);
     }
   }
 }

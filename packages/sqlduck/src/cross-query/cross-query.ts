@@ -410,6 +410,8 @@ export class CrossQuery implements DatasourceInterface {
   /** Aborted by a closing `close()`, stops the runs in progress. */
   #closeController = new AbortController();
   readonly #idleWaiters: (() => void)[] = [];
+  /** Drops in progress of the tables of the calls. */
+  readonly #drops = new Set<Promise<unknown>>();
   /** Releases of the runs that hold materialized tables. */
   readonly #heldReleases = new Set<() => Promise<QMetaSpan>>();
 
@@ -543,11 +545,21 @@ export class CrossQuery implements DatasourceInterface {
     }
   };
 
-  readonly #dropTable = async (table: Table): Promise<boolean> =>
-    await dropTableQuietly(this.#dsDuck, table, {
+  /**
+   * Drop a table. An aborted call might not wait for it, see `#settleDrops`.
+   */
+  readonly #dropTable = async (table: Table): Promise<boolean> => {
+    const drop = dropTableQuietly(this.#dsDuck, table, {
       logger: this.#logger,
       instance: this.#instance,
     });
+    this.#drops.add(drop);
+    try {
+      return await drop;
+    } finally {
+      this.#drops.delete(drop);
+    }
+  };
 
   /**
    * The DuckDB connection used to materialize and query the sources.
@@ -921,6 +933,7 @@ export class CrossQuery implements DatasourceInterface {
       const attaching = this.#target;
       await this.#cache.clear();
       await this.#dedupe?.clear();
+      await this.#settleDrops();
       await attaching?.catch(() => undefined);
       await this.#attachedFile?.release();
       this.#attachedFile = undefined;
@@ -1469,6 +1482,23 @@ export class CrossQuery implements DatasourceInterface {
         affectedRows: droppedCount,
       };
     };
+
+  /**
+   * Wait for the drops that the aborted calls didn't wait for. Not for long
+   * either: someone else's transaction might hold the connection.
+   */
+  readonly #settleDrops = async (): Promise<void> => {
+    if (this.#drops.size === 0) {
+      return;
+    }
+    const settled = Promise.allSettled(this.#drops);
+    if (!(await waitForDrop(settled, undefined, true))) {
+      this.#logger.warn(
+        "cross-query: closed with {count} table(s) still to drop, it's done when the connection is free",
+        { count: this.#drops.size }
+      );
+    }
+  };
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the

@@ -139,7 +139,8 @@ const result = await ds.query(query, {
 ```
 
 A query still running after its `timeout` is cancelled on Postgres and MySQL. On
-SQL Server, its connection is replaced, except in a transaction.
+SQL Server, its connection is replaced, except in a transaction. A stream left
+early or aborted is cancelled on SQL Server, also in a transaction.
 
 **Knex cannot cancel a query with a signal.** When the signal aborts, the result
 is an `ABORTED` error, but the query keeps running on the database and its

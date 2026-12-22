@@ -22,6 +22,7 @@ import { createTableFromZod } from "../table/create-table-from-zod.ts";
 import { getTableCreateFromZod } from "../table/get-table-create-from-zod.ts";
 import type { TableCreateOptions } from "../table/get-table-create-from-zod.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { raceAbort } from "../utils/race-abort.ts";
 import { rowsToConvertedColumnsChunks } from "../utils/rows-to-converted-columns-chunks.ts";
 import type { TableSchemaZod } from "../validation/zod/index.ts";
 import { createProgressReporter } from "./progress/progress-reporter.ts";
@@ -380,7 +381,12 @@ export class DuckTableLoader {
           checkpointEveryRows !== undefined &&
           crossedEveryRows(checkpointEveryRows, previousRows, totalRows)
         ) {
-          await this.#tryCheckpoint(database.name, tableFullName, "while");
+          await this.#tryCheckpoint(
+            database.name,
+            tableFullName,
+            "while",
+            signal
+          );
         }
       }
 
@@ -391,7 +397,12 @@ export class DuckTableLoader {
       session = undefined;
 
       if (checkpointOnComplete) {
-        await this.#tryCheckpoint(database.name, tableFullName, "after");
+        await this.#tryCheckpoint(
+          database.name,
+          tableFullName,
+          "after",
+          signal
+        );
       }
 
       const timeMs = Math.round(performance.now() - timeStart);
@@ -436,17 +447,11 @@ export class DuckTableLoader {
         },
       };
     } catch (error) {
-      // A failing abort must not hide the original error
-      try {
-        await session?.abort();
-      } catch (abortError) {
-        this.#logger.warning(
-          "Failed to close the {strategy} session of table '{table}' - {errorMessage}",
-          {
-            strategy: strategy.name,
-            table: tableFullName,
-            errorMessage: getErrorMessage(abortError),
-          }
+      if (session !== undefined) {
+        await this.#abortSession(
+          session,
+          { strategy: strategy.name, table: tableFullName },
+          signal
         );
       }
       // ie: the interrupted query, or the source aborted with the same signal
@@ -482,15 +487,48 @@ export class DuckTableLoader {
   };
 
   /**
+   * Close the session of a failed load, a failure is logged: it must not hide
+   * the original error.
+   *
+   * It waits for the query running on the connection, but not the caller of an
+   * aborted load. The next queries of the connection run after it.
+   */
+  readonly #abortSession = async (
+    session: LoadStrategySession,
+    names: { strategy: string; table: string },
+    signal: AbortSignal | undefined
+  ): Promise<void> => {
+    const closing = (async () => {
+      try {
+        await session.abort();
+      } catch (error) {
+        this.#logger.warning(
+          "Failed to close the {strategy} session of table '{table}' - {errorMessage}",
+          { ...names, errorMessage: getErrorMessage(error) }
+        );
+      }
+    })();
+    try {
+      await raceAbort(closing, signal);
+    } catch {
+      // aborted, the session is closed later
+    }
+  };
+
+  /**
    * Checkpoint the database, a failure is logged: the rows are loaded anyway.
+   * Same once `signal` aborts.
    */
   readonly #tryCheckpoint = async (
     database: string,
     tableFullName: string,
-    phase: "while" | "after"
+    phase: "while" | "after",
+    signal: AbortSignal | undefined
   ): Promise<void> => {
     try {
-      await new DuckDatabaseManager(this.#conn).checkpoint(database);
+      await new DuckDatabaseManager(this.#conn).checkpoint(database, {
+        signal,
+      });
     } catch (error) {
       this.#logger.warning(
         "Failed to checkpoint database '{database}' {phase} loading data into table '{table}' - {errorMessage}",

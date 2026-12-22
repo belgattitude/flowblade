@@ -312,12 +312,20 @@ export class DuckDatabaseManager {
    *
    * The name is quoted, any attached database name works, including the
    * ones derived from a file name (ie: `my-data` for `my-data.db`).
-   * @throws if the database is not attached
+   * @throws if the database is not attached, or once `options.signal` aborts
    */
-  checkpoint = async (dbAlias: string): Promise<boolean> => {
+  checkpoint = async (
+    dbAlias: string,
+    options?: {
+      /** Stops the checkpoint, or the wait for the connection. */
+      signal?: AbortSignal | undefined;
+    }
+  ): Promise<boolean> => {
     await this.#executor.getRowObjectsJS(
       `checkpoint(${dbAlias})`,
-      `CHECKPOINT ${quoteIdentifier(dbAlias)}`
+      `CHECKPOINT ${quoteIdentifier(dbAlias)}`,
+      undefined,
+      options?.signal
     );
     return true;
   };

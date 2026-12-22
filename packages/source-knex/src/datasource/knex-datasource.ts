@@ -43,6 +43,7 @@ import {
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
+import { bindSqlServerStream } from "../internal/bind-sql-server-stream.ts";
 import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
 import {
   type NormalizedKnexResponse,
@@ -608,10 +609,17 @@ export class KnexDatasource
     try {
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
-      readable = this.prepare(query, {
+      const prepared = this.prepare(query, {
         signal,
         onConnection: timer.start,
-      }).stream(chunkSize === undefined ? {} : { highWaterMark: chunkSize });
+      });
+      const bound =
+        this.getDialect() === "mssql"
+          ? bindSqlServerStream(prepared)
+          : undefined;
+      readable = (bound?.query ?? prepared).stream(
+        chunkSize === undefined ? {} : { highWaterMark: chunkSize }
+      );
       const stream = readable;
       // aborted while waiting for a connection: Knex emits it once closed
       stream.on("error", () => undefined);
@@ -628,6 +636,10 @@ export class KnexDatasource
           stream.destroy();
         }
         await closed;
+        if (this.transactionContext !== undefined) {
+          // the next query of the transaction is on the same connection
+          await bound?.endRequest();
+        }
       };
       this.transactionContext?.streams.add(closeStream);
       const onAbort = () => {
