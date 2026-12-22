@@ -1,6 +1,6 @@
 # @flowblade/sql-tag
 
-Fast and lightweight ([~2.3kB](#bundle-size)) sql template tag, without dependencies.
+Fast and lightweight ([~2.4kB](#bundle-size)) sql template tag, without dependencies.
 
 [![npm](https://img.shields.io/npm/v/@flowblade/sql-tag?style=for-the-badge&label=Npm&labelColor=444&color=informational)](https://www.npmjs.com/package/@flowblade/sql-tag) [![changelog](https://img.shields.io/static/v1?label=&message=changelog&logo=github&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) [![codecov](https://img.shields.io/codecov/c/github/belgattitude/flowblade?logo=codecov&label=Unit&flag=flowblade-sql-tag-unit&style=for-the-badge&labelColor=444)](https://app.codecov.io/gh/belgattitude/flowblade/tree/main/packages%2Fsql-tag) [![bundles](https://img.shields.io/static/v1?label=&message=esm@treeshake&logo=rolldown&style=for-the-badge&labelColor=444&color=informational)](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/.size-limit.ts) [![node](https://img.shields.io/static/v1?label=Node&message=22.23%2b&logo=node.js&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![browserslist](https://img.shields.io/static/v1?label=Browser&message=%3E96%25&logo=googlechrome&style=for-the-badge&labelColor=444&color=informational)](#compatibility) [![size](https://img.shields.io/bundlephobia/minzip/@flowblade/sql-tag@latest?label=Max&style=for-the-badge&labelColor=444&color=informational)](https://bundlephobia.com/package/@flowblade/sql-tag@latest) [![downloads](https://img.shields.io/npm/dm/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://www.npmjs.com/package/@flowblade/sql-tag) [![license](https://img.shields.io/npm/l/@flowblade/sql-tag?style=for-the-badge&labelColor=444)](https://github.com/belgattitude/flowblade/blob/main/LICENSE)
 
@@ -10,7 +10,7 @@ Fast and lightweight ([~2.3kB](#bundle-size)) sql template tag, without dependen
 - 🤲&nbsp; Queries are [composable](#compose-queries), with helpers for [optional filters](#optional-filters), [searches](#search-a-text) and [inserts](#insert-and-update).
 - 🗄️&nbsp; One query for DuckDB, Postgres and Databricks: placeholders and quotes are chosen when it is [compiled](#run-the-query).
 - 🦄&nbsp; The type of the rows travels with the query.
-- 📐&nbsp; [~2.3kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
+- 📐&nbsp; [~2.4kB](#bundle-size), without dependencies. Runs on [Node, Bun, Deno and browsers](#compatibility).
 
 It builds queries, it doesn't run them: use it with a Flowblade datasource or with your own database client.
 
@@ -52,6 +52,7 @@ The type parameter describes a row of the result. It isn't checked against the d
 | [`sql.like`](#search-a-text) | A text typed by a user |
 | [`sql.insert`, `sql.set`](#insert-and-update) | `INSERT` and `UPDATE` from objects |
 | [`sql.bulk`](#insert-and-update) | Rows of values from arrays |
+| [`sql.number`](#numbers) | A number where a parameter is refused, ie: `DECIMAL(10, 2)` |
 | [`sql.raw`](#raw-sql) | SQL that can't be a parameter. ⚠️ Not escaped |
 
 ## Write a query
@@ -105,6 +106,22 @@ sql`SELECT * FROM ${sql.identifier("main", "users")} WHERE id = ${1}`;
 
 Quoting prevents injections, it doesn't check that a user may read the table: only accept the names you expect.
 
+### Numbers
+
+A number in `${}` is a parameter, like any value. Some places only accept a constant: `sql.number` writes it in the SQL.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+
+sql`SELECT price::DECIMAL(${sql.number(10)}, ${sql.number(2)}) FROM products`;
+// SELECT price::DECIMAL(10, 2) FROM products
+
+sql`SELECT TOP ${sql.number(10)} name FROM users`; // SQL Server
+// SELECT TOP 10 name FROM users
+```
+
+It throws if the value isn't a finite number or a bigint, and parenthesizes a negative number. Prefer a parameter where it is accepted (ie: `LIMIT ${limit}`): with `sql.number`, each value makes a different query, with its own [fingerprint](#fingerprint).
+
 ### Raw SQL
 
 `sql.raw` writes a text as is. ⚠️ Never give it a user input.
@@ -112,11 +129,10 @@ Quoting prevents injections, it doesn't check that a user may read the table: on
 ```typescript
 import { sql } from "@flowblade/sql-tag";
 
-const limit = 10;
+const joinType = "LEFT JOIN";
 
-// SQL Server doesn't accept a parameter there without parentheses
-sql`SELECT TOP ${sql.raw(limit)} name FROM users`;
-// SELECT TOP 10 name FROM users
+sql`SELECT u.name FROM users u ${sql.raw(joinType)} orders o ON o.user_id = u.id`;
+// SELECT u.name FROM users u LEFT JOIN orders o ON o.user_id = u.id
 ```
 
 ## Conditionals
@@ -361,7 +377,7 @@ const query = sql<{ id: number; name: string }>`
       name NVARCHAR(255)
     );
 
-  SELECT TOP ${sql.raw(10)} id, name FROM #products ORDER BY id;
+  SELECT TOP ${sql.number(10)} id, name FROM #products ORDER BY id;
 `;
 ```
 
@@ -371,8 +387,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.29 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.21 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.35 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.27 kB |
 
 ## Compatibility
 

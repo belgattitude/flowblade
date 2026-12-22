@@ -474,6 +474,36 @@ describe("filters", () => {
   });
 });
 
+describe("number", () => {
+  it.each<[number | bigint, string]>([
+    [10, "10"],
+    [1.5, "1.5"],
+    [0, "0"],
+    [-0, "0"],
+    [-3, "(-3)"],
+    [9_007_199_254_740_993n, "9007199254740993"],
+    [-3n, "(-3)"],
+  ])("writes %s in the sql", (value, expected) => {
+    const query = sql`SELECT 5 -${sql.number(value)}`;
+
+    expect(query.sql).toBe(`SELECT 5 -${expected}`);
+    expect(query.values).toStrictEqual([]);
+  });
+
+  it.each([
+    Number.NaN,
+    Infinity,
+    -Infinity,
+    "1",
+    "1; DROP",
+    null,
+    undefined,
+    [1],
+  ])("rejects %s", (value) => {
+    expect(() => sql.number(value as never)).toThrow(/finite number/);
+  });
+});
+
 describe("like", () => {
   it.each<[LikeOptions, string, string]>([
     [{ contains: "a!b" }, "LIKE ?", "%a!b%"],

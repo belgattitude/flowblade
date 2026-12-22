@@ -824,6 +824,17 @@ describe(DuckdbDatasource, () => {
   });
 
   describe("identifiers and helpers of the sql tag", () => {
+    it("should write numbers where a parameter is refused", async ({ ds }) => {
+      const { data } = await ds.queryOrThrow(sql`
+        SELECT
+          (1.239::DECIMAL(${sql.number(10)}, ${sql.number(2)}))::VARCHAR AS price,
+          (5 -${sql.number(-3)})::INTEGER AS total
+        FROM range(10) USING SAMPLE ${sql.number(1)} ROWS
+      `);
+
+      expect(data).toStrictEqual([{ price: "1.24", total: 8 }]);
+    });
+
     it("should match a text literally with like", async ({ ds }) => {
       type LikeOptions = Parameters<typeof sql.like>[0];
       const select = async (query: SqlTag<unknown[]>) => {

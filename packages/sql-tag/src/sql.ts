@@ -264,6 +264,30 @@ export const sql = Object.assign(
     raw<T = unknown>(sql: string | number): SqlTag<T> {
       return createFragment([String(sql)]);
     },
+
+    /**
+     * Number written in the SQL, for the places where the database refuses a
+     * parameter. Elsewhere, interpolate the number: the query stays the same
+     * for every value.
+     *
+     * A negative number is parenthesized, `5 --3` would start a comment.
+     *
+     * @example
+     * ```typescript
+     * import { sql } from '@flowblade/sql-tag';
+     *
+     * sql`SELECT price::DECIMAL(${sql.number(10)}, ${sql.number(2)}) FROM products`;
+     * // SELECT price::DECIMAL(10, 2) FROM products
+     * ```
+     *
+     * @throws {TypeError} If the value isn't a finite number or a bigint.
+     */
+    number(value: number | bigint): SqlTag<unknown> {
+      if (typeof value !== "bigint" && !Number.isFinite(value)) {
+        throw new TypeError("sql.number needs a finite number or a bigint");
+      }
+      return createFragment([value < 0 ? `(${value})` : String(value)]);
+    },
     /**
      * Joins the array of values with an optional separator (default to ', ').
      *
