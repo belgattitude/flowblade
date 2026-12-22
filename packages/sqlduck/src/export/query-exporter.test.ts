@@ -1064,14 +1064,15 @@ describe("QueryExporter", () => {
         format: { type: "csv", header: false },
       });
 
-      await expect(datasource.query(sql`SELECT 1 AS one`)).resolves.toMatchObject(
-        { data: [{ one: 1 }] }
-      );
+      await expect(
+        datasource.query(sql`SELECT 1 AS one`)
+      ).resolves.toMatchObject({ data: [{ one: 1 }] });
 
       // not needed anymore to read the file
       await manager.close();
 
       await expect(response.text()).resolves.toMatch(/99999\n$/);
+
       await expectEmptyDirectory(directory);
     });
 

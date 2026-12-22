@@ -9,9 +9,7 @@ import {
 const REGISTRY = Symbol.for("@flowblade/sqlduck/cross-query/registry");
 
 // a datasource that is never queried here
-const createDuckdb = () => (
-  { hasOwnConnection: () => false } as never
-);
+const createDuckdb = () => ({ hasOwnConnection: () => false }) as never;
 const params = { duckdb: createDuckdb() };
 
 describe("getOrCreateCrossQuery", () => {
