@@ -163,6 +163,8 @@ export const createQueryTimer = (
 ): {
   /** The query has its connection, and runs now. */
   start: () => void;
+  /** It didn't run, and waits for a connection again until `start()`. */
+  wait: () => void;
   stop: () => void;
   /** Without `start()`, it has only waited for a connection. */
   fail: () => void;
@@ -181,6 +183,9 @@ export const createQueryTimer = (
         startMs = Date.now();
         span.acquireTimeMs = startMs - calledMs;
       }
+    },
+    wait: () => {
+      startMs = undefined;
     },
     stop,
     fail: () => {

@@ -436,12 +436,16 @@ export class KyselyDatasource<in out TDatabase>
       signal?.throwIfAborted();
 
       const r = await raceAbort(
-        this.executeQuery(compiled, this.getExecutor(tracked, timer.start), {
-          signal,
-          inflightQueryAbortStrategy:
-            options?.inflightQueryAbortStrategy ??
-            this.defaultOptions.query?.inflightQueryAbortStrategy,
-        }),
+        this.executeQuery(
+          compiled,
+          { tracked, timer },
+          {
+            signal,
+            inflightQueryAbortStrategy:
+              options?.inflightQueryAbortStrategy ??
+              this.defaultOptions.query?.inflightQueryAbortStrategy,
+          }
+        ),
         signal
       );
       const { numAffectedRows, ...result } = r;
@@ -492,17 +496,27 @@ export class KyselyDatasource<in out TDatabase>
    */
   private readonly executeQuery = async (
     compiled: CompiledQuery,
-    executor: Pick<QueryExecutor, "executeQuery">,
+    context: {
+      tracked: TrackedConnection | undefined;
+      timer: ReturnType<typeof createQueryTimer>;
+    },
     options: Pick<KyselyQueryOptions, "signal" | "inflightQueryAbortStrategy">
   ): Promise<QueryResult<unknown>> => {
+    const { tracked, timer } = context;
     const { signal, inflightQueryAbortStrategy: strategy } = options;
+    // one per run: it tells when this run gets its connection
+    const execute = async (runOptions: typeof options) =>
+      await this.getExecutor(tracked, timer.start).executeQuery(
+        compiled,
+        runOptions
+      );
     // the adapter is shared by the transactions of a Kysely instance
     const { adapter } = this.db.getExecutor();
     if (strategy !== undefined && isRefusedStrategy(adapter, strategy)) {
-      return await executor.executeQuery(compiled, { signal });
+      return await execute({ signal });
     }
     try {
-      return await executor.executeQuery(compiled, options);
+      return await execute(options);
     } catch (error) {
       if (strategy === undefined || !isUnsupportedAbortStrategyError(error)) {
         throw error;
@@ -513,7 +527,8 @@ export class KyselyDatasource<in out TDatabase>
         "The queries can't be cancelled on the database: {errorMessage}",
         { errorMessage: getErrorMessage(error) }
       );
-      return await executor.executeQuery(compiled, { signal });
+      timer.wait();
+      return await execute({ signal });
     }
   };
 

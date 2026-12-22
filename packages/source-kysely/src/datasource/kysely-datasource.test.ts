@@ -617,6 +617,43 @@ describe(KyselyDatasource, () => {
       expect(warn).toHaveBeenCalledOnce();
     });
 
+    it.for([
+      ["the query runs", 5000, undefined],
+      ["the query times out", 40, "ABORTED"],
+    ] as const)(
+      "should count both waits when the dialect refuses the strategy and %s",
+      async ([_name, timeout, code]) => {
+        const db = new Kysely<{ brand: { id: number } }>({
+          // has a single connection
+          dialect: new SqliteDialect({ database: createFakeSqlite() }),
+        });
+        const ds = new KyselyDatasource({ connection: db });
+        const hold = async (ms: number) => {
+          await db.connection().execute(async () => {
+            await sleep(ms);
+          });
+        };
+        const first = hold(20);
+        const querying = ds.query(
+          ds.queryBuilder.selectFrom("brand").select("id"),
+          { timeout, inflightQueryAbortStrategy: "cancel query" }
+        );
+        await sleep(5);
+        // gets the connection between the refusal and the query
+        const second = hold(80);
+        const { error, meta } = await querying;
+        await Promise.all([first, second]);
+        const [span] = meta.getSpansByType("sql");
+
+        expect(error?.code).toBe(code);
+        // it never ran when it times out
+        expect(span?.timeMs).toBeLessThan(code === undefined ? 60 : 1);
+        expect(span?.acquireTimeMs).toBeGreaterThanOrEqual(
+          code === undefined ? 80 : 35
+        );
+      }
+    );
+
     it("should not run a query aborted while it waits for a connection", async () => {
       const prepared: string[] = [];
       const sqlite = createFakeSqlite();

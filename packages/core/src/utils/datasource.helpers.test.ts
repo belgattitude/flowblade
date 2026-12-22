@@ -117,6 +117,27 @@ describe(createQueryTimer, () => {
     return { span, timer: createQueryTimer(span) };
   };
 
+  it("should count a second wait, when the query didn't run", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(10);
+    timer.start();
+    timer.wait();
+    vi.advanceTimersByTime(30);
+    timer.start();
+    vi.advanceTimersByTime(5);
+    timer.stop();
+
+    expect(span).toMatchObject({ timeMs: 5, acquireTimeMs: 40 });
+
+    const aborted = createTimer();
+    aborted.timer.start();
+    aborted.timer.wait();
+    vi.advanceTimersByTime(30);
+    aborted.timer.fail();
+
+    expect(aborted.span).toMatchObject({ timeMs: 0, acquireTimeMs: 30 });
+  });
+
   it.for(["stop", "fail"] as const)(
     "should separate the wait from the query on %s()",
     (end) => {

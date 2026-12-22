@@ -18,7 +18,7 @@ const isDriverError = (error: unknown): error is Error =>
   DRIVER_ERROR_MARKERS.some((marker) => marker in error);
 
 const getCode = (error: unknown): string => {
-  const { code } = error as { code?: unknown };
+  const code = (error as { code?: unknown } | null | undefined)?.code;
   return typeof code === "string" || typeof code === "number"
     ? ` (code ${code})`
     : "";
