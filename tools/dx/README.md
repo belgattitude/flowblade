@@ -308,12 +308,12 @@ Every package has a `typecheck-bun` script next to `typecheck`: run them all wit
 - declarations from `./tsconfig.build.json` (src only)
 - the `attw` (`esm-only` profile) and `publint` checks, failing on errors
 - `platform: "neutral"`, treeshaking and `minify: "dce-only"`
-- a `node22.15` esbuild target
+- a `node22.23` esbuild target
 
 `tsdownBrowserConfig` is the same config with the browsers of the package `.browserslistrc` added to the target (resolved from the current working directory, i.e. the package being built). The resolved target is logged when building:
 
 ```text
-[@flowblade/dx] tsdown browserslist enabled, target: node22.15, chrome109, edge119, ...
+[@flowblade/dx] tsdown browserslist enabled, target: node22.23, chrome109, edge119, ...
 ```
 
 `createTsdownConfig({ browserslist })` returns one or the other (`browserslist` defaults to `false`).

@@ -14,7 +14,7 @@ export default defineConfig({
   },
   format: {
     esm: {
-      target: ["node22.15", ...browserslistToEsbuild()],
+      target: ["node22.23", ...browserslistToEsbuild()],
     },
   },
   platform: "node",
