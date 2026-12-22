@@ -5,6 +5,7 @@
 feat(source-duckdb): `DuckdbConnectionManager`, run the queries on several connections with a priority queue
 
 ```typescript
+const instance = await DuckDBInstance.create("/data/app.duckdb");
 const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 
 const ds = new DuckdbDatasource({ connection: manager, priority: "low" });

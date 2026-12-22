@@ -391,11 +391,16 @@ await withConnectionLock(conn, async () => {
 DuckDB runs one query at a time per connection. Queries sent concurrently on a single connection are accepted, but wait for each other, and aborting one interrupts the others. Give the datasource a `DuckdbConnectionManager` to run them on several connections of the same instance:
 
 ```typescript
+import { DuckDBInstance } from "@duckdb/node-api";
 import {
   DuckdbConnectionManager,
   DuckdbDatasource,
 } from "@flowblade/source-duckdb";
 
+// The database: a file, or ":memory:". Create it once per process
+const instance = await DuckDBInstance.create("/data/app.duckdb");
+
+// Opens the connections itself, no need for instance.connect()
 const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 
 // Datasources can share the manager, each with its default priority:
@@ -412,6 +417,15 @@ await reports.query(urgentQuery, { priority: "high" }); // the query wins
 // Before closing the instance: the running queries have 5 seconds to end by
 // default, the remaining ones are then interrupted
 await manager.close({ gracePeriodMs: 10_000 });
+instance.closeSync();
+```
+
+The `instance` is the DuckDB database itself, and the connections are sessions on it. If you already have a connection, reuse its instance to work on the same database:
+
+```typescript
+const manager = new DuckdbConnectionManager({
+  instance: connection.instance,
+});
 ```
 
 Each query, stream and transaction holds a connection until it ends. When they are all in use, the calls wait in a queue.
