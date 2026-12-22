@@ -1,5 +1,23 @@
 # @flowblade/sql-tag
 
+## 0.8.0
+
+### Minor Changes
+
+- [#1623](https://github.com/belgattitude/flowblade/pull/1623) [`8170e97`](https://github.com/belgattitude/flowblade/commit/8170e9763ca01c937e5990091b902fda6a02a9ad) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(sql-tag): `sql.fragments` for the optional joins
+  
+  The absent parts (`false`, `null`, `undefined` or empty) are skipped, and the others are written on separate lines. Only `sql` fragments are accepted, a string throws.
+  
+  ```typescript
+  sql`
+    SELECT u.id FROM users u
+    ${sql.fragments([
+      withOrders && sql`LEFT JOIN orders o ON o.user_id = u.id`,
+      withCountry && sql`JOIN countries c ON c.id = u.country_id`,
+    ])}
+  `;
+  ```
+
 ## 0.7.0
 
 ### Minor Changes
