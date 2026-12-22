@@ -425,6 +425,46 @@ describe("CrossQuery", () => {
       }
     );
 
+    it("doesn't wait for a transaction to drop the tables once expired", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const gate = Promise.withResolvers<undefined>();
+      const transactions: Promise<unknown>[] = [];
+      const runAndReadAll = conn.runAndReadAll.bind(conn);
+      const spy = vi
+        .spyOn(conn, "runAndReadAll")
+        .mockImplementation(async (query, ...args) => {
+          if (query.includes("GROUP BY")) {
+            // the next one on the connection, before the drop of the tables
+            transactions.push(
+              new DuckdbDatasource({ connection: conn }).transaction(
+                async () => {
+                  await gate.promise;
+                }
+              )
+            );
+          }
+          return await runAndReadAll(query, ...args);
+        });
+
+      const outcome = await Promise.race([
+        cross.query(joinStatement(cross, createDatasources()), {
+          timeout: 1500,
+        }),
+        sleep(4000, "waiting"),
+      ]);
+      gate.resolve(undefined);
+      await Promise.all(transactions);
+      spy.mockRestore();
+
+      expect(transactions).toHaveLength(1);
+      expect(outcome).toMatchObject({ error: undefined });
+
+      // dropped after the transaction
+      await expect.poll(() => countMaterializedTables(conn)).toBe(0);
+    });
+
     it("doesn't wait for a transaction holding the connection", async ({
       conn,
     }) => {
