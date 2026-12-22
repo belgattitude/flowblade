@@ -185,6 +185,78 @@ describe("CrossQuery", () => {
     await manager.close();
   });
 
+  it("drops the tables of a stream before its connection is closed", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 1,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const openStream = async (held: DuckdbDatasource) => {
+      const cross = new CrossQuery({ duckdb: held });
+      const stream = cross.stream(joinStatement(cross, createDatasources()));
+      await stream.next();
+
+      await expect(countMaterializedTables(conn)).resolves.toBe(2);
+
+      return stream;
+    };
+
+    // left open at the end of the callback
+    const left = await ds.withConnection(openStream);
+
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    await expect(left.next()).rejects.toBeInstanceOf(QErrors.Aborted);
+
+    // left open by a callback that doesn't end when the manager closes
+    const opened = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const stuck = ds.withConnection(async (held) => {
+      await openStream(held);
+      opened.resolve(undefined);
+      await gate.promise;
+    });
+    await opened.promise;
+    await manager.close({ gracePeriodMs: 0 });
+
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+    gate.resolve(undefined);
+    await stuck;
+  });
+
+  it("aborts a load and drops its table when the manager closes", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const loading = Promise.withResolvers<undefined>();
+    const query = ds.withConnection(async (held) => {
+      const cross = new CrossQuery({ duckdb: held });
+      const endless = createDatasources({
+        users: async function* users() {
+          for (let id = 0; ; id++) {
+            yield { id, name: "a" };
+            loading.resolve(undefined);
+            // oxlint-disable-next-line no-await-in-loop -- slow source
+            await sleep(5);
+          }
+        },
+      });
+      return await cross.query(joinStatement(cross, endless));
+    });
+    await loading.promise;
+    await manager.close({ gracePeriodMs: 0 });
+    const { error } = await query;
+
+    expect(error).toMatchObject({
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "DuckdbManagerClosedError" }),
+    });
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+  });
+
   it("joins sources of different datasources and drops the tables", async ({
     conn,
   }) => {

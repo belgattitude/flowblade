@@ -292,8 +292,19 @@ export class KyselyDatasource<in out TDatabase>
       source: "kysely",
       logParams: this.logParams,
     });
-    this.isTransactionConflict =
-      params.isTransactionConflict ?? isDriverTransactionConflict;
+    const { isTransactionConflict = isDriverTransactionConflict } = params;
+    this.isTransactionConflict = (error) => {
+      try {
+        return isTransactionConflict(error);
+      } catch (predicateError) {
+        // query() and transaction() never throw
+        this.logger.warn(
+          "isTransactionConflict failed, the error isn't seen as a conflict: {errorMessage}",
+          { errorMessage: getErrorMessage(predicateError) }
+        );
+        return false;
+      }
+    };
     // oxlint-disable-next-line typescript/no-deprecated -- still supported as an alias
     const { defaultOptions = {}, inflightQueryAbortStrategy } = params;
     assertValidDefaultTimeouts(defaultOptions);
@@ -466,7 +477,7 @@ export class KyselyDatasource<in out TDatabase>
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
-        isConflict: this.isQueryConflict(error),
+        isConflict: signal?.aborted !== true && this.isQueryConflict(error),
       });
     }
   };
@@ -817,7 +828,7 @@ export class KyselyDatasource<in out TDatabase>
         error,
         message,
         signal,
-        this.isQueryConflict(error)
+        signal?.aborted !== true && this.isQueryConflict(error)
       );
     } finally {
       // Runs on completion, on early exit (break / return) and on failure,

@@ -25,6 +25,8 @@ export type {
 } from "./datasource/duckdb-datasource.ts";
 export { DuckdbDatasource } from "./datasource/duckdb-datasource.ts";
 export {
+  type DuckdbConnectionLifecycle,
+  getConnectionLifecycle,
   isInConnectionTransaction,
   withConnectionLock,
 } from "./internal/connection-lock.ts";

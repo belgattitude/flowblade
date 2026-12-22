@@ -412,6 +412,8 @@ await manager.close();
 instance.closeSync();
 ```
 
+By default, 2 connections are used at the same time. A running query keeps one of the 4 threads of the Node.js pool busy: set a larger `UV_THREADPOOL_SIZE` before using 4 connections or more.
+
 `TEMP` tables, `USE` and variables are lost after each query: use `ds.withConnection()` to run several queries on the same connection, or with sqlduck.
 
 See the [documentation](https://belgattitude.github.io/flowblade/docs/core/adapters/duckdb) for the options, the priorities, the write conflicts and the shutdown.

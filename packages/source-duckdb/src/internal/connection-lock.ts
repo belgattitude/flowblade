@@ -242,6 +242,90 @@ export const getStreamSignal = (
   connection: DuckDBConnection
 ): AbortSignal | undefined => streamSignals.get(connection);
 
+const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
+
+/**
+ * Remember what must end before the connection of a `withConnection()`
+ * callback is given back, ie: a query waiting for a retry doesn't hold it.
+ *
+ * @internal
+ */
+export const trackConnectionWork = <T>(
+  connection: DuckDBConnection,
+  work: Promise<T>
+): Promise<T> => {
+  const pending = connectionWork.get(connection);
+  if (pending !== undefined) {
+    pending.add(work);
+    void (async () => {
+      await Promise.allSettled([work]);
+      pending.delete(work);
+    })();
+  }
+  return work;
+};
+
+/**
+ * Track the work of a connection from now on, returns a function waiting for
+ * the end of it.
+ *
+ * @internal
+ */
+export const startConnectionWork = (
+  connection: DuckDBConnection
+): (() => Promise<void>) => {
+  const pending = new Set<Promise<unknown>>();
+  connectionWork.set(connection, pending);
+  return async () => {
+    while (pending.size > 0) {
+      // oxlint-disable-next-line no-await-in-loop -- more can start meanwhile
+      await Promise.allSettled(pending);
+    }
+  };
+};
+
+/**
+ * When a connection is given back, for the libraries keeping something on it
+ * between two queries (ie: temporary tables). Nothing happens on a connection
+ * that isn't provided by a `DuckdbConnectionManager`: its signals are undefined.
+ */
+export type DuckdbConnectionLifecycle = {
+  /**
+   * Aborted when the manager closes, just before it closes the connection:
+   * the queries of the datasources on it are refused.
+   */
+  readonly closeSignal: AbortSignal | undefined;
+  /** Aborted when the `withConnection()` callback ends. */
+  readonly endSignal: AbortSignal | undefined;
+  /**
+   * The end of `withConnection()` waits for this promise, which must settle
+   * once `endSignal` or `closeSignal` aborts.
+   */
+  readonly track: <T>(work: Promise<T>) => Promise<T>;
+};
+
+/**
+ * @example
+ * ```typescript
+ * import { getConnectionLifecycle } from "@flowblade/source-duckdb";
+ *
+ * const { endSignal, track } = getConnectionLifecycle(ds.getConnection());
+ * const cleanup = async () => {
+ *   await ds.query(sql`DROP TABLE IF EXISTS staging`);
+ * };
+ * endSignal?.addEventListener("abort", () => track(cleanup()), { once: true });
+ * ```
+ */
+export const getConnectionLifecycle = (
+  connection: DuckDBConnection
+): DuckdbConnectionLifecycle => {
+  return {
+    closeSignal: getLeaseSignal(connection),
+    endSignal: getStreamSignal(connection),
+    track: (work) => trackConnectionWork(connection, work),
+  };
+};
+
 const connectionLocks = new WeakMap<DuckDBConnection, SharedExclusiveLock>();
 
 /**

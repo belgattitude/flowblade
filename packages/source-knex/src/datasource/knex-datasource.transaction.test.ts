@@ -1,6 +1,6 @@
 import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KnexDatasource } from "./knex-datasource.ts";
 
@@ -227,6 +227,40 @@ describe("KnexDatasource transactions", () => {
 
         expect(result.error?.code).toBe("QUERY_FAILED");
       });
+    });
+
+    it("should survive an isTransactionConflict that throws", async () => {
+      await db("brand").insert({ id: 90, name: "dup" });
+      const isTransactionConflict = vi
+        .fn<(error: unknown) => boolean>()
+        .mockImplementation(() => {
+          throw new Error("bad predicate");
+        });
+      const badDs = new KnexDatasource({
+        connection: db,
+        isTransactionConflict,
+      });
+      const insert = badDs.queryBuilder("brand").insert({ id: 90, name: "x" });
+
+      const failed = await badDs.query(insert.clone());
+
+      expect(failed.error?.code).toBe("QUERY_FAILED");
+      expect(isTransactionConflict).toHaveBeenCalledOnce();
+
+      const { error } = await badDs.transaction((tx) =>
+        tx.queryOrThrow(tx.queryBuilder("brand").insert({ id: 90, name: "x" }))
+      );
+
+      expect(error?.code).toBe("ROLLED_BACK");
+
+      // an aborted query isn't a conflict
+      isTransactionConflict.mockClear();
+      const aborted = await badDs.query(insert.clone(), {
+        signal: AbortSignal.abort(),
+      });
+
+      expect(aborted.error?.code).toBe("ABORTED");
+      expect(isTransactionConflict).not.toHaveBeenCalled();
     });
 
     it("should report a driver conflict received after a query-level abort", async () => {

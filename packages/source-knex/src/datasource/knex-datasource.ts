@@ -288,8 +288,19 @@ export class KnexDatasource
       source: "knex",
       logParams: this.logParams,
     });
-    this.isTransactionConflict =
-      params.isTransactionConflict ?? isDriverTransactionConflict;
+    const { isTransactionConflict = isDriverTransactionConflict } = params;
+    this.isTransactionConflict = (error) => {
+      try {
+        return isTransactionConflict(error);
+      } catch (predicateError) {
+        // query() and transaction() never throw
+        this.logger.warn(
+          "isTransactionConflict failed, the error isn't seen as a conflict: {errorMessage}",
+          { errorMessage: getErrorMessage(predicateError) }
+        );
+        return false;
+      }
+    };
     this.defaultOptions = params.defaultOptions ?? {};
   }
 
@@ -424,7 +435,7 @@ export class KnexDatasource
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
-        isConflict: this.isQueryConflict(error),
+        isConflict: signal?.aborted !== true && this.isQueryConflict(error),
       });
     }
   };
@@ -627,7 +638,7 @@ export class KnexDatasource
         error,
         message,
         signal,
-        this.isQueryConflict(error)
+        signal?.aborted !== true && this.isQueryConflict(error)
       );
     } finally {
       // leaving the loop early or failing: release the connection

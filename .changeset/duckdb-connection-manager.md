@@ -1,5 +1,6 @@
 ---
 "@flowblade/source-duckdb": minor
+"@flowblade/sqlduck": minor
 ---
 
 feat(source-duckdb): `DuckdbConnectionManager`, run the queries on several connections with a priority queue
@@ -17,5 +18,7 @@ await ds.query(query, { priority: "high" }); // the query wins
 - `scheduling`: `"priority"` (default) or `"fifo"`; `acquireTimeoutMs`: maximum wait for a connection.
 - `manager.close()` gives the running queries a grace period (`closeGracePeriodMs`, 5 seconds by default), then aborts them: `ABORTED` with a `DuckdbManagerClosedError` as `cause`.
 - `ds.withConnection()` runs several queries on the same connection, ie: for `TEMP` tables or sqlduck.
+- `maxConnections` is 2 by default: a running query keeps a thread of the Node.js pool busy, set `UV_THREADPOOL_SIZE` to use more.
+- `CrossQuery` drops its tables before the connection is closed, at the end of `withConnection()` or by `manager.close()`. For your own code, see `getConnectionLifecycle()`.
 
 A datasource on a single `DuckDBConnection` works as before. Adds the `p-queue` dependency.

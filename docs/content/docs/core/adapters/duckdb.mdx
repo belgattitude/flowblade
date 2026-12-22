@@ -169,7 +169,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | Option | Default | Description |
 | --- | --- | --- |
 | `instance` | | The DuckDB database |
-| `maxConnections` | `4` | Queries running at the same time, the others wait |
+| `maxConnections` | `2` | Queries running at the same time, the others wait |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` | Maximum wait for a connection |
 | `closeGracePeriodMs` | `5_000` | Time given to the running queries by `close()` |
@@ -178,6 +178,11 @@ Already have a connection? Use its database with `instance: connection.instance`
 More connections don't use more memory or threads by themselves, but the queries
 running together share the `max_memory` of the database. Lower `maxConnections`
 if you get out of memory errors.
+
+A running query keeps one of the 4 threads that Node.js uses for files, DNS
+lookups and more. Before setting `maxConnections` to 4 or more, start Node.js with
+more threads, ie: `UV_THREADPOOL_SIZE=8 node server.js`, or long queries can
+block them.
 
 ### Priority
 
@@ -202,7 +207,8 @@ await ds.query(updateStock, { retry: { maxRetries: 3 } });
 
 Set `defaultOptions.query.retry` to do it for all the queries. It waits a little
 longer before each retry, and only retries conflicts. Use it with a single
-statement per query. For a transaction, set its own `retry` option.
+statement per query. For a transaction, set its own `retry` option: a conflict in
+a transaction started with a `BEGIN` query is a `QUERY_FAILED`, never retried.
 
 Two upserts inserting the same new key at once can also fail with a
 `QUERY_FAILED` ("Duplicate key"): DuckDB doesn't tell it from a real duplicate, so
@@ -226,6 +232,9 @@ await ds.withConnection(async (conn) => {
   return await cross.queryOrThrow(statement);
 });
 ```
+
+The end of the callback waits for the queries you didn't await, and closes the
+streams left open.
 
 In the callback, `ds` uses this connection too. Elsewhere, don't query while
 reading a stream with `maxConnections: 1`: the stream holds the only connection.

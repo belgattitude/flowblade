@@ -10,7 +10,11 @@ import type {
   DuckdbPriority,
 } from "./duckdb-connection-provider.ts";
 
-const DEFAULT_MAX_CONNECTIONS = 4;
+/**
+ * Half of the default thread pool of Node.js: a running query keeps one of its
+ * threads busy, the others are left to the rest of the process (files, dns...).
+ */
+const DEFAULT_MAX_CONNECTIONS = 2;
 const DEFAULT_ACQUIRE_TIMEOUT_MS = 30_000;
 const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
 /** Time for the aborted queries to end, before closing their connection. */
@@ -37,7 +41,12 @@ export type DuckdbConnectionManagerParams = {
    * DuckDB already runs a query on several threads: more connections let the
    * short queries run next to the long ones, more than they speed up the long
    * ones.
-   * @default 4
+   *
+   * Each running query keeps a thread of the Node.js pool busy, which has 4 by
+   * default: with as many connections, long queries would block the file
+   * reads, the dns lookups... of the process. Keep it lower, or start Node.js
+   * with a larger `UV_THREADPOOL_SIZE`.
+   * @default 2
    */
   maxConnections?: number;
   /**
@@ -380,28 +389,24 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     releaseSlot: () => void,
     signal: AbortSignal
   ): Promise<DuckdbConnectionLease> => {
-    let connection: DuckDBConnection | undefined;
+    const connection = await this.#connect(releaseSlot, signal);
     const closing = new AbortController();
     try {
-      connection = await this.#instance.connect();
       this.#leased.set(connection, closing);
       setLeaseSignal(connection, closing.signal);
       await this.#setUp(connection, signal);
       signal.throwIfAborted();
     } catch (error) {
       try {
-        if (connection !== undefined) {
-          this.#closeConnection(connection);
-        }
+        this.#closeConnection(connection);
       } finally {
         releaseSlot();
       }
       throw error;
     }
-    const opened = connection;
     let released = false;
     return {
-      connection: opened,
+      connection,
       signal: closing.signal,
       release: () => {
         if (released) {
@@ -409,12 +414,55 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         }
         released = true;
         try {
-          this.#closeConnection(opened);
+          this.#closeConnection(connection);
         } finally {
           releaseSlot();
         }
       },
     };
+  };
+
+  /**
+   * Connect, without waiting for it once `signal` aborts: a connection opened
+   * too late is closed, its slot is released then.
+   *
+   * @throws {unknown} when connecting fails, or the abort reason (the slot is released)
+   */
+  readonly #connect = async (
+    releaseSlot: () => void,
+    signal: AbortSignal
+  ): Promise<DuckDBConnection> => {
+    const connecting = (async () => {
+      signal.throwIfAborted();
+      return await this.#instance.connect();
+    })();
+    const aborted = Promise.withResolvers<undefined>();
+    const onAbort = () => {
+      aborted.resolve(undefined);
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    try {
+      const connection = await Promise.race([connecting, aborted.promise]);
+      signal.throwIfAborted();
+      if (connection !== undefined) {
+        return connection;
+      }
+      throw signal.reason;
+    } catch (error) {
+      void (async () => {
+        try {
+          const late = await connecting;
+          late.closeSync();
+        } catch {
+          // reported to the caller
+        } finally {
+          releaseSlot();
+        }
+      })();
+      throw error;
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
   };
 
   /**

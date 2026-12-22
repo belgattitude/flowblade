@@ -70,6 +70,8 @@ import {
   getStreamSignal,
   setLeaseSignal,
   setStreamSignal,
+  startConnectionWork,
+  trackConnectionWork,
   type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
 import { getResultColumnModel } from "../internal/get-result-columns.ts";
@@ -239,7 +241,7 @@ const readAll = async (
     async () => await connection.runAndReadAll(sql, params as DuckDBValue[])
   );
 
-/** Run a statement of a transaction (ie: COMMIT), never interrupted. */
+/** Run a statement without result (ie: COMMIT), never interrupted. */
 const runStatement = async (
   connection: DuckDBConnection,
   sql: string
@@ -386,6 +388,10 @@ export class DuckdbDatasource
    * awaited by the callback, and closes the streams left open.
    * With a single connection, the callback simply receives this datasource.
    *
+   * The `signal` only stops waiting for the connection: pass it to the queries
+   * of the callback too.
+   *
+   * @throws {unknown} the abort reason when `signal` aborts before the callback starts
    * @throws {unknown} the error of the callback, or the one of getting a connection (ie: a `DuckdbAcquireTimeoutError`)
    *
    * @example
@@ -401,6 +407,7 @@ export class DuckdbDatasource
     fn: (ds: DuckdbDatasource) => Promise<T>,
     options?: Pick<QueryOptions, "signal"> & DuckdbPriorityOptions
   ): Promise<T> => {
+    options?.signal?.throwIfAborted();
     if (!isConnectionProvider(this.db)) {
       return await fn(this);
     }
@@ -419,6 +426,7 @@ export class DuckdbDatasource
     };
     const ended = new AbortController();
     setStreamSignal(connection, ended.signal);
+    const waitForWork = startConnectionWork(connection);
     try {
       return await runWithProviderHold(hold, () =>
         fn(new DuckdbDatasource(this.getConnectionParams(connection)))
@@ -428,6 +436,7 @@ export class DuckdbDatasource
       // The queries not awaited still use the connection: like a transaction,
       // wait for them. A stream might never be read, it's closed.
       ended.abort(new Error("The withConnection() callback has ended"));
+      await waitForWork();
       const unlock = await getConnectionLock(connection).acquireExclusive();
       try {
         release();
@@ -503,8 +512,13 @@ export class DuckdbDatasource
   ): AsyncQResult<TData, QueryQError> => {
     const session = this.resolveSession();
     const result = this.runQueryWithRetry<TData>(rawQuery, options, session);
-    // in a transaction: it waits for the query, even when not awaited
-    return await (session.txContext?.trackQuery(result) ?? result);
+    if (session.txContext !== undefined) {
+      // the transaction waits for the query, even when not awaited
+      return await session.txContext.trackQuery(result);
+    }
+    return await ("connection" in session
+      ? trackConnectionWork(session.connection, result)
+      : result);
   };
 
   /**
@@ -524,16 +538,20 @@ export class DuckdbDatasource
       return await this.runQuery(rawQuery, options, session);
     }
     const queryName = options?.name ?? "anonymous";
+    const start = Date.now();
+    let logConflict: (() => void) | undefined;
     try {
       // one signal for all the attempts: the timeout isn't restarted
-      const signal = this.getSignal(
-        options,
-        undefined,
-        this.defaultOptions.query?.timeout
+      const signal = combineSignals(
+        this.getSignal(options, undefined, this.defaultOptions.query?.timeout),
+        "connection" in session ? getLeaseSignal(session.connection) : undefined
       );
       const attemptOptions = { ...options, signal, timeout: Infinity };
-      return await runQueryWithRetry({
-        run: () => this.runQuery(rawQuery, attemptOptions, session),
+      const result = await runQueryWithRetry({
+        run: () =>
+          this.runQuery(rawQuery, attemptOptions, session, (log) => {
+            logConflict = log;
+          }),
         retry,
         defaultRetry,
         signal,
@@ -551,13 +569,26 @@ export class DuckdbDatasource
           );
         },
       });
+      if (result.error?.code === "QUERY_CONFLICT") {
+        // no retry left
+        logConflict?.();
+      }
+      return result;
     } catch (error) {
       // invalid options: query() never throws
+      const { sql, values: params } = compileQuery(rawQuery);
+      const span = createSqlSpan({ sql, params });
+      span.timeMs = Date.now() - start;
+      const message = getErrorMessage(error);
+      this.logger.error('Query "{queryName}" failed: {errorMessage}', {
+        ...this.spanLogger.props(queryName, span, "query"),
+        errorMessage: message,
+      });
       return createQueryFailure({
         error,
-        message: getErrorMessage(error),
+        message,
         signal: undefined,
-        meta: new QMeta({ name: queryName }),
+        meta: new QMeta({ name: queryName, spans: span }),
       });
     }
   };
@@ -565,7 +596,9 @@ export class DuckdbDatasource
   private readonly runQuery = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options: DuckdbQueryOptions | undefined,
-    session: Session
+    session: Session,
+    /** Receives the log of a conflict rather than logging it: it can be retried. */
+    onConflict?: (log: () => void) => void
   ): AsyncQResult<TData, QueryQError> => {
     const { txContext } = session;
     const name = options?.name ?? "anonymous";
@@ -629,10 +662,20 @@ export class DuckdbDatasource
     } catch (error) {
       span.timeMs = Date.now() - start;
       const message = getErrorMessage(error);
-      this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...this.spanLogger.props(name, span, "query"),
-        errorMessage: message,
-      });
+      const isConflict =
+        signal?.aborted !== true &&
+        (await this.isQueryConflict(error, sql, txContext, acquired));
+      const logFailure = () => {
+        this.logger.error('Query "{queryName}" failed: {errorMessage}', {
+          ...this.spanLogger.props(name, span, "query"),
+          errorMessage: message,
+        });
+      };
+      if (isConflict && onConflict !== undefined) {
+        onConflict(logFailure);
+      } else {
+        logFailure();
+      }
       txContext?.addSpan(span);
       txContext?.onQueryFailed(error);
 
@@ -643,7 +686,7 @@ export class DuckdbDatasource
         message,
         signal,
         meta: new QMeta({ name, spans: span }),
-        isConflict: this.isQueryConflict(error, txContext),
+        isConflict,
       });
     } finally {
       acquired?.release?.();
@@ -951,6 +994,12 @@ export class DuckdbDatasource
         }
       );
       txContext?.onQueryFailed(error);
+      try {
+        // an open result blocks the connection
+        result?.closeSync();
+      } finally {
+        result = undefined;
+      }
 
       // The interrupt can hit the next chunk fetch before the between-chunks check,
       // always report an aborted stream with the abort reason as cause
@@ -958,7 +1007,8 @@ export class DuckdbDatasource
         error,
         message,
         signal,
-        this.isQueryConflict(error, txContext)
+        signal?.aborted !== true &&
+          (await this.isQueryConflict(error, sql, txContext, acquired))
       );
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -1305,10 +1355,21 @@ export class DuckdbDatasource
     fn: (tx: DuckdbTransactionDatasource) => Promise<TData>,
     options?: DuckdbTransactionOptions
   ): AsyncQResult<TData, TransactionQError> => {
-    const accessMode = options?.accessMode;
-    const connectionInUse = isConnectionProvider(this.db)
+    const connection = isConnectionProvider(this.db)
       ? getHeldConnection(this.db)
       : this.db;
+    const result = this.runTransaction(fn, options, connection);
+    return await (connection === undefined
+      ? result
+      : trackConnectionWork(connection, result));
+  };
+
+  private readonly runTransaction = async <TData>(
+    fn: (tx: DuckdbTransactionDatasource) => Promise<TData>,
+    options: DuckdbTransactionOptions | undefined,
+    connectionInUse: DuckDBConnection | undefined
+  ): AsyncQResult<TData, TransactionQError> => {
+    const accessMode = options?.accessMode;
     // Its connection isn't known yet: aborted with the signal of its lease
     const closing =
       connectionInUse === undefined ? new AbortController() : undefined;
@@ -1537,14 +1598,33 @@ export class DuckdbDatasource
 
   /**
    * Whether running the query again is enough: in a transaction, the whole
-   * transaction must run again ("TRANSACTION_CONFLICT").
+   * transaction must run again ("TRANSACTION_CONFLICT"), also when it was
+   * started with a `BEGIN` query.
    */
-  private readonly isQueryConflict = (
+  private readonly isQueryConflict = async (
     error: unknown,
-    txContext: DuckdbTransactionContext | undefined
-  ): boolean =>
-    txContext === undefined &&
-    (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error));
+    sql: string,
+    txContext: DuckdbTransactionContext | undefined,
+    acquired: AcquiredConnection | undefined
+  ): Promise<boolean> => {
+    if (
+      txContext !== undefined ||
+      acquired === undefined ||
+      !(isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error))
+    ) {
+      return false;
+    }
+    if (/^\s*(?:commit|end)\b/iu.test(sql)) {
+      return false;
+    }
+    try {
+      // DuckDB refuses any query in a failed transaction
+      await runStatement(acquired.connection, "SELECT 1");
+      return true;
+    } catch {
+      return false;
+    }
+  };
 
   /**
    * Params of a datasource running on one connection of the manager.

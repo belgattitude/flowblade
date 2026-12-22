@@ -89,9 +89,11 @@ Errors are thrown during iteration as `QErrors.QueryFailed` or
 
 ## Errors and cancellation
 
-`query()` returns `QUERY_FAILED` for execution/compilation errors and `ABORTED`
-for aborted work. Throwing methods expose `QErrors.QueryFailed`,
-`QErrors.Aborted`, `QErrors.NoResult` and `QErrors.TooManyResults`. Use the
+`query()` returns `QUERY_FAILED` for execution/compilation errors, `ABORTED` for
+aborted work and `QUERY_CONFLICT` for a conflict with a concurrent transaction
+(ie: a deadlock), when the query can run again. Throwing methods expose
+`QErrors.QueryFailed`, `QErrors.Aborted`, `QErrors.QueryConflict`,
+`QErrors.NoResult` and `QErrors.TooManyResults`. Use the
 `onError`, `onNoResult` and `onTooManyResults` factories to map them to
 application-specific errors; factories can also be set in `defaultOptions`.
 
