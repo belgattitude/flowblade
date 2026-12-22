@@ -48,7 +48,7 @@ type TemporaryFileStreamParams = {
  *   filePath: "/tmp/export-1/users.csv",
  *   sizeBytes: 1024,
  *   idleTimeoutMs: 60_000,
- *   maxStreamTimeMs: 3_600_000,
+ *   maxStreamTimeMs: 1_800_000,
  *   signal: request.signal,
  *   onClose: async (outcome) => {
  *     // "completed" | "cancelled" | "aborted" | "timeout" | "failed"

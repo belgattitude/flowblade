@@ -928,6 +928,63 @@ describe("QueryExporter", () => {
       await expect(readdir(directory)).resolves.toStrictEqual([]);
     });
 
+    it("uses the default timeouts, of the constructor when set", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const params = {
+        sql: sql`SELECT 1 AS one`,
+        format: { type: "csv" },
+        directory,
+      } as const;
+      const getDelays = async (
+        exporter: QueryExporter,
+        options?: { idleTimeoutMs?: number; maxStreamTimeMs?: number }
+      ) => {
+        const spy = vi.spyOn(globalThis, "setTimeout");
+        const response = await exporter.toResponse({ ...params, ...options });
+        const delays = spy.mock.calls.map(([, delay]) => delay);
+        spy.mockRestore();
+        await response.body?.cancel();
+        // idle, then max
+        return delays.slice(-2);
+      };
+      const byDefault = new QueryExporter({ datasource });
+      const configured = new QueryExporter({
+        datasource,
+        defaultOptions: {
+          toResponse: { idleTimeoutMs: 5000, maxStreamTimeMs: 10_000 },
+        },
+      });
+
+      await expect(getDelays(byDefault)).resolves.toStrictEqual([
+        60_000,
+        30 * 60_000,
+      ]);
+      await expect(getDelays(configured)).resolves.toStrictEqual([
+        5000, 10_000,
+      ]);
+      // the call wins, the other default is kept
+      await expect(
+        getDelays(configured, { idleTimeoutMs: 7000 })
+      ).resolves.toStrictEqual([7000, 10_000]);
+    });
+
+    it("refuses invalid default timeouts", ({ conn }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+
+      for (const [name, toResponse] of [
+        ["idleTimeoutMs", { idleTimeoutMs: 0 }],
+        ["maxStreamTimeMs", { maxStreamTimeMs: Number.NaN }],
+      ] as const) {
+        expect(
+          () =>
+            new QueryExporter({ datasource, defaultOptions: { toResponse } })
+        ).toThrow(`${name} must be a positive number`);
+      }
+    });
+
     it("does not time out a response read in time", async ({
       conn,
       directory,

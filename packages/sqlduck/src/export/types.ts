@@ -85,9 +85,33 @@ export type ExportFormat =
   | ParquetExportFormat
   | ExcelExportFormat;
 
+/**
+ * Default options of the `QueryExporter` methods, keyed by method name.
+ */
+export type QueryExporterDefaultOptions = {
+  toResponse?: Pick<ToResponseParams, "idleTimeoutMs" | "maxStreamTimeMs">;
+};
+
 export type QueryExporterParams = {
   /** Datasource used to run the export queries. */
   datasource: DuckdbDatasource;
+  /**
+   * Default options, keyed by method name. The options passed per call win.
+   *
+   * @example
+   * ```typescript
+   * const exporter = new QueryExporter({
+   *   datasource,
+   *   defaultOptions: {
+   *     toResponse: {
+   *       idleTimeoutMs: 30_000,
+   *       maxStreamTimeMs: 10 * 60_000,
+   *     },
+   *   },
+   * });
+   * ```
+   */
+  defaultOptions?: QueryExporterDefaultOptions;
   /**
    * Optional logtape/logger to use for logging export timings and failures.
    * If not provided, a default logger will be used.
@@ -321,7 +345,8 @@ export type ToResponseParams = ExportQueryParams & {
    * Maximum time in milliseconds the response body can wait to be read,
    * before its first read as well as between two reads. An unread or stalled
    * response then fails and its temporary file is removed. `Infinity`
-   * disables this safety net.
+   * disables this safety net. Set it for all the responses with the
+   * `defaultOptions.toResponse` of the exporter.
    *
    * @example
    * ```typescript
@@ -340,9 +365,10 @@ export type ToResponseParams = ExportQueryParams & {
    * Maximum time in milliseconds to read the whole response body: bounds a
    * client reading very slowly without ever stopping, which `idleTimeoutMs`
    * doesn't. The response then fails and its temporary file is removed.
-   * `Infinity` disables this safety net.
+   * `Infinity` disables this safety net. Set it for all the responses with the
+   * `defaultOptions.toResponse` of the exporter.
    *
-   * @default 3_600_000 (1 hour)
+   * @default 1_800_000 (30 minutes)
    */
   maxStreamTimeMs?: number;
   /**
