@@ -191,7 +191,7 @@ describe("connection timeouts", () => {
             : createManaged(limits);
         const slow = sql<{
           n: string;
-        }>`SELECT count(*) AS n FROM range(300000000) t(i) WHERE i % 7 = 3`;
+        }>`SELECT count(*) AS n FROM range(100000000) t(i) WHERE i % 7 = 3`;
         const { data, error } = await ds.transaction(
           async (tx) => await tx.queryOrThrow(slow)
         );

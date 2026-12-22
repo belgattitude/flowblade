@@ -18,7 +18,7 @@ import {
   withConnectionLock,
 } from "../index.ts";
 
-const flush = () => sleep(10);
+const flush = () => sleep(50);
 
 /**
  * A promise to pause a transaction callback until `resume()` is called.
@@ -361,13 +361,15 @@ describe("DuckdbDatasource transactions", () => {
     }) => {
       const events: string[] = [];
       const { paused, resume } = createGate();
+      const { promise: inserted, resolve } = Promise.withResolvers<boolean>();
       const transaction = ds.transactionOrThrow(async (tx) => {
         await insert(tx, 1);
         events.push("inserted");
+        resolve(true);
         await paused;
         events.push("committing");
       });
-      await flush();
+      await inserted;
       const query = getIds(ds).then((ids) => {
         events.push("query");
         return ids;
