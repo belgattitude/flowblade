@@ -116,7 +116,8 @@ session, when the dialect supports it.
 The cancellation needs another connection with Postgres and MySQL. Postgres
 opens one, MySQL needs the `controlConnection` of its dialect: without it, it
 uses one of the pool, and the query runs to its end when there is none free, or
-in a transaction.
+in a transaction. With Postgres, a query or a stream cancelled in a transaction
+fails the transaction: its next queries are refused until the rollback.
 
 ## Transactions and savepoints
 
