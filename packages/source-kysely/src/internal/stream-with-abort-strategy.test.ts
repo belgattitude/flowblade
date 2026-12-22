@@ -11,6 +11,7 @@ import {
 } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 
+import { iterateUntilAborted } from "./abortable.ts";
 import { streamWithAbortStrategy } from "./stream-with-abort-strategy.ts";
 
 /**
@@ -108,15 +109,19 @@ const streamAndAbort = async (
   const reason = new Error("stop");
   const onCancelFailed = vi.fn<(error: unknown) => void>();
   const onGivenUp = vi.fn<() => void>();
-  const stream = streamWithAbortStrategy({
-    executor: db.getExecutor(),
-    compiled,
-    chunkSize: 1,
-    signal: controller.signal,
-    strategy,
-    onCancelFailed,
-    onGivenUp,
-  });
+  // Kysely 0.28 doesn't stop waiting by itself, the datasource does it
+  const stream = iterateUntilAborted(
+    streamWithAbortStrategy({
+      executor: db.getExecutor(),
+      compiled,
+      chunkSize: 1,
+      signal: controller.signal,
+      strategy,
+      onCancelFailed,
+      onGivenUp,
+    }),
+    controller.signal
+  );
   await stream.next();
   const next = stream.next();
   controller.abort(reason);
