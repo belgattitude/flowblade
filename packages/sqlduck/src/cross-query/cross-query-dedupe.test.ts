@@ -1,5 +1,3 @@
-import { setTimeout } from "node:timers/promises";
-
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
@@ -11,6 +9,8 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
+import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
+import { zodCodecs } from "../utils/zod-codecs.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
 
@@ -52,13 +52,22 @@ const createGatedDatasource = () => {
 
 type Gated = ReturnType<typeof createGatedDatasource>;
 
-const usersSource = (ds: Gated["ds"], minId = 0) =>
-  kyselySource(ds, {
+/** `getSchema` of the sources of a datasource, called to get their key. */
+const schemaReads = new WeakMap<Gated["ds"], ReturnType<typeof vi.spyOn>[]>();
+
+const usersSource = (ds: Gated["ds"], minId = 0) => {
+  const source = kyselySource(ds, {
     query: (qb) =>
       qb.selectFrom("user").select(["id", "name"]).where("id", ">", minId),
     // a new instance each time, like a source created per request
     schema: z.strictObject({ id: z.int32(), name: z.string() }),
   });
+  schemaReads.set(ds, [
+    ...(schemaReads.get(ds) ?? []),
+    vi.spyOn(source.source, "getSchema"),
+  ]);
+  return source;
+};
 
 const run = async (
   cross: CrossQuery,
@@ -84,12 +93,18 @@ const getOrigins = (results: Awaited<ReturnType<typeof run>>[]) =>
     .map((r) => r.meta.getSpansByType("materialization")[0]?.origin ?? "none")
     .toSorted((a, b) => a.localeCompare(b));
 
-/** Let the calls already made reach their load. */
-const waitForStreams = async ({ stream }: Gated, count: number) => {
+/**
+ * Wait for `count` streams, and for every call to start or join a load: it
+ * does right after getting its key, in the same tick.
+ */
+const waitForStreams = async ({ ds, stream }: Gated, count: number) => {
   await vi.waitFor(() => {
     expect(stream).toHaveBeenCalledTimes(count);
+
+    for (const getSchema of schemaReads.get(ds) ?? []) {
+      expect(getSchema).toHaveBeenCalledWith();
+    }
   });
-  await setTimeout(20);
 };
 
 describe("CrossQuery dedupeConcurrentLoads", () => {
@@ -184,6 +199,35 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
       "loaded",
       "loaded",
     ]);
+
+    await cross.close();
+  });
+
+  it("doesn't give the error of an invalid schema to a valid one", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const withName = (name: z.ZodType) => {
+      return {
+        ...usersSource(gated.ds),
+        source: new KyselyQueryWithZodSchema({
+          query: gated.ds.queryBuilder
+            .selectFrom("user")
+            .select(["id", "name"]),
+          schema: z.strictObject({ id: z.int32(), name }) as never,
+        }),
+      };
+    };
+    gated.open();
+    // equal in JSON Schema, but a Date can't create a table
+    const [invalid, valid] = await Promise.all([
+      run(cross, withName(z.date().meta({ duckdbType: "VARIANT" }))),
+      run(cross, withName(zodCodecs.variant)),
+    ]);
+
+    expect(invalid.error?.message).toContain("Date cannot be represented");
+    expect(valid.error).toBeUndefined();
 
     await cross.close();
   });

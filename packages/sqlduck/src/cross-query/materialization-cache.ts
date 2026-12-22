@@ -222,7 +222,19 @@ const getSchemaDigest = (schema: z.ZodType): string => {
   let digest = schemaDigests.get(schema);
   if (digest === undefined) {
     digest = createHash("sha256")
-      .update(serialize(z.toJSONSchema(schema, { unrepresentable: "any" })))
+      .update(
+        serialize(
+          z.toJSONSchema(schema, {
+            unrepresentable: "any",
+            // JSON Schema has no Date nor bigint: without their type, such a
+            // schema (it can't create a table) could have the key of a valid
+            // one, whose run would get its error when they share a load
+            override: ({ zodSchema, jsonSchema }) => {
+              jsonSchema.zodType = zodSchema._zod.def.type;
+            },
+          })
+        )
+      )
       .digest("hex");
     schemaDigests.set(schema, digest);
   }
