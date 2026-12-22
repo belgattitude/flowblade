@@ -43,12 +43,10 @@ import { ChunkAppenderStrategy } from "../loader/strategies/chunk-appender/chunk
 import type { LoadResult, LoadStrategy } from "../loader/types.ts";
 import { assertPositiveInteger } from "../loader/utils/assert-positive-integer.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
-import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
 import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { raceAbort } from "../utils/race-abort.ts";
-import { runCleanup } from "../utils/run-cleanup.ts";
 import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
 import {
@@ -923,14 +921,7 @@ export class CrossQuery implements DatasourceInterface {
       await this.#cache.clear();
       await this.#dedupe?.clear();
       await attaching?.catch(() => undefined);
-      await this.#attachedFile?.release(async (alias) => {
-        await runCleanup(
-          this.#dsDuck,
-          // the alias is generated
-          async (conn) => await conn.run(`DETACH ${alias}`),
-          this.#instance
-        );
-      });
+      await this.#attachedFile?.release();
       this.#attachedFile = undefined;
       this.#target = undefined;
     })();
@@ -1139,7 +1130,7 @@ export class CrossQuery implements DatasourceInterface {
   }> => {
     const storage = this.#storage;
     if (storage === "memory") {
-      return { target: await this.#getCurrentTarget() };
+      return { target: await this.#getCurrentTarget(signal) };
     }
     if ("database" in storage) {
       return {
@@ -1173,7 +1164,7 @@ export class CrossQuery implements DatasourceInterface {
    * The current database and schema of a connection of a manager: another
    * connection reuses or drops the tables, and `USE` can differ on it.
    */
-  readonly #getCurrentTarget = async (): Promise<Target> => {
+  readonly #getCurrentTarget = async (signal: AbortSignal): Promise<Target> => {
     const { closeSignal, endSignal } = getConnectionLifecycle(
       this.#dsDuck.getConnection()
     );
@@ -1185,25 +1176,17 @@ export class CrossQuery implements DatasourceInterface {
         database: string;
         schema: string;
       }>`SELECT current_database() AS database, current_schema() AS schema`,
-      { timeout: Infinity }
+      { signal, timeout: Infinity }
     );
-    // the names aren't quoted in the queries: the default database otherwise
-    return isDuckdbValidIdentifier(data.database) &&
-      isDuckdbValidIdentifier(data.schema)
-      ? { database: data.database, schema: data.schema }
-      : {};
+    return data;
   };
 
   readonly #attachFile = async (file: string): Promise<Target> => {
-    const connection = this.#dsDuck.getConnection();
     const attached = await attachSharedFile({
-      instance: connection.instance,
+      instance: this.#dsDuck.getConnection().instance,
       file,
       alias: `crossquery_${randomSuffix()}`,
-      attach: async (alias) =>
-        await new DuckDatabaseManager(connection, {
-          logger: this.#logger,
-        }).attachIfNotExists({ type: "filesystem", path: file, alias }),
+      logger: this.#logger,
     });
     this.#attachedFile = attached;
     return { database: attached.alias };
@@ -1381,6 +1364,8 @@ export class CrossQuery implements DatasourceInterface {
         table: createRandomTable({
           prefix: `${cache === undefined || !cacheable ? "_mat" : "_cache"}_${alias}`,
           ...target,
+          // the current database can have any name
+          quoted: true,
         }),
         hasTimeout,
       };

@@ -18,8 +18,26 @@ const getConnection = (
 };
 
 /**
- * Clean up what belongs to the DuckDB instance (tables, attached files), on the
- * connection of the datasource when it has one.
+ * Run something on a connection opened for it: it doesn't wait for a running
+ * query or transaction, and isn't part of the transaction of the caller.
+ *
+ * @throws {unknown} the error of `fn`, or of the connection to the instance
+ */
+export const withNewConnection = async <T>(
+  instance: DuckDBInstance,
+  fn: (connection: DuckDBConnection) => Promise<T>
+): Promise<T> => {
+  const connection = await instance.connect();
+  try {
+    return await fn(connection);
+  } finally {
+    connection.closeSync();
+  }
+};
+
+/**
+ * Clean up what belongs to the DuckDB instance (ie: a table), on the connection
+ * of the datasource when it has one.
  *
  * Without a usable connection (all the ones of a `DuckdbConnectionManager` are
  * busy, or it's closed), it's done on a connection opened for it: a cleanup
@@ -51,10 +69,5 @@ export const runCleanup = async (
   if (instance === undefined) {
     throw new Error("No DuckDB connection available");
   }
-  const connection = await instance.connect();
-  try {
-    await fn(connection);
-  } finally {
-    connection.closeSync();
-  }
+  await withNewConnection(instance, fn);
 };

@@ -57,8 +57,8 @@ import type {
   DuckdbPriority,
 } from "../connection/duckdb-connection-provider.ts";
 import {
-  clearConnectionScope,
   type ConnectionHold,
+  type ConnectionScope,
   type DuckdbTransactionContext,
   getConnectionLock,
   getContextHold,
@@ -70,8 +70,7 @@ import {
   runWithProviderHold,
   getStreamSignal,
   setLeaseSignal,
-  setStreamSignal,
-  startConnectionWork,
+  startConnectionScope,
   trackConnectionWork,
   type SharedExclusiveLock,
 } from "../internal/connection-lock.ts";
@@ -474,18 +473,17 @@ export class DuckdbDatasource
     if (held !== undefined) {
       return await fn(new DuckdbDatasource(this.getConnectionParams(held)));
     }
-    const { connection, release } = await this.acquireLease(
+    const lease = await this.acquireLease(
       this.db,
       this.getAcquireOptions(options, options?.signal)
     );
+    const { connection } = lease;
     const hold: ProviderHold = {
       provider: this.db,
       connection,
       released: false,
     };
-    const ended = new AbortController();
-    setStreamSignal(connection, ended.signal);
-    const waitForWork = startConnectionWork(connection);
+    const scope = startConnectionScope(connection);
     try {
       return await runWithProviderHold(hold, () =>
         fn(new DuckdbDatasource(this.getConnectionParams(connection)))
@@ -494,16 +492,25 @@ export class DuckdbDatasource
       // The queries not awaited still use the connection: like a transaction,
       // wait for them. A stream might never be read, it's closed. Released
       // after: with this datasource, they would wait for another connection.
-      ended.abort(new Error("The withConnection() callback has ended"));
-      await waitForWork();
+      await scope.end(new Error("The withConnection() callback has ended"));
       hold.released = true;
-      const unlock = await getConnectionLock(connection).acquireExclusive();
-      clearConnectionScope(connection);
-      try {
-        release();
-      } finally {
-        unlock();
-      }
+      await this.giveBack(lease, scope);
+    }
+  };
+
+  /**
+   * Give a connection back at the end of its scope, once nothing uses it.
+   */
+  private readonly giveBack = async (
+    lease: DuckdbConnectionLease,
+    scope: ConnectionScope
+  ): Promise<void> => {
+    const unlock = await getConnectionLock(lease.connection).acquireExclusive();
+    scope.clear();
+    try {
+      lease.release();
+    } finally {
+      unlock();
     }
   };
 
@@ -1452,7 +1459,7 @@ export class DuckdbDatasource
         tx: DuckdbTransactionDatasourceImpl;
         connection: DuckDBConnection;
         run: (fn: () => Promise<TData>) => Promise<TData>;
-        release: () => void;
+        release: () => Promise<void>;
       },
       TData
     >({
@@ -1521,6 +1528,8 @@ export class DuckdbDatasource
             );
           }
           const releaseLock = await lock.acquireExclusive(signal);
+          const scope =
+            lease === undefined ? undefined : startConnectionScope(connection);
           try {
             await runStatement(
               connection,
@@ -1529,6 +1538,7 @@ export class DuckdbDatasource
                 : "BEGIN TRANSACTION"
             );
           } catch (error) {
+            scope?.clear();
             releaseLock();
             throw error;
           }
@@ -1558,13 +1568,17 @@ export class DuckdbDatasource
                   ? runFn()
                   : runWithProviderHold(providerHold, runFn)
               ),
-            release: () => {
+            release: async () => {
               hold.released = true;
               if (providerHold !== undefined) {
                 providerHold.released = true;
               }
               releaseLock();
-              lease?.release();
+              if (lease !== undefined && scope !== undefined) {
+                // ie: a `CrossQuery` built in the callback closes
+                await scope.end(new Error("The transaction has ended"));
+                await this.giveBack(lease, scope);
+              }
             },
           };
         } catch (error) {
@@ -1576,7 +1590,7 @@ export class DuckdbDatasource
       commit: async ({ connection, release }) => {
         // On failure, runTransaction() rolls back and releases the connection
         await runStatement(connection, "COMMIT");
-        release();
+        await release();
       },
       rollback: async ({ connection, release }) => {
         try {
@@ -1587,7 +1601,7 @@ export class DuckdbDatasource
             throw error;
           }
         } finally {
-          release();
+          await release();
         }
       },
     });

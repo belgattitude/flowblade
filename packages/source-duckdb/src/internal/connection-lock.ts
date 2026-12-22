@@ -138,6 +138,15 @@ export type ConnectionHold = {
 const holdStorage = new AsyncLocalStorage<readonly ConnectionHold[]>();
 
 /**
+ * Add a hold to the ones of the async context. Without the released ones: a
+ * callback can start the next one (ie: a polling loop), forever.
+ */
+const addHold = <T extends { released: boolean }>(
+  holds: readonly T[] | undefined,
+  hold: T
+): readonly T[] => [...(holds ?? []).filter((h) => !h.released), hold];
+
+/**
  * Return the hold of the lock by the current async context, if any.
  *
  * @internal
@@ -155,7 +164,7 @@ export const getContextHold = (
  * @internal
  */
 export const runWithHold = <T>(hold: ConnectionHold, fn: () => T): T =>
-  holdStorage.run([...(holdStorage.getStore() ?? []), hold], fn);
+  holdStorage.run(addHold(holdStorage.getStore(), hold), fn);
 
 /**
  * The connection of a provider held by an async context (a transaction or
@@ -192,10 +201,7 @@ export const getHeldConnection = (
  * @internal
  */
 export const runWithProviderHold = <T>(hold: ProviderHold, fn: () => T): T =>
-  providerHoldStorage.run(
-    [...(providerHoldStorage.getStore() ?? []), hold],
-    fn
-  );
+  providerHoldStorage.run(addHold(providerHoldStorage.getStore(), hold), fn);
 
 const leaseSignals = new WeakMap<DuckDBConnection, AbortSignal>();
 
@@ -230,30 +236,12 @@ const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
 
 const streamSignals = new WeakMap<DuckDBConnection, AbortSignal>();
 
-/**
- * Close the streams of a `withConnection()` connection when `signal` aborts.
- *
- * @internal
- */
-export const setStreamSignal = (
-  connection: DuckDBConnection,
-  signal: AbortSignal
-): void => {
-  streamSignals.set(connection, signal);
-};
+/** The signals of the connections given back, already aborted. */
+const endedSignals = new WeakMap<DuckDBConnection, AbortSignal>();
 
 /**
- * Forget a `withConnection()` callback: a provider can give the same connection
- * again.
+ * The signal closing the streams of a connection at the end of its scope.
  *
- * @internal
- */
-export const clearConnectionScope = (connection: DuckDBConnection): void => {
-  streamSignals.delete(connection);
-  connectionWork.delete(connection);
-};
-
-/**
  * @internal
  */
 export const getStreamSignal = (
@@ -261,8 +249,9 @@ export const getStreamSignal = (
 ): AbortSignal | undefined => streamSignals.get(connection);
 
 /**
- * Remember what must end before the connection of a `withConnection()`
- * callback is given back, ie: a query waiting for a retry doesn't hold it.
+ * Remember what must end before the connection of a `withConnection()` or
+ * transaction callback is given back, ie: a query waiting for a retry doesn't
+ * hold it.
  *
  * @internal
  */
@@ -282,21 +271,45 @@ export const trackConnectionWork = <T>(
 };
 
 /**
- * Track the work of a connection from now on, returns a function waiting for
- * the end of it.
+ * The use of a connection of a provider by a `withConnection()` or transaction
+ * callback.
  *
  * @internal
  */
-export const startConnectionWork = (
+export type ConnectionScope = {
+  /**
+   * The callback has ended: close the streams left open, and wait for the rest
+   * of the work on the connection.
+   */
+  end: (reason: Error) => Promise<void>;
+  /** The connection is given back, a provider can give the same one again. */
+  clear: () => void;
+};
+
+/**
+ * @internal
+ */
+export const startConnectionScope = (
   connection: DuckDBConnection
-): (() => Promise<void>) => {
+): ConnectionScope => {
+  const ended = new AbortController();
   const pending = new Set<Promise<unknown>>();
+  streamSignals.set(connection, ended.signal);
   connectionWork.set(connection, pending);
-  return async () => {
-    while (pending.size > 0) {
-      // oxlint-disable-next-line no-await-in-loop -- more can start meanwhile
-      await Promise.allSettled(pending);
-    }
+  endedSignals.delete(connection);
+  return {
+    end: async (reason) => {
+      ended.abort(reason);
+      while (pending.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- more can start meanwhile
+        await Promise.allSettled(pending);
+      }
+    },
+    clear: () => {
+      streamSignals.delete(connection);
+      connectionWork.delete(connection);
+      endedSignals.set(connection, ended.signal);
+    },
   };
 };
 
@@ -311,11 +324,15 @@ export type DuckdbConnectionLifecycle = {
    * the queries of the datasources on it are refused.
    */
   readonly closeSignal: AbortSignal | undefined;
-  /** Aborted when the `withConnection()` callback ends. */
+  /**
+   * Aborted when the `withConnection()` callback ends, or after the commit or
+   * the rollback of a transaction. Stays aborted once the connection is given
+   * back.
+   */
   readonly endSignal: AbortSignal | undefined;
   /**
-   * The end of `withConnection()` waits for this promise, which must settle
-   * once `endSignal` or `closeSignal` aborts.
+   * The end of `withConnection()`, or of the transaction, waits for this
+   * promise, which must settle once `endSignal` or `closeSignal` aborts.
    */
   readonly track: <T>(work: Promise<T>) => Promise<T>;
 };
@@ -342,7 +359,7 @@ export const getConnectionLifecycle = (
 ): DuckdbConnectionLifecycle => {
   return {
     closeSignal: getLeaseSignal(connection),
-    endSignal: getStreamSignal(connection),
+    endSignal: getStreamSignal(connection) ?? endedSignals.get(connection),
     track: (work) => trackConnectionWork(connection, work),
   };
 };

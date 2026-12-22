@@ -1,6 +1,10 @@
 import path from "node:path";
 
 import type { DuckDBInstance } from "@duckdb/node-api";
+import type { Logger } from "@logtape/logtape";
+
+import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
+import { withNewConnection } from "../utils/run-cleanup.ts";
 
 type Attachment = {
   alias: string;
@@ -16,25 +20,36 @@ export type FileAttachment = {
   alias: string;
   /**
    * Detach the file, unless another user still needs it.
-   * @throws {unknown} the error of `detach`, it can be called again
+   * @throws {unknown} when it can't be detached, it can be called again
    */
-  release: (detach: (alias: string) => Promise<void>) => Promise<void>;
+  release: () => Promise<void>;
 };
 
 /**
  * Attach a database file to an instance, or use the attachment of another
  * caller: the file is detached with its last user.
  *
- * @throws {unknown} the error of `attach`
+ * On its own connection: DuckDB undoes an `ATTACH` when the transaction it's
+ * run in rolls back, the other users would lose the file.
+ *
+ * @throws {unknown} when the file can't be attached
  */
 export const attachSharedFile = async (params: {
   instance: DuckDBInstance;
   file: string;
   /** Used when the file isn't attached yet. */
   alias: string;
-  attach: (alias: string) => Promise<unknown>;
+  logger: Logger;
 }): Promise<FileAttachment> => {
-  const { instance, file, alias, attach } = params;
+  const { instance, file, alias, logger } = params;
+  const runOnManager = async (
+    fn: (manager: DuckDatabaseManager) => Promise<unknown>
+  ): Promise<void> => {
+    await withNewConnection(
+      instance,
+      async (conn) => await fn(new DuckDatabaseManager(conn, { logger }))
+    );
+  };
   const key = path.resolve(/*turbopackIgnore: true*/ file);
   let files = attachments.get(instance);
   if (files === undefined) {
@@ -48,7 +63,7 @@ export const attachSharedFile = async (params: {
     let released = false;
     return {
       alias: attachment.alias,
-      release: async (detach) => {
+      release: async () => {
         if (released) {
           return;
         }
@@ -57,7 +72,12 @@ export const attachSharedFile = async (params: {
         if (attachment.users > 0) {
           return;
         }
-        const detaching = detach(attachment.alias);
+        const detaching = runOnManager(async (manager) => {
+          // the user might have done it
+          if (await manager.isAttached(attachment.alias)) {
+            await manager.detach(attachment.alias);
+          }
+        });
         attachment.detaching = detaching;
         try {
           await detaching;
@@ -79,9 +99,14 @@ export const attachSharedFile = async (params: {
       const created: Attachment = {
         alias,
         users: 0,
-        attaching: (async () => {
-          await attach(alias);
-        })(),
+        attaching: runOnManager(
+          async (manager) =>
+            await manager.attachIfNotExists({
+              type: "filesystem",
+              path: file,
+              alias,
+            })
+        ),
       };
       attached.set(key, created);
       try {

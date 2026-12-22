@@ -236,8 +236,9 @@ await ds.withConnection(async (conn) => {
 The end of the callback waits for the queries you didn't await, and closes the
 streams left open.
 
-In the callback, `ds` uses this connection too. Elsewhere, don't query while
-reading a stream with `maxConnections: 1`: the stream holds the only connection.
+In the callback, `ds` uses this connection too. Elsewhere, a stream keeps its
+connection until its last row: avoid running a query for each row. When streams
+use all the connections, their queries fail after `acquireTimeoutMs`.
 
 ### Closing
 
@@ -247,8 +248,8 @@ await manager.close();
 instance.closeSync();
 ```
 
-Close a `CrossQuery` built on `ds` before the instance. One built in a
-`withConnection()` callback is closed with it.
+Close a `CrossQuery` built on `ds` before the instance. One built on the
+connection of a `withConnection()` or `transaction()` callback is closed with it.
 
 `close()` refuses new queries and lets the running ones finish for 5 seconds.
 The remaining ones are then `ABORTED`, with a `DuckdbManagerClosedError` as

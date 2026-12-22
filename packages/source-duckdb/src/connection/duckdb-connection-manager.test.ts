@@ -14,6 +14,7 @@ import {
   type DuckdbDatasourceDefaultOptions,
   DuckdbManagerClosedError,
   type DuckdbPriority,
+  getConnectionLifecycle,
   QErrors,
   sql,
 } from "../index.ts";
@@ -605,6 +606,83 @@ describe("DuckdbConnectionManager", () => {
       await vi.waitFor(() => {
         expect(manager.getStats().active).toBe(0);
       });
+    });
+
+    it.for(["commit", "rollback"] as const)(
+      "ends the scope of the connection after the %s of a transaction",
+      async (end, { createManager }) => {
+        const manager = createManager();
+        const ds = new DuckdbDatasource({ connection: manager });
+        const steps: string[] = [];
+        let connection: DuckDBConnection | undefined;
+        await ds.transaction(async (tx) => {
+          connection = tx.getConnection();
+          const { endSignal, track } = getConnectionLifecycle(connection);
+          endSignal?.addEventListener("abort", () => {
+            const cleanup = async () => {
+              await sleep(20);
+              // still open, and out of the transaction
+              await tx.getConnection().run("CHECKPOINT");
+              steps.push("cleaned up");
+            };
+            void track(cleanup());
+          });
+          if (end === "rollback") {
+            tx.rollback();
+          }
+        });
+        steps.push("ended");
+
+        expect(steps).toStrictEqual(["cleaned up", "ended"]);
+        await expect(connection?.run("SELECT 1")).rejects.toThrow(
+          /disconnected/
+        );
+      }
+    );
+
+    it("reports the end of a connection already given back", async ({
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      const connection = await ds.withConnection(async (held) =>
+        held.getConnection()
+      );
+
+      expect(getConnectionLifecycle(connection).endSignal?.aborted).toBe(true);
+    });
+
+    it("forgets the ended callbacks when each one starts the next", async ({
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      const run = vi.spyOn(AsyncLocalStorage.prototype, "run");
+      const done = Promise.withResolvers<undefined>();
+      const poll = async (remaining: number): Promise<void> => {
+        const next = Promise.withResolvers<undefined>();
+        const callback = async () => {
+          // in the async context of the callback, once it has ended
+          void (async () => {
+            await next.promise;
+            if (remaining === 0) {
+              done.resolve(undefined);
+            } else {
+              await poll(remaining - 1);
+            }
+          })();
+        };
+        await (remaining % 2 === 0
+          ? ds.withConnection(callback)
+          : ds.transactionOrThrow(callback));
+        next.resolve(undefined);
+      };
+      await poll(20);
+      await done.promise;
+      const holds = run.mock.calls.map(([store]) =>
+        Array.isArray(store) ? store.length : 0
+      );
+      run.mockRestore();
+
+      expect(Math.max(...holds)).toBe(1);
     });
 
     it("only interrupts the aborted query", async ({ createManager }) => {
