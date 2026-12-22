@@ -1,6 +1,9 @@
+import { mkdtemp, readdir, rm } from "node:fs/promises";
+import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type {
   KyselyDatasource,
   KyselyDatasourceDefaultOptions,
@@ -11,8 +14,11 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { openDuckdbTestMemoryDb } from "#tests/utils/create-duckdb-test-memory-db.ts";
+import { testTempDir } from "#tests/utils/get-test-temp-dir.ts";
 
 import { CrossQuery, kyselySource } from "../../../src/cross-query/index.ts";
+import { QueryExporter } from "../../../src/export/query-exporter.ts";
+import { KyselyQueryWithZodSchema } from "../../../src/integrations/kysely/index.ts";
 
 export type CancelE2eDb = { stock: { id: number } };
 
@@ -147,5 +153,44 @@ export const defineCancelE2e = ({
     });
 
     await own.getConnection().destroy();
+  });
+
+  it("ends an export in time, whatever holds the DuckDB connection", async () => {
+    const directory = await mkdtemp(path.join(testTempDir, "export-timeout-"));
+    const datasource = new DuckdbDatasource({ connection: duckConn });
+    const exporter = new QueryExporter({ datasource });
+    await withBlockedTable(async () => {
+      const exporting = exporter
+        .toFile({
+          source: new KyselyQueryWithZodSchema({
+            query: ds.queryBuilder.selectFrom("stock").select("id"),
+            schema,
+          }),
+          format: { type: "csv" },
+          file: path.join(directory, "stock.csv"),
+          timeout: 1000,
+        })
+        .catch((error: unknown) => error);
+      await waitForBlocked(1);
+      // gets the connection before the export can drop its table
+      const gate = Promise.withResolvers<undefined>();
+      const transaction = datasource.transaction(async () => {
+        await gate.promise;
+      });
+      const outcome = await Promise.race([exporting, sleep(5000, "waiting")]);
+      gate.resolve(undefined);
+      await transaction;
+
+      expect(outcome).toMatchObject({
+        cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+      });
+    });
+
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await vi.waitFor(async () => {
+      await expect(countDuckdbTables()).resolves.toBe(0);
+    });
+
+    await rm(directory, { recursive: true, force: true });
   });
 };
