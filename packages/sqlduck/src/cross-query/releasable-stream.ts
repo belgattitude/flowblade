@@ -11,7 +11,8 @@ const createAbortedError = (reason: unknown) =>
   new QErrors.Aborted(getErrorMessage(reason), { cause: reason });
 
 type Params<TRow> = {
-  rows: AsyncIterableIterator<TRow>;
+  /** Read the rows, until `signal` aborts: also when left unread. */
+  createRows: (signal: AbortSignal) => AsyncIterableIterator<TRow>;
   /**
    * Maximum time in milliseconds the consumer can take between two reads.
    * `Infinity` disables the timeout.
@@ -19,7 +20,7 @@ type Params<TRow> = {
   idleTimeoutMs: number;
   signal: AbortSignal;
   /**
-   * Release what the rows are read from, called once `rows` is closed. It must
+   * Release what the rows are read from, called once the rows are closed. It must
    * not wait long when `isAborted` (or left unread).
    */
   release: (isAborted: boolean) => Promise<QMetaSpan>;
@@ -33,7 +34,7 @@ type Params<TRow> = {
  *
  * A generator paused at its `yield` can't run its own cleanup: an abort or a
  * timeout would only be seen at the next read, which may never come. Here
- * they close `rows` from the outside, the next read then throws a
+ * they close the rows from the outside, the next read then throws a
  * `QErrors.Aborted`.
  *
  * `close()` does the same, and can be called more than once. It runs in the
@@ -41,7 +42,7 @@ type Params<TRow> = {
  * connection from another context would never end.
  */
 export const createReleasableStream = <TRow>({
-  rows,
+  createRows,
   idleTimeoutMs,
   signal,
   release,
@@ -57,6 +58,8 @@ export const createReleasableStream = <TRow>({
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
   // Removes the abort listener once closed
   const listeners = new AbortController();
+  const unread = new AbortController();
+  const rows = createRows(AbortSignal.any([signal, unread.signal]));
 
   const runInContext = AsyncLocalStorage.snapshot();
 
@@ -65,6 +68,11 @@ export const createReleasableStream = <TRow>({
       clearTimeout(idleTimer);
       listeners.abort();
       try {
+        if (failure !== undefined || signal.aborted) {
+          // Throws the abort reason: `return()` would end the query without an
+          // error, and its transaction could be committed
+          await rows.next();
+        }
         await rows.return?.();
       } catch {
         // already reported to the consumer, the resources must be released
@@ -98,6 +106,7 @@ export const createReleasableStream = <TRow>({
       return;
     }
     failure = createAbortedError(reason);
+    unread.abort(reason);
     void close().catch(() => undefined);
   };
 

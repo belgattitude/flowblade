@@ -1,4 +1,4 @@
-import { mkdtemp, readdir, rm } from "node:fs/promises";
+import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -17,7 +17,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { openDuckdbTestMemoryDb } from "#tests/utils/create-duckdb-test-memory-db.ts";
-import { testTempDir } from "#tests/utils/get-test-temp-dir.ts";
+import { createTestTempDir } from "#tests/utils/get-test-temp-dir.ts";
 
 import { CrossQuery, kyselySource } from "../../../src/cross-query/index.ts";
 import { QueryExporter } from "../../../src/export/query-exporter.ts";
@@ -243,7 +243,7 @@ export const defineCancelE2e = ({
   });
 
   it("ends an export in time, whatever holds the DuckDB connection", async () => {
-    const directory = await mkdtemp(path.join(testTempDir, "export-timeout-"));
+    const directory = await createTestTempDir("export-timeout-");
     const datasource = new DuckdbDatasource({ connection: duckConn });
     const exporter = new QueryExporter({ datasource });
     await withBlockedTable(async () => {
