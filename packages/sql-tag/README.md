@@ -474,8 +474,8 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 
 | Scenario (esm)                             | Size (compressed) |
 | ------------------------------------------ | ----------------: |
-| `import * from '@flowblade/sql-tag'`       |         ~ 2.33 kB |
-| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.24 kB |
+| `import * from '@flowblade/sql-tag'`       |         ~ 2.35 kB |
+| `import { sql } from '@flowblade/sql-tag'` |         ~ 2.25 kB |
 
 ## Compatibility
 
