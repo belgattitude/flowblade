@@ -8,6 +8,8 @@ import type { QResult } from "./q-result";
 /**
  * Error codes, always set on a QError (driver error codes are kept in the cause):
  * - "QUERY_FAILED": the query failed, the driver error is the cause,
+ * - "QUERY_CONFLICT": the query, run outside of a transaction, conflicts with a
+ *   concurrent write, the driver error is the cause. Transient: can be run again,
  * - "ABORTED": the query was aborted with its `signal`, the abort reason is the cause,
  * - "TOO_MANY_RESULTS": `queryOne()` got more than one row, a `QErrors.TooManyResults` is the cause,
  * - "MAP_FAILED": the `QResult.map()` transform threw, the thrown error is the cause,
@@ -22,6 +24,7 @@ import type { QResult } from "./q-result";
  */
 export type QErrorCode =
   | "QUERY_FAILED"
+  | "QUERY_CONFLICT"
   | "ABORTED"
   | "TOO_MANY_RESULTS"
   | "MAP_FAILED"
@@ -58,7 +61,10 @@ type QErrorWithCode<TCode extends QErrorCode> = Omit<QError, "code"> & {
 export type AbortedQError = QErrorWithCode<"ABORTED">;
 
 /** Errors returned by `query()`. */
-export type QueryQError = QErrorWithCode<"QUERY_FAILED"> | AbortedQError;
+export type QueryQError =
+  | QErrorWithCode<"QUERY_FAILED">
+  | QErrorWithCode<"QUERY_CONFLICT">
+  | AbortedQError;
 
 /** A `queryOne()` result contains more than one row. */
 export type TooManyResultsQError = QErrorWithCode<"TOO_MANY_RESULTS">;

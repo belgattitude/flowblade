@@ -16,6 +16,7 @@ original `cause`, so driver internals are not serialized.
 | Error code | Meaning |
 | --- | --- |
 | `QUERY_FAILED` | The database or query execution failed. |
+| `QUERY_CONFLICT` | A query outside of a transaction conflicts with a concurrent write, reported by the DuckDB adapter. Nothing was written: it can be run again. |
 | `ABORTED` | An `AbortSignal` cancelled or interrupted the operation. |
 | `TOO_MANY_RESULTS` | A one-row operation received multiple rows. |
 | `MAP_FAILED` | A `QResult.map()` mapper threw. |
@@ -26,7 +27,7 @@ original `cause`, so driver internals are not serialized.
 
 The original driver error (or abort reason) is available as `error.cause`.
 Throwing methods convert query and transaction failures to classes under
-`QErrors`, including `QueryFailed`, `Aborted`, `NoResult`, `TooManyResults`,
+`QErrors`, including `QueryFailed`, `QueryConflict`, `Aborted`, `NoResult`, `TooManyResults`,
 `TransactionFailed`, and `TransactionConflict`. These errors provide suggested
 HTTP status codes; applications choose how to map them to responses.
 

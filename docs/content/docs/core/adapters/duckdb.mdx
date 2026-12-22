@@ -189,8 +189,7 @@ of connections in use and of waiting calls.
   so raise `maxConnections` with care.
 - **A low priority can wait** for as long as higher ones keep coming, up to
   `acquireTimeoutMs`.
-- **Write conflicts become possible** between concurrent writes, see the `retry`
-  option of the transactions.
+- **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`), nothing was written and it can be run again. In a transaction it's `TRANSACTION_CONFLICT`, which the `retry` option handles.
 - **Don't query the manager while iterating over a stream with
   `maxConnections: 1`**: the stream holds the only connection.
 

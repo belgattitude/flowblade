@@ -220,6 +220,26 @@ describe(createQueryFailure, () => {
     expect(result.meta).toBe(meta);
   });
 
+  it("should be a QUERY_CONFLICT when isConflict is set, unless aborted", () => {
+    const params = { error, message: "conflict", meta, isConflict: true };
+
+    const { error: conflict } = createQueryFailure({
+      ...params,
+      signal: undefined,
+    });
+    const { error: aborted } = createQueryFailure({
+      ...params,
+      signal: AbortSignal.abort("stop"),
+    });
+
+    expect(conflict).toStrictEqual({
+      message: "conflict",
+      code: "QUERY_CONFLICT",
+      cause: error,
+    });
+    expect(aborted?.code).toBe("ABORTED");
+  });
+
   it("should be ABORTED with the abort reason as cause, whatever the driver threw", () => {
     const controller = new AbortController();
     controller.abort("stop");
@@ -245,6 +265,10 @@ describe(createStreamError, () => {
 
     expect(failed).toBeInstanceOf(QQueryFailedError);
     expect(failed.cause).toBe(error);
+
+    const conflict = createStreamError(error, "driver", undefined, true);
+
+    expect(conflict).toMatchObject({ code: "QUERY_CONFLICT", cause: error });
 
     const controller = new AbortController();
     controller.abort("stop");

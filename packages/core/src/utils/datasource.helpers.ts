@@ -3,6 +3,7 @@ import type {
   QueryOptions,
 } from "../datasource/datasource.interface";
 import { QAbortedError } from "../errors/q-aborted-error";
+import { QQueryConflictError } from "../errors/q-query-conflict-error";
 import { QQueryFailedError } from "../errors/q-query-failed-error";
 import type { QMeta, QMetaSqlSpan } from "../meta/q-meta";
 import type { QResult } from "../query-result/q-result";
@@ -142,7 +143,9 @@ export const createQuerySignal = ({
 /**
  * Create the failed result of `query()`: "ABORTED" with the abort reason as
  * cause when `signal` is aborted (whatever the driver threw, ie: an
- * interrupt), "QUERY_FAILED" with the driver error as cause otherwise.
+ * interrupt), "QUERY_FAILED" with the driver error as cause otherwise, or
+ * "QUERY_CONFLICT" when `isConflict` is set: a conflict with a concurrent write,
+ * outside of a transaction only (running the query again must be enough).
  *
  * @example
  * ```typescript
@@ -161,11 +164,13 @@ export const createQueryFailure = ({
   message,
   signal,
   meta,
+  isConflict = false,
 }: {
   error: unknown;
   message: string;
   signal: AbortSignal | undefined;
   meta: QMeta;
+  isConflict?: boolean;
 }): QResult<never, QueryQError> => {
   if (signal?.aborted === true) {
     const reason: unknown = signal.reason;
@@ -175,7 +180,11 @@ export const createQueryFailure = ({
     );
   }
   return createQResultError(
-    { message, code: "QUERY_FAILED", cause: error },
+    {
+      message,
+      code: isConflict ? "QUERY_CONFLICT" : "QUERY_FAILED",
+      cause: error,
+    },
     meta
   );
 };
@@ -183,7 +192,8 @@ export const createQueryFailure = ({
 /**
  * Create the error a `stream()` throws when it fails: a `QErrors.Aborted`
  * (abort reason as cause) when `signal` is aborted, a `QErrors.QueryFailed`
- * (driver error as cause) otherwise.
+ * (driver error as cause) otherwise, or a `QErrors.QueryConflict` when
+ * `isConflict` is set (see `createQueryFailure()`).
  *
  * @example
  * ```typescript
@@ -195,11 +205,16 @@ export const createQueryFailure = ({
 export const createStreamError = (
   error: unknown,
   message: string,
-  signal: AbortSignal | undefined
-): QAbortedError | QQueryFailedError =>
-  signal?.aborted === true
-    ? new QAbortedError(message, { cause: signal.reason })
+  signal: AbortSignal | undefined,
+  isConflict = false
+): QAbortedError | QQueryConflictError | QQueryFailedError => {
+  if (signal?.aborted === true) {
+    return new QAbortedError(message, { cause: signal.reason });
+  }
+  return isConflict
+    ? new QQueryConflictError(message, { cause: error })
     : new QQueryFailedError(message, { cause: error });
+};
 
 let savepointCounter = 0;
 

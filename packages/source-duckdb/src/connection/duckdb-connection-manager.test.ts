@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -9,6 +10,7 @@ import {
   type DuckdbConnectionManagerParams,
   DuckdbDatasource,
   type DuckdbPriority,
+  QErrors,
   sql,
 } from "../index.ts";
 
@@ -44,6 +46,9 @@ const createGate = () => {
   const { promise, resolve } = Promise.withResolvers<boolean>();
   return { paused: promise, resume: () => resolve(true) };
 };
+
+// Captured at the top level: runs out of the transaction async context
+const outside = AsyncLocalStorage.snapshot();
 
 describe("DuckdbConnectionManager", () => {
   describe("scheduling", () => {
@@ -339,6 +344,59 @@ describe("DuckdbConnectionManager", () => {
 
       await vi.waitFor(() => {
         expect(manager.getStats().active).toBe(0);
+      });
+    });
+
+    it("reports a conflict outside of a transaction as QUERY_CONFLICT", async ({
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({
+        connection: createManager({ maxConnections: 2 }),
+      });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 1 AS id, 0 AS n`);
+      const update = sql`UPDATE t SET n = n + 1 RETURNING n`;
+
+      const [query, thrown, streamed, inOtherTx] = await ds
+        .transactionOrThrow(async (tx) => {
+          await tx.queryOrThrow(update);
+          // another async context: these run outside of the transaction
+          return await outside(async () => {
+            const catchError = async (fn: () => Promise<unknown>) => {
+              try {
+                return await fn();
+              } catch (error) {
+                return error;
+              }
+            };
+            return [
+              await ds.query(update),
+              await catchError(async () => await ds.queryOrThrow(update)),
+              await catchError(
+                async () => await Array.fromAsync(ds.stream(update))
+              ),
+              await ds.transaction(async (other) => {
+                const { error } = await other.query(update);
+
+                expect(error?.code).toBe("QUERY_FAILED");
+              }),
+            ] as const;
+          });
+        })
+        .then(({ data }) => data);
+
+      expect(query.error).toMatchObject({
+        code: "QUERY_CONFLICT",
+        cause: expect.objectContaining({
+          message: expect.stringContaining("Conflict on update"),
+        }),
+      });
+      expect(thrown).toBeInstanceOf(QErrors.QueryConflict);
+      expect(streamed).toBeInstanceOf(QErrors.QueryConflict);
+      expect(inOtherTx.error?.code).toBe("TRANSACTION_CONFLICT");
+      // once the transaction is committed
+      await expect(ds.query(update)).resolves.toMatchObject({
+        error: undefined,
+        data: [{ n: 2 }],
       });
     });
 

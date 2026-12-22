@@ -228,6 +228,7 @@ const { data, error } = await ds.query(query);
 if (error) {
   switch (error.code) {
     case "QUERY_FAILED": // the DuckDB error is the cause
+    case "QUERY_CONFLICT": // concurrent write to the same rows, can be run again
     case "ABORTED": // aborted with the signal, the abort reason is the cause
     case "TOO_MANY_RESULTS": // queryOne() got more than one row
     case "MAP_FAILED": // the result.map() transform threw
@@ -426,7 +427,7 @@ Each query, stream and transaction holds a connection until it ends. When they a
 
 - **Threads and memory belong to the instance.** A connection is opened for each call and closed afterwards: it's cheap, and starts no thread. The queries running at the same time share the `threads` and `max_memory` of the instance, so raise `maxConnections` with care.
 - **A low priority can wait** for as long as higher ones keep coming, up to `acquireTimeoutMs`.
-- **Write conflicts become possible** between concurrent writes, see the `retry` option of the transactions.
+- **Write conflicts become possible** when two connections write the same rows: DuckDB fails the second one with the code `QUERY_CONFLICT` (`QErrors.QueryConflict`), nothing was written and it can be run again. In a transaction it's `TRANSACTION_CONFLICT`, which the `retry` option handles.
 - **Don't query the manager while iterating over a stream with `maxConnections: 1`**: the stream holds the only connection.
 
 `TEMP` tables, `USE` and variables only exist on their connection. Use `withConnection()` when several queries need the same one, or for a library that calls `getConnection()`, such as sqlduck:

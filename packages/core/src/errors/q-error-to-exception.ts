@@ -4,6 +4,7 @@ import { isError } from "../utils/brand";
 import { QAbortedError } from "./q-aborted-error";
 import { QDomainRollbackError } from "./q-domain-rollback-error";
 import type { QGetOrThrowErrorFactories } from "./q-error-factories";
+import { QQueryConflictError } from "./q-query-conflict-error";
 import { QQueryFailedError } from "./q-query-failed-error";
 import { QRolledBackError } from "./q-rolled-back-error";
 import { QTooManyResultsError } from "./q-too-many-results-error";
@@ -13,6 +14,7 @@ import { QTransactionFailedError } from "./q-transaction-failed-error";
 /**
  * Convert a QError into the default error to throw:
  * - "QUERY_FAILED": a `QErrors.QueryFailed`, the driver error as cause,
+ * - "QUERY_CONFLICT": a `QErrors.QueryConflict`, the driver error as cause,
  * - "ABORTED": a `QErrors.Aborted`, the abort reason as cause,
  * - "TOO_MANY_RESULTS": the `QErrors.TooManyResults` cause,
  * - "ROLLED_BACK": the error thrown by the transaction callback (the cause,
@@ -27,6 +29,9 @@ const toDefaultException = (qError: QError): Error => {
   const { message, code, cause } = qError;
   if (code === "QUERY_FAILED") {
     return new QQueryFailedError(message, { cause });
+  }
+  if (code === "QUERY_CONFLICT") {
+    return new QQueryConflictError(message, { cause });
   }
   if (code === "ABORTED") {
     return new QAbortedError(message, { cause });

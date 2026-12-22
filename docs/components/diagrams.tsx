@@ -567,6 +567,7 @@ export function QResultAnatomy() {
 export function ErrorCodes() {
   const query: [string, string][] = [
     ["QUERY_FAILED", "QErrors.QueryFailed"],
+    ["QUERY_CONFLICT", "QErrors.QueryConflict"],
     ["ABORTED", "QErrors.Aborted"],
     ["TOO_MANY_RESULTS", "QErrors.TooManyResults"],
     ["MAP_FAILED", "(result.map only)"],
@@ -579,7 +580,7 @@ export function ErrorCodes() {
   ];
   return (
     <Frame
-      viewBox="0 0 800 250"
+      viewBox="0 0 800 296"
       label="Error codes of queries and of transactions, with the exception class that the OrThrow variants throw."
       caption="query() returns the code in error.code, queryOrThrow() throws the matching class."
     >
@@ -599,7 +600,7 @@ export function ErrorCodes() {
           <text x={644} y={52 + i * 46} fontSize={11} fill={C.muted}>{cls}</text>
         </g>
       ))}
-      <text x={20} y={232} fontSize={11} fill={C.muted}>
+      <text x={20} y={278} fontSize={11} fill={C.muted}>
         queryOneOrThrow() also throws QErrors.NoResult when there is no row.
       </text>
     </Frame>

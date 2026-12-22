@@ -374,6 +374,9 @@ export class DuckdbDatasource
    * It never throws: when the query fails, `error` holds a QError (message,
    * `code` "QUERY_FAILED" and the DuckDB error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
+   * A conflict with a concurrent write of another connection has the `code`
+   * "QUERY_CONFLICT" (the DuckDB error as `cause`): the query can run again. In
+   * a transaction, it's the transaction that reports "TRANSACTION_CONFLICT".
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * The result is a discriminated union: checking `error` narrows `data`,
@@ -525,6 +528,7 @@ export class DuckdbDatasource
         message,
         signal,
         meta: new QMeta({ name, spans: span }),
+        isConflict: this.isQueryConflict(error, txContext),
       });
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -799,7 +803,12 @@ export class DuckdbDatasource
 
       // The interrupt can hit the next chunk fetch before the between-chunks check,
       // always report an aborted stream with the abort reason as cause
-      throw createStreamError(error, message, signal);
+      throw createStreamError(
+        error,
+        message,
+        signal,
+        this.isQueryConflict(error, txContext)
+      );
     } finally {
       signal?.removeEventListener("abort", onAbort);
       // Since DuckDB 2.0, a stream not read to the end (break / return / failure)
@@ -1327,6 +1336,15 @@ export class DuckdbDatasource
       defaultTimeout,
       transactionSignal: txContext?.signal,
     });
+
+  /**
+   * Whether running the query again is enough: in a transaction, the whole
+   * transaction must run again ("TRANSACTION_CONFLICT").
+   */
+  private readonly isQueryConflict = (
+    error: unknown,
+    txContext: DuckdbTransactionContext | undefined
+  ): boolean => txContext === undefined && isDuckdbTransactionConflict(error);
 
   /**
    * Params of a datasource running on one connection of the manager.
