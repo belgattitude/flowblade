@@ -75,6 +75,21 @@ const unicornRulesMissingUpstream = [
   "unicorn/prefer-dom-node-dataset",
 ] as const;
 
+/**
+ * Env vars set by the runtimes, frameworks and tools rather than by us, they don't have
+ * to be declared in turbo.json(c). Declare the other ones on the task reading them.
+ */
+const envVarsNotDeclaredInTurbo = [
+  "CODSPEED",
+  "NEXT_PHASE",
+  "NEXT_RUNTIME",
+  "NODE_ENV",
+  "OXLINT_TSGOLINT_PATH",
+  "TURBO_CACHE_DIR",
+  "TZ",
+  "npm_config_user_agent",
+] as const;
+
 export const oxlintDefaultConfig = defineConfig({
   extends: [
     core,
@@ -85,6 +100,8 @@ export const oxlintDefaultConfig = defineConfig({
   jsPlugins: [
     resolveJsPlugin("security", "eslint-plugin-security"),
     resolveJsPlugin("import-zod", "oxlint-plugin-import-zod"),
+    // ultracite's oxlint turborepo preset is empty (its turbo rules are eslint/biome only), so the plugin is loaded here
+    resolveJsPlugin("turbo", "eslint-plugin-turbo"),
   ],
   options: {
     typeAware: true,
@@ -120,6 +137,15 @@ export const oxlintDefaultConfig = defineConfig({
     "class-methods-use-this": [
       "error",
       { ignoreClassesWithImplements: "all", enforceForClassFields: false },
+    ],
+
+    // env vars read by the code must be declared in turbo.json(c), otherwise they are missing from the cache keys
+    "turbo/no-undeclared-env-vars": [
+      "error",
+      {
+        // the entries are regexes, anchored to match the exact name
+        allowList: envVarsNotDeclaredInTurbo.map((name) => `^${name}$`),
+      },
     ],
 
     // Customizations

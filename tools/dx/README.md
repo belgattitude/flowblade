@@ -55,7 +55,7 @@ The tools are shipped as regular dependencies of this package, so their versions
 | Dependency | Used by |
 | --- | --- |
 | `oxlint`, `oxlint-tsgolint`, `oxfmt`, `ultracite` | every package |
-| `eslint-plugin-security`, `oxlint-plugin-import-zod` | every package (JS plugins loaded by `oxlintDefaultConfig`) |
+| `eslint-plugin-security`, `eslint-plugin-turbo`, `oxlint-plugin-import-zod` | every package (JS plugins loaded by `oxlintDefaultConfig`) |
 | `oxlint-tailwindcss`, `@tanstack/eslint-plugin-query`, `eslint`, `oxlint-plugin-react-doctor` | React and Next.js packages only (`createOxlintReactConfig`, `createOxlintNextjsConfig`) |
 | `typescript` | every package (`dx-typecheck`) |
 | `tsdown`, `@arethetypeswrong/core`, `publint`, `browserslist`, `browserslist-to-esbuild` | publishable packages (`tsdownDefaultConfig`, `tsdownBrowserConfig`) |
@@ -113,7 +113,7 @@ The bins run the tool versions pinned by @flowblade/dx, forwarding the arguments
 `oxlintDefaultConfig` extends the ultracite `core` and `vitest` presets and adds:
 
 - type-aware linting (`oxlint-tsgolint`)
-- the `eslint-plugin-security` and `oxlint-plugin-import-zod` JS plugins (zod must be imported as a namespace)
+- the `eslint-plugin-security`, `eslint-plugin-turbo` (env vars must be declared in `turbo.json`) and `oxlint-plugin-import-zod` (zod must be imported as a namespace) JS plugins
 - the monorepo ignore patterns
 - `pedantic` and `nursery` rules turned off, `typescript/require-await` enabled and `typescript/no-deprecated` as a warning
 

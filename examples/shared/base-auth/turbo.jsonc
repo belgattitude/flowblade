@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "codegen-db": {
+      // reads the live database schema
+      "cache": false,
+      "passThroughEnv": ["DB_BASE_AUTH_JDBC_URL"],
+    },
+  },
+}

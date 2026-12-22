@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test-e2e": {
+      // The tests are skipped when missing: they must be part of the hash, otherwise
+      // a skipped run is replayed from the cache once they are set
+      "env": ["DATABRICKS_HOST", "DATABRICKS_HTTP_PATH", "DATABRICKS_TOKEN"],
+    },
+  },
+}

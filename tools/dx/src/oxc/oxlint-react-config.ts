@@ -48,6 +48,15 @@ const tailwindRules = {
   "tailwindcss/no-restricted-classes": "off",
 } as const;
 
+/**
+ * ultracite's `tanstack/js-plugins` preset with its plugin resolved from @flowblade/dx: the
+ * preset uses a bare specifier, which the packages linted can't resolve (isolated node_modules).
+ */
+const tanstackJsPluginsPreset = defineConfig({
+  ...tanstackJsPlugins,
+  jsPlugins: [resolveJsPlugin("react-doctor", "oxlint-plugin-react-doctor")],
+});
+
 type OxlintReactConfigOptions = {
   /**
    * The css file containing `@import "tailwindcss"`, relative to the package linted
@@ -124,7 +133,7 @@ const duplicatedReactDoctorQueryRules = [
  */
 export const createOxlintReactConfig = (options: OxlintReactConfigOptions) =>
   defineConfig({
-    extends: [oxlintDefaultConfig, react, tanstack, tanstackJsPlugins],
+    extends: [oxlintDefaultConfig, react, tanstack, tanstackJsPluginsPreset],
     jsPlugins: [
       resolveJsPlugin("tailwindcss", "oxlint-tailwindcss"),
       resolveJsPlugin("@tanstack/query", "@tanstack/eslint-plugin-query"),
