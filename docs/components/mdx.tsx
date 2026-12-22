@@ -23,6 +23,7 @@ import {
   LoaderPipeline,
   ManagersMap,
   SqlduckOverview,
+  SqlTagOverview,
   StrategyCards,
 } from "./diagrams";
 
@@ -66,6 +67,7 @@ export function getMDXComponents(components?: MDXComponents) {
     LoaderPipeline,
     ManagersMap,
     SqlduckOverview,
+    SqlTagOverview,
     StrategyCards,
     Step,
     Steps,
