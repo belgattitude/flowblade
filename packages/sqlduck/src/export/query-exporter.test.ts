@@ -756,6 +756,26 @@ describe("QueryExporter", () => {
       await setTimeout(250);
     });
 
+    it("removes its directory when the query can't be compiled", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      // Query of an older @flowblade/sql-tag, without compile()
+      const outdated = { sql: "SELECT 1", text: "SELECT 1", values: [] };
+
+      await expect(
+        exporter.toResponse({
+          sql: outdated as never,
+          format: { type: "csv" },
+          directory,
+        })
+      ).rejects.toThrow(TypeError);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
     it("rejects an invalid idleTimeoutMs", async ({ conn, directory }) => {
       const exporter = new QueryExporter({
         datasource: new DuckdbDatasource({ connection: conn }),

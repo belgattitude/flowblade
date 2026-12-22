@@ -288,6 +288,27 @@ describe("invalid inputs", () => {
   });
 });
 
+describe("comparison and copy of a query", () => {
+  it("compares the content of the queries", () => {
+    // The parts must stay visible: two different queries would be equal in
+    // the tests of the users, and empty in console.log
+    expect(sql`SELECT ${1}`).toStrictEqual(sql`SELECT ${1}`);
+    expect(sql`SELECT ${1}`).not.toStrictEqual(sql`SELECT ${2}`);
+    expect(sql`SELECT ${1}`).not.toStrictEqual(sql`DELETE ${1}`);
+  });
+
+  it("isn't a query any more once copied", () => {
+    const query = sql`SELECT ${1}`;
+    const copy: Partial<typeof query> = { ...query };
+
+    expect(copy.sql).toBeUndefined();
+    expect(copy.values).toBeUndefined();
+    expect(copy.compile).toBeUndefined();
+    expect(Object.keys(query)).toStrictEqual([]);
+    expect(JSON.stringify(query)).toBe("{}");
+  });
+});
+
 describe("compile", () => {
   const query = sql`
     SELECT * FROM ${sql.identifier("main", "users")}

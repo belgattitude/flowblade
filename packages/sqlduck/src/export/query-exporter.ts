@@ -60,11 +60,16 @@ const removePath = async (target: string): Promise<string | null> => {
 };
 
 /**
- * Text of the exported query for the logs, without its parameter values.
+ * Text of the exported query for the logs, without its parameter values. Never
+ * throws: a failure is logged before the cleanup of the export.
  */
 const getQueryText = (params: ExportQueryParams): string => {
   if (params.source === undefined) {
-    return params.sql.compile({ dialect: "duckdb" }).sql;
+    try {
+      return params.sql.compile({ dialect: "duckdb" }).sql;
+    } catch {
+      return "(invalid query)";
+    }
   }
   if (isExportableQuery(params.source)) {
     return "(cross query)";

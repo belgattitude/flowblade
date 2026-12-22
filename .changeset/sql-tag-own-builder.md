@@ -28,7 +28,7 @@ Breaking, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob
 
 - Upgrade the Flowblade packages together: the fragments of an older `@flowblade/sql-tag` are bound as parameters.
 - Fragments created with `sql-template-tag` are bound as parameters too, use the helpers of `sql`.
-- `SqlTag` isn't the `Sql` class of `sql-template-tag` any more: no `instanceof Sql`, `.strings` or `.inspect()`. `{ ...query }` and `JSON.stringify(query)` are empty, use the result of `compile()`.
+- `SqlTag` isn't the `Sql` class of `sql-template-tag` any more: no `instanceof Sql`, `.strings` or `.inspect()`. `{ ...query }` has no `sql`, `values` or `compile()`, and `JSON.stringify(query)` is `{}`: use the result of `compile()`.
 - `query.values` is a new array on each access, changing it doesn't change the query.
 - A function, a symbol or an array of fragments (use `sql.join`) as a value, and `sql` called as a function with a string or a plain array, throw.
 - `QueryExporter` (sqlduck) only accepts a query of the `sql` tag, not an object with `text` and `values`.

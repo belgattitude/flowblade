@@ -34,10 +34,11 @@ sql`SELECT * FROM ${sql.raw("users")} WHERE id IN (${sql.join(ids)})`;
 | `query instanceof Sql` | Not supported |
 | `query.strings` | Removed, use `query.compile({ dialect }).sql` |
 | `query.inspect()` | Removed, use `query.compile({ dialect })` |
-| `{ ...query }`, `Object.keys(query)` | Empty: `values` is a getter, not an own property |
+| `Object.keys(query)` | Empty: `values` is a getter, not an own property |
+| `{ ...query }` | Without `sql`, `text`, `values` and `compile()`. The internal parts are copied, with the values |
 | `JSON.stringify(query)` | `{}`, it was `{"values":[...],"strings":[...]}` |
 
-**No error is thrown** for the last two. **Migrate**: log, copy or serialize the compiled query.
+**No error is thrown** for the last three. **Migrate**: log, copy or serialize the compiled query.
 
 ```typescript
 // Before
