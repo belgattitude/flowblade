@@ -127,24 +127,25 @@ export const defineCancelE2e = ({
     const own = createDatasource({
       defaultOptions: { query: { inflightQueryAbortStrategy: "cancel query" } },
     });
-    const next = Promise.withResolvers<{ data: unknown; error: unknown }>();
-    await own.transaction(async (tx) => {
+    // the callback handles the failure of the source
+    const onFailedQuery = { onFailedQuery: "commit" } as const;
+    const { data, error } = await own.transaction(async (tx) => {
       await withBlockedTable(async () => {
-        const { error } = await queryBoth(tx as unknown as Datasource);
+        const failed = await queryBoth(tx as unknown as Datasource);
 
-        expect(error?.message).toContain("other failed");
+        expect(failed.error?.message).toContain("other failed");
 
         // the time a cancellation would take to reach the blocked query
         await sleep(500);
+        // not cancelled: it still waits for the lock
+        await waitForBlocked(1);
       });
-      const { data, error } = await tx.query(kyselySql`SELECT 1 AS ok`);
-      next.resolve({ data, error });
-    });
+      const next = await tx.queryOrThrow(kyselySql`SELECT 1 AS ok`);
+      return next.data;
+    }, onFailedQuery);
 
-    await expect(next.promise).resolves.toStrictEqual({
-      data: [{ ok: 1 }],
-      error: undefined,
-    });
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ ok: 1 }]);
 
     await own.getConnection().destroy();
   });
