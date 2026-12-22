@@ -93,9 +93,10 @@ export interface QMetaMaterializationSpan {
    * - `loaded`: created for the run, and dropped afterwards,
    * - `cache-miss`: created for the run, and kept for the next ones,
    * - `cache-hit`: already materialized by a previous run, no load,
-   * - `cache-shared`: waited for the load of a concurrent run.
+   * - `cache-shared`: waited for the load of a concurrent run,
+   * - `deduped`: same without cache, the table is dropped afterwards.
    */
-  origin?: "loaded" | "cache-miss" | "cache-hit" | "cache-shared";
+  origin?: "loaded" | "cache-miss" | "cache-hit" | "cache-shared" | "deduped";
 }
 
 /**

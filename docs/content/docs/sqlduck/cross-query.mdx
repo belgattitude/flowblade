@@ -286,6 +286,29 @@ const cross = new CrossQuery({
 
 See the [loader documentation](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for the strategies.
 
+## Deduplicating concurrent loads
+
+By default, ten identical calls made at the same time run each source query ten times. With `dedupeConcurrentLoads` the first call loads the source, the others wait for it and use the same table:
+
+```typescript
+const cross = new CrossQuery({
+  duckdb: dsDuck,
+  dedupeConcurrentLoads: true, // default: false
+});
+
+// the source queries run once
+await Promise.all([cross.query(statement), cross.query(statement)]);
+```
+
+- **It isn't a cache.** The table is dropped after its last call, and a call made once the load is done loads again. To reuse a table between calls, see [caching](#caching-the-materialized-tables). Sources with a `cache` option already share their loads, with or without this option.
+- **Loads are identical** when they have the same datasource instance, compiled SQL, parameters and schema. Two datasource instances never share, even on the same database.
+- **A call can get rows read slightly before it started.** If you update a row then query it, the call may join a load started before the update. `random()` or `now()` in a source query give the same values to all the calls sharing it.
+- **Don't enable it when one datasource instance returns different rows per user**, ie: a session setting used by row-level security. One user would get the rows of another.
+- Aborting one call only stops it from waiting, the load is aborted when its last call gives up. When the load fails, every waiting call gets the error.
+- Don't change the materialized tables in `withTables()`: another call may be reading the same one.
+- Loads aren't shared inside a DuckDB transaction, or when a parameter can't be compared (a custom class instance).
+- The same query under two aliases of one call is loaded once only if both load at the same time (`concurrency` of 2 or more).
+
 ## Caching the materialized tables
 
 <CacheTimeline />
@@ -407,6 +430,7 @@ A `materialization` span has the `alias` of the source and its `origin`:
 | `cache-miss` | created for the call, kept for the next ones | the DDL, the load time |
 | `cache-hit` | already materialized by a previous call | empty, `0` |
 | `cache-shared` | waited for the load of a concurrent call | empty, the time spent waiting |
+| `deduped` | same for a source without `cache`, see [Deduplicating concurrent loads](#deduplicating-concurrent-loads) | empty, the time spent waiting |
 
 ```typescript
 const result = await cross.query(statement);

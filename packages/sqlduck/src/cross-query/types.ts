@@ -46,6 +46,29 @@ export type CrossQueryParams = {
    */
   concurrency?: number;
   /**
+   * Run identical source queries only once when several calls need them at the
+   * same time: same datasource instance, SQL, parameters and schema. The other
+   * calls wait for the load in progress and use its table.
+   *
+   * Nothing is kept afterwards: a later call loads again, see the `cache`
+   * option of the sources to reuse a table. It applies to the sources without
+   * `cache`, the others already share their loads.
+   *
+   * A call can get rows read slightly before it started, ie: without an update
+   * done just before. Don't enable it when a datasource instance returns
+   * different rows per user (ie: a session setting used by row-level security).
+   *
+   * @example
+   * ```typescript
+   * const cross = new CrossQuery({ duckdb, dedupeConcurrentLoads: true });
+   *
+   * // the source queries run once
+   * await Promise.all([cross.query(statement), cross.query(statement)]);
+   * ```
+   * @default false
+   */
+  dedupeConcurrentLoads?: boolean;
+  /**
    * Defaults of the sources with a `cache` option.
    * @example
    * ```typescript
