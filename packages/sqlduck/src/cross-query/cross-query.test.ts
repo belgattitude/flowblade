@@ -425,6 +425,46 @@ describe("CrossQuery", () => {
       }
     );
 
+    it("doesn't wait for a transaction to attach the file of the storage", async ({
+      conn,
+    }) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-query-"));
+      const cross = new CrossQuery({
+        duckdb: conn,
+        storage: { file: path.join(directory, "storage.db") },
+      });
+      const begun = Promise.withResolvers<undefined>();
+      const gate = Promise.withResolvers<undefined>();
+      const transaction = new DuckdbDatasource({
+        connection: conn,
+      }).transaction(async () => {
+        begun.resolve(undefined);
+        await gate.promise;
+      });
+      await begun.promise;
+      const statement = joinStatement(cross, createDatasources());
+
+      const outcome = await Promise.race([
+        cross.query(statement, { timeout: 20 }),
+        sleep(4000, "waiting"),
+      ]);
+      gate.resolve(undefined);
+      await transaction;
+
+      expect(outcome).toMatchObject({ error: { code: "ABORTED" } });
+
+      // attached meanwhile
+      const { error, meta } = await cross.query(statement);
+
+      expect(error).toBeUndefined();
+      expect(meta.getSpans().map(({ type }) => type)).not.toContain(
+        "cross-query:attach"
+      );
+
+      await cross.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+
     it("doesn't wait for a transaction to drop the tables once expired", async ({
       conn,
     }) => {

@@ -503,7 +503,13 @@ export class KyselyDatasource<in out TDatabase>
     | undefined =>
     this.transactionContext === undefined
       ? undefined
-      : trackConnection(this.db.getExecutor());
+      : trackConnection(this.db.getExecutor(), {
+          onCancelRefused: () => {
+            this.logger.warn(
+              "An aborted query can't be cancelled on the database, its transaction waits for the end of it: the dialect has no control connection"
+            );
+          },
+        });
 
   /**
    * An aborted query isn't waited for, but might still run: the transaction
