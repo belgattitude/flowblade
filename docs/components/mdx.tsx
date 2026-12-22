@@ -3,6 +3,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 import { Tab, Tabs } from "fumadocs-ui/components/tabs";
 import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
+import type { ComponentProps } from "react";
 
 import {
   BenchChart,
@@ -25,9 +26,27 @@ import {
   StrategyCards,
 } from "./diagrams";
 
+const DefaultImage = defaultMdxComponents.img;
+
+const toIntegerSize = (size: number | string | undefined) => {
+  const value = Number(size);
+  return size === undefined || Number.isNaN(value) ? size : Math.round(value);
+};
+
+/**
+ * Fumadocs reads the intrinsic size of remote images, which can be fractional for
+ * SVG (e.g. shields.io badges), while next/image only accepts integers.
+ */
+function MdxImage({ width, height, ...props }: ComponentProps<typeof DefaultImage>) {
+  return (
+    <DefaultImage {...props} width={toIntegerSize(width)} height={toIntegerSize(height)} />
+  );
+}
+
 export function getMDXComponents(components?: MDXComponents) {
   return {
     ...defaultMdxComponents,
+    img: MdxImage,
     Accordion,
     Accordions,
     BenchChart,
