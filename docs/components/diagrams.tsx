@@ -263,28 +263,6 @@ export function SqlduckOverview() {
 }
 
 /** The loader: rows -> schema -> strategy -> table. */
-export function LoaderPipeline() {
-  return (
-    <Frame
-      viewBox="0 0 780 200"
-      label="DuckTableLoader reads rows, converts them with a Zod schema, writes them with a load strategy into a DuckDB table and returns the totals."
-      caption="One load: the schema defines the table and converts the values, the strategy writes them."
-    >
-      <Node x={10} y={50} w={140} h={64} title="rows" sub={["array, generator,", "async iterable, stream"]} />
-      <Node x={200} y={50} w={150} h={64} title="Zod schema" sub={["creates the columns,", "converts the values"]} accent />
-      <Node x={400} y={50} w={160} h={64} title="LoadStrategy" sub={["ChunkAppender (default)", "chunks of up to 2048 rows"]} accent />
-      <Node x={610} y={50} w={160} h={64} title="DuckDB table" sub="appended, then flushed" />
-      <Arrow d="M150 82 H198" accent />
-      <Arrow d="M350 82 H398" accent />
-      <Arrow d="M560 82 H608" accent />
-      <Arrow d="M690 114 V158 H280" label="{ totalRows, timeMs }" lx={500} ly={150} />
-      <text x={230} y={178} fontSize={12} fill={C.muted} textAnchor="middle">
-        result
-      </text>
-    </Frame>
-  );
-}
-
 /** Export: query -> COPY -> destination. */
 export function ExportFlow() {
   return (
