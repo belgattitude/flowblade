@@ -724,6 +724,84 @@ describe("DuckTableLoader options", () => {
     expect(error?.code).toBe("ABORTED");
   });
 
+  describe("aborted while another query runs on the connection", () => {
+    /** Calls `onClose` when the appender of a load is closed. */
+    const watchAppender = (conn: DuckDBConnection, onClose: () => void) => {
+      const createAppender = conn.createAppender.bind(conn);
+      vi.spyOn(conn, "createAppender").mockImplementationOnce(
+        async (...args) => {
+          const appender = await createAppender(...args);
+          const closeSync = appender.closeSync.bind(appender);
+          appender.closeSync = () => {
+            closeSync();
+            onClose();
+          };
+          return appender;
+        }
+      );
+    };
+    const schema = z.object({ id: z.int32() });
+    const longQuery = sql`SELECT count(*) FROM range(100000000000)`;
+
+    it("doesn't wait for it to close the appender", async ({ conn }) => {
+      const ds = new DuckdbDatasource({ connection: conn });
+      const running = new AbortController();
+      const events: string[] = [];
+      let long: Promise<unknown> | undefined;
+      watchAppender(conn, () => {
+        events.push("appender closed");
+      });
+      const load = new DuckTableLoader({ conn }).load({
+        table: new Table("load_closing"),
+        schema,
+        rows: (async function* rows() {
+          yield { id: 1 };
+          long = ds.query(longQuery, { signal: running.signal });
+          await sleep(100);
+          yield { id: 2 };
+        })(),
+        signal: AbortSignal.timeout(50),
+      });
+
+      await expect(load).rejects.toMatchObject({ name: "TimeoutError" });
+      expect(events).toStrictEqual([]);
+
+      const next = (async () => {
+        await ds.queryOrThrow(sql`SELECT 1`);
+        events.push("next query");
+      })();
+      running.abort(new Error("end of the test"));
+      await Promise.all([long, next]);
+
+      expect(events).toStrictEqual(["appender closed", "next query"]);
+    });
+
+    it("doesn't wait for it to checkpoint", async ({ conn }) => {
+      const ds = new DuckdbDatasource({ connection: conn });
+      const running = new AbortController();
+      let long: Promise<unknown> | undefined;
+      watchAppender(conn, () => {
+        long = ds.query(longQuery, { signal: running.signal });
+      });
+      const load = new DuckTableLoader({ conn }).load({
+        table: new Table("load_checkpoint"),
+        schema,
+        rows: [{ id: 1 }],
+        checkpoint: { onComplete: true },
+        signal: AbortSignal.timeout(100),
+      });
+
+      // the rows are loaded
+      await expect(
+        Promise.race([load, sleep(2000, "waiting")])
+      ).resolves.toMatchObject({ totalRows: 1 });
+
+      running.abort(new Error("end of the test"));
+      await long;
+      await load;
+    });
+  });
+
   describe("checkpoint.everyRows", () => {
     it("should checkpoint each time everyRows is crossed", async ({
       conn,

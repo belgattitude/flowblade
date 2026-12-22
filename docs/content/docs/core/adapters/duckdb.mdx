@@ -155,8 +155,10 @@ const result = await ds.query(query, {
 
 An aborted operation returns `ABORTED` from non-throwing methods or throws
 `QErrors.Aborted` from throwing methods and streams. Its `cause` is the abort
-reason. Only this query is interrupted, not the other ones sent on the same
-connection.
+reason. Only this query is interrupted, not the other ones sent with a datasource
+on the same connection. A query run directly on the connection
+(`getConnection()`) can still be interrupted: run it with
+`runOnConnection(connection, signal, () => connection.run(...))`.
 
 ## Logging
 

@@ -383,6 +383,8 @@ export class CrossQuery implements DatasourceInterface {
   /** Aborted by a closing `close()`, stops the runs in progress. */
   #closeController = new AbortController();
   readonly #idleWaiters: (() => void)[] = [];
+  /** Drops in progress, `close()` waits for them. */
+  readonly #drops = new Set<Promise<unknown>>();
   /** Releases of the runs that hold materialized tables. */
   readonly #heldReleases = new Set<() => Promise<QMetaSpan>>();
 
@@ -790,6 +792,8 @@ export class CrossQuery implements DatasourceInterface {
       const attaching = this.#target;
       await this.#cache.clear();
       await this.#dedupe?.clear();
+      // the ones an aborted run didn't wait for
+      await Promise.allSettled(this.#drops);
       await attaching?.catch(() => undefined);
       const alias = this.#attachedAlias;
       if (alias !== undefined) {
@@ -1280,6 +1284,13 @@ export class CrossQuery implements DatasourceInterface {
     drop: Promise<unknown>,
     signal: AbortSignal
   ): Promise<boolean> => {
+    this.#drops.add(drop);
+    void drop
+      .finally(() => {
+        this.#drops.delete(drop);
+      })
+      // reported by the race below
+      .catch(() => undefined);
     const { promise, resolve } = Promise.withResolvers<false>();
     let timer: ReturnType<typeof setTimeout> | undefined;
     const startTimer = () => {

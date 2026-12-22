@@ -380,9 +380,13 @@ describe("CrossQuery", () => {
       ).rejects.toMatchObject({ code: "ABORTED", cause: reason });
     });
 
-    it.each([false, true])(
-      "doesn't wait long to drop the tables (dedupe: %s)",
-      async (dedupeConcurrentLoads) => {
+    it.each([
+      [false, false],
+      [true, false],
+      [false, true],
+    ])(
+      "doesn't wait long to drop the tables (dedupe: %s), but close() does (%s)",
+      async (dedupeConcurrentLoads, isClosing) => {
         const instance = await DuckDBInstance.create();
         const conn = await instance.connect();
         const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads });
@@ -406,7 +410,11 @@ describe("CrossQuery", () => {
         const pending = cross.query(statement, { signal: controller.signal });
 
         const first = await Promise.race([pending, sleep(3500, "stuck")]);
+        const closing = isClosing ? cross.close() : sleep(50, "not closing");
+        const beforeDrop = await Promise.race([closing, sleep(50, "waiting")]);
         held.resolve(undefined);
+        await closing;
+        const isDropped = (await countMaterializedTables(conn)) === 0;
         await transaction;
         const { error, meta } = await pending;
 
@@ -416,6 +424,12 @@ describe("CrossQuery", () => {
         expect(meta.getSpansByType("cross-query:cleanup")).toStrictEqual([
           expect.objectContaining({ affectedRows: 0 }),
         ]);
+
+        if (isClosing) {
+          expect(beforeDrop).toBe("waiting");
+          expect(isDropped).toBe(true);
+        }
+
         await expect
           .poll(async () => await countMaterializedTables(conn))
           .toBe(0);
