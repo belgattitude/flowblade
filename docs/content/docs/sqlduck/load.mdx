@@ -3,9 +3,9 @@ title: "Load rows"
 description: "Create DuckDB tables from Zod schemas and load rows with the DuckDB appender."
 ---
 
-<LoaderPipeline />
+<LoadFlow />
 
-Create a loader with a DuckDB connection, then pass it a table, Zod schema and row iterable. The schema defines the table columns and converts input values: see [Zod to DuckDB types](/docs/sqlduck/schema-types) for the type conversion table.
+Create a loader with a DuckDB connection, then pass it a table, a Zod schema and the rows: an array, a generator, or a stream. The schema defines the table columns and converts input values: see [Zod to DuckDB types](/docs/sqlduck/schema-types) for the type conversion table.
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
@@ -35,6 +35,27 @@ const result = await loader.load({
 
 console.log(`Loaded ${result.totalRows} rows in ${result.timeMs}ms`);
 ```
+
+## Load a query
+
+`stream()` of a Flowblade datasource is an async iterator: pass it as `rows` to copy the result of a query into DuckDB, without holding all its rows in JavaScript.
+
+```typescript
+import { KyselyDatasource } from "@flowblade/source-kysely";
+
+const ds = new KyselyDatasource({ connection: db }); // ie: Postgres
+
+const query = ds.queryBuilder.selectFrom("user").select(["id", "name"]);
+
+await loader.load({
+  table: new Table({ name: "user" }),
+  schema: userSchema,
+  rows: ds.stream(query),
+  mode: "createOrReplace",
+});
+```
+
+The next rows are only read once the current chunk is appended, so a fast source doesn't pile up in memory. If the query fails, `load()` throws, and the table it created is not dropped.
 
 ## Strategies
 

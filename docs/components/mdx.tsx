@@ -19,11 +19,11 @@ import {
   CacheTimeline,
   CrossQueryFlow,
   ExportFlow,
-  LoaderPipeline,
   ManagersMap,
   SqlduckOverview,
   StrategyCards,
 } from "./diagrams";
+import { LoadFlow } from "./load-flow";
 
 export function getMDXComponents(components?: MDXComponents) {
   return {
@@ -44,7 +44,7 @@ export function getMDXComponents(components?: MDXComponents) {
     CacheTimeline,
     CrossQueryFlow,
     ExportFlow,
-    LoaderPipeline,
+    LoadFlow,
     ManagersMap,
     SqlduckOverview,
     StrategyCards,

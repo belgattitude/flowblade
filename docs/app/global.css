@@ -188,6 +188,207 @@
   }
 }
 
+/* Load illustration (components/load-flow.tsx). One cycle, in %:
+   4 the schema creates the columns, 20-34 and 50-64 the rows of a chunk arrive,
+   38 and 68 the chunk is appended, 78 the result, 96 everything fades out.
+   The base styles are the end of the load, shown without animation. */
+.fb-load {
+  --fb-load-cycle: 12s;
+}
+.fb-load svg {
+  font-family: var(--font-sans), sans-serif;
+}
+.fb-load-card {
+  fill: var(--color-fd-background);
+  stroke: var(--color-fd-border);
+  stroke-width: 1.2;
+}
+.fb-load-loader {
+  stroke: var(--fb-accent);
+}
+.fb-load-title {
+  fill: var(--color-fd-foreground);
+  font-size: 14px;
+  font-weight: 600;
+}
+.fb-load-code,
+.fb-load-column,
+.fb-load-sql {
+  fill: var(--color-fd-foreground);
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+}
+.fb-load-column {
+  font-weight: 600;
+}
+.fb-load-sql {
+  fill: var(--fb-accent);
+  font-size: 10px;
+}
+.fb-load-type {
+  fill: var(--fb-accent);
+}
+.fb-load-note {
+  fill: var(--color-fd-muted-foreground);
+  font-size: 12px;
+}
+.fb-load-line,
+.fb-load-rule,
+.fb-load-head {
+  stroke: var(--color-fd-border);
+  stroke-width: 1.5;
+}
+.fb-load-head {
+  stroke: var(--color-fd-muted-foreground);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.fb-load-slot {
+  stroke: var(--color-fd-border);
+  stroke-dasharray: 3 3;
+}
+.fb-load-row rect,
+.fb-load-traveler rect {
+  fill: color-mix(in oklab, var(--fb-accent-fill) 16%, var(--color-fd-background));
+  stroke: var(--fb-accent);
+}
+.fb-load-traveler path {
+  stroke: var(--fb-accent);
+}
+.fb-load-pulse {
+  stroke: var(--fb-accent-fill);
+  stroke-width: 2.5;
+  stroke-linecap: round;
+  stroke-dasharray: 16 200;
+  stroke-dashoffset: 18;
+}
+.fb-load-traveler,
+.fb-load-chunk {
+  opacity: 0;
+}
+.fb-load-step {
+  padding: 12px 16px;
+  box-shadow: inset 0 2px 0 transparent;
+}
+.fb-load-toggle {
+  position: relative;
+  padding: 2px 8px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 4px;
+  background: var(--color-fd-background);
+  color: var(--color-fd-muted-foreground);
+  font-size: 12px;
+  cursor: pointer;
+}
+.fb-load-toggle:hover {
+  color: var(--color-fd-foreground);
+}
+.fb-load-toggle:has(:focus-visible) {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+.fb-load-toggle-play,
+.fb-load-toggle:has(:checked) .fb-load-toggle-pause {
+  display: none;
+}
+.fb-load-toggle:has(:checked) .fb-load-toggle-play {
+  display: inline;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fb-load-toggle {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .fb-load-pulse { animation: fb-load-pulse var(--fb-load-cycle) ease-in-out infinite; }
+  .fb-load-columns { animation: fb-load-columns var(--fb-load-cycle) infinite; }
+  .fb-load-stored-1 { animation: fb-load-stored-1 var(--fb-load-cycle) infinite; }
+  .fb-load-stored-2 { animation: fb-load-stored-2 var(--fb-load-cycle) infinite; }
+  .fb-load-result { animation: fb-load-result var(--fb-load-cycle) infinite; }
+  .fb-load-row { animation: fb-load-row var(--fb-load-cycle) infinite backwards; }
+  .fb-load-chunk { animation: fb-load-chunk var(--fb-load-cycle) infinite backwards; }
+  .fb-load-traveler { animation: fb-load-traveler var(--fb-load-cycle) linear infinite backwards; }
+  /* one source per cycle */
+  .fb-load-source-query { animation: fb-load-source calc(var(--fb-load-cycle) * 2) infinite; }
+  .fb-load-source-iterator { animation: fb-load-source calc(var(--fb-load-cycle) * 2) calc(var(--fb-load-cycle) * -1) infinite; }
+  .fb-load-source-query .fb-load-travelers { animation: fb-load-travelers calc(var(--fb-load-cycle) * 2) infinite; }
+  .fb-load-source-iterator .fb-load-travelers { animation: fb-load-travelers calc(var(--fb-load-cycle) * 2) calc(var(--fb-load-cycle) * -1) infinite; }
+  .fb-load-step-create { animation: fb-load-step-create var(--fb-load-cycle) infinite; }
+  .fb-load-step-stream { animation: fb-load-step-stream var(--fb-load-cycle) infinite; }
+  .fb-load-step-append { animation: fb-load-step-append var(--fb-load-cycle) infinite; }
+  .fb-load:has(.fb-load-toggle :checked) * { animation-play-state: paused; }
+}
+@keyframes fb-load-pulse {
+  0%, 3% { stroke-dashoffset: 18; }
+  13%, to { stroke-dashoffset: -102; }
+}
+@keyframes fb-load-columns {
+  0%, 11% { opacity: 0; }
+  15%, 96% { opacity: 1; }
+  99%, to { opacity: 0; }
+}
+@keyframes fb-load-stored-1 {
+  0%, 42% { opacity: 0; }
+  45%, 96% { opacity: 1; }
+  99%, to { opacity: 0; }
+}
+@keyframes fb-load-stored-2 {
+  0%, 72% { opacity: 0; }
+  75%, 96% { opacity: 1; }
+  99%, to { opacity: 0; }
+}
+@keyframes fb-load-result {
+  0%, 77% { opacity: 0; }
+  80%, 96% { opacity: 1; }
+  99%, to { opacity: 0; }
+}
+@keyframes fb-load-traveler {
+  0% { opacity: 1; transform: translateX(0); }
+  4% { opacity: 1; transform: translateX(112px); }
+  4.01%, to { opacity: 0; transform: translateX(112px); }
+}
+/* delayed by the arrival of the row */
+@keyframes fb-load-row {
+  0% { opacity: 0; }
+  1%, 26% { opacity: 1; }
+  26.01%, to { opacity: 0; }
+}
+/* delayed by the start of the chunk */
+@keyframes fb-load-chunk {
+  0%, 18% { opacity: 1; transform: translateX(0); animation-timing-function: ease-in-out; }
+  23% { opacity: 1; transform: translateX(225px); }
+  25%, to { opacity: 0; transform: translateX(225px); }
+}
+@keyframes fb-load-source {
+  0%, 48% { opacity: 1; }
+  50%, 98% { opacity: 0.35; }
+  to { opacity: 1; }
+}
+@keyframes fb-load-travelers {
+  0%, 49.99% { opacity: 1; }
+  50%, 99.99% { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fb-load-step-create {
+  0%, 2% { box-shadow: inset 0 2px 0 transparent; }
+  4%, 16% { box-shadow: inset 0 2px 0 var(--fb-accent); }
+  18%, to { box-shadow: inset 0 2px 0 transparent; }
+}
+@keyframes fb-load-step-stream {
+  0%, 18% { box-shadow: inset 0 2px 0 transparent; }
+  20%, 35% { box-shadow: inset 0 2px 0 var(--fb-accent); }
+  37%, 48% { box-shadow: inset 0 2px 0 transparent; }
+  50%, 65% { box-shadow: inset 0 2px 0 var(--fb-accent); }
+  67%, to { box-shadow: inset 0 2px 0 transparent; }
+}
+@keyframes fb-load-step-append {
+  0%, 36% { box-shadow: inset 0 2px 0 transparent; }
+  38%, 45% { box-shadow: inset 0 2px 0 var(--fb-accent); }
+  47%, 66% { box-shadow: inset 0 2px 0 transparent; }
+  68%, 76% { box-shadow: inset 0 2px 0 var(--fb-accent); }
+  78%, to { box-shadow: inset 0 2px 0 transparent; }
+}
+
 /* Docs polish: quiet tables and accent links. */
 .prose table {
   font-size: 0.875rem;
