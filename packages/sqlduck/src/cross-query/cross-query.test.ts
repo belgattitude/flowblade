@@ -329,6 +329,28 @@ describe("CrossQuery", () => {
       expect(error).toBeUndefined();
     });
 
+    it("wins over the default timeout of the DuckDB datasource", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({
+        duckdb: new DuckdbDatasource({
+          connection: conn,
+          defaultOptions: { query: { timeout: 1 } },
+        }),
+      });
+      const slow = cross.queryBuilder
+        .with({ users: createSources(createDatasources()).users })
+        .sql(
+          ({ ref }) => sql<{ n: string }>`
+            SELECT count(*) AS n FROM ${ref.users}, range(50000000) t(i)
+            WHERE i % 7 = 3`
+        );
+
+      const { error } = await cross.query(slow, { timeout: 60_000 });
+
+      expect(error).toBeUndefined();
+    });
+
     it("refuses an invalid timeout", async ({ conn }) => {
       const cross = new CrossQuery({ duckdb: conn });
 
@@ -706,6 +728,135 @@ describe("CrossQuery", () => {
       await expect(countMaterializedTables(conn)).resolves.toBe(0);
 
       await expectConnectionUsable(conn);
+    });
+
+    describe("when the consumer stops reading", () => {
+      const expectReleased = async (conn: DuckDBConnection) => {
+        await vi.waitFor(async () => {
+          await expect(countMaterializedTables(conn)).resolves.toBe(0);
+        });
+        await expectConnectionUsable(conn);
+      };
+
+      it("releases the tables and the connection after idleTimeoutMs", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const stream = cross.stream(streamUsers(cross), { idleTimeoutMs: 20 });
+
+        await expect(stream.next()).resolves.toMatchObject({
+          value: { id: 1 },
+        });
+
+        // paused: nothing reads the stream anymore
+        await expectReleased(conn);
+
+        const error = await stream.next().catch((error_: unknown) => error_);
+
+        expect(error).toBeInstanceOf(QErrors.Aborted);
+        expect(error).toMatchObject({
+          message: expect.stringContaining("Stream left unread for 20ms"),
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("uses the default idleTimeoutMs of the instance", async ({ conn }) => {
+        const cross = new CrossQuery({
+          duckdb: conn,
+          defaultOptions: { stream: { idleTimeoutMs: 20 } },
+        });
+        const stream = cross.stream(streamUsers(cross));
+        await stream.next();
+
+        await expectReleased(conn);
+      });
+
+      it("releases as soon as the signal or the timeout aborts", async ({
+        conn,
+      }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const controller = new AbortController();
+        const reason = new Error("client left");
+        const bySignal = cross.stream(streamUsers(cross), {
+          signal: controller.signal,
+        });
+        await bySignal.next();
+        controller.abort(reason);
+        await expectReleased(conn);
+
+        await expect(bySignal.next()).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: reason,
+        });
+
+        const byTimeout = cross.stream(streamUsers(cross), { timeout: 100 });
+        await byTimeout.next();
+        await expectReleased(conn);
+
+        await expect(byTimeout.next()).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("releases on close()", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const stream = cross.stream(streamUsers(cross));
+        await stream.next();
+
+        await cross.close();
+
+        await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+        await expectConnectionUsable(conn);
+
+        await expect(stream.next()).rejects.toThrow("CrossQuery closed");
+      });
+
+      it("doesn't count the time to load the sources", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const ds = createDatasources({
+          users: async function* users() {
+            await sleep(60);
+            yield { id: 1, name: "a" };
+          },
+        });
+
+        await expect(
+          Array.fromAsync(
+            cross.stream(streamUsers(cross, ds), { idleTimeoutMs: 20 })
+          )
+        ).resolves.toStrictEqual([{ id: 1 }]);
+      });
+
+      it("lets a slow consumer read all the rows in time", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const rows: unknown[] = [];
+        // longer than the timeout in total, not between two reads
+        for await (const row of cross.stream(streamUsers(cross), {
+          idleTimeoutMs: 100,
+        })) {
+          rows.push(row);
+          await sleep(60);
+        }
+
+        expect(rows).toHaveLength(2);
+      });
+
+      it("refuses an invalid idleTimeoutMs", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+
+        await expect(
+          cross.stream(streamUsers(cross), { idleTimeoutMs: 0 }).next()
+        ).rejects.toThrow("idleTimeoutMs must be a positive number");
+        expect(
+          () =>
+            new CrossQuery({
+              duckdb: conn,
+              defaultOptions: { stream: { idleTimeoutMs: -1 } },
+            })
+        ).toThrow("idleTimeoutMs must be a positive number");
+      });
     });
 
     it("throws QueryFailed when a source fails", async ({ conn }) => {

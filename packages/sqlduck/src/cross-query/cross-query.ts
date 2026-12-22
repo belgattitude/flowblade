@@ -1,7 +1,6 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type {
   AsyncQResult,
-  DatasourceDefaultOptions,
   DatasourceInterface,
   QMetaMaterializationSpan,
   QMetaSpan,
@@ -10,7 +9,6 @@ import type {
   QueryOptions,
   QueryOrThrowOptions,
   QueryQError,
-  QueryStreamOptions,
 } from "@flowblade/core";
 import { QErrors, QMeta } from "@flowblade/core";
 import {
@@ -68,13 +66,16 @@ import {
   normalizeCacheOptions,
   parseDuration,
 } from "./materialization-cache.ts";
+import { createReleasableStream } from "./releasable-stream.ts";
 import type {
   CrossQueryCloseOptions,
   CrossQueryContext,
+  CrossQueryDefaultOptions,
   CrossQueryParams,
   CrossQuerySource,
   CrossQuerySources,
   CrossQueryStorage,
+  CrossQueryStreamOptions,
   CrossQueryWithTablesParams,
 } from "./types.ts";
 
@@ -248,6 +249,25 @@ const toMaterializationSpans = (
 /** Time given to the calls in progress by `close({ graceful: true })`. */
 const DEFAULT_GRACEFUL_CLOSE_TIMEOUT = "2s";
 
+/** Time the consumer of a `stream()` can take between two reads. */
+const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 60_000;
+
+/**
+ * @throws {RangeError} If the timeout isn't a positive number.
+ */
+const assertValidIdleTimeout = (idleTimeoutMs: number): void => {
+  if (!(idleTimeoutMs > 0)) {
+    throw new RangeError("idleTimeoutMs must be a positive number");
+  }
+};
+
+/**
+ * The timeout of the call covers its DuckDB query: the default one of the
+ * DuckDB datasource doesn't apply on top of it.
+ */
+const toDuckTimeout = (callTimeout: number | undefined): { timeout?: number } =>
+  callTimeout === undefined ? {} : { timeout: Infinity };
+
 const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
 
 /**
@@ -294,7 +314,7 @@ export class CrossQuery implements DatasourceInterface {
   readonly #logger: Logger;
   /** Ttl of the cached sources that have none. */
   readonly #defaultTtl: CrossQueryDuration | undefined;
-  readonly #defaultOptions: DatasourceDefaultOptions;
+  readonly #defaultOptions: CrossQueryDefaultOptions;
   /** Interval (ms) pruning the expired tables, if any. */
   readonly #pruneIntervalMs: number | undefined;
   /** Checkpoint the in-memory tables of the cached sources. */
@@ -390,6 +410,9 @@ export class CrossQuery implements DatasourceInterface {
     const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
     assertPositiveInteger(concurrency, "concurrency");
     assertValidDefaultTimeouts(params.defaultOptions);
+    if (params.defaultOptions?.stream?.idleTimeoutMs !== undefined) {
+      assertValidIdleTimeout(params.defaultOptions.stream.idleTimeoutMs);
+    }
     if (storage !== "memory" && "database" in storage) {
       const invalid = getInvalidMaterializationTarget(storage);
       if (invalid !== null) {
@@ -495,6 +518,9 @@ export class CrossQuery implements DatasourceInterface {
         await dsDuck.query(await internals.sql({ ref, tables }), {
           ...(name === undefined ? {} : { name }),
           ...(runSignal === undefined ? {} : { signal: runSignal }),
+          ...toDuckTimeout(
+            options?.timeout ?? this.#defaultOptions.query?.timeout
+          ),
         }),
     })) as Awaited<AsyncQResult<TData, QueryQError>>;
   };
@@ -563,11 +589,14 @@ export class CrossQuery implements DatasourceInterface {
    * the error of the DuckDB stream.
    *
    * The DuckDB connection is busy until the iteration ends: don't run another
-   * query on it in the loop.
+   * query on it in the loop. When the consumer stops reading, the stream is
+   * closed and the tables are dropped after `idleTimeoutMs` (60 seconds by
+   * default), or as soon as it's aborted (`signal`, `timeout`, `close()`).
    *
    * @yields Each row of the DuckDB query.
    * @throws {QErrors.QueryFailed} If a source can't be materialized.
-   * @throws {QErrors.Aborted} If source materialization is aborted with `signal`.
+   * @throws {QErrors.Aborted} If aborted with `signal`, or left unread for longer than `idleTimeoutMs`.
+   * @throws {RangeError} If `timeout` or `idleTimeoutMs` is invalid.
    *
    * @example
    * ```typescript
@@ -578,7 +607,7 @@ export class CrossQuery implements DatasourceInterface {
    */
   async *stream<TData extends unknown[]>(
     statement: CrossQueryStatement<TData>,
-    options?: QueryStreamOptions
+    options?: CrossQueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const { name, chunkSize } = options ?? {};
     const internals = this.#getInternals(statement);
@@ -586,18 +615,44 @@ export class CrossQuery implements DatasourceInterface {
       options,
       defaultTimeout: this.#defaultOptions.stream?.timeout,
     });
+    const defaults = this.#defaultOptions.stream;
+    const idleTimeoutMs =
+      options?.idleTimeoutMs ??
+      defaults?.idleTimeoutMs ??
+      DEFAULT_STREAM_IDLE_TIMEOUT_MS;
+    assertValidIdleTimeout(idleTimeoutMs);
     const materialized = await this.#materializeOrThrow(
       internals.sources,
       signal,
-      internals.cache
+      internals.cache,
+      // released by the stream: the DuckDB result has to be closed first, the
+      // tables can't be dropped on a busy connection
+      { releaseOnClose: false }
     );
     try {
-      const { ref, tables, dsDuck, signal: runSignal } = materialized.context;
-      yield* dsDuck.stream<TData>(await internals.sql({ ref, tables }), {
-        ...(name === undefined ? {} : { name }),
-        ...(runSignal === undefined ? {} : { signal: runSignal }),
-        ...(chunkSize === undefined ? {} : { chunkSize }),
+      const { ref, tables, dsDuck } = materialized.context;
+      const stream = createReleasableStream({
+        rows: dsDuck.stream<TData>(await internals.sql({ ref, tables }), {
+          ...(name === undefined ? {} : { name }),
+          signal: materialized.signal,
+          ...(chunkSize === undefined ? {} : { chunkSize }),
+          ...toDuckTimeout(options?.timeout ?? defaults?.timeout),
+        }),
+        idleTimeoutMs,
+        signal: materialized.signal,
+        release: async () => {
+          this.#heldReleases.delete(stream.close);
+          return await materialized.release();
+        },
+        onIdleTimeout: () => {
+          this.#logger.warn(
+            'Stream "{queryName}" left unread for {idleTimeoutMs}ms, releasing its tables',
+            { queryName: name ?? "anonymous", idleTimeoutMs }
+          );
+        },
       });
+      this.#heldReleases.add(stream.close);
+      yield* stream.iterate();
     } finally {
       await materialized.release();
     }

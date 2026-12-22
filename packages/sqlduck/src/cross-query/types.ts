@@ -2,6 +2,7 @@ import type { DuckDBConnection } from "@duckdb/node-api";
 import type {
   DatasourceDefaultOptions,
   DatasourceInterface,
+  QueryStreamOptions,
 } from "@flowblade/core";
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type { sql } from "@flowblade/sql-tag";
@@ -29,6 +30,36 @@ export type CrossQueryStorage =
   | "memory"
   | { file: string }
   | { database: string; schema?: string };
+
+/**
+ * Options of `cross.stream()`.
+ */
+export type CrossQueryStreamOptions = QueryStreamOptions & {
+  /**
+   * Maximum time in milliseconds the consumer can take between two reads (not
+   * the time to load the sources or to run the query). The stream holds the
+   * temporary tables and keeps the DuckDB connection busy: once over, they are
+   * released and the next read throws a `QErrors.Aborted`, with a
+   * `TimeoutError` as `cause`. `Infinity` disables this safety net.
+   *
+   * @example
+   * ```typescript
+   * // each row can take up to 5 minutes to process
+   * cross.stream(statement, { idleTimeoutMs: 5 * 60_000 });
+   * ```
+   *
+   * @default 60_000
+   */
+  idleTimeoutMs?: number;
+};
+
+/**
+ * Default options of the `CrossQuery` methods: the ones of the datasources,
+ * plus the `idleTimeoutMs` of `stream()`.
+ */
+export type CrossQueryDefaultOptions = DatasourceDefaultOptions & {
+  stream?: Pick<CrossQueryStreamOptions, "idleTimeoutMs">;
+};
 
 export type CrossQueryParams = {
   /** The DuckDB where the sources are materialized and queried. */
@@ -82,7 +113,7 @@ export type CrossQueryParams = {
    * (`query` and `stream` timeouts, `queryOrThrow` and `queryOneOrThrow`
    * error factories). The timeouts cover the sources and the DuckDB query.
    */
-  defaultOptions?: DatasourceDefaultOptions;
+  defaultOptions?: CrossQueryDefaultOptions;
   logger?: Logger;
 };
 

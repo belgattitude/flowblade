@@ -2,6 +2,7 @@ import { mkdtemp, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { createQuerySignal } from "@flowblade/core/datasource";
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { sql as sqlTag, type SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
@@ -92,6 +93,25 @@ const compressedContentTypes = {
 } as const;
 
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_STREAM_TIME_MS = 60 * 60_000;
+
+/**
+ * Merge the `timeout` of an export into its `signal`.
+ *
+ * @throws {RangeError} when the timeout is invalid
+ */
+const withTimeoutSignal = <TParams extends ExportQueryParams>(
+  params: TParams
+): TParams => {
+  if (params.timeout === undefined) {
+    return params;
+  }
+  const signal = createQuerySignal({
+    options: params,
+    defaultTimeout: undefined,
+  });
+  return signal === undefined ? params : { ...params, signal };
+};
 
 // DuckDB extension handling each object storage url scheme
 const objectStorageExtensions = {
@@ -212,8 +232,9 @@ export class QueryExporter {
    * console.log(file.rowCount, file.sizeBytes, file.timeMs);
    * ```
    */
-  toFile = async (params: ToFileParams): Promise<ExportedFile> => {
+  toFile = async (fileParams: ToFileParams): Promise<ExportedFile> => {
     const timeStart = performance.now();
+    const params = withTimeoutSignal(fileParams);
     const { format, signal } = params;
     validateFormat(format);
     const filePath = path.resolve(assertPath("file", params.file));
@@ -293,9 +314,10 @@ export class QueryExporter {
    * ```
    */
   toObjectStorage = async (
-    params: ToObjectStorageParams
+    objectParams: ToObjectStorageParams
   ): Promise<ExportedObject> => {
     const timeStart = performance.now();
+    const params = withTimeoutSignal(objectParams);
     const { format, signal, url } = params;
     validateFormat(format);
     const extension = getObjectStorageExtension(url);
@@ -331,7 +353,9 @@ export class QueryExporter {
    * fully read, is cancelled (ie: the client disconnects) or fails.
    *
    * As a safety net, a response left unread for `idleTimeoutMs` (60 seconds
-   * by default) fails and its temporary file is removed as well.
+   * by default) or not fully read within `maxStreamTimeMs` (1 hour by default)
+   * fails and its temporary file is removed as well. The tables of a `source`
+   * are already dropped when the response is returned.
    *
    * The query runs before the response is returned: a failing query rejects
    * instead of producing a broken download.
@@ -386,6 +410,13 @@ export class QueryExporter {
     if (!(idleTimeoutMs > 0)) {
       throw new RangeError("idleTimeoutMs must be a positive number");
     }
+    const maxStreamTimeMs =
+      params.maxStreamTimeMs ?? DEFAULT_MAX_STREAM_TIME_MS;
+    if (!(maxStreamTimeMs > 0)) {
+      throw new RangeError("maxStreamTimeMs must be a positive number");
+    }
+    // The body is streamed with the signal alone, the timeout is for the query
+    const queryParams = withTimeoutSignal(params);
     signal?.throwIfAborted();
 
     const temporaryDirectory = await mkdtemp(
@@ -404,7 +435,7 @@ export class QueryExporter {
     try {
       const { sizeBytes, queryTimeMs } = await this.#copyTo(
         temporaryPath,
-        params
+        queryParams
       );
 
       const headers = new Headers(params.headers);
@@ -422,6 +453,7 @@ export class QueryExporter {
         filePath: temporaryPath,
         sizeBytes,
         idleTimeoutMs,
+        maxStreamTimeMs,
         signal,
         onClose: async (outcome) => {
           await this.#removeResponseFile({
@@ -446,7 +478,7 @@ export class QueryExporter {
       );
       return new Response(body, { headers });
     } catch (error) {
-      this.#logFailure(error, params, timeStart);
+      this.#logFailure(error, queryParams, timeStart);
       throw await this.#withCleanup(error, temporaryDirectory);
     }
   };
@@ -495,7 +527,12 @@ export class QueryExporter {
           output,
           selectColumns
         ),
-        { name: "sqlduck.export", signal: exportSignal }
+        {
+          name: "sqlduck.export",
+          signal: exportSignal,
+          // Already in the signal, wins over the default of the datasource
+          ...(params.timeout === undefined ? {} : { timeout: Infinity }),
+        }
       );
       const queryTimeMs = elapsedMs(queryTimeStart);
       exportSignal?.throwIfAborted();

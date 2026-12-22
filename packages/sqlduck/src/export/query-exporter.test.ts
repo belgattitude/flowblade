@@ -733,6 +733,96 @@ describe("QueryExporter", () => {
       );
     });
 
+    it("fails a response read too slowly after maxStreamTimeMs", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(1000000)`,
+        format: { type: "csv" },
+        directory,
+        maxStreamTimeMs: 100,
+      });
+      const reader = response.body?.getReader();
+      const readSlowly = async () => {
+        // never idle for long, but it would take seconds
+        for (;;) {
+          const chunk = await reader?.read();
+          if (chunk?.done !== false) {
+            return;
+          }
+          await setTimeout(20);
+        }
+      };
+
+      await expect(readSlowly()).rejects.toThrow(
+        "Export response not fully read within 100ms"
+      );
+
+      await expectEmptyDirectory(directory);
+    });
+
+    it("cancels the query after the timeout, not the reading of the response", async ({
+      conn,
+      directory,
+    }) => {
+      // the default of the datasource doesn't apply on top of the timeout
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({
+          connection: conn,
+          defaultOptions: { query: { timeout: 1 } },
+        }),
+      });
+      const params = { format: { type: "csv" }, directory } as const;
+
+      await expect(
+        exporter.toResponse({
+          ...params,
+          sql: sql`SELECT count(*) AS n FROM range(100000000000)`,
+          timeout: 50,
+          signal: new AbortController().signal,
+        })
+      ).rejects.toMatchObject({
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+
+      const response = await exporter.toResponse({
+        ...params,
+        sql: sql`SELECT range AS id FROM range(1000)`,
+        timeout: 1000,
+      });
+      await setTimeout(1100);
+
+      await expect(response.text()).resolves.toMatch(/999/);
+    });
+
+    it("rejects an invalid timeout or maxStreamTimeMs", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const params = {
+        sql: sql`SELECT 1`,
+        format: { type: "csv" },
+        directory,
+      } as const;
+
+      await expect(
+        exporter.toResponse({ ...params, maxStreamTimeMs: 0 })
+      ).rejects.toThrow("maxStreamTimeMs must be a positive number");
+      await expect(
+        exporter.toResponse({ ...params, timeout: -1 })
+      ).rejects.toThrow("Invalid timeout '-1'");
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
     it("does not time out a response read in time", async ({
       conn,
       directory,

@@ -251,11 +251,21 @@ export type ExportQueryParams = (
    *   sql: sql`SELECT * FROM big_table`,
    *   format: { type: "parquet" },
    *   file: "/data/exports/big.parquet",
-   *   signal: AbortSignal.timeout(30_000),
+   *   signal: request.signal,
    * });
    * ```
    */
   signal?: AbortSignal;
+  /**
+   * Cancels the export after this number of milliseconds, loading its `source`
+   * included. Can be combined with `signal`, the first one to abort wins.
+   * Reading the response of `toResponse()` isn't included, see
+   * `idleTimeoutMs` and `maxStreamTimeMs`.
+   *
+   * No timeout by default, except the `defaultOptions.query.timeout` of the
+   * datasource, which applies to the export query alone.
+   */
+  timeout?: number;
 };
 
 export type ToFileParams = ExportQueryParams & {
@@ -326,6 +336,15 @@ export type ToResponseParams = ExportQueryParams & {
    * @default 60_000
    */
   idleTimeoutMs?: number;
+  /**
+   * Maximum time in milliseconds to read the whole response body: bounds a
+   * client reading very slowly without ever stopping, which `idleTimeoutMs`
+   * doesn't. The response then fails and its temporary file is removed.
+   * `Infinity` disables this safety net.
+   *
+   * @default 3_600_000 (1 hour)
+   */
+  maxStreamTimeMs?: number;
   /**
    * Cancels the query, then the streaming of the response once it is
    * returned: the body fails with the abort reason and its temporary file is
