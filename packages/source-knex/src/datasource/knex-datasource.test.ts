@@ -4,7 +4,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { QErrors } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
 import knex, { type Knex } from "knex";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KnexDatasource } from "./knex-datasource.ts";
 
@@ -168,6 +168,48 @@ describe("KnexDatasource", () => {
       expect(byOption.error).toMatchObject(timeoutError);
       expect(byDefault.error).toMatchObject(timeoutError);
       expect(disabled.error).toBeUndefined();
+    });
+
+    it("should not run a query aborted while it waits for a connection", async () => {
+      const started = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const onQuery = vi.fn<() => void>();
+      // better-sqlite3 has a single connection
+      const holding = ds.transaction(async () => {
+        started.resolve(undefined);
+        await release.promise;
+      });
+      await started.promise;
+      const stream = ds.stream(ds.queryBuilder("brand").select("id"), {
+        timeout: 10,
+      });
+      const [query, raw, streamed] = await Promise.all([
+        ds.query(ds.queryBuilder("brand").insert({ name: "late" }), {
+          timeout: 10,
+        }),
+        ds.query(ds.getConnection().raw("DELETE FROM brand"), { timeout: 10 }),
+        Promise.allSettled([stream.next()]),
+      ]);
+      release.resolve(undefined);
+      await holding;
+      const brands = ds
+        .queryBuilder("brand")
+        .select("name")
+        .on("query", onQuery);
+      const { data } = await ds.query(brands, { timeout: 5000 });
+
+      const aborted = {
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+      };
+
+      expect(query.error).toMatchObject(aborted);
+      expect(raw.error).toMatchObject(aborted);
+      expect(streamed).toMatchObject([{ status: "rejected", reason: aborted }]);
+      expect(data).toHaveLength(3);
+      expect(data).not.toContainEqual({ name: "late" });
+      // the listeners of the query are kept
+      expect(onQuery).toHaveBeenCalledOnce();
     });
 
     it("should refuse an invalid timeout", async () => {

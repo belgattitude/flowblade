@@ -39,10 +39,13 @@ export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
   info: PostgresConnectionInfo,
   {
     max = 6,
+    acquireTimeoutMs = 0,
     controlClient,
     cursor = Cursor,
   }: {
     max?: number;
+    /** No limit by default. */
+    acquireTimeoutMs?: number;
     cursor?: typeof Cursor;
     /** What Kysely opens to cancel a query, `Client` by default. */
     controlClient?: typeof Client;
@@ -57,6 +60,7 @@ export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
         pool: new Pool({
           connectionString: info.connectionString,
           max,
+          connectionTimeoutMillis: acquireTimeoutMs,
         }),
       }),
     }),

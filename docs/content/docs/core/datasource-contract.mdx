@@ -56,7 +56,7 @@ observable behaviour is the same:
 | Adapter | What an abort does |
 | --- | --- |
 | Kysely | Stops waiting. Optionally asks the database to cancel the query or kill the session (`inflightQueryAbortStrategy`) when the dialect supports it. |
-| Knex | Stops waiting: Knex cannot cancel a running query, it keeps running on the database until it settles. |
+| Knex | Stops waiting. A running query is only cancelled by its `timeout` (Postgres, MySQL): with a `signal`, it keeps running on the database until it settles. |
 | DuckDB | Interrupts the query. The other queries of the connection aren't affected. |
 | Databricks SQL | Cancels the statement on Databricks. |
 
@@ -87,8 +87,9 @@ await ds.query(query, { timeout: 5_000, signal: request.signal });
 await ds.query(slowQuery, { timeout: Infinity }); // no timeout
 ```
 
-- It includes the wait for a connection. For a stream, it also includes the time
-  you take to read the rows: that's why streams have their own default.
+- It includes the wait for a connection: a query that times out while it waits is
+  never run. For a stream, it also includes the time you take to read the rows:
+  that's why streams have their own default.
 - Not all the adapters stop the query on the database, see the table above.
 - Transactions don't have a `timeout`, use their `signal`. The `query` default
   applies to each query of a transaction.

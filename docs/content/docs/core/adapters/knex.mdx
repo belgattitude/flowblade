@@ -138,8 +138,11 @@ const result = await ds.query(query, {
 });
 ```
 
-**Knex cannot cancel a running query.** When the signal aborts, the result is
-an `ABORTED` error, but the query keeps running on the database and its
+A query still running after its `timeout` is cancelled on Postgres and MySQL. On
+SQL Server, its connection is replaced, except in a transaction.
+
+**Knex cannot cancel a query with a signal.** When the signal aborts, the result
+is an `ABORTED` error, but the query keeps running on the database and its
 connection is released when it settles. There is no `inflightQueryAbortStrategy`
 as in `@flowblade/source-kysely`.
 

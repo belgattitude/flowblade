@@ -282,13 +282,14 @@ describe("KnexDatasource transactions", () => {
       });
       const controller = new AbortController();
       const result = await conflictDs.transaction(async (tx) => {
-        const running = tx.query(
+        // aborted once running, before the driver reports its error
+        db.once("query", () => {
+          controller.abort(new Error("stop"));
+        });
+        const { error } = await tx.query(
           tx.queryBuilder("brand").insert({ id: 90, name: "x" }),
           { signal: controller.signal }
         );
-        // aborted before the driver reports its error
-        controller.abort(new Error("stop"));
-        const { error } = await running;
 
         expect(error?.code).toBe("ABORTED");
       });

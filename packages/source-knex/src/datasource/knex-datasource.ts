@@ -183,9 +183,22 @@ const observeCompletion = (trx: Knex.Transaction): (() => Promise<void>) => {
 const isTransaction = (connection: Knex): connection is Knex.Transaction =>
   (connection as unknown as { isTransaction?: boolean }).isTransaction === true;
 
+/** Longest delay of a timer, a longer one would fire immediately. */
+const MAX_TIMER_MS = 2_147_483_647;
+
+/** The signal of the query must abort first: its reason is the error. */
+const CANCEL_TIMEOUT_MARGIN_MS = 10;
+
+/** What `.timeout()` adds to a compiled query. */
+type KnexTimeoutOptions = {
+  timeout?: number | false;
+  cancelOnTimeout?: boolean;
+};
+
 /**
- * Reject when the signal aborts. Knex has no cancellation: the query keeps
- * running on the database and its connection is released once it settles.
+ * Reject when the signal aborts. Knex only cancels a query after its timeout:
+ * it otherwise keeps running on the database, and its connection is released
+ * once it settles.
  *
  * In a transaction, the running query is added to `pending` until it settles:
  * the transaction waits for it before committing or rolling back (a driver
@@ -328,8 +341,10 @@ export class KnexDatasource
    * single row of `first()` wrapped in an array, and `affectedRows` in the
    * meta for the writes returning a count.
    *
-   * Knex can't cancel a query: when `signal` aborts, the result is an
-   * "ABORTED" error but the query keeps running on the database.
+   * A query still running after its `timeout` is cancelled (Postgres, MySQL) or
+   * its connection is replaced (SQL Server, outside of a transaction). Knex
+   * can't do it when `signal` aborts: the result is an "ABORTED" error but the
+   * query keeps running on the database.
    *
    * Use `queryOrThrow()` to get the rows directly and throw on error instead.
    *
@@ -388,7 +403,10 @@ export class KnexDatasource
       this.transactionContext?.assertActive();
 
       const response: unknown = await raceAbort(
-        this.bind(query),
+        this.prepare(query, {
+          signal,
+          timeout: options?.timeout ?? this.defaultOptions.query?.timeout,
+        }),
         signal,
         this.transactionContext?.pending,
         (driverError) => {
@@ -589,10 +607,12 @@ export class KnexDatasource
     try {
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
-      readable = this.bind(query).stream(
+      readable = this.prepare(query, { signal }).stream(
         chunkSize === undefined ? {} : { highWaterMark: chunkSize }
       );
       const stream = readable;
+      // aborted while waiting for a connection: Knex emits it once closed
+      stream.on("error", () => undefined);
       // oxlint-disable-next-line promise/avoid-new -- no promise api for the stream 'close' event
       closed = new Promise<void>((resolve) => {
         stream.once("close", () => {
@@ -799,6 +819,63 @@ export class KnexDatasource
    */
   protected readonly getErrorMessage = (error: unknown): string =>
     this.logParams ? getErrorMessage(error) : getSafeKnexErrorMessage(error);
+
+  /**
+   * The query to run once, checked when Knex has a connection for it:
+   * - aborted while waiting for the connection, it isn't run,
+   * - it's cancelled at the end of its timeout, to give the connection back.
+   *   Knex can't do it for the abort of a `signal`.
+   *
+   * It inherits from the query, which isn't modified: its event listeners are
+   * called.
+   */
+  private readonly prepare = <TQuery extends KnexQuery>(
+    query: TQuery,
+    params: { signal: AbortSignal | undefined; timeout?: number | undefined }
+  ): TQuery => {
+    const { signal, timeout = Infinity } = params;
+    const bound = this.bind(query);
+    if (signal === undefined) {
+      return bound;
+    }
+    const endMs = performance.now() + timeout;
+    const local = Object.create(bound) as TQuery;
+    // called by Knex once it has the connection
+    local.toSQL = (...args: Parameters<TQuery["toSQL"]>) => {
+      signal.throwIfAborted();
+      const compiled = bound.toSQL.apply(local, args) as Knex.Sql &
+        KnexTimeoutOptions;
+      const timeoutMs =
+        Math.ceil(endMs - performance.now()) + CANCEL_TIMEOUT_MARGIN_MS;
+      const mode = this.getTimeoutMode();
+      if (
+        mode !== undefined &&
+        timeoutMs <= MAX_TIMER_MS &&
+        // the one of the query builder
+        !(Number(compiled.timeout) > 0 && Number(compiled.timeout) < timeoutMs)
+      ) {
+        compiled.timeout = timeoutMs;
+        compiled.cancelOnTimeout = mode === "cancel";
+      }
+      return compiled;
+    };
+    return local;
+  };
+
+  /**
+   * How Knex ends a query after a timeout: it cancels it, or replaces its
+   * connection when the driver can't (ie: SQL Server). A transaction needs its
+   * connection, and a SQLite one can be the only one of an in-memory database.
+   */
+  private readonly getTimeoutMode = (): "cancel" | "replace" | undefined => {
+    const { canCancelQuery } = this.db.client as { canCancelQuery?: boolean };
+    if (canCancelQuery === true) {
+      return "cancel";
+    }
+    return this.getDialect() === "mssql" && !isTransaction(this.db)
+      ? "replace"
+      : undefined;
+  };
 
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;

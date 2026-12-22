@@ -44,7 +44,10 @@ export const getMssqlConnectionInfo = (
 
 export const createMssqlDatasource = <TDatabase = unknown>(
   info: MssqlConnectionInfo,
-  { max = 4 }: { max?: number } = {}
+  {
+    max = 4,
+    acquireTimeoutMs = 30_000,
+  }: { max?: number; acquireTimeoutMs?: number } = {}
 ) => {
   const dialectConfig: MssqlDialectConfig = {
     tarn: {
@@ -52,6 +55,7 @@ export const createMssqlDatasource = <TDatabase = unknown>(
       options: {
         min: 0,
         max,
+        acquireTimeoutMillis: acquireTimeoutMs,
       },
     },
     tedious: {
