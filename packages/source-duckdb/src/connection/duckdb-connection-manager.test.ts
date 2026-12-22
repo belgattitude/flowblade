@@ -715,6 +715,46 @@ describe("DuckdbConnectionManager", () => {
       });
     });
 
+    it("reports a conflict without waiting for the next queries of the connection", async ({
+      instance,
+      createManager,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: createManager() });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 0 AS n`);
+      const connection = await instance.connect();
+      const shared = new DuckdbDatasource({ connection });
+      const controller = new AbortController();
+      const { signal } = controller;
+
+      await ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(sql`UPDATE t SET n = 1`);
+        const update = sql`UPDATE t SET n = 2`;
+        const readStream = async () => {
+          try {
+            await Array.fromAsync(shared.stream(update));
+            return { error: undefined };
+          } catch (error) {
+            return { error };
+          }
+        };
+        const conflicts = [shared.query(update), readStream()];
+        // behind them on the same connection
+        const slow = shared.query(slowQuery, { signal });
+
+        await expect(
+          Promise.race([Promise.all(conflicts), sleep(2000, "waiting")])
+        ).resolves.toMatchObject([
+          { error: { code: "QUERY_CONFLICT" } },
+          { error: { code: "QUERY_CONFLICT" } },
+        ]);
+
+        controller.abort();
+        await slow;
+      });
+
+      connection.closeSync();
+    });
+
     describe("retry", () => {
       const update = sql`UPDATE t SET n = n + 1`;
       const createTable = async (

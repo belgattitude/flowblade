@@ -307,12 +307,17 @@ export type DuckdbConnectionLifecycle = {
 /**
  * @example
  * ```typescript
- * import { getConnectionLifecycle } from "@flowblade/source-duckdb";
+ * import {
+ *   getConnectionLifecycle,
+ *   runOnConnection,
+ * } from "@flowblade/source-duckdb";
  *
- * const { endSignal, track } = getConnectionLifecycle(ds.getConnection());
- * const cleanup = async () => {
- *   await ds.query(sql`DROP TABLE IF EXISTS staging`);
- * };
+ * const connection = ds.getConnection();
+ * const { endSignal, track } = getConnectionLifecycle(connection);
+ * const cleanup = () =>
+ *   runOnConnection(connection, undefined, () =>
+ *     connection.run("DROP TABLE IF EXISTS staging")
+ *   );
  * endSignal?.addEventListener("abort", () => track(cleanup()), { once: true });
  * ```
  */

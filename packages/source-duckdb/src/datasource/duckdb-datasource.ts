@@ -241,6 +241,41 @@ const readAll = async (
     async () => await connection.runAndReadAll(sql, params as DuckDBValue[])
   );
 
+/** The conflicts that failed a transaction started with a `BEGIN` query. */
+const conflictsInTransaction = new WeakSet<Error>();
+
+/**
+ * Run the DuckDB call of a query, in `runOnConnection()`. After a conflict, look
+ * for a transaction started with a `BEGIN` query before the connection is used
+ * by the next query, which isn't waited for.
+ *
+ * @throws {unknown} the error of `fn`
+ */
+const withConflictCheck = async <T>(
+  connection: DuckDBConnection,
+  fn: () => Promise<T>,
+  /** Closes the open result, it blocks the connection. */
+  closeResult?: () => void
+): Promise<T> => {
+  try {
+    return await fn();
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error))
+    ) {
+      try {
+        closeResult?.();
+        // DuckDB refuses any query in a failed transaction
+        await connection.run("SELECT 1");
+      } catch {
+        conflictsInTransaction.add(error);
+      }
+    }
+    throw error;
+  }
+};
+
 /** Run a statement without result (ie: COMMIT), never interrupted. */
 const runStatement = async (
   connection: DuckDBConnection,
@@ -432,11 +467,12 @@ export class DuckdbDatasource
         fn(new DuckdbDatasource(this.getConnectionParams(connection)))
       );
     } finally {
-      hold.released = true;
       // The queries not awaited still use the connection: like a transaction,
-      // wait for them. A stream might never be read, it's closed.
+      // wait for them. A stream might never be read, it's closed. Released
+      // after: with this datasource, they would wait for another connection.
       ended.abort(new Error("The withConnection() callback has ended"));
       await waitForWork();
+      hold.released = true;
       const unlock = await getConnectionLock(connection).acquireExclusive();
       try {
         release();
@@ -640,7 +676,13 @@ export class DuckdbDatasource
       signal = combineSignals(signal, acquired.closeSignal);
       signal?.throwIfAborted();
       const { connection } = acquired;
-      const rows = await readAll(connection, sql, params, signal);
+      const rows = await runOnConnection(connection, signal, () =>
+        withConflictCheck(
+          connection,
+          async () =>
+            await connection.runAndReadAll(sql, params as DuckDBValue[])
+        )
+      );
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
@@ -663,8 +705,7 @@ export class DuckdbDatasource
       span.timeMs = Date.now() - start;
       const message = getErrorMessage(error);
       const isConflict =
-        signal?.aborted !== true &&
-        (await this.isQueryConflict(error, sql, txContext, acquired));
+        signal?.aborted !== true && this.isQueryConflict(error, sql, txContext);
       const logFailure = () => {
         this.logger.error('Query "{queryName}" failed: {errorMessage}', {
           ...this.spanLogger.props(name, span, "query"),
@@ -958,13 +999,21 @@ export class DuckdbDatasource
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
       const { connection } = acquired;
-      result = await runOnConnection(
-        connection,
-        signal,
-        async () => await connection.stream(sql, params as DuckDBValue[])
+      result = await runOnConnection(connection, signal, () =>
+        withConflictCheck(
+          connection,
+          async () => await connection.stream(sql, params as DuckDBValue[])
+        )
       );
       const chunks = result.yieldRowObjectJson();
-      const fetchChunk = async () => await chunks.next();
+      const fetchChunk = () =>
+        withConflictCheck(
+          connection,
+          async () => await chunks.next(),
+          () => {
+            result?.closeSync();
+          }
+        );
       let chunk = await runOnConnection(connection, signal, fetchChunk);
       while (chunk.done !== true) {
         for (const row of chunk.value) {
@@ -994,12 +1043,6 @@ export class DuckdbDatasource
         }
       );
       txContext?.onQueryFailed(error);
-      try {
-        // an open result blocks the connection
-        result?.closeSync();
-      } finally {
-        result = undefined;
-      }
 
       // The interrupt can hit the next chunk fetch before the between-chunks check,
       // always report an aborted stream with the abort reason as cause
@@ -1007,8 +1050,7 @@ export class DuckdbDatasource
         error,
         message,
         signal,
-        signal?.aborted !== true &&
-          (await this.isQueryConflict(error, sql, txContext, acquired))
+        signal?.aborted !== true && this.isQueryConflict(error, sql, txContext)
       );
     } finally {
       signal?.removeEventListener("abort", onAbort);
@@ -1601,30 +1643,15 @@ export class DuckdbDatasource
    * transaction must run again ("TRANSACTION_CONFLICT"), also when it was
    * started with a `BEGIN` query.
    */
-  private readonly isQueryConflict = async (
+  private readonly isQueryConflict = (
     error: unknown,
     sql: string,
-    txContext: DuckdbTransactionContext | undefined,
-    acquired: AcquiredConnection | undefined
-  ): Promise<boolean> => {
-    if (
-      txContext !== undefined ||
-      acquired === undefined ||
-      !(isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error))
-    ) {
-      return false;
-    }
-    if (/^\s*(?:commit|end)\b/iu.test(sql)) {
-      return false;
-    }
-    try {
-      // DuckDB refuses any query in a failed transaction
-      await runStatement(acquired.connection, "SELECT 1");
-      return true;
-    } catch {
-      return false;
-    }
-  };
+    txContext: DuckdbTransactionContext | undefined
+  ): boolean =>
+    txContext === undefined &&
+    (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error)) &&
+    !conflictsInTransaction.has(error as Error) &&
+    !/^\s*(?:commit|end)\b/iu.test(sql);
 
   /**
    * Params of a datasource running on one connection of the manager.

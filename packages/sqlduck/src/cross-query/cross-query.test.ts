@@ -226,6 +226,36 @@ describe("CrossQuery", () => {
     await stuck;
   });
 
+  it("drops the tables at the end of withConnection() with the outer datasource", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 1,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    // built once, on the datasource of the manager
+    const cross = new CrossQuery({ duckdb: ds });
+    const statement = joinStatement(cross, createDatasources());
+    const queries: ReturnType<typeof cross.query>[] = [];
+
+    await ds.withConnection(async () => {
+      queries.push(cross.query(statement));
+    });
+    const [result] = await Promise.all(queries);
+
+    expect(result?.error).toBeUndefined();
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+    await ds.withConnection(async () => {
+      await cross.stream(statement).next();
+    });
+
+    await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+    await manager.close();
+  });
+
   it("aborts a load and drops its table when the manager closes", async ({
     conn,
   }) => {
