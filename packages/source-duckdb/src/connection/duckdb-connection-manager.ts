@@ -69,23 +69,25 @@ export type DuckdbConnectionManagerParams = {
    * `DuckdbAcquireTimeoutError` is then thrown. It prevents a call from
    * waiting forever, ie: a query run while iterating over a stream that holds
    * the last connection. `Infinity` disables it.
-   * @default 30_000
+   * @default 30_000 (30 seconds)
    */
   acquireTimeoutMs?: number;
   /**
-   * Maximum time in milliseconds to hold a connection without running anything
+   * Maximum time in milliseconds to keep a connection without running anything
    * on it, ie: a stream not read anymore, or a transaction whose callback never
    * ends. It's then aborted with a `DuckdbIdleTimeoutError` as `cause`, and the
-   * connection is given back. The queries run directly on the connection aren't
-   * known, see `runOnConnection()`. `Infinity` disables it.
-   * @default 1_800_000 (30 minutes)
+   * connection is given back. `Infinity` disables it.
+   *
+   * It never stops a running query, however long it takes. The ones run directly
+   * on the connection aren't known, see `runOnConnection()`.
+   * @default 7_200_000 (2 hours)
    */
   idleTimeoutMs?: number;
   /**
    * Default grace period of `close()` in milliseconds: the maximum time to wait
    * for the connections in use before aborting their queries, `0` aborts them
    * right away.
-   * @default 5_000
+   * @default 5_000 (5 seconds)
    */
   closeGracePeriodMs?: number;
   /**

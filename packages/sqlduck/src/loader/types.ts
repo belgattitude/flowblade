@@ -162,7 +162,7 @@ export type LoadProgressOptions = {
        * Call `onProgress` at the end of the first chunk loaded after N
        * milliseconds since the previous call (or the start of the load),
        * `0` calls it after every chunk.
-       * @default 1000
+       * @default 1000 (1 second)
        */
       intervalMs?: number;
       everyRows?: never;

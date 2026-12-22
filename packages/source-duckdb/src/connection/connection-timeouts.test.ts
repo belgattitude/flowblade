@@ -148,6 +148,61 @@ describe("connection timeouts", () => {
         });
       });
 
+      it("keeps a connection that nothing uses available", async ({
+        createSingle,
+        createManaged,
+      }) => {
+        const limits = { idleTimeoutMs: 20, acquireTimeoutMs: 1000 };
+        const ds =
+          type === "single"
+            ? await createSingle(limits)
+            : createManaged(limits);
+        const readAll = () => Array.fromAsync(ds.stream(rows));
+        const uses = [
+          () => ds.queryOrThrow(one),
+          readAll,
+          () => ds.transaction(async (tx) => await tx.queryOrThrow(one)),
+          // aborted while it keeps the connection
+          () => ds.transaction(never),
+        ];
+        const results: unknown[] = [];
+        for (const use of uses) {
+          await use();
+          // released: much longer than the limit
+          await sleep(80);
+          const { data } = await ds.queryOrThrow(one);
+          const streamed = await readAll();
+          results.push(data, streamed.length);
+        }
+
+        expect(results).toStrictEqual(
+          uses.flatMap(() => [[{ one: 1 }], 100_000])
+        );
+      });
+
+      it("never stops a running query", async ({
+        createSingle,
+        createManaged,
+      }) => {
+        const limits = { idleTimeoutMs: 20 };
+        const ds =
+          type === "single"
+            ? await createSingle(limits)
+            : createManaged(limits);
+        const slow = sql<{
+          n: string;
+        }>`SELECT count(*) AS n FROM range(300000000) t(i) WHERE i % 7 = 3`;
+        const { data, error } = await ds.transaction(
+          async (tx) => await tx.queryOrThrow(slow)
+        );
+        const { data: direct } = await ds.queryOrThrow(slow);
+        const streamed = await Array.fromAsync(ds.stream(slow));
+
+        expect(error).toBeUndefined();
+        expect(data?.data).toStrictEqual(direct);
+        expect(streamed).toStrictEqual(direct);
+      });
+
       it("leaves alone what is slow", async ({
         createSingle,
         createManaged,

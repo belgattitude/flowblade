@@ -567,7 +567,7 @@ Pass an `AbortSignal` in the options of `query()` and `stream()`, of the exports
 ```typescript
 const result = await cross.query(salesByUser, {
   signal: request.signal,
-  timeout: 30_000, // milliseconds, covers the sources and the DuckDB query
+  timeout: 30_000, // in ms (30 seconds), covers the sources and the DuckDB query
 });
 
 if (result.error?.code === "ABORTED") {

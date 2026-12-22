@@ -138,7 +138,7 @@ const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
     // Abort the queries after 30 seconds, `{ timeout }` per query wins
-    query: { timeout: 30_000 },
+    query: { timeout: 30_000 }, // 30 seconds
     // Used by queryOneOrThrow() only, queryOne() never throws
     queryOneOrThrow: {
       // onError: ({ error }) => ..., for query failures
@@ -199,7 +199,7 @@ const stream = ds.stream(query, {
   // @default undefined
   chunkSize: undefined,
   // Optional abort signal, see "Aborting queries"
-  signal: AbortSignal.timeout(30_000),
+  signal: AbortSignal.timeout(30_000), // 30 seconds
 });
 
 for await (const brand of stream) {
@@ -267,7 +267,7 @@ import { isErrorWithErrorStatusCode } from "@httpx/exception";
 
 try {
   const { data } = await ds.queryOrThrow(query, {
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(5_000), // 5 seconds
   });
 } catch (e) {
   if (e instanceof QErrors.Aborted) {
@@ -387,7 +387,7 @@ const ds = new KyselyDatasource({
         // 0-100ms, 0-200ms then 0-400ms
         delayMs: createExponentialBackoff({
           initialDelayMs: 100,
-          maxDelayMs: 2000,
+          maxDelayMs: 2000, // 2 seconds
           jitter: "full",
         }),
       },
@@ -431,7 +431,7 @@ All the query methods and `stream()` accept an [AbortSignal](https://developer.m
 
 ```typescript
 const result = await ds.query(query, {
-  signal: AbortSignal.timeout(5_000),
+  signal: AbortSignal.timeout(5_000), // 5 seconds
 });
 // An aborted query returns an error result with code "ABORTED", the throwing
 // methods and streams throw a QErrors.Aborted (504 on timeout, 499 otherwise).

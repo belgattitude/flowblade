@@ -25,6 +25,7 @@ import {
   createQResultSuccess,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -98,7 +99,7 @@ type Params = {
    *
    * defaultOptions: {
    *   // Also used by queryOrThrow(), queryOne() and queryOneOrThrow()
-   *   query: { timeout: 30_000 },
+   *   query: { timeout: 30_000 }, // 30 seconds
    *   transaction: {
    *     retry: {
    *       maxRetries: 3,
@@ -386,15 +387,16 @@ export class KnexDatasource
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const start = Date.now();
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
+    let timer: ReturnType<typeof createQueryTimer> | undefined;
 
     try {
       signal = this.getSignal(options, this.defaultOptions.query?.timeout);
       const { sql, bindings, method } = query.toSQL() as CompiledKnexQuery;
       // QMeta takes its own frozen copy of the params
       span = createSqlSpan({ sql, params: bindings });
+      timer = createQueryTimer(span);
 
       this.logger.debug(
         'Executing query "{queryName}"',
@@ -406,6 +408,7 @@ export class KnexDatasource
         this.prepare(query, {
           signal,
           timeout: options?.timeout ?? this.defaultOptions.query?.timeout,
+          onConnection: timer.start,
         }),
         signal,
         this.transactionContext?.pending,
@@ -417,7 +420,7 @@ export class KnexDatasource
         method === "raw"
           ? normalizeKnexRawResponse(response, this.getDialect())
           : normalizeKnexBuilderResponse(response, method);
-      span.timeMs = Date.now() - start;
+      timer.stop();
       span.affectedRows = affectedRows;
 
       this.logger.info(
@@ -431,9 +434,7 @@ export class KnexDatasource
         new QMeta({ name, spans: span })
       );
     } catch (error) {
-      if (span !== undefined) {
-        span.timeMs = Date.now() - start;
-      }
+      timer?.fail();
 
       const message = this.getErrorMessage(error);
 
@@ -589,7 +590,7 @@ export class KnexDatasource
     const { sql, bindings } = query.toSQL() as CompiledKnexQuery;
     // QMeta takes its own frozen copy of the params
     const span = createSqlSpan({ sql, params: bindings });
-    const start = Date.now();
+    const timer = createQueryTimer(span);
 
     this.logger.debug(
       'Streaming query "{queryName}"',
@@ -607,9 +608,10 @@ export class KnexDatasource
     try {
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
-      readable = this.prepare(query, { signal }).stream(
-        chunkSize === undefined ? {} : { highWaterMark: chunkSize }
-      );
+      readable = this.prepare(query, {
+        signal,
+        onConnection: timer.start,
+      }).stream(chunkSize === undefined ? {} : { highWaterMark: chunkSize });
       const stream = readable;
       // aborted while waiting for a connection: Knex emits it once closed
       stream.on("error", () => undefined);
@@ -642,7 +644,7 @@ export class KnexDatasource
       }
     } catch (error) {
       failed = true;
-      span.timeMs = Date.now() - start;
+      timer.fail();
       span.affectedRows = rowCount;
 
       const message = this.getErrorMessage(error);
@@ -669,7 +671,7 @@ export class KnexDatasource
         await closeStream();
       }
       if (!failed) {
-        span.timeMs = Date.now() - start;
+        timer.stop();
         span.affectedRows = rowCount;
         this.logger.info(
           'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
@@ -831,18 +833,21 @@ export class KnexDatasource
    */
   private readonly prepare = <TQuery extends KnexQuery>(
     query: TQuery,
-    params: { signal: AbortSignal | undefined; timeout?: number | undefined }
-  ): TQuery => {
-    const { signal, timeout = Infinity } = params;
-    const bound = this.bind(query);
-    if (signal === undefined) {
-      return bound;
+    params: {
+      signal: AbortSignal | undefined;
+      timeout?: number | undefined;
+      /** The query has its connection, and runs now. */
+      onConnection: () => void;
     }
+  ): TQuery => {
+    const { signal, timeout = Infinity, onConnection } = params;
+    const bound = this.bind(query);
     const endMs = performance.now() + timeout;
     const local = Object.create(bound) as TQuery;
     // called by Knex once it has the connection
     local.toSQL = (...args: Parameters<TQuery["toSQL"]>) => {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
+      onConnection();
       const compiled = bound.toSQL.apply(local, args) as Knex.Sql &
         KnexTimeoutOptions;
       const timeoutMs =

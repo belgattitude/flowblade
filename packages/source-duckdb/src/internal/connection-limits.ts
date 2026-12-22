@@ -24,13 +24,16 @@ export const assertDelay = (name: string, value: number): void => {
 export type ConnectionLimits = {
   /** Maximum wait for something that isn't running a query. */
   readonly acquireTimeoutMs: number;
-  /** Maximum time to hold a connection without running anything. */
+  /**
+   * Maximum time to hold a connection without running anything. Never applies to
+   * a running query, nor to a free connection.
+   */
   readonly idleTimeoutMs: number;
 };
 
 export const DEFAULT_LIMITS: ConnectionLimits = {
   acquireTimeoutMs: 30_000,
-  idleTimeoutMs: 30 * 60_000,
+  idleTimeoutMs: 2 * 3_600_000,
 };
 
 const connectionLimits = new WeakMap<DuckDBConnection, ConnectionLimits>();

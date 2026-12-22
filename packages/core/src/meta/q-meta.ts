@@ -51,8 +51,8 @@ export interface QMetaSqlSpan {
   /**
    * Time in milliseconds the query waited for a connection before it could run,
    * or until it gave up: for a free one of the pool, the end of a transaction,
-   * or its turn on a shared connection. Only set by the datasources able to
-   * tell (ie: DuckDB): it's otherwise part of `timeMs`.
+   * or its turn on a shared connection. Undefined when the datasource can't
+   * tell (ie: Databricks): it's then part of `timeMs`.
    */
   acquireTimeMs?: number;
   affectedRows: number;

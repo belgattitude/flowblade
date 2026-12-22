@@ -671,6 +671,11 @@ describe(KyselyDatasource, () => {
       const next = await ds.query(db.deleteFrom("brand"));
 
       expect(query.error).toMatchObject(timeoutError);
+      // it only waited
+      expect(query.meta.getLatestSpan()).toMatchObject({
+        timeMs: 0,
+        acquireTimeMs: expect.any(Number) as unknown,
+      });
       expect(streamed).toMatchObject([
         { status: "rejected", reason: timeoutError },
       ]);

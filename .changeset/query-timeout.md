@@ -13,13 +13,13 @@ feat: `timeout` option (milliseconds) for the queries and streams, with a defaul
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
-    query: { timeout: 30_000 }, // also used by queryOrThrow(), queryOne()...
-    stream: { timeout: 300_000 },
+    query: { timeout: 30_000 }, // 30 seconds, also used by queryOrThrow(), queryOne()...
+    stream: { timeout: 300_000 }, // 5 minutes
   },
 });
 
 // The first of the two to abort wins
-await ds.query(query, { timeout: 5_000, signal: request.signal });
+await ds.query(query, { timeout: 5_000, signal: request.signal }); // 5 seconds
 ```
 
 The error is the one of `AbortSignal.timeout()`: `ABORTED` with a `TimeoutError` as `cause`. `Infinity` disables the default. In `CrossQuery`, the timeout covers the sources and the DuckDB query. It replaces the default timeouts of the datasources used in it.

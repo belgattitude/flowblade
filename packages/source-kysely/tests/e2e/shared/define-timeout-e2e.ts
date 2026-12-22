@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import type { RawBuilder } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
@@ -78,6 +80,34 @@ export const defineTimeoutE2e = ({
       expect(data).toBeUndefined();
       expect(error?.code).toBe("QUERY_FAILED");
       expect(error?.cause).toBeInstanceOf(Error);
+    });
+
+    it("should report the wait for a connection in the meta", async () => {
+      const { data, meta } = await whileBusy(async () => {
+        const waiting = ds.query(select);
+        await sleep(200);
+        return { waiting };
+      }).then(({ waiting }) => waiting);
+      const [span] = meta.getSpansByType("sql");
+
+      expect(data).toBeDefined();
+      expect(span?.acquireTimeMs).toBeGreaterThanOrEqual(190);
+      expect(span?.timeMs).toBeLessThan(190);
+    });
+
+    it("should give the connection back when an aborted transaction never ends", async () => {
+      const { error } = await ds.transaction(
+        async (tx) => {
+          await tx.queryOrThrow(insert);
+          await Promise.withResolvers<never>().promise;
+        },
+        { signal: AbortSignal.timeout(100) }
+      );
+      const next = await ds.query(select);
+
+      expect(error).toMatchObject(timeoutError);
+      // rolled back
+      expect(next.data).toHaveLength(0);
     });
 
     it("should give the connection back when a running query times out", async () => {

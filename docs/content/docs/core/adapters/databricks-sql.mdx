@@ -101,7 +101,7 @@ Pass an `AbortSignal` to cancel the statement on Databricks. The result is an
 cancelled statement are never returned as complete.
 
 ```typescript
-await ds.query(query, { signal: request.signal, timeout: 30_000 }); // milliseconds
+await ds.query(query, { signal: request.signal, timeout: 30_000 }); // in ms (30 seconds)
 ```
 
 `queryTimeout` (seconds, compute clusters only) and `queryTags` are forwarded to

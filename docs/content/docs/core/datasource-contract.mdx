@@ -78,12 +78,14 @@ default for the whole datasource with `defaultOptions`:
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
-    query: { timeout: 30_000 }, // query(), queryOrThrow(), queryOne(), queryOneOrThrow()
-    stream: { timeout: 300_000 }, // stream()
+    // 30 seconds, for query(), queryOrThrow(), queryOne(), queryOneOrThrow()
+    query: { timeout: 30_000 },
+    // 5 minutes, for stream()
+    stream: { timeout: 300_000 },
   },
 });
 
-await ds.query(query, { timeout: 5_000, signal: request.signal });
+await ds.query(query, { timeout: 5_000, signal: request.signal }); // 5 seconds
 await ds.query(slowQuery, { timeout: Infinity }); // no timeout
 ```
 

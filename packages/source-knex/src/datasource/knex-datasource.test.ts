@@ -204,6 +204,11 @@ describe("KnexDatasource", () => {
       };
 
       expect(query.error).toMatchObject(aborted);
+      // it only waited
+      expect(query.meta.getLatestSpan()).toMatchObject({
+        timeMs: 0,
+        acquireTimeMs: expect.any(Number) as unknown,
+      });
       expect(raw.error).toMatchObject(aborted);
       expect(streamed).toMatchObject([{ status: "rejected", reason: aborted }]);
       expect(data).toHaveLength(3);

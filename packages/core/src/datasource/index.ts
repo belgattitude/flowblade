@@ -38,6 +38,7 @@ export {
   combineSignals,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createStreamError,

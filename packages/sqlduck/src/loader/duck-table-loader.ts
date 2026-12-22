@@ -100,7 +100,7 @@ const modeToCreateOption = {
  *   mode: 'createOrReplace',
  *   checkpoint: { everyRows: 1_000_000 },
  *   progress: {
- *     intervalMs: 1000, // the default, or everyRows: 100_000
+ *     intervalMs: 1000, // 1 second (the default), or everyRows: 100_000
  *     onProgress: ({ totalRows, intervalMs, rowsPerSecond }) => {
  *       // totalRows: rows loaded so far
  *       // intervalMs: time since the previous call
@@ -138,7 +138,7 @@ export class DuckTableLoader {
    * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
    * @throws {Error} when the table database isn't attached, the existing table columns don't match the schema, or mode is 'append' and the table doesn't exist
    * @throws {unknown} the abort reason of `signal`, when aborted
-   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (30 minutes by default)
+   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (2 hours by default)
    */
   load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>

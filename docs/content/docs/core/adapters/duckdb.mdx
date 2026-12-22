@@ -144,19 +144,23 @@ locked code runs on the transaction connection and failures prevent commit.
 
 ### Limits
 
-A transaction, a stream and `withConnectionLock()` hold the connection. None of
-them can block it forever:
+A transaction, a stream and `withConnectionLock()` keep the connection for
+themselves until they end. None of them can block it forever:
 
 | Option | Default | Description |
 | --- | --- | --- |
-| `acquireTimeoutMs` | `30_000` | Maximum wait for the connection. It fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running |
-| `idleTimeoutMs` | `1_800_000` | Maximum time to hold the connection without running a query or reading a row. It's then `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause` |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for the connection. It fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running |
+| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time to keep the connection without running a query or reading a row. It's then `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause` |
 
 ```typescript
-const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 });
+const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 }); // 10 seconds
 ```
 
-They belong to the connection: all its datasources share them. `Infinity`
+`idleTimeoutMs` is for a stream that is no longer read, or a callback that never
+ends. It never stops a running query, however long it takes, and a connection that
+nothing uses stays available.
+
+The limits belong to the connection: all its datasources share them. `Infinity`
 disables a limit. With a `DuckdbConnectionManager`, set them on the manager.
 
 An aborted transaction rolls back after 1 second at most, even when its callback
@@ -191,9 +195,9 @@ Already have a connection? Use its database with `instance: connection.instance`
 | `instance` | | The DuckDB database |
 | `maxConnections` | `2` | Queries running at the same time, the others wait |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
-| `acquireTimeoutMs` | `30_000` | Maximum wait for a connection |
-| `idleTimeoutMs` | `1_800_000` | Maximum time to hold a connection without using it, see [Limits](#limits) |
-| `closeGracePeriodMs` | `5_000` | Time given to the running queries by `close()` |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
+| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
+| `closeGracePeriodMs` | `5_000` (5 seconds) | Time given to the running queries by `close()` |
 | `onConnect` | | Set up each connection, ie: `USE`. Runs for every query |
 
 More connections don't use more memory or threads by themselves, but the queries
@@ -287,7 +291,7 @@ Query methods, streams and transactions accept an `AbortSignal`:
 ```typescript
 const result = await ds.query(query, {
   signal: request.signal,
-  timeout: 5_000, // milliseconds, the first one to abort wins
+  timeout: 5_000, // in ms (5 seconds), the first one to abort wins
 });
 ```
 

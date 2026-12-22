@@ -11,7 +11,6 @@ import {
   type DatasourceInterface,
   QErrors,
   QMeta,
-  type QMetaSqlSpan,
   type DatasourceDefaultOptions,
   type QueryOneOrThrowOptions,
   type QueryOptions,
@@ -33,6 +32,7 @@ import {
   createQResultSuccess,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSpanLogger,
   createSqlSpan,
   createStreamError,
@@ -118,16 +118,19 @@ export type DuckdbDatasourceParams = {
    *
    * Like `idleTimeoutMs`, it belongs to the connection: it's shared by all its
    * datasources. With a `DuckdbConnectionManager`, set it on the manager.
-   * @default 30_000
+   * @default 30_000 (30 seconds)
    */
   acquireTimeoutMs?: number;
   /**
    * With a single connection, the maximum time in milliseconds that a stream, a
-   * transaction or a `withConnectionLock()` can hold it without running
+   * transaction or a `withConnectionLock()` can keep it without running
    * anything, ie: a stream not read anymore, or a callback that never ends.
    * It's then aborted, with a `DuckdbIdleTimeoutError` as `cause`.
    * `Infinity` disables it.
-   * @default 1_800_000 (30 minutes)
+   *
+   * It never stops a running query, however long it takes, and a connection that
+   * nothing uses stays available.
+   * @default 7_200_000 (2 hours)
    */
   idleTimeoutMs?: number;
   /**
@@ -193,29 +196,6 @@ export type DuckdbDatasourceParams = {
    * ```
    */
   defaultOptions?: DuckdbDatasourceDefaultOptions;
-};
-
-/**
- * Times the wait for the connection, then the query, in its span.
- */
-const createQueryTimer = (span: QMetaSqlSpan) => {
-  const calledMs = Date.now();
-  let startMs: number | undefined;
-  return {
-    /** The query has its connection, and runs now. */
-    start: () => {
-      startMs = Date.now();
-      span.acquireTimeMs = startMs - calledMs;
-    },
-    /** The query has ended, or given up. */
-    stop: () => {
-      if (startMs === undefined) {
-        span.acquireTimeMs = Date.now() - calledMs;
-      } else {
-        span.timeMs = Date.now() - startMs;
-      }
-    },
-  };
 };
 
 type SqlTagInformation = {
@@ -816,7 +796,7 @@ export class DuckdbDatasource
         new QMeta({ name, spans: span, columnModel })
       );
     } catch (error) {
-      timer.stop();
+      timer.fail();
       const message = getErrorMessage(error);
       const isConflict =
         signal?.aborted !== true && this.isQueryConflict(error, sql, txContext);
@@ -1171,7 +1151,7 @@ export class DuckdbDatasource
       signal?.throwIfAborted();
     } catch (error) {
       failed = true;
-      timer.stop();
+      timer.fail();
       span.affectedRows = rowCount;
       const message = getErrorMessage(error);
 

@@ -4,18 +4,24 @@ import type {
   QueryExecutor,
 } from "kysely";
 
+type Params = {
+  signal: AbortSignal | undefined;
+  /** The query has its connection, and runs now. */
+  onConnection: () => void;
+};
+
 /**
- * An executor for one query, which isn't run when `signal` has aborted while it
- * was waiting for a connection of the pool.
+ * An executor for one query, telling when it gets its connection. The query
+ * isn't run when `signal` has aborted meanwhile.
  *
  * Kysely does it since 0.29, but ignores the signal in 0.28: an insert reported
  * as aborted would be run later.
  *
  * @internal
  */
-export const skipWhenAborted = (
+export const createQueryExecutor = (
   executor: QueryExecutor,
-  signal: AbortSignal
+  { signal, onConnection }: Params
 ): QueryExecutor => {
   let isStarted = false;
   return executor.withConnectionProvider({
@@ -29,8 +35,9 @@ export const skipWhenAborted = (
       executor.provideConnection(async (connection) => {
         // then Kysely can ask for another connection, to cancel the query
         if (!isStarted) {
-          signal.throwIfAborted();
+          signal?.throwIfAborted();
           isStarted = true;
+          onConnection();
         }
         return await consumer(connection);
       }, options),

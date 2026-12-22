@@ -25,6 +25,7 @@ import {
   createQResultSuccess,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -53,6 +54,7 @@ import type {
 } from "kysely";
 
 import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
+import { createQueryExecutor } from "../internal/create-query-executor.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
 import {
@@ -61,7 +63,6 @@ import {
   isUnsupportedAbortStrategyError,
 } from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
-import { skipWhenAborted } from "../internal/skip-when-aborted.ts";
 import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import {
   trackConnection,
@@ -413,9 +414,9 @@ export class KyselyDatasource<in out TDatabase>
     options?: KyselyQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const start = Date.now();
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
+    let timer: ReturnType<typeof createQueryTimer> | undefined;
     const tracked = this.trackTransactionConnection();
 
     try {
@@ -425,6 +426,7 @@ export class KyselyDatasource<in out TDatabase>
         sql: compiled.sql,
         params: compiled.parameters,
       });
+      timer = createQueryTimer(span);
 
       this.logger.debug(
         'Executing query "{queryName}"',
@@ -435,16 +437,23 @@ export class KyselyDatasource<in out TDatabase>
       signal?.throwIfAborted();
 
       const r = await raceAbort(
-        this.executeQuery(compiled, this.getExecutor(tracked, signal), {
-          signal,
-          inflightQueryAbortStrategy:
-            options?.inflightQueryAbortStrategy ??
-            this.defaultOptions.query?.inflightQueryAbortStrategy,
-        }),
+        this.executeQuery(
+          compiled,
+          createQueryExecutor(tracked?.executor ?? this.db.getExecutor(), {
+            signal,
+            onConnection: timer.start,
+          }),
+          {
+            signal,
+            inflightQueryAbortStrategy:
+              options?.inflightQueryAbortStrategy ??
+              this.defaultOptions.query?.inflightQueryAbortStrategy,
+          }
+        ),
         signal
       );
       const { numAffectedRows, ...result } = r;
-      span.timeMs = Date.now() - start;
+      timer.stop();
       span.affectedRows = parseBigIntToSafeInt(numAffectedRows) ?? 0;
 
       this.logger.info(
@@ -458,9 +467,7 @@ export class KyselyDatasource<in out TDatabase>
         new QMeta({ name, spans: span })
       );
     } catch (error) {
-      if (span !== undefined) {
-        span.timeMs = Date.now() - start;
-      }
+      timer?.fail();
 
       const message = getErrorMessage(error);
 
@@ -516,18 +523,6 @@ export class KyselyDatasource<in out TDatabase>
       );
       return await executor.executeQuery(compiled, { signal });
     }
-  };
-
-  /**
-   * The executor of one query: aborted while it waits for a connection, the
-   * query isn't run.
-   */
-  private readonly getExecutor = (
-    tracked: TrackedConnection | undefined,
-    signal: AbortSignal | undefined
-  ): QueryExecutor => {
-    const executor = tracked?.executor ?? this.db.getExecutor();
-    return signal === undefined ? executor : skipWhenAborted(executor, signal);
   };
 
   private readonly trackTransactionConnection = ():
@@ -780,7 +775,7 @@ export class KyselyDatasource<in out TDatabase>
       params: compiled.parameters,
     });
 
-    const start = Date.now();
+    const timer = createQueryTimer(span);
 
     this.logger.debug(
       'Streaming query "{queryName}"',
@@ -796,7 +791,10 @@ export class KyselyDatasource<in out TDatabase>
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
       const results = streamWithAbortStrategy({
-        executor: this.getExecutor(tracked, signal),
+        executor: createQueryExecutor(
+          tracked?.executor ?? this.db.getExecutor(),
+          { signal, onConnection: timer.start }
+        ),
         compiled,
         chunkSize: chunkSize ?? 100,
         signal,
@@ -832,7 +830,7 @@ export class KyselyDatasource<in out TDatabase>
       }
     } catch (error) {
       failed = true;
-      span.timeMs = Date.now() - start;
+      timer.fail();
       span.affectedRows = rowCount;
 
       const message = getErrorMessage(error);
@@ -857,7 +855,7 @@ export class KyselyDatasource<in out TDatabase>
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
       if (!failed) {
-        span.timeMs = Date.now() - start;
+        timer.stop();
         span.affectedRows = rowCount;
 
         this.logger.info(

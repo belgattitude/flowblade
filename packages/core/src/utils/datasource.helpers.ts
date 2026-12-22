@@ -142,6 +142,53 @@ export const createQuerySignal = ({
 };
 
 /**
+ * Time the wait for a connection, then the query, in the span of the query:
+ * `acquireTimeMs` and `timeMs`.
+ *
+ * @example
+ * ```typescript
+ * const timer = createQueryTimer(span);
+ * try {
+ *   const connection = await pool.acquire(signal);
+ *   timer.start();
+ *   await connection.query(sql);
+ *   timer.stop();
+ * } catch (error) {
+ *   timer.fail();
+ * }
+ * ```
+ */
+export const createQueryTimer = (
+  span: Pick<QMetaSqlSpan, "timeMs" | "acquireTimeMs">
+): {
+  /** The query has its connection, and runs now. */
+  start: () => void;
+  stop: () => void;
+  /** Without `start()`, it has only waited for a connection. */
+  fail: () => void;
+} => {
+  const calledMs = Date.now();
+  let startMs: number | undefined;
+  const stop = () => {
+    span.timeMs = Date.now() - (startMs ?? calledMs);
+  };
+  return {
+    start: () => {
+      startMs = Date.now();
+      span.acquireTimeMs = startMs - calledMs;
+    },
+    stop,
+    fail: () => {
+      if (startMs === undefined) {
+        span.acquireTimeMs = Date.now() - calledMs;
+      } else {
+        stop();
+      }
+    },
+  };
+};
+
+/**
  * Create the failed result of `query()`: "ABORTED" with the abort reason as
  * cause when `signal` is aborted (whatever the driver threw, ie: an
  * interrupt), "QUERY_FAILED" with the driver error as cause otherwise, or
