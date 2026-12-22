@@ -242,6 +242,100 @@ describe("DuckdbConnectionManager", () => {
       expect(next.error).toBeUndefined();
     });
 
+    it("gives up when onConnect never ends", async ({ createManager }) => {
+      const never = Promise.withResolvers<undefined>();
+      const onConnect = vi
+        .fn<() => Promise<undefined>>()
+        .mockReturnValueOnce(never.promise)
+        .mockReturnValueOnce(never.promise)
+        .mockResolvedValue(undefined);
+      const manager = createManager({
+        maxConnections: 1,
+        acquireTimeoutMs: 1000,
+        onConnect,
+      });
+      const ds = new DuckdbDatasource({ connection: manager });
+
+      const byTimeout = await ds.query(sql`SELECT 1`, { timeout: 20 });
+      const byAcquire = await ds.query(sql`SELECT 1`);
+      const next = await ds.query(sql`SELECT 1`);
+
+      expect(byTimeout.error?.code).toBe("ABORTED");
+      expect(byAcquire.error?.cause).toBeInstanceOf(DuckdbAcquireTimeoutError);
+      expect(next.error).toBeUndefined();
+      await expect.poll(() => manager.getStats().active).toBe(0);
+    });
+
+    it("waits for the queries still running after withConnection()", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const queries: ReturnType<typeof ds.query>[] = [];
+      const start = Date.now();
+
+      const failing = ds.withConnection(async (conn) => {
+        queries.push(conn.query(slowQuery, { timeout: 200 }));
+        await sleep(20);
+        throw new Error("early");
+      });
+      const settled = Promise.allSettled([failing]);
+      await sleep(80);
+
+      // the slot isn't given to another query meanwhile
+      expect(manager.getStats().active).toBe(1);
+
+      const [{ status }] = await settled;
+      const [query] = await Promise.all(queries);
+
+      expect(status).toBe("rejected");
+      // the timeout still applies
+      expect(query?.error?.code).toBe("ABORTED");
+      expect(Date.now() - start).toBeLessThan(1500);
+      await expect.poll(() => manager.getStats().active).toBe(0);
+    });
+
+    it("closes the streams left open by withConnection()", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+
+      const stream = await ds.withConnection(async (conn) => {
+        const opened = conn.stream(sql`SELECT * FROM range(100000)`);
+        await opened.next();
+        return opened;
+      });
+
+      await expect.poll(() => manager.getStats().active).toBe(0);
+      await expect(stream.next()).rejects.toBeInstanceOf(QErrors.Aborted);
+    });
+
+    it("gives the connection of an aborted stream back, even when not read", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 2 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const controller = new AbortController();
+      const query = sql`SELECT * FROM range(100000)`;
+      const streams = [
+        ds.stream(query, { signal: controller.signal }),
+        ds.stream(query, { timeout: 50 }),
+      ];
+      await Promise.all(streams.map(async (stream) => await stream.next()));
+
+      expect(manager.getStats().active).toBe(2);
+
+      controller.abort();
+
+      await expect.poll(() => manager.getStats().active).toBe(0);
+
+      for (const stream of streams) {
+        // oxlint-disable-next-line no-await-in-loop -- one at a time
+        await expect(stream.next()).rejects.toBeInstanceOf(QErrors.Aborted);
+      }
+    });
+
     it("refuses invalid params", async ({ instance, createManager }) => {
       for (const maxConnections of [0, 1.5, Number.NaN, Infinity]) {
         expect(
@@ -657,7 +751,7 @@ describe("DuckdbConnectionManager", () => {
       const stuckSetup = createManager({ onConnect: never });
       const stuckCallback = createManager();
       const fromInside = createManager();
-      void stuckSetup.acquire();
+      const settingUp = Promise.allSettled([stuckSetup.acquire()]);
       void new DuckdbDatasource({ connection: stuckCallback }).withConnection(
         never
       );
@@ -673,6 +767,9 @@ describe("DuckdbConnectionManager", () => {
       ]);
 
       expect(performance.now() - start).toBeLessThan(1000);
+      await expect(settingUp).resolves.toMatchObject([
+        { status: "rejected", reason: { name: "DuckdbManagerClosedError" } },
+      ]);
     });
 
     it("aborts right away without grace period", async ({ createManager }) => {

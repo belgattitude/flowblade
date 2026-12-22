@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { isDuckdbTransactionConflict } from "./is-duckdb-transaction-conflict.ts";
+import {
+  isDuckdbDuplicateOnCommit,
+  isDuckdbTransactionConflict,
+} from "./is-duckdb-transaction-conflict.ts";
 
 describe(isDuckdbTransactionConflict, () => {
   it.each([
@@ -24,5 +27,22 @@ describe(isDuckdbTransactionConflict, () => {
 
   it("should not recognize non errors", () => {
     expect(isDuckdbTransactionConflict("Conflict on update!")).toBe(false);
+  });
+});
+
+describe(isDuckdbDuplicateOnCommit, () => {
+  it("should only recognize a duplicate found by the commit", () => {
+    const onCommit =
+      'TransactionContext Error: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key "2"';
+
+    expect(isDuckdbDuplicateOnCommit(new Error(onCommit))).toBe(true);
+    expect(isDuckdbDuplicateOnCommit(onCommit)).toBe(false);
+    expect(
+      isDuckdbDuplicateOnCommit(
+        new Error(
+          'Constraint Error: Duplicate key "id: 2" violates primary key'
+        )
+      )
+    ).toBe(false);
   });
 });

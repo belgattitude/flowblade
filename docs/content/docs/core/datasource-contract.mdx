@@ -57,7 +57,7 @@ observable behaviour is the same:
 | --- | --- |
 | Kysely | Stops waiting. Optionally asks the database to cancel the query or kill the session (`inflightQueryAbortStrategy`) when the dialect supports it. |
 | Knex | Stops waiting: Knex cannot cancel a running query, it keeps running on the database until it settles. |
-| DuckDB | Calls `connection.interrupt()`: it interrupts whatever runs on that connection. |
+| DuckDB | Interrupts the query. The other queries of the connection aren't affected. |
 | Databricks SQL | Cancels the statement on Databricks. |
 
 ```typescript

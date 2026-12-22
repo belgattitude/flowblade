@@ -1,6 +1,8 @@
 import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import PQueue from "p-queue";
 
+import { setLeaseSignal } from "../internal/connection-lock.ts";
+import { interruptQuery } from "../internal/interrupt-query.ts";
 import type {
   DuckdbAcquireOptions,
   DuckdbConnectionLease,
@@ -254,8 +256,37 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     }
     this.#assertOpen();
     signal?.throwIfAborted();
-    const releaseSlot = await this.#acquireSlot(level, signal);
-    return await this.#open(releaseSlot, signal);
+    // Gives up waiting for a slot, then connecting (`onConnect`)
+    const giveUp = new AbortController();
+    const onAbort = () => {
+      giveUp.abort(signal?.reason);
+    };
+    const onClose = () => {
+      giveUp.abort(this.#closed.signal.reason);
+    };
+    signal?.addEventListener("abort", onAbort, { once: true });
+    this.#closed.signal.addEventListener("abort", onClose, { once: true });
+    const timer = Number.isFinite(this.#acquireTimeoutMs)
+      ? setTimeout(
+          () => {
+            const { active, waiting } = this.getStats();
+            giveUp.abort(
+              new DuckdbAcquireTimeoutError(
+                `No DuckDB connection available after ${this.#acquireTimeoutMs}ms (${active} in use, ${waiting} waiting)`
+              )
+            );
+          },
+          Math.min(this.#acquireTimeoutMs, MAX_TIMER_MS)
+        )
+      : undefined;
+    try {
+      const releaseSlot = await this.#acquireSlot(level, giveUp.signal);
+      return await this.#open(releaseSlot, giveUp.signal);
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+      this.#closed.signal.removeEventListener("abort", onClose);
+    }
   };
 
   /**
@@ -347,16 +378,16 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    */
   readonly #open = async (
     releaseSlot: () => void,
-    signal: AbortSignal | undefined
+    signal: AbortSignal
   ): Promise<DuckdbConnectionLease> => {
     let connection: DuckDBConnection | undefined;
     const closing = new AbortController();
     try {
       connection = await this.#instance.connect();
       this.#leased.set(connection, closing);
-      await this.#onConnect?.(connection);
-      signal?.throwIfAborted();
-      this.#assertOpen();
+      setLeaseSignal(connection, closing.signal);
+      await this.#setUp(connection, signal);
+      signal.throwIfAborted();
     } catch (error) {
       try {
         if (connection !== undefined) {
@@ -387,27 +418,63 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   };
 
   /**
+   * Run `onConnect`, without waiting for it once `signal` aborts.
+   *
+   * @throws {unknown} the error of `onConnect`, or the abort reason
+   */
+  readonly #setUp = async (
+    connection: DuckDBConnection,
+    signal: AbortSignal
+  ): Promise<void> => {
+    if (this.#onConnect === undefined) {
+      return;
+    }
+    const aborted = Promise.withResolvers<"aborted">();
+    const onAbort = () => {
+      aborted.resolve("aborted");
+    };
+    signal.addEventListener("abort", onAbort, { once: true });
+    const setUp = (async () => {
+      await this.#onConnect?.(connection);
+    })();
+    try {
+      const outcome = await Promise.race([setUp, aborted.promise]);
+      if (outcome !== "aborted") {
+        return;
+      }
+    } finally {
+      signal.removeEventListener("abort", onAbort);
+    }
+    // the connection is closed next: let its query end
+    const stopInterrupting = interruptQuery(connection);
+    const settled = Promise.withResolvers<undefined>();
+    const timer = setTimeout(settled.resolve, ABORT_SETTLE_MS, undefined);
+    await Promise.race([Promise.allSettled([setUp]), settled.promise]);
+    clearTimeout(timer);
+    stopInterrupting();
+    throw signal.reason;
+  };
+
+  /**
    * Wait for one of the slots, in the order of the scheduling, and return the
    * function to release it.
    *
-   * @throws {unknown} the abort reason, a `DuckdbAcquireTimeoutError`, or an error when the manager is closed meanwhile
+   * @throws {unknown} the abort reason
    */
   readonly #acquireSlot = async (
     level: number,
-    signal: AbortSignal | undefined
+    signal: AbortSignal
   ): Promise<() => void> => {
     const granted = Promise.withResolvers<() => void>();
     // Only for the wait: p-queue frees the slot of a started job when its
     // signal aborts, while the connection is still in use
     const waiting = new AbortController();
-    let isWaiting = true;
-    const giveUp = (reason: unknown) => {
-      if (isWaiting) {
-        waiting.abort(reason);
-      }
+    const onAbort = () => {
+      waiting.abort(signal.reason);
     };
+    signal.addEventListener("abort", onAbort, { once: true });
     const holdSlot = async () => {
-      isWaiting = false;
+      signal.removeEventListener("abort", onAbort);
       const held = Promise.withResolvers<undefined>();
       granted.resolve(() => {
         held.resolve(undefined);
@@ -418,38 +485,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       priority: this.#scheduling === "fifo" ? 0 : level,
       signal: waiting.signal,
     });
-
-    const onAbort = () => {
-      giveUp(signal?.reason);
-    };
-    const onClose = () => {
-      giveUp(this.#closed.signal.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    this.#closed.signal.addEventListener("abort", onClose, { once: true });
-    const timer = Number.isFinite(this.#acquireTimeoutMs)
-      ? setTimeout(
-          () => {
-            const { active, waiting: waitingCount } = this.getStats();
-            giveUp(
-              new DuckdbAcquireTimeoutError(
-                `No DuckDB connection available after ${this.#acquireTimeoutMs}ms (${active} in use, ${waitingCount} waiting)`
-              )
-            );
-          },
-          Math.min(this.#acquireTimeoutMs, MAX_TIMER_MS)
-        )
-      : undefined;
-    try {
-      // the job rejects when it gives up waiting, and ends after `granted`
-      return await Promise.race([
-        granted.promise,
-        job.then(() => granted.promise),
-      ]);
-    } finally {
-      clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      this.#closed.signal.removeEventListener("abort", onClose);
-    }
+    // the job rejects when it gives up waiting, and ends after `granted`
+    return await Promise.race([
+      granted.promise,
+      job.then(() => granted.promise),
+    ]);
   };
 }

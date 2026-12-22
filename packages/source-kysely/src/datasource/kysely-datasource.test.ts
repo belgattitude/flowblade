@@ -1,10 +1,29 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { Kysely, SqliteDialect } from "kysely";
+import type { SqliteDatabase } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 
 import type { KyselyDatasourceDefaultOptions } from "../index.ts";
 import { QErrors } from "../index.ts";
 import { KyselyDatasource } from "./kysely-datasource.ts";
+
+/** Returns one row for all the queries. SQLite can't cancel a query. */
+const createFakeSqlite = (): SqliteDatabase => {
+  return {
+    prepare: () => {
+      return {
+        reader: true,
+        all: () => [{ id: 1 }],
+        run: () => {
+          return { changes: 0, lastInsertRowid: 0 };
+        },
+        iterate: () => [{ id: 1 }].values(),
+      };
+    },
+    close: () => undefined,
+  };
+};
 
 const createStreamDatasource = (
   stream: () => AsyncGenerator<{ id: number }>,
@@ -550,6 +569,38 @@ describe(KyselyDatasource, () => {
 
       expect(byOption.error).toMatchObject(timeoutError);
       expect(byDefault.error).toMatchObject(timeoutError);
+    });
+
+    it("should abort when Kysely ignores the signal (0.28)", async () => {
+      const { ds, query } = createQueryDatasource(async () => {
+        await sleep(300);
+        return { rows: [] };
+      });
+      const start = Date.now();
+
+      const { error } = await ds.query(query, { timeout: 10 });
+
+      expect(error).toMatchObject(timeoutError);
+      expect(Date.now() - start).toBeLessThan(250);
+    });
+
+    it("should run the query when the dialect can't cancel it", async () => {
+      const sqlite = new Kysely<{ brand: { id: number } }>({
+        dialect: new SqliteDialect({ database: createFakeSqlite() }),
+      });
+      const ds = new KyselyDatasource({
+        connection: sqlite,
+        defaultOptions: {
+          query: { timeout: 5000, inflightQueryAbortStrategy: "cancel query" },
+        },
+      });
+
+      const { data, error } = await ds.query(
+        ds.queryBuilder.selectFrom("brand").select("id")
+      );
+
+      expect(error).toBeUndefined();
+      expect(data).toStrictEqual([{ id: 1 }]);
     });
 
     it("should prefer the timeout of the query, Infinity disables the default", async () => {

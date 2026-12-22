@@ -182,6 +182,25 @@ describe("DatabricksDatasource", () => {
         expect(error?.code).toBe("ABORTED");
       });
 
+      it("should not wait for the submission after a timeout, and cancel the statement", async () => {
+        const { ds, executeStatement, operation } = createDs();
+        const submitted = Promise.withResolvers<typeof operation>();
+        executeStatement.mockReturnValue(submitted.promise);
+
+        const { error } = await ds.query(sql`SELECT 1`, { timeout: 10 });
+        const read = async () =>
+          await Array.fromAsync(ds.stream(sql`SELECT 1`, { timeout: 10 }));
+
+        expect(error?.code).toBe("ABORTED");
+        await expect(read()).rejects.toMatchObject({ code: "ABORTED" });
+        expect(operation.cancel).not.toHaveBeenCalled();
+
+        submitted.resolve(operation);
+
+        await expect.poll(() => operation.close.mock.calls.length).toBe(2);
+        expect(operation.cancel).toHaveBeenCalledTimes(2);
+      });
+
       it("should return ABORTED without running when already aborted", async () => {
         const { ds, executeStatement } = createDs();
         const reason = new Error("stop");

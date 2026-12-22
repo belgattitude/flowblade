@@ -370,26 +370,56 @@ describe("CrossQuery", () => {
       expect(error).toBeUndefined();
     });
 
-    it("wins over the default timeout of the DuckDB datasource", async ({
-      conn,
-    }) => {
+    it("replaces the default timeouts of the datasources", async ({ conn }) => {
       const cross = new CrossQuery({
         duckdb: new DuckdbDatasource({
           connection: conn,
-          defaultOptions: { query: { timeout: 1 } },
+          defaultOptions: { query: { timeout: 20 }, stream: { timeout: 20 } },
         }),
       });
       const slow = cross.queryBuilder
-        .with({ users: createSources(createDatasources()).users })
+        .with(createSources(createDatasources()))
         .sql(
-          ({ ref }) => sql<{ n: string }>`
-            SELECT count(*) AS n FROM ${ref.users}, range(50000000) t(i)
-            WHERE i % 7 = 3`
+          () =>
+            sql<{
+              n: number;
+            }>`SELECT count(*) AS n FROM range(1000000000) t(i) WHERE i % 7 = 3`
         );
 
-      const { error } = await cross.query(slow, { timeout: 60_000 });
+      const { error } = await cross.query(slow, { timeout: Infinity });
+      const streamed = await Array.fromAsync(
+        cross.stream(slow, { timeout: Infinity })
+      );
+      const byDatasource = await cross.query(slow);
 
       expect(error).toBeUndefined();
+      expect(streamed).toHaveLength(1);
+      expect(byDatasource.error?.code).toBe("ABORTED");
+    });
+
+    it("doesn't wait for a transaction holding the connection", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const statement = joinStatement(cross, createDatasources());
+      const held = Promise.withResolvers<undefined>();
+      const transaction = new DuckdbDatasource({
+        connection: conn,
+      }).transaction(async () => {
+        await held.promise;
+      });
+      const start = Date.now();
+
+      const { error } = await cross.query(statement, { timeout: 20 });
+      const waitedMs = Date.now() - start;
+      held.resolve(undefined);
+      await transaction;
+
+      expect(error).toMatchObject(timeoutError);
+      expect(waitedMs).toBeLessThan(3000);
+      await expect
+        .poll(async () => await countMaterializedTables(conn))
+        .toBe(0);
     });
 
     it("refuses an invalid timeout", async ({ conn }) => {
@@ -498,6 +528,23 @@ describe("CrossQuery", () => {
         expect.anything(),
         expect.objectContaining({ inflightQueryAbortStrategy: "ignore query" })
       );
+    });
+  });
+
+  it("keeps the abort strategy configured in the datasource", () => {
+    const ds = createDatasources();
+    const source = kyselySource(
+      Object.assign(ds.dsPg, {
+        getDefaultStreamAbortStrategy: () => "ignore query" as const,
+      }),
+      {
+        query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+        schema: z.strictObject({ id: z.int32(), name: z.string() }),
+      }
+    );
+
+    expect(source.streamOptions).toStrictEqual({
+      inflightQueryAbortStrategy: "ignore query",
     });
   });
 
@@ -882,6 +929,84 @@ describe("CrossQuery", () => {
         }
 
         expect(rows).toHaveLength(2);
+      });
+
+      it("ends a transaction when aborted from outside of it", async ({
+        conn,
+      }) => {
+        const dsDuck = new DuckdbDatasource({ connection: conn });
+        const cross = new CrossQuery({ duckdb: dsDuck });
+        const controller = new AbortController();
+        const reading = Promise.withResolvers<undefined>();
+        const abortFromOutside = async () => {
+          await reading.promise;
+          controller.abort(new Error("client left"));
+        };
+        const aborting = abortFromOutside();
+        const start = Date.now();
+
+        const { error } = await dsDuck.transaction(async () => {
+          const stream = cross.stream(streamUsers(cross), {
+            signal: controller.signal,
+          });
+          await stream.next();
+          reading.resolve(undefined);
+          await sleep(20);
+          await stream.next();
+        });
+        const timeMs = Date.now() - start;
+        await aborting;
+
+        expect(error?.code).toBe("ROLLED_BACK");
+        expect(error?.cause).toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ message: "client left" }),
+        });
+        // the tables are dropped in the transaction, not waiting for its end
+        expect(timeMs).toBeLessThan(800);
+
+        await expectConnectionUsable(conn);
+      });
+
+      it("never looks complete when closed during a read", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const stream = cross.stream(streamUsers(cross));
+        await stream.next();
+
+        const pending = stream.next();
+        await cross.close();
+        const read = async () => {
+          await pending;
+          return await stream.next();
+        };
+
+        await expect(read()).rejects.toMatchObject({ code: "ABORTED" });
+
+        await expectConnectionUsable(conn);
+      });
+
+      it("closes without waiting for the sql callback", async ({ conn }) => {
+        const cross = new CrossQuery({ duckdb: conn });
+        const called = Promise.withResolvers<undefined>();
+        const lookup = Promise.withResolvers<undefined>();
+        const statement = cross.queryBuilder
+          .with({ users: createSources(createDatasources()).users })
+          // @ts-expect-error -- not typed, but awaited
+          .sql(async ({ ref }) => {
+            called.resolve(undefined);
+            await lookup.promise;
+            return sql<{ id: number }>`SELECT id FROM ${ref.users}`;
+          });
+        const first = cross.stream(statement).next();
+        await called.promise;
+
+        await cross.close();
+
+        await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+        lookup.resolve(undefined);
+
+        await expect(first).rejects.toMatchObject({ code: "ABORTED" });
       });
 
       it("refuses an invalid idleTimeoutMs", async ({ conn }) => {

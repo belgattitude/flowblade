@@ -101,6 +101,7 @@ export const withMaterializedKyselyQuery = async <
 
   try {
     let materialized: LoadResult;
+    let affectedRows: number;
     try {
       materialized = await loadKyselyQueryIntoTable({
         dsDuck,
@@ -109,6 +110,11 @@ export const withMaterializedKyselyQuery = async <
         signal,
         strategy,
       });
+      affectedRows = await countMaterializedTableRows(
+        dsDuck,
+        materializedTable,
+        signal
+      );
     } catch (error) {
       return createQResultError(
         {
@@ -120,10 +126,6 @@ export const withMaterializedKyselyQuery = async <
       );
     }
 
-    const affectedRows = await countMaterializedTableRows(
-      dsDuck,
-      materializedTable
-    );
     const queryResult = await query({
       dsDuck,
       table: materializedTable,

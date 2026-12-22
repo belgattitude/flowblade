@@ -14,3 +14,16 @@ const conflictPattern =
  */
 export const isDuckdbTransactionConflict = (error: unknown): boolean =>
   error instanceof Error && conflictPattern.test(error.message);
+
+const duplicateOnCommitPattern =
+  /^TransactionContext Error: Failed to commit: PRIMARY KEY or UNIQUE constraint violation/i;
+
+/**
+ * Whether a query found no duplicate key while running, but one when
+ * committing: a concurrent query has just inserted it. Run again, an upsert
+ * updates the row (and an insert fails with a "Constraint Error").
+ *
+ * @internal
+ */
+export const isDuckdbDuplicateOnCommit = (error: unknown): boolean =>
+  error instanceof Error && duplicateOnCommitPattern.test(error.message);

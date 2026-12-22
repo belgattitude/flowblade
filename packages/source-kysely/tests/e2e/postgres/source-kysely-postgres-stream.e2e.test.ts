@@ -82,6 +82,36 @@ describe("Postgres e2e stream abort", () => {
     );
   });
 
+  it("should stop the query and keep the pool usable with 'kill session'", async () => {
+    const own = createPostgresDatasource(inject("postgres"), { max: 1 });
+    const controller = new AbortController();
+    const consuming = Array.fromAsync(
+      own.stream(slowQuery("killed"), {
+        signal: controller.signal,
+        inflightQueryAbortStrategy: "kill session",
+      })
+    );
+    consuming.catch(() => undefined);
+    await vi.waitFor(async () => {
+      await expect(countRunning("killed")).resolves.toBe(1);
+    });
+    controller.abort(new Error("stop"));
+
+    await expect(consuming).rejects.toBeInstanceOf(QErrors.Aborted);
+
+    // the only connection of the pool is given back
+    const { data, error } = await own.query(
+      sql<{ ok: number }>`SELECT 1 AS ok`,
+      { timeout: 2000 }
+    );
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ ok: 1 }]);
+    await expect(countRunning("killed")).resolves.toBe(0);
+
+    await own.getConnection().destroy();
+  });
+
   it("should leave the query running with 'ignore query'", async () => {
     await abortWhileRunning("ignored", "ignore query");
     await sleep(500);

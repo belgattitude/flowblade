@@ -204,6 +204,10 @@ Set `defaultOptions.query.retry` to do it for all the queries. It waits a little
 longer before each retry, and only retries conflicts. Use it with a single
 statement per query. For a transaction, set its own `retry` option.
 
+Two upserts inserting the same new key at once can also fail with a
+`QUERY_FAILED` ("Duplicate key"): DuckDB doesn't tell it from a real duplicate, so
+it isn't retried.
+
 ### Keep the same connection
 
 `TEMP` tables, `USE` and variables are lost after each query. Use
@@ -243,8 +247,7 @@ With `docker stop`, the process is killed after 10 seconds by default: keep
 
 ## Cancellation
 
-Query methods, streams and transactions accept an `AbortSignal`. DuckDB
-cancellation calls `connection.interrupt()`:
+Query methods, streams and transactions accept an `AbortSignal`:
 
 ```typescript
 const result = await ds.query(query, {
@@ -255,9 +258,8 @@ const result = await ds.query(query, {
 
 An aborted operation returns `ABORTED` from non-throwing methods or throws
 `QErrors.Aborted` from throwing methods and streams. Its `cause` is the abort
-reason. **Interruption applies to the connection:** it may stop whatever query
-is currently running on that connection, so avoid sharing one connection
-across unrelated work that must not be interrupted together.
+reason. Only this query is interrupted, not the other ones sent on the same
+connection.
 
 ## Logging
 

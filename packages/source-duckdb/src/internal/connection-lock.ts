@@ -221,6 +221,27 @@ export const getLeaseSignal = (
   connection: DuckDBConnection
 ): AbortSignal | undefined => leaseSignals.get(connection);
 
+const streamSignals = new WeakMap<DuckDBConnection, AbortSignal>();
+
+/**
+ * Close the streams of a `withConnection()` connection when `signal` aborts.
+ *
+ * @internal
+ */
+export const setStreamSignal = (
+  connection: DuckDBConnection,
+  signal: AbortSignal
+): void => {
+  streamSignals.set(connection, signal);
+};
+
+/**
+ * @internal
+ */
+export const getStreamSignal = (
+  connection: DuckDBConnection
+): AbortSignal | undefined => streamSignals.get(connection);
+
 const connectionLocks = new WeakMap<DuckDBConnection, SharedExclusiveLock>();
 
 /**
