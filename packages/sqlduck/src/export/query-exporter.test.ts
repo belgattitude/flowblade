@@ -664,6 +664,45 @@ describe("QueryExporter", () => {
       await expect(readdir(directory)).resolves.toStrictEqual([]);
     });
 
+    it("doesn't wait for a transaction to drop the table of a kysely source", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const exporter = new QueryExporter({ datasource });
+      const begun = Promise.withResolvers<undefined>();
+      const gate = Promise.withResolvers<undefined>();
+      const transaction = datasource.transaction(async () => {
+        begun.resolve(undefined);
+        await gate.promise;
+      });
+      await begun.promise;
+
+      const outcome = await Promise.race([
+        exporter
+          .toFile({
+            source: new KyselyQueryWithZodSchema({
+              query: createDummyKyselyDb<{ user: { id: number } }>("postgresql")
+                .selectFrom("user")
+                .select("id"),
+              schema: z.strictObject({ id: z.int32() }),
+            }),
+            format: { type: "csv" },
+            file: path.join(directory, "slow.csv"),
+            timeout: 20,
+          })
+          .catch((error: unknown) => error),
+        setTimeout(4000, "waiting"),
+      ]);
+      gate.resolve(undefined);
+      await transaction;
+
+      expect(outcome).toMatchObject({
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
     it("cancels a slow source of toObjectStorage", async ({ conn }) => {
       const datasource = new DuckdbDatasource({ connection: conn });
       const exporter = new QueryExporter({ datasource });

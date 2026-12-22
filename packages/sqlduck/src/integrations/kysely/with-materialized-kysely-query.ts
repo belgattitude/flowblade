@@ -7,6 +7,7 @@ import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type { LoadResult, LoadStrategy } from "../../loader/types.ts";
 import type { Table } from "../../objects/table.ts";
 import { getErrorMessage } from "../../utils/get-error-message.ts";
+import { waitForDrop } from "../../utils/wait-for-drop.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import {
   createMaterializedTable,
@@ -145,6 +146,6 @@ export const withMaterializedKyselyQuery = async <
     return queryResult;
   } finally {
     // the table may also have been partially created when materialization failed
-    await dropTableQuietly(dsDuck, materializedTable);
+    await waitForDrop(dropTableQuietly(dsDuck, materializedTable), signal);
   }
 };

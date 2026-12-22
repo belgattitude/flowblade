@@ -117,7 +117,8 @@ session, when the dialect supports it.
 
 The cancellation needs another connection with Postgres and MySQL. Postgres
 opens one, MySQL needs the `controlConnection` of its dialect: without it, it
-uses one of the pool, and the query runs to its end when there is none free.
+uses one of the pool, and the query runs to its end when there is none free, or
+in a transaction.
 
 ## Transactions and savepoints
 

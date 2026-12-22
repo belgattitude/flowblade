@@ -50,6 +50,11 @@ export const runOnConnection = async <T>(
   fn: () => Promise<T>
 ): Promise<T> => {
   const release = await getExecutionLock(connection).acquireExclusive(signal);
+  if (signal?.aborted === true) {
+    // aborted since its turn came: no event will follow, `fn` would run to its end
+    release();
+    throw signal.reason;
+  }
   let stopInterrupting: (() => void) | undefined;
   const onAbort = () => {
     stopInterrupting = interruptQuery(connection);

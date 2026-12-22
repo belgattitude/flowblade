@@ -47,7 +47,9 @@ import { DuckDatabaseManager } from "../manager/database/duck-database-manager.t
 import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { raceAbort } from "../utils/race-abort.ts";
 import { runCleanup } from "../utils/run-cleanup.ts";
+import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
 import {
   type CrossQueryBuilder,
@@ -120,9 +122,6 @@ type MaterializeOptions = {
   /** The timeout of the call, or its default: only to know there is one. */
   timeout?: number | undefined;
 };
-
-/** Time an aborted call waits for its tables to be dropped. */
-const ABORTED_CLEANUP_MS = 1000;
 
 /**
  * The timeout of a `CrossQuery` call is in its signal, and covers everything:
@@ -1129,9 +1128,11 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Resolve the database/schema that holds the materialized tables.
-   * @throws {unknown} If attaching the storage file fails (retried by the next call).
+   * @throws {unknown} If attaching the storage file fails (retried by the next call), or the abort reason: the file is then attached for the next call.
    */
-  readonly #resolveTarget = async (): Promise<{
+  readonly #resolveTarget = async (
+    signal: AbortSignal
+  ): Promise<{
     target: Target;
     /** Time to attach the file, when attached by this call. */
     attachMs?: number;
@@ -1150,14 +1151,22 @@ export class CrossQuery implements DatasourceInterface {
     }
     const start = Date.now();
     const attaching = this.#target === undefined;
-    this.#target ??= this.#attachFile(storage.file);
-    try {
-      const target = await this.#target;
-      return attaching ? { target, attachMs: Date.now() - start } : { target };
-    } catch (error) {
-      this.#target = undefined;
-      throw error;
-    }
+    this.#target ??= this.#startAttaching(storage.file);
+    const target = await raceAbort(this.#target, signal);
+    return attaching ? { target, attachMs: Date.now() - start } : { target };
+  };
+
+  /** Attach the file, the next call tries again when it fails. */
+  readonly #startAttaching = (file: string): Promise<Target> => {
+    const attaching = this.#attachFile(file);
+    void (async () => {
+      try {
+        await attaching;
+      } catch {
+        this.#target = undefined;
+      }
+    })();
+    return attaching;
   };
 
   /**
@@ -1285,7 +1294,7 @@ export class CrossQuery implements DatasourceInterface {
     if (!inTransaction) {
       this.#cache.prune();
     }
-    const { target, attachMs } = await this.#resolveTarget();
+    const { target, attachMs } = await this.#resolveTarget(signal);
     const items = this.#createItems(entries, {
       target,
       // a transaction may roll back: nothing is cached in it
@@ -1444,17 +1453,13 @@ export class CrossQuery implements DatasourceInterface {
       const dropped = await Promise.all(
         items.map(async ({ cache, entry, table }) => {
           if (cache === undefined) {
-            return await this.#waitForDrop(
-              this.#dropTable(table),
-              signal,
-              isAborted
-            );
+            return await waitForDrop(this.#dropTable(table), signal, isAborted);
           }
           if (entry === undefined) {
             return false;
           }
           if (cache.isDedupe) {
-            return await this.#waitForDrop(
+            return await waitForDrop(
               this.#getRegistry(cache).releaseAndDrop(entry),
               signal,
               isAborted
@@ -1478,36 +1483,6 @@ export class CrossQuery implements DatasourceInterface {
         affectedRows: droppedCount,
       };
     };
-
-  /**
-   * Wait for the drop of a table. An aborted call doesn't wait long for it:
-   * when another transaction holds the connection, the table is dropped after
-   * it.
-   * @returns Whether the table is dropped, false when it isn't yet.
-   */
-  readonly #waitForDrop = async (
-    drop: Promise<boolean>,
-    signal: AbortSignal,
-    isAborted = false
-  ): Promise<boolean> => {
-    const { promise, resolve } = Promise.withResolvers<false>();
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const startTimer = () => {
-      timer = setTimeout(resolve, ABORTED_CLEANUP_MS, false);
-    };
-    if (signal.aborted || isAborted) {
-      startTimer();
-    } else {
-      // ie: the timeout expires during the drop
-      signal.addEventListener("abort", startTimer, { once: true });
-    }
-    try {
-      return await Promise.race([drop, promise]);
-    } finally {
-      signal.removeEventListener("abort", startTimer);
-      clearTimeout(timer);
-    }
-  };
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the
@@ -1601,7 +1576,7 @@ export class CrossQuery implements DatasourceInterface {
               sourceDatabase: item.source.sourceDatabase,
             };
           } catch (error) {
-            await this.#waitForDrop(this.#dropTable(table), loadSignal);
+            await waitForDrop(this.#dropTable(table), loadSignal);
             throw error;
           }
         };

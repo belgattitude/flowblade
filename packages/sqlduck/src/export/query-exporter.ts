@@ -15,6 +15,7 @@ import {
 } from "../integrations/kysely/materialize-kysely-query.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { createAttachmentDisposition } from "./content-disposition.ts";
 import {
   compileCopyQuery,
@@ -617,9 +618,12 @@ export class QueryExporter {
     const materializedTable = createMaterializedTable(materialization ?? {});
     const tableName = materializedTable.getFullName();
     const release = async (): Promise<void> => {
-      await dropTableQuietly(this.#datasource, materializedTable, {
-        logger: this.#logger,
-      });
+      await waitForDrop(
+        dropTableQuietly(this.#datasource, materializedTable, {
+          logger: this.#logger,
+        }),
+        signal
+      );
     };
     try {
       const loaded = await loadKyselyQueryIntoTable({

@@ -9,6 +9,8 @@ import {
   type DatabaseConnection,
   type Driver,
   Kysely,
+  MysqlDialect,
+  type MysqlPoolConnection,
   type QueryResult,
   sql,
   SqliteAdapter,
@@ -215,6 +217,60 @@ describe("KyselyDatasource transactions", () => {
         expect(steps).toStrictEqual(["callback ended", "query ended"]);
         expect(calls.at(-1)).toBe("rollback");
         expect(error?.code).toBe("ROLLED_BACK");
+      }
+    );
+
+    // the transaction has a single connection, busy with the query to cancel
+    it.skipIf(isKysely028)(
+      "should end the transaction when MySQL can't cancel the query",
+      async () => {
+        const sent: string[] = [];
+        const release = vi.fn<() => void>();
+        /* oxlint-disable promise/prefer-await-to-callbacks -- the mysql2 API */
+        const db = new Kysely<Database>({
+          dialect: new MysqlDialect({
+            pool: {
+              getConnection: (callback) => {
+                callback(null, {
+                  threadId: 1,
+                  config: undefined,
+                  query: (
+                    query: string,
+                    _parameters: readonly unknown[],
+                    done: (error: unknown, rows: unknown[]) => void
+                  ) => {
+                    sent.push(query);
+                    setTimeout(done, query === "SLOW" ? 50 : 0, null, []);
+                  },
+                  release,
+                } as unknown as MysqlPoolConnection);
+              },
+              end: (callback) => {
+                callback(null);
+              },
+            },
+          }),
+        });
+        /* oxlint-enable promise/prefer-await-to-callbacks */
+        const { logger } = createDatasource();
+        const ds = new KyselyDatasource({
+          connection: db,
+          logger: logger as never,
+          defaultOptions: {
+            query: { inflightQueryAbortStrategy: "cancel query" },
+          },
+        });
+
+        const { error } = await ds.transaction(async (tx) => {
+          await tx.queryOrThrow(sql`SLOW`, { timeout: 10 });
+        });
+
+        expect(error?.code).toBe("ROLLED_BACK");
+        expect(sent).toStrictEqual(["begin", "SLOW", "rollback"]);
+        expect(release).toHaveBeenCalledOnce();
+        expect(logger.warn).toHaveBeenCalledWith(
+          expect.stringContaining("can't be cancelled")
+        );
       }
     );
   });
