@@ -90,12 +90,27 @@ export const createReleasableStream = <TRow>({
   };
 
   /**
+   * Give the error of `throw()` to the rows, like `yield*`: their query has to
+   * fail, or its transaction could be committed.
+   */
+  const injectError = async (error: unknown): Promise<IteratorResult<TRow>> => {
+    if (rows.throw === undefined) {
+      throw error;
+    }
+    return await rows.throw(error);
+  };
+
+  /**
    * Never returns a row, nor the end of the stream, after an abort: the rows
    * would look complete.
    * @throws {QErrors.Aborted} If aborted meanwhile.
    */
-  const readNext = async (): Promise<IteratorResult<TRow>> => {
-    const next = await rows.next();
+  const readNext = async (injected?: {
+    error: unknown;
+  }): Promise<IteratorResult<TRow>> => {
+    const next = await (injected === undefined
+      ? rows.next()
+      : injectError(injected.error));
     assertNotAborted();
     return next;
   };
@@ -157,13 +172,18 @@ export const createReleasableStream = <TRow>({
         pausedSince = performance.now();
         // Since the check of readNext(): not seen by the listener, not paused yet
         assertNotAborted();
-        yield next.value;
+        let injected: { error: unknown } | undefined;
+        try {
+          yield next.value;
+        } catch (error) {
+          injected = { error };
+        }
         pausedSince = undefined;
         // oxlint-disable-next-line typescript/no-unnecessary-condition -- set while paused
         if (failure !== undefined) {
           throw failure;
         }
-        next = await readNext();
+        next = await readNext(injected);
       }
     } finally {
       await close();
