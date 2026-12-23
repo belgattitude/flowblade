@@ -1,3 +1,8 @@
+export { cleanScratchDirectory } from "./clean-scratch-directory.ts";
+export type {
+  CleanScratchDirectoryOptions,
+  CleanScratchDirectoryResult,
+} from "./clean-scratch-directory.ts";
 export { CrossQuery } from "./cross-query.ts";
 export {
   deleteCrossQuery,

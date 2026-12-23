@@ -1,11 +1,12 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import {
-  chmod,
+  mkdir,
   mkdtemp,
   readdir,
   readFile,
   rm,
+  utimes,
   writeFile,
 } from "node:fs/promises";
 import os from "node:os";
@@ -36,11 +37,39 @@ import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
 import { QueryExporter } from "../export/query-exporter.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
+import { cleanScratchDirectory } from "./clean-scratch-directory.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
 import type { CrossQueryParams } from "./types.ts";
 
+vi.mock(import("node:fs/promises"), async (importOriginal) => {
+  const actual = await importOriginal();
+  return { ...actual, rm: vi.fn<typeof actual.rm>(actual.rm) };
+});
+
 const it = createDuckTestIsolated();
+
+/**
+ * Like a filesystem that refuses to delete a file in use (ie: some network
+ * drives), while `isInUse()` returns true.
+ */
+const refuseToDelete = (isInUse: () => boolean) => {
+  const mock = vi.mocked(rm);
+  const actual = mock.getMockImplementation();
+  mock.mockClear();
+  mock.mockImplementation(async (file, options) => {
+    if (String(file).endsWith(".duckdb") && isInUse()) {
+      throw Object.assign(new Error("EBUSY: resource busy or locked"), {
+        code: "EBUSY",
+      });
+    }
+    await actual?.(file, options);
+  });
+  onTestFinished(() => {
+    mock.mockImplementation(actual ?? (async () => undefined));
+  });
+  return mock;
+};
 
 type PgDB = { user: { id: number; name: string } };
 type Cache = NonNullable<Parameters<typeof kyselySource>[1]["cache"]>;
@@ -126,98 +155,132 @@ describe("CrossQuery with a storage directory", () => {
     await expect(readdir(directory)).resolves.toStrictEqual([]);
   });
 
-  it.skipIf(process.platform === "win32")(
-    "has no visible file while the tables are used",
-    async ({ conn }) => {
-      const cross = createCross(conn);
-      const [files, attached] = await cross.withTables(
-        { sources: { users: createSource(createDatasource()) } },
-        async () => [await readdir(directory), await countAttached(conn)]
-      );
-
-      expect(files).toStrictEqual([]);
-      expect(attached).toBe(1);
-      await expect(countAttached(conn)).resolves.toBe(0);
-    }
-  );
-
-  it("deletes the files once detached when they can't be before (Windows)", async ({
-    conn,
-  }) => {
-    const platform = vi
-      .spyOn(process, "platform", "get")
-      .mockReturnValue("win32");
-    try {
-      const cross = createCross(conn);
-      const files = await cross.withTables(
-        { sources: { users: createSource(createDatasource()) } },
-        async () => await readdir(directory)
-      );
-
-      expect(files).toStrictEqual([
-        expect.stringMatching(/^crossquery_\d{8}T\d{6}_[\da-f-]{36}\.duckdb$/),
-      ]);
-      await expect(readdir(directory)).resolves.toStrictEqual([]);
-    } finally {
-      platform.mockRestore();
-    }
-  });
-
-  it("deletes later the files that were still in use (Windows)", async ({
-    conn,
-  }) => {
-    const platform = vi
-      .spyOn(process, "platform", "get")
-      .mockReturnValue("win32");
+  it("has no visible file while the tables are used", async ({ conn }) => {
     const cross = createCross(conn);
-    // what Windows does with the file of a database read by a transaction
-    const inUse = async (locked: boolean) => {
-      await chmod(directory, locked ? 0o500 : 0o700);
-    };
-    try {
-      const { data } = await cross.withTables(
-        { sources: { users: createSource(createDatasource()) } },
-        async () => {
-          await inUse(true);
-          return { data: await readdir(directory) };
-        }
-      );
+    const [files, attached] = await cross.withTables(
+      { sources: { users: createSource(createDatasource()) } },
+      async () => [await readdir(directory), await countAttached(conn)]
+    );
 
-      expect(data).toHaveLength(1);
-      await expect(readdir(directory)).resolves.toStrictEqual(data);
-
-      await inUse(false);
-      await cross.close();
-
-      await expect(readdir(directory)).resolves.toStrictEqual([]);
-    } finally {
-      await inUse(false);
-      platform.mockRestore();
-    }
+    expect(files).toStrictEqual([]);
+    expect(attached).toBe(1);
+    await expect(countAttached(conn)).resolves.toBe(0);
   });
 
-  it("deletes the file when the instance is closed first (Windows)", async () => {
-    const platform = vi
-      .spyOn(process, "platform", "get")
-      .mockReturnValue("win32");
-    try {
-      const instance = await DuckDBInstance.create();
-      const conn = await instance.connect();
-      const cross = createCross(conn);
-      await cross.query(
-        createStatement(cross, { cache: { namespace: "pg", ttl: "1m" } })
-      );
+  it("deletes the files once detached when they can't be before", async ({
+    conn,
+  }) => {
+    let isInUse = true;
+    refuseToDelete(() => isInUse);
+    const cross = createCross(conn);
+    const files = await cross.withTables(
+      { sources: { users: createSource(createDatasource()) } },
+      async () => {
+        isInUse = false;
+        return await readdir(directory);
+      }
+    );
 
-      await expect(readdir(directory)).resolves.toHaveLength(1);
+    expect(files).toStrictEqual([
+      expect.stringMatching(/^crossquery_\d{8}T\d{6}_[\da-f-]{36}\.duckdb$/),
+    ]);
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+  });
 
-      conn.closeSync();
-      instance.closeSync();
-      await cross.close().catch(() => undefined);
+  it("tries again on close to delete the files still in use", async ({
+    conn,
+  }) => {
+    let refusals = Infinity;
+    refuseToDelete(() => refusals-- > 0);
+    const cross = createCross(conn);
+    await cross.query(createStatement(cross));
 
-      await expect(readdir(directory)).resolves.toStrictEqual([]);
-    } finally {
-      platform.mockRestore();
+    await expect(readdir(directory)).resolves.toHaveLength(2);
+
+    // two attempts for each file
+    refusals = 4;
+    await cross.close();
+
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+  });
+
+  it("gives up on close with a warning for a file that stays in use", async ({
+    conn,
+  }) => {
+    const warn = vi
+      .spyOn(sqlduckDefaultLogtapeLogger, "warn")
+      .mockReturnValue(undefined);
+    onTestFinished(() => {
+      warn.mockRestore();
+    });
+    const mock = refuseToDelete(() => true);
+    const cross = createCross(conn);
+    await cross.withTables(
+      { sources: { users: createSource(createDatasource()) } },
+      async () => undefined
+    );
+    mock.mockClear();
+    const start = Date.now();
+    await cross.close();
+
+    expect(Date.now() - start).toBeLessThan(3000);
+    expect(
+      mock.mock.calls.filter(([file]) => String(file).endsWith(".duckdb"))
+    ).toHaveLength(6);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("could not delete"),
+      expect.objectContaining({ count: 1 })
+    );
+    await expect(readdir(directory)).resolves.toHaveLength(1);
+  });
+
+  it("deletes the file when the instance is closed first", async () => {
+    let isInUse = true;
+    refuseToDelete(() => isInUse);
+    const instance = await DuckDBInstance.create();
+    const conn = await instance.connect();
+    const cross = createCross(conn);
+    await cross.query(
+      createStatement(cross, { cache: { namespace: "pg", ttl: "1m" } })
+    );
+
+    await expect(readdir(directory)).resolves.toHaveLength(2);
+
+    conn.closeSync();
+    instance.closeSync();
+    isInUse = false;
+    await cross.close().catch(() => undefined);
+
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+  });
+
+  it("deletes what a crash left before its first load", async ({ conn }) => {
+    const uuid = "0b5e1a52-7c1e-4c53-9f0a-3f6f4d1c2b7e";
+    const old = [
+      `crossquery_20260101T000000_${uuid}.duckdb.wal`,
+      `crossquery_20260101T000000_${"k".repeat(25)}_${uuid}.duckdb`,
+    ];
+    const recent = `crossquery_20260102T000000_${uuid}.duckdb.wal`;
+    await mkdir(directory, { recursive: true });
+    for (const name of [...old, recent, "customers.duckdb"]) {
+      await writeFile(path.join(directory, name), "");
     }
+    const anHourAgo = new Date(Date.now() - 3_600_000);
+    for (const name of [...old, "customers.duckdb"]) {
+      await utimes(path.join(directory, name), anHourAgo, anHourAgo);
+    }
+    const cross = createCross(conn);
+
+    await expect(readdir(directory)).resolves.toHaveLength(4);
+
+    const { data } = await cross.query(createStatement(cross));
+    await cross.close();
+
+    expect(data).toStrictEqual([{ total: 2 }]);
+
+    const remaining = await readdir(directory);
+
+    expect(remaining.toSorted()).toStrictEqual([recent, "customers.duckdb"]);
   });
 
   it("detaches on close the databases that couldn't be before", async ({
@@ -280,11 +343,11 @@ describe("CrossQuery with a storage directory", () => {
   });
 
   it("has the cache key in the names of a cached table", async ({ conn }) => {
-    const platform = vi
-      .spyOn(process, "platform", "get")
-      .mockReturnValue("win32");
+    let isInUse = true;
+    refuseToDelete(() => isInUse);
     const getNames = async (id: number) => {
       // ie: another container, with the same directory
+      isInUse = true;
       const cross = createCross(conn);
       const { tables, files } = await cross.withTables(
         {
@@ -307,6 +370,7 @@ describe("CrossQuery with a storage directory", () => {
           };
         }
       );
+      isInUse = false;
       await cross.close();
       const { databaseName = "", tableName } = tables.users;
       const hashes = [databaseName, tableName, files[0] ?? ""].map(
@@ -314,21 +378,17 @@ describe("CrossQuery with a storage directory", () => {
       );
       return { hashes, databaseName, file: files[0] };
     };
-    try {
-      const first = await getNames(1);
-      const same = await getNames(1);
-      const other = await getNames(2);
+    const first = await getNames(1);
+    const same = await getNames(1);
+    const other = await getNames(2);
 
-      expect(first.hashes[0]).toMatch(/^[\da-z]{25}$/);
-      expect(new Set(first.hashes).size).toBe(1);
-      expect(same.hashes).toStrictEqual(first.hashes);
-      expect(other.hashes).not.toStrictEqual(first.hashes);
-      // two processes never open the same file, even for the same query
-      expect(same.file).not.toBe(first.file);
-      expect(same.databaseName).not.toBe(first.databaseName);
-    } finally {
-      platform.mockRestore();
-    }
+    expect(first.hashes[0]).toMatch(/^[\da-z]{25}$/);
+    expect(new Set(first.hashes).size).toBe(1);
+    expect(same.hashes).toStrictEqual(first.hashes);
+    expect(other.hashes).not.toStrictEqual(first.hashes);
+    // two processes never open the same file, even for the same query
+    expect(same.file).not.toBe(first.file);
+    expect(same.databaseName).not.toBe(first.databaseName);
   });
 
   it("only attaches what it loads", async ({ conn }) => {
@@ -734,15 +794,49 @@ describe("CrossQuery with a storage directory", () => {
     return { kill };
   };
 
-  it.skipIf(process.platform === "win32")(
-    "leaves nothing when the process is killed",
-    async () => {
-      const { kill } = await holdDatabase();
-      await kill();
+  it("leaves nothing when the process is killed", async () => {
+    const { kill } = await holdDatabase();
 
-      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+
+    await kill();
+
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+  });
+
+  it("isn't disturbed by a cleanup during its loads", async ({ conn }) => {
+    const rows = 20_000;
+    const ds = createDatasource(async function* many() {
+      for (let id = 0; id < rows; id++) {
+        yield { id, name: `name ${id}` };
+      }
+    });
+    const cross = createCross(conn, { concurrency: 2 });
+    const done = new AbortController();
+    const clean = async () => {
+      while (!done.signal.aborted) {
+        await cleanScratchDirectory(directory, { olderThan: 0.001 });
+        await sleep(0);
+      }
+    };
+    const query = async () => {
+      try {
+        const results = [];
+        for (let i = 0; i < 5; i++) {
+          results.push(await cross.query(createStatement(cross, { ds })));
+        }
+        return results;
+      } finally {
+        done.abort();
+      }
+    };
+    const [results] = await Promise.all([query(), clean()]);
+
+    for (const { data, error } of results) {
+      expect(error).toBeUndefined();
+      expect(data).toStrictEqual([{ total: rows }]);
     }
-  );
+  });
 
   it("is closed by `await using`", async ({ conn }) => {
     {
