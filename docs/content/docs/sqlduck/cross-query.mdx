@@ -265,25 +265,17 @@ What differs from a source:
 - reload it when the data changes: a table you manage has no `ttl`
 - it can't be used with `.kysely()`, whose builder only knows the aliases of the sources. Use `.sql()`
 
-## Memory or file storage
+## Memory or disk storage
 
-By default, the temporary tables live in the current (usually in-memory) database of the DuckDB connection. For large materializations, use a file.
+By default, the temporary tables live in the current (usually in-memory) database of the DuckDB connection. For large sources, load them on disk: give a directory.
 
 ```typescript
 // 1. In memory (default)
 new CrossQuery({ duckdb: dsDuck });
 new CrossQuery({ duckdb: dsDuck, storage: "memory" });
 
-// 2. In a DuckDB file: attached on first use, detached by close()
-const cross = new CrossQuery({
-  duckdb: dsDuck,
-  storage: { file: "/data/scratch.duckdb" },
-});
-try {
-  await cross.query(statement);
-} finally {
-  await cross.close(); // detaches the file (the file itself is kept)
-}
+// 2. On disk: in temporary databases, created in this directory
+new CrossQuery({ duckdb: dsDuck, storage: { directory: "/data/scratch" } });
 
 // 3. In a database you already attached yourself
 await dsDuck.getConnection().run("ATTACH '/data/scratch.duckdb' AS scratch");
@@ -293,10 +285,34 @@ new CrossQuery({
 });
 ```
 
-- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded, except while another connection is writing (DuckDB refuses it).
-- `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, then a file attached by the `CrossQuery` is **detached**. The file is not deleted. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
-- Several `CrossQuery` of the same DuckDB instance can use the same `file`: it's detached when the last one is closed.
+- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables).
+- `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, and what the `CrossQuery` attached is **detached**. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
 - `database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise the constructor throws.
+
+### Temporary databases in a directory
+
+With `directory`, each table is loaded in its own DuckDB database, removed as soon as the table isn't needed: at the end of the call, or when a cached table expires or is invalidated. Its space goes back to the disk at once.
+
+- The directory is created if it doesn't exist. Several processes or containers can use the same one: each database has a unique name, they never share a file.
+- On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash.
+- On Windows, a file is deleted once detached. A crash can leave `crossquery_….duckdb` files: delete them when no process uses the directory.
+- In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
+- In a transaction, the sources are loaded outside of it: it can still write to another database.
+- DuckDB also writes to disk when a query needs more than its `memory_limit`, in its own [`temp_directory`](https://duckdb.org/docs/stable/configuration/overview).
+
+`storage: { file: "/data/scratch.duckdb" }` is deprecated: its file stays on disk after `close()`, and only one process can use it. Replace it with `directory`.
+
+### Close it automatically
+
+`await using` calls `close()` at the end of the block, also when it throws:
+
+```typescript
+await using cross = new CrossQuery({
+  duckdb: dsDuck,
+  storage: { directory: "/data/scratch" },
+});
+const { data } = await cross.query(statement);
+```
 
 ## Load strategy and concurrency
 
@@ -361,7 +377,7 @@ The time of 16 calls sent together:
 | Fast sources, heavy query | 1,363 ms | 714 ms | 403 ms |
 
 - **Heavy DuckDB queries**: raise `maxConnections`. They use threads and share the memory, see the [limits of the manager](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) before setting 4 or more.
-- **Large sources**: lower `maxLoadingConnections`, first of all with Databricks: its driver can keep up to 200 MB per source in Node.js. A call waiting for its DuckDB query already has its tables in memory, unless you use `storage: { file }`.
+- **Large sources**: lower `maxLoadingConnections`, first of all with Databricks: its driver can keep up to 200 MB per source in Node.js. A call waiting for its DuckDB query already has its tables in memory, unless you use `storage: { directory }`.
 - **Inserts of the loaded rows**: they are part of the first step, `maxConnections` doesn't limit them. With [`PreparedInsertStrategy`](/docs/sqlduck/strategies), they use the threads of Node.js: lower `maxLoadingConnections`, or start Node.js with more [threads](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager).
 - **Load on the other databases**: they receive up to `maxLoadingConnections` × [`concurrency`](#load-strategy-and-concurrency) queries at the same time.
 - Each wait can last `acquireTimeoutMs`. The call then fails with `QUERY_FAILED`, and its tables are dropped.
@@ -443,7 +459,7 @@ const cross = new CrossQuery({
 - `cross.cache.clear()` is not allowed inside a DuckDB transaction: a rollback could restore dropped tables after the cache registry has forgotten them.
 - **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
 - **It applies to every way of running a statement** (`query()`, `stream()`, the exports...), and sources with and without `cache` can be mixed in a call.
-- Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossQuery`: with `storage: { file }` they are in the attached file, and `close()` drops them.
+- Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossQuery`: with `storage: { directory }` each one has its own temporary database. `close()` drops them.
 
 ### Choosing the ttl
 
@@ -491,7 +507,7 @@ Limits to know:
 - There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.
-- A crash can leave `_cache_…` tables in a file storage (`close()` drops them): drop them by hand.
+- A crash can leave `_cache_…` tables in a database you attached yourself, or in a `file` (`close()` drops them): drop them by hand.
 
 ## Steps in the meta and the logs
 
@@ -502,7 +518,7 @@ Every step of a call is reported in the meta of the result (also when it fails) 
 | Step | Meta span | Notes |
 | --- | --- | --- |
 | Wait for a connection | `cross-query:acquire` | only with a `DuckdbConnectionManager`, `timeMs` is the wait. Twice: before the loads, then before your DuckDB query |
-| Attach the file (`storage: { file }`) | `cross-query:attach` | only in the call that attaches it |
+| Attach a database (`storage: { directory }` or `{ file }`) | `cross-query:attach` | only in the calls that attach one |
 | Materialize each source | `materialization` | one per source, in order, see below |
 | Your DuckDB query | `sql` | added by `dsDuck` |
 | Cleanup | `cross-query:cleanup` | `affectedRows` is the number of tables dropped, cached tables are given back, not dropped |

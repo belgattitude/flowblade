@@ -414,8 +414,8 @@ import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
 
 const cross = new CrossQuery({
   duckdb: dsDuck,
-  // "memory" (default) | { file } (attached on first use) | { database, schema? } (already attached)
-  storage: { file: "/data/scratch.duckdb" },
+  // "memory" (default) | { directory } (temporary databases) | { database, schema? } (already attached)
+  storage: { directory: "/data/scratch" },
   strategy: new NativeChunkAppenderStrategy(), // default: new ChunkAppenderStrategy()
   concurrency: 2, // sources loaded at the same time, default 1
   dedupeConcurrentLoads: true, // run identical source queries of concurrent calls once, default false

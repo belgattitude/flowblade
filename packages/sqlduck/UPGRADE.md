@@ -4,6 +4,17 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `storage: { file }` of `CrossQuery` is deprecated
+
+Use a directory instead. Each table has its own temporary database in it, removed with the table: no file stays on disk, and several processes can use the same directory.
+
+```diff
+- new CrossQuery({ duckdb, storage: { file: "/data/scratch.duckdb" } });
++ new CrossQuery({ duckdb, storage: { directory: "/data/scratch" } });
+```
+
+**Migrate**: replace `file` before the next major version, then delete the old file. If you read the tables of this file yourself, attach it and use `storage: { database }`.
+
 ### `CrossQuery` calls load their sources before taking a connection
 
 With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. Up to `maxLoadingConnections` calls now load their sources at the same time, a new option of the manager: `16` by default, or `maxConnections` when it's higher.

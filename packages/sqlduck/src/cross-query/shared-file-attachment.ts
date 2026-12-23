@@ -4,7 +4,7 @@ import type { DuckDBInstance } from "@duckdb/node-api";
 import type { Logger } from "@logtape/logtape";
 
 import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
-import { withNewConnection } from "../utils/run-cleanup.ts";
+import { withNewConnection } from "../utils/with-new-connection.ts";
 
 type Attachment = {
   alias: string;

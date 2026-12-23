@@ -29,13 +29,29 @@ import type {
  * Where the materialized tables are created.
  *
  * - `"memory"`: in the current database of the DuckDB connection (the default),
- * - `{ file }`: in a DuckDB file, attached by the `CrossQuery` on first use
- *   and detached by `close()`,
+ * - `{ directory }`: on disk, for large sources. Each table has its own temporary
+ *   database in this directory, removed with it: nothing to clean up,
  * - `{ database, schema? }`: in a database that is already attached.
  */
 export type CrossQueryStorage =
   | "memory"
-  | { file: string }
+  | {
+      /**
+       * Created when it doesn't exist. Several processes can use the same one:
+       * they never share a file.
+       */
+      directory: string;
+    }
+  | {
+      /**
+       * A DuckDB file, attached on first use and detached by `close()`. The file
+       * stays on disk, and only one process can use it.
+       *
+       * @deprecated Use `directory`: the tables are temporary, their files are
+       * removed with them.
+       */
+      file: string;
+    }
   | { database: string; schema?: string };
 
 /**
