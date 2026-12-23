@@ -7,7 +7,7 @@ import type {
   DuckdbDatasource,
   DuckdbPriorityOptions,
 } from "@flowblade/source-duckdb";
-import { sql as sqlTag } from "@flowblade/sql-tag";
+import { sql as sqlTag, type SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import {
@@ -18,7 +18,12 @@ import {
 } from "../integrations/kysely/materialize-kysely-query.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { isInTransaction } from "../utils/is-in-transaction.ts";
 import { waitForDrop } from "../utils/wait-for-drop.ts";
+import {
+  assertTableMode,
+  compileTableQueries,
+} from "./compile-table-queries.ts";
 import { createAttachmentDisposition } from "./content-disposition.ts";
 import {
   compileCopyQuery,
@@ -37,11 +42,14 @@ import {
 import type {
   ExportedFile,
   ExportedObject,
+  ExportedTable,
   ExportQueryParams,
+  ExportSourceParams,
   QueryExporterParams,
   ToFileParams,
   ToObjectStorageParams,
   ToResponseParams,
+  ToTableParams,
 } from "./types.ts";
 
 /**
@@ -68,8 +76,22 @@ const removePath = async (target: string): Promise<string | null> => {
   }
 };
 
-const getPriority = ({ priority }: ExportQueryParams): DuckdbPriorityOptions =>
+const getPriority = ({
+  priority,
+}: Pick<ExportSourceParams, "priority">): DuckdbPriorityOptions =>
   priority === undefined ? {} : { priority };
+
+/** The default timeout of the datasource is for its queries, an export can be much longer. */
+const exportQueryOptions = {
+  name: "sqlduck.export",
+  timeout: Infinity,
+} as const;
+
+/** Writes the query somewhere, and returns its number of rows. */
+type WriteQuery = (
+  query: SqlTag<unknown[]>,
+  signal: AbortSignal | undefined
+) => Promise<number>;
 
 const callNow = <T>(fn: () => T): T => fn();
 
@@ -77,7 +99,7 @@ const callNow = <T>(fn: () => T): T => fn();
  * Text of the exported query for the logs, without its parameter values. Never
  * throws: a failure is logged before the cleanup of the export.
  */
-const getQueryText = (params: ExportQueryParams): string => {
+const getQueryText = (params: ExportSourceParams): string => {
   if (params.source === undefined) {
     try {
       return params.sql.compile({ dialect: "duckdb" }).sql;
@@ -143,7 +165,7 @@ const resolveResponseTimeouts = (
  *
  * @throws {RangeError} when the timeout is invalid
  */
-const withTimeoutSignal = <TParams extends ExportQueryParams>(
+const withTimeoutSignal = <TParams extends ExportSourceParams>(
   params: TParams
 ): TParams => {
   if (params.timeout === undefined) {
@@ -198,10 +220,11 @@ const responseOutcomeLogLevels = {
 /**
  * Export parameterized DuckDB queries, with one method per persistence
  * strategy: `toFile()` writes a local file you own, `toObjectStorage()`
- * uploads to Azure Blob Storage, S3, GCS or R2 and `toResponse()` returns a
- * web `Response` streaming a temporary file removed once sent.
+ * uploads to Azure Blob Storage, S3, GCS or R2, `toResponse()` returns a
+ * web `Response` streaming a temporary file removed once sent and `toTable()`
+ * writes a DuckDB table.
  *
- * The exports run as a DuckDB `COPY`: rows never go through JavaScript. The
+ * DuckDB writes the exports itself: rows never go through JavaScript. The
  * query is a DuckDB one (`sql`), or a Kysely query of another database
  * (`source`) materialized in a temporary DuckDB table for the export.
  *
@@ -237,6 +260,12 @@ const responseOutcomeLogLevels = {
  *   sql: query,
  *   format: { type: "csv", header: true },
  *   filename: "users.csv",
+ * });
+ *
+ * // A table of the DuckDB instance
+ * const table = await exporter.toTable({
+ *   sql: query,
+ *   table: new Table({ name: "active_user" }),
  * });
  * ```
  */
@@ -404,6 +433,65 @@ export class QueryExporter {
   };
 
   /**
+   * Write the result of a query into a DuckDB table: in the current database, or
+   * in an attached one. The columns have the types of the query.
+   *
+   * It runs in a transaction: a failed or aborted export writes nothing, and
+   * keeps the previous table. In a transaction callback, it's part of this
+   * transaction instead.
+   *
+   * @throws {unknown} If the mode is invalid, the export fails (ie: the table
+   *   exists with the `create` mode) or the operation is aborted. The
+   *   underlying error is propagated: a `QErrors.TransactionConflict` when
+   *   another connection replaces the same table at the same time, retried when
+   *   the datasource has a default `retry` for its transactions.
+   *
+   * @example
+   * ```typescript
+   * import { Table } from "@flowblade/sqlduck";
+   *
+   * const exported = await exporter.toTable({
+   *   sql: sql`SELECT user_id, sum(amount) AS total FROM sales GROUP BY user_id`,
+   *   table: new Table({ name: "totals" }),
+   *   mode: "createOrReplace",
+   * });
+   *
+   * console.log(exported.rowCount, exported.timeMs);
+   * ```
+   */
+  toTable = async (tableParams: ToTableParams): Promise<ExportedTable> => {
+    const timeStart = performance.now();
+    const params = withTimeoutSignal(tableParams);
+    const { table, mode = "create", signal } = params;
+    assertTableMode(mode);
+    signal?.throwIfAborted();
+
+    try {
+      const { rowCount, queryTimeMs } = await this.#export(
+        params,
+        async (query, exportSignal) =>
+          await this.#writeTable(
+            compileTableQueries(query, {
+              table,
+              mode,
+              selectColumns: params.selectColumns,
+            }),
+            { ...getPriority(params), signal: exportSignal }
+          )
+      );
+      const timeMs = elapsedMs(timeStart);
+      this.#logger.info(
+        "Exported query to table '{table}' ({rowCount} rows) in {timeMs}ms",
+        { table: table.getFullName(), mode, rowCount, queryTimeMs, timeMs }
+      );
+      return { table, rowCount, timeMs };
+    } catch (error) {
+      this.#logFailure(error, params, timeStart);
+      throw error;
+    }
+  };
+
+  /**
    * Export a query to a temporary file and return a web `Response` streaming
    * it as a download. The temporary file is removed when the body has been
    * fully read, is cancelled (ie: the client disconnects) or fails.
@@ -559,25 +647,85 @@ export class QueryExporter {
     output: string,
     params: ExportQueryParams
   ): Promise<{ rowCount: number; queryTimeMs: number }> => {
-    const { format, signal, source } = params;
+    const { format, selectColumns } = params;
     if (format.type === "excel") {
       await this.#ensureExtension("excel", params);
     }
+    return await this.#export(params, async (query, signal) => {
+      const { data } = await this.#datasource.queryOrThrow<
+        { Count?: unknown }[]
+      >(compileCopyQuery(query, format, output, selectColumns), {
+        ...exportQueryOptions,
+        ...getPriority(params),
+        signal,
+      });
+      signal?.throwIfAborted();
+      return Number(data[0]?.Count ?? 0);
+    });
+  };
+
+  /**
+   * Run the first statement that writes the rows, and return their number. In a
+   * transaction: otherwise, an export aborted as it ends could be reported as
+   * aborted with its rows written.
+   */
+  readonly #writeTable = async (
+    statements: ReturnType<typeof compileTableQueries>,
+    options: Pick<ExportSourceParams, "priority"> & {
+      signal: AbortSignal | undefined;
+    }
+  ): Promise<number> => {
+    const { signal } = options;
+    const write = async (
+      datasource: Pick<DuckdbDatasource, "queryOrThrow">
+    ): Promise<number> => {
+      for (const statement of statements) {
+        // oxlint-disable-next-line no-await-in-loop -- until one writes the rows
+        const { data } = await datasource.queryOrThrow<{ Count?: unknown }[]>(
+          statement,
+          { ...exportQueryOptions, signal }
+        );
+        const [written] = data;
+        if (written !== undefined) {
+          return Number(written.Count);
+        }
+      }
+      return 0;
+    };
+    // the transaction of the caller, which decides of its commit
+    if (isInTransaction(this.#datasource)) {
+      return await write(this.#datasource);
+    }
+    const { data } = await this.#datasource.transactionOrThrow(write, {
+      name: exportQueryOptions.name,
+      ...options,
+    });
+    return data;
+  };
+
+  /**
+   * Open the source, give its query to `write`, then release it.
+   */
+  readonly #export = async (
+    params: ExportSourceParams,
+    write: WriteQuery
+  ): Promise<{ rowCount: number; queryTimeMs: number }> => {
+    const { signal, source } = params;
     if (source === undefined || isExportableQuery(source)) {
-      return await this.#copySource(output, params);
+      return await this.#exportSource(params, write);
     }
     // loaded into a table, then exported on the same connection
     return await this.#datasource.withConnection(
-      async () => await this.#copySource(output, params),
+      async () => await this.#exportSource(params, write),
       { ...getPriority(params), ...(signal === undefined ? {} : { signal }) }
     );
   };
 
-  readonly #copySource = async (
-    output: string,
-    params: ExportQueryParams
+  readonly #exportSource = async (
+    params: ExportSourceParams,
+    write: WriteQuery
   ): Promise<{ rowCount: number; queryTimeMs: number }> => {
-    const { format, mapQuery, selectColumns, signal } = params;
+    const { mapQuery, signal } = params;
     const source = await this.#openSource(params);
     const { runInContext = callNow } = source;
     let exportSignal = signal;
@@ -590,28 +738,14 @@ export class QueryExporter {
     try {
       exportSignal?.throwIfAborted();
       const queryTimeStart = performance.now();
-      const { data } = await runInContext(
+      const rowCount = await runInContext(
         async () =>
-          await this.#datasource.queryOrThrow<{ Count?: unknown }[]>(
-            compileCopyQuery(
-              mapQuery === undefined ? source.sql : mapQuery(source.sql),
-              format,
-              output,
-              selectColumns
-            ),
-            {
-              name: "sqlduck.export",
-              signal: exportSignal,
-              // the default timeout of the datasource is for its queries, an
-              // export can be much longer
-              timeout: Infinity,
-              ...getPriority(params),
-            }
+          await write(
+            mapQuery === undefined ? source.sql : mapQuery(source.sql),
+            exportSignal
           )
       );
-      const queryTimeMs = elapsedMs(queryTimeStart);
-      exportSignal?.throwIfAborted();
-      return { rowCount: Number(data[0]?.Count ?? 0), queryTimeMs };
+      return { rowCount, queryTimeMs: elapsedMs(queryTimeStart) };
     } finally {
       await source.release();
     }
@@ -626,7 +760,7 @@ export class QueryExporter {
    * @throws {Error} when the Kysely source can't be materialized (original error as `cause`)
    */
   readonly #openSource = async (
-    params: ExportQueryParams
+    params: ExportSourceParams
   ): ReturnType<ExportableQueryHandle["open"]> => {
     if (params.source === undefined) {
       return { sql: params.sql, release: () => Promise.resolve() };
@@ -718,23 +852,27 @@ export class QueryExporter {
 
   readonly #logFailure = (
     error: unknown,
-    params: ExportQueryParams,
+    params: ExportQueryParams | ToTableParams,
     timeStart: number
   ): void => {
-    const { format, signal } = params;
+    const target =
+      "table" in params
+        ? { table: params.table.getFullName() }
+        : { format: params.format.type };
+    const label = "table" in params ? "table '{table}'" : "{format}";
     // The datasource wraps the abort reason (QAbortedError)
-    if (signal?.aborted === true) {
+    if (params.signal?.aborted === true) {
       this.#logger.warning(
-        "Aborted export of query to {format} after {timeMs}ms",
-        { format: format.type, timeMs: elapsedMs(timeStart) }
+        `Aborted export of query to ${label} after {timeMs}ms`,
+        { ...target, timeMs: elapsedMs(timeStart) }
       );
       return;
     }
     // Only the query text is logged: parameter values may be sensitive
     this.#logger.error(
-      "Failed to export query to {format} after {timeMs}ms - {errorMessage}",
+      `Failed to export query to ${label} after {timeMs}ms - {errorMessage}`,
       {
-        format: format.type,
+        ...target,
         sql: getQueryText(params),
         timeMs: elapsedMs(timeStart),
         errorMessage: getErrorMessage(error),

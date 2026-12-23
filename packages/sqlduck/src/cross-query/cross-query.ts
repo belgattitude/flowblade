@@ -44,6 +44,7 @@ import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-l
 import type { Table } from "../objects/table.ts";
 import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { isInTransaction } from "../utils/is-in-transaction.ts";
 import { raceAbort } from "../utils/race-abort.ts";
 import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { hasDuckdbIdentifierCharacters } from "../validation/core/is-duckdb-valid-identifier.ts";
@@ -924,7 +925,7 @@ export class CrossQuery implements DatasourceInterface {
      * @throws {Error} If called inside a connection transaction.
      */
     clear: async (): Promise<void> => {
-      if (this.#isInTransaction()) {
+      if (isInTransaction(this.#dsDuck)) {
         throw new Error(
           "CrossQuery cache cannot be cleared inside a transaction"
         );
@@ -1236,20 +1237,6 @@ export class CrossQuery implements DatasourceInterface {
       }
       throw new QErrors.QueryFailed(getErrorMessage(error), { cause: error });
     }
-  };
-
-  /**
-   * Whether the call runs in a transaction, never without connection: a
-   * datasource of a `DuckdbConnectionManager` outside of `withConnection()`.
-   */
-  readonly #isInTransaction = (): boolean => {
-    let connection: DuckDBConnection;
-    try {
-      connection = this.#dsDuck.getConnection();
-    } catch {
-      return false;
-    }
-    return isInConnectionTransaction(connection);
   };
 
   /**

@@ -1,19 +1,20 @@
 ---
 title: "Export"
-description: "Export a query to CSV, Parquet or Excel with DuckDB COPY, to a file, object storage or an HTTP response."
+description: "Export a query to CSV, Parquet or Excel with DuckDB COPY, to a file, object storage or an HTTP response, or to a DuckDB table."
 ---
 
 ## Export a query
 
 <ExportFlow />
 
-`QueryExporter` exports a parameterized SQL-tag query to CSV, Parquet or Excel (XLSX) with DuckDB's `COPY`, so rows never go through JavaScript. It has one method per persistence strategy:
+`QueryExporter` exports a parameterized SQL-tag query to CSV, Parquet or Excel (XLSX) with DuckDB's `COPY`, or to a DuckDB table, so rows never go through JavaScript. It has one method per persistence strategy:
 
 | Method | Persistence | Returns |
 | --- | --- | --- |
 | `toFile()` | A local file you choose and own | The file description (`path`, `sizeBytes`, `rowCount`, `timeMs`...) |
 | `toObjectStorage()` | An object in Azure Blob Storage, S3, GCS or R2 | The object description (`url`, `rowCount`, `timeMs`...) |
 | `toResponse()` | A temporary file, removed once the response is sent or cancelled | A web `Response` streaming the download |
+| `toTable()` | A DuckDB table, of the current database or an attached one | The table description (`table`, `rowCount`, `timeMs`) |
 
 ```typescript
 import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
@@ -119,9 +120,52 @@ const exporter = new QueryExporter({
 
 A compressed CSV is sent as a compressed file (`application/gzip` or `application/zstd`, `export.csv.gz`), without `Content-Encoding`.
 
+### Export to a table
+
+`toTable` writes the result of a query into a DuckDB table, ie: to keep the result of a [cross query](/docs/sqlduck/cross-query), or to prepare a table for the next queries. It takes no `format`: the columns have the types of the query.
+
+```typescript
+import { Table } from "@flowblade/sqlduck";
+
+const exported = await exporter.toTable({
+  sql: sql`SELECT user_id, sum(amount) AS total FROM sales GROUP BY user_id`,
+  table: new Table({ name: "totals" }),
+  mode: "createOrReplace",
+});
+
+console.log(`${exported.rowCount} rows in ${exported.timeMs}ms`);
+```
+
+The `mode` tells what happens when the table exists, with the names of the [loader](/docs/sqlduck/load):
+
+| `mode` | When the table exists |
+| --- | --- |
+| `create` (default) | The export fails |
+| `createOrReplace` | The table is replaced, without its primary key, constraints and indexes |
+| `createIfNotExists` | The rows are added |
+| `append` | The rows are added. The export fails when the table doesn't exist |
+
+- Rows are added by column name, whatever the order of the columns. A missing column gets its default value, an unknown one fails the export.
+- A failed or aborted export writes nothing, and `createOrReplace` keeps the previous table.
+- In a [transaction](/docs/core/transactions) of the datasource, the export is part of it: it's committed or rolled back with the rest.
+- When two connections replace the same table at the same time, one fails with `TRANSACTION_CONFLICT`. It's [retried](/docs/core/retries) when the datasource has a default `retry` for its transactions.
+
+To write to a DuckDB file, attach it first:
+
+```typescript
+await conn.run("ATTACH '/data/reporting.duckdb' AS reporting");
+
+await exporter.toTable({
+  source: statement, // or sql
+  table: new Table({ name: "totals", database: "reporting" }),
+});
+
+await conn.run("DETACH reporting"); // the file is complete, and can be opened elsewhere
+```
+
 ### Export a Kysely query
 
-The exports run on DuckDB, but the rows can come from another database (mssql, postgres...) through a Kysely query. Give it as `source` instead of `sql`: its rows are streamed into a temporary DuckDB table, exported, then the table is dropped whatever the outcome. It works with `toFile`, `toObjectStorage` and `toResponse`.
+The exports run on DuckDB, but the rows can come from another database (mssql, postgres...) through a Kysely query. Give it as `source` instead of `sql`: its rows are streamed into a temporary DuckDB table, exported, then the table is dropped whatever the outcome. It works with every method.
 
 ```typescript
 import { KyselyQueryWithZodSchema } from "@flowblade/sqlduck/kysely";
@@ -157,7 +201,7 @@ await exporter.toFile({
 
 ### Formats
 
-The `format` option is a discriminated union:
+The `format` option of `toFile`, `toObjectStorage` and `toResponse` is a discriminated union:
 
 | Format | Supported options |
 | --- | --- |
@@ -190,9 +234,9 @@ const file = await exporter.toFile({
 
 | Level | Event | Properties |
 | --- | --- | --- |
-| `info` | Export completed | `format`, `queryTimeMs`, `timeMs`, plus `path`, `sizeBytes`, `rowCount` (file), `url`, `rowCount` (object storage) or `filename`, `path`, `sizeBytes` (response) |
-| `warning` | Export aborted through its `signal` | `format`, `timeMs` |
-| `error` | Export failed | `format`, `sql` (text of the query or of the Kysely source, without parameter values), `timeMs`, `errorMessage` |
+| `info` | Export completed | `queryTimeMs`, `timeMs`, plus `format`, `path`, `sizeBytes`, `rowCount` (file), `format`, `url`, `rowCount` (object storage), `format`, `filename`, `path`, `sizeBytes` (response) or `table`, `mode`, `rowCount` (table) |
+| `warning` | Export aborted through its `signal` | `format` or `table`, `timeMs` |
+| `error` | Export failed | `format` or `table`, `sql` (text of the query or of the Kysely source, without parameter values), `timeMs`, `errorMessage` |
 | `error` | A partial or temporary file could not be removed | `path`, `errorMessage` |
 | `debug` | DuckDB extension loaded (`excel`, `azure`, `httpfs`) | `extension`, `timeMs` |
 | `debug` | Kysely source materialized | `table`, `rowCount`, `timeMs` |

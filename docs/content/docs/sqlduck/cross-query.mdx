@@ -539,7 +539,7 @@ for await (const row of cross.stream(salesByUser, { signal })) {
 
 ## Exporting the result
 
-A statement is exportable: give it as `source` to the [`QueryExporter`](/docs/sqlduck/export#export-a-query) (CSV, Parquet or Excel). The export is a DuckDB `COPY`: the rows never go through JavaScript. The sources are materialized before the export, and the tables dropped once it is done.
+A statement is exportable: give it as `source` to the [`QueryExporter`](/docs/sqlduck/export#export-a-query) (CSV, Parquet, Excel or a DuckDB table). DuckDB writes the export: the rows never go through JavaScript. The sources are materialized before the export, and the tables dropped once it is done.
 
 ```typescript
 import { QueryExporter } from "@flowblade/sqlduck/export";
@@ -577,7 +577,7 @@ return await exporter.toResponse({
 
 The same statement is consumed by `query()` in one handler and exported in Parquet in another: the format is the handler's decision, not the repository's.
 
-Like the `QueryExporter`, the exports **throw**: `QErrors.QueryFailed` when a source can't be materialized, `QErrors.Aborted` when aborted with `signal` (the signal of the export also stops the materialization), or the exporter's own errors. The temporary tables are dropped in all cases, and no file is written when a source fails. The `ttl` and cache of the statement apply as for `query()`.
+Like the `QueryExporter`, the exports **throw**: `QErrors.QueryFailed` when a source can't be materialized, `QErrors.Aborted` when aborted with `signal` (the signal of the export also stops the materialization), or the exporter's own errors. The temporary tables are dropped in all cases, and nothing is written when a source fails. The `ttl` and cache of the statement apply as for `query()`.
 
 `QueryExporter` also accepts a single Kysely `source` (see the [sqlduck page](/docs/sqlduck/export#export-a-kysely-query)); use a statement when the export joins several sources.
 

@@ -268,25 +268,27 @@ export function ExportFlow() {
   return (
     <Frame
       viewBox="0 0 780 250"
-      label="QueryExporter runs a COPY of a parameterized query in DuckDB, optionally mapped and with selected columns, to a file, object storage or an HTTP response."
-      caption="The data never goes through JavaScript: DuckDB writes the file itself."
+      label="QueryExporter runs a COPY of a parameterized query in DuckDB, optionally mapped and with selected columns, to a file, object storage, an HTTP response or a DuckDB table."
+      caption="The data never goes through JavaScript: DuckDB writes the file or the table itself."
     >
       <Node x={10} y={30} w={170} h={56} title="sql`SELECT ...`" sub="parameters are bound" mono />
       <Node x={10} y={150} w={170} h={56} title="Kysely source" sub="loaded in a temp table first" />
       <Group x={225} y={20} w={250} h={196} label="DUCKDB" />
       <Node x={245} y={44} w={210} h={44} title="mapQuery" sub="filter, order, compute" mono />
       <Node x={245} y={98} w={210} h={44} title="selectColumns" sub="pick, reorder, rename" mono />
-      <Node x={245} y={152} w={210} h={44} title="COPY ... TO" sub="csv, parquet, excel" accent mono />
-      <Node x={540} y={20} w={230} h={56} title="toFile()" sub="path, row count, size" mono />
-      <Node x={540} y={96} w={230} h={56} title="toObjectStorage()" sub="az://, s3://, gs://" mono />
-      <Node x={540} y={172} w={230} h={56} title="toResponse()" sub="stream, temp file cleaned up" mono />
+      <Node x={245} y={152} w={210} h={44} title="COPY / CREATE TABLE" sub="csv, parquet, excel, or a table" accent mono />
+      <Node x={540} y={8} w={230} h={50} title="toFile()" sub="path, row count, size" mono />
+      <Node x={540} y={69} w={230} h={50} title="toObjectStorage()" sub="az://, s3://, gs://" mono />
+      <Node x={540} y={130} w={230} h={50} title="toResponse()" sub="stream, temp file cleaned up" mono />
+      <Node x={540} y={191} w={230} h={50} title="toTable()" sub="create, replace or append" mono />
       <Arrow d="M180 58 H243" accent />
       <Arrow d="M180 178 C 215 178, 215 80, 243 70" />
       <Arrow d="M350 88 V96" />
       <Arrow d="M350 142 V150" />
-      <Arrow d="M457 174 C 500 174, 500 48, 538 48" accent />
-      <Arrow d="M457 174 C 500 174, 500 124, 538 124" accent />
-      <Arrow d="M457 174 C 500 174, 500 200, 538 200" accent />
+      <Arrow d="M457 174 C 500 174, 500 33, 538 33" accent />
+      <Arrow d="M457 174 C 500 174, 500 94, 538 94" accent />
+      <Arrow d="M457 174 C 500 174, 500 155, 538 155" accent />
+      <Arrow d="M457 174 C 500 174, 500 216, 538 216" accent />
     </Frame>
   );
 }
