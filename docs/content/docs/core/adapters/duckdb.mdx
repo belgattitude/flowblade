@@ -164,7 +164,8 @@ nothing uses stays available.
 The limits belong to the connection: all its datasources share them. `Infinity`
 disables a limit. With a `DuckdbConnectionManager`, set them on the manager:
 `acquireTimeoutMs` is then the maximum wait for a free connection, also when all
-of them are running a query.
+of them are running a query. [`maxQueueSize`](#full-queue) limits how many calls
+can wait.
 
 The callback of an aborted transaction has 1 second to end. The transaction is
 then rolled back even if the callback goes on, and its later queries fail. Same
@@ -198,6 +199,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | --- | --- | --- |
 | `instance` | | The DuckDB database |
 | `maxConnections` | `2` | Queries running at the same time, the others wait |
+| `maxQueueSize` | `Infinity` | Maximum number of calls waiting for a connection, see [Full queue](#full-queue) |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
 | `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
@@ -224,6 +226,31 @@ const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
 
 await reports.query(urgentQuery, { priority: "high" }); // the query wins
 ```
+
+### Full queue
+
+By default, any number of calls can wait for a connection, each one for
+`acquireTimeoutMs` at most. Under heavy load, set `maxQueueSize` to refuse the
+next ones right away: your app can answer early instead of piling up requests.
+
+```typescript
+const manager = new DuckdbConnectionManager({
+  instance,
+  maxConnections: 2,
+  maxQueueSize: 100, // 2 running, 100 waiting, the next one is refused
+});
+
+const { data, error } = await ds.query(query);
+if (error?.cause instanceof DuckdbQueueFullError) {
+  return new Response("Too busy", { status: 503, headers: { "Retry-After": "5" } });
+}
+```
+
+- A refused call never runs later, whatever its priority. With `0`, a call is
+  refused as soon as all the connections are in use.
+- To choose a limit, watch `manager.getStats().waiting`.
+- The `retry` of a write conflict waits in the queue again. If it's refused, the
+  conflict is the `cause` of the `DuckdbQueueFullError`.
 
 ### Write conflicts
 

@@ -12,6 +12,7 @@ import {
   QErrors,
   QMeta,
   type DatasourceDefaultOptions,
+  type QError,
   type QueryOneOrThrowOptions,
   type QueryOptions,
   type QueryOrThrowOptions,
@@ -58,6 +59,7 @@ import type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "../connection/duckdb-connection-provider.ts";
+import { DuckdbQueueFullError } from "../connection/duckdb-queue-full-error.ts";
 import { DuckdbIdleTimeoutError } from "../connection/duckdb-timeout-errors.ts";
 import {
   getConnectionActivity,
@@ -327,6 +329,19 @@ const withConflictCheck = async <T>(
       }
     }
     throw error;
+  }
+};
+
+/**
+ * The retry of a conflict was refused, the queue of the manager being full: its
+ * error still tells why the first attempt failed.
+ */
+const keepRetriedConflict = (
+  error: QError | undefined,
+  conflict: QError | undefined
+): void => {
+  if (conflict !== undefined && error?.cause instanceof DuckdbQueueFullError) {
+    error.cause.cause = conflict;
   }
 };
 
@@ -687,6 +702,7 @@ export class DuckdbDatasource
     const queryName = options?.name ?? "anonymous";
     const start = Date.now();
     let logConflict: (() => void) | undefined;
+    let conflict: QueryQError | undefined;
     try {
       // one signal for all the attempts: the timeout isn't restarted
       const signal = combineSignals(
@@ -703,6 +719,7 @@ export class DuckdbDatasource
         defaultRetry,
         signal,
         onRetry: ({ retry: retryNumber, delayMs, error }) => {
+          conflict = error;
           this.logger.warn(
             'Query "{queryName}" conflicts with a concurrent write, retry {retry} in {delayMs}ms: {errorMessage}',
             {
@@ -720,6 +737,7 @@ export class DuckdbDatasource
         // no retry left
         logConflict?.();
       }
+      keepRetriedConflict(result.error, conflict);
       return result;
     } catch (error) {
       // invalid options: query() never throws
@@ -1561,6 +1579,7 @@ export class DuckdbDatasource
       inUseSignal ?? closing.signal
     );
 
+    let conflict: QError | undefined;
     const result = await runTransaction<
       {
         tx: DuckdbTransactionDatasourceImpl;
@@ -1578,6 +1597,9 @@ export class DuckdbDatasource
         ...(signal === undefined ? {} : { signal }),
       },
       defaultRetry: this.defaultOptions.transaction?.retry,
+      onRetry: ({ error }) => {
+        conflict = error;
+      },
       isConflictError: isDuckdbTransactionConflict,
       log: { logger: this.logger, source: "duckdb" },
       /**
@@ -1743,6 +1765,7 @@ export class DuckdbDatasource
       },
     });
 
+    keepRetriedConflict(result.error, conflict);
     return result;
   };
 
