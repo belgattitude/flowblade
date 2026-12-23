@@ -56,6 +56,7 @@ pnpm g:typecheck
 | `pnpm g:clean` | Clean builds in all workspaces |
 | `pnpm g:check-dist` | Ensure build dist files passes es2017 (run `g:build` first). |
 | `pnpm g:check-size` | Ensure build files are within size limit (run `g:build` first). |
+| `pnpm g:check-skills` | Check the agent skills of the packages, and compile their examples (builds first). |
 | `pnpm g:docgen` | Build documentation (generally api doc) |
 | `pnpm g:bench` | Run benchmarks for all workspaces. |
 | `pnpm clean:global-cache` | Clean tooling caches (eslint, jest...) |

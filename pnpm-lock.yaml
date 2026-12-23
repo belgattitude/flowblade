@@ -1892,6 +1892,9 @@ importers:
       '@tanstack/eslint-plugin-query':
         specifier: 5.108.9
         version: 5.108.9(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))(supports-color@7.2.0)(typescript@7.1.2)
+      '@tanstack/intent':
+        specifier: 0.5.7
+        version: 0.5.7
       '@testing-library/dom':
         specifier: 10.4.2
         version: 10.4.2
@@ -6599,6 +6602,11 @@ packages:
 
   '@tanstack/form-core@1.33.6':
     resolution: {integrity: sha512-3544Sj71HM0uk629z9KXE2JO/ja2it0EpdgUFZoeB9dpNpsyhLuTsGHp05lCLQ0C+GJmu7wxYcxLomdrhz7SSw==}
+
+  '@tanstack/intent@0.5.7':
+    resolution: {integrity: sha512-1az8HFeEhYWCixCiyw80UmqYrO5Uaqk6RVvi8nntdKW2iMCjxet0qvbLOf0k0d/5wT+KMVAD5ZP6NIezj11u+A==}
+    engines: {node: '>=20.12.0'}
+    hasBin: true
 
   '@tanstack/match-sorter-utils@9.2.6':
     resolution: {integrity: sha512-PXTnWErrxzU+5Zb64kh3nc3H1zBczoT/+WDJGrClLFDZ/W3td9Eushm2CxjGBhzgyFBCurn8spS87Nk/87fj2g==}
@@ -16811,6 +16819,8 @@ snapshots:
       '@tanstack/devtools-event-client': 0.5.1
       '@tanstack/pacer-lite': 0.1.1
       '@tanstack/store': 0.11.3
+
+  '@tanstack/intent@0.5.7': {}
 
   '@tanstack/match-sorter-utils@9.2.6':
     dependencies:

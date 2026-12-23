@@ -23,6 +23,7 @@ This package is private: it is only consumed inside the workspace.
 - [tsdown](#tsdown)
 - [es-check](#es-check)
 - [size-limit](#size-limit)
+- [Agent skills](#agent-skills)
 - [vitest](#vitest)
   - [Default config](#default-vitest-config)
   - [Options](#options)
@@ -65,6 +66,7 @@ The tools are shipped as regular dependencies of this package, so their versions
 | `@vitejs/plugin-react`, `happy-dom` | React packages only (`createVitestConfig(config, { react: true })`) |
 | `@testing-library/jest-dom`, `@testing-library/dom` | packages using Testing Library (`createVitestConfig(config, { testingLibrary: true })`) |
 | `std-env` | `dx-unless-ci` |
+| `@tanstack/intent` | packages with agent skills (`dx-check-skills`) |
 
 ## Bins
 
@@ -79,6 +81,7 @@ The bins run the tool versions pinned by @flowblade/dx, forwarding the arguments
 | `dx-build` | runs tsdown |
 | `dx-escheck` | runs es-check with the package `escheck.config.ts` |
 | `dx-size-limit` | runs size-limit with the `@size-limit/file` and `@size-limit/rolldown` plugins of @flowblade/dx |
+| `dx-check-skills` | checks the agent skills of the package, see [Agent skills](#agent-skills) |
 | `dx-vitest` | runs vitest |
 | `dx-bench` | runs the vitest benchmarks, on node or bun (`--runtime`), see [Benchmarks](#benchmarks) |
 | `dx-bench-codspeed` | runs the vitest benchmarks with the CodSpeed instrumentation |
@@ -382,6 +385,26 @@ A neutral package is bundled for the browsers of its `.browserslistrc` (rolldown
 ```
 
 size-limit loads its plugins from the dependencies of the checked package. `dx-size-limit` runs the size-limit cli steps with the plugins of @flowblade/dx instead, so the packages don't depend on `size-limit` or its plugins. It relies on size-limit internals (not exported): check it when upgrading size-limit.
+
+## Agent skills
+
+A package can ship skills for coding agents, in `skills/<name>/SKILL.md`. `dx-check-skills` runs `intent maintainer validate` ([TanStack Intent](https://tanstack.com/intent)) on them: their format, their links, and their TypeScript examples, each compiled as a file of its own.
+
+intent only warns about two problems that `dx-check-skills` turns into errors:
+
+- the examples weren't compiled. intent can't use TypeScript 7: the package needs `@typescript/typescript6` in its `devDependencies`
+- a skill isn't in the `files` of the package, so it wouldn't be published
+
+```json
+{
+  "files": ["dist", "skills"],
+  "scripts": {
+    "check-skills": "dx-check-skills"
+  }
+}
+```
+
+Build the package first: some entry points are only found in its `dist`. The packages aren't listed on the registry of TanStack, so the warning about the `tanstack-intent` keyword is hidden.
 
 ## vitest
 
