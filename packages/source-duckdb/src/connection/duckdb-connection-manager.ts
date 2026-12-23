@@ -405,7 +405,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    * as `cause`, the transactions are rolled back. The DuckDB instance isn't
    * closed.
    *
-   * It never waits much longer than the grace period (250ms for the aborted
+   * It never waits much longer than the grace period (up to 500ms for the aborted
    * queries to end), whatever holds a connection: a stream that isn't read, a
    * stuck callback... Their connection is closed. Calling it again returns the
    * end of the first call.
@@ -436,7 +436,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
 
   /**
    * Same as `close()`, for `await using`: what is still running at the end of the
-   * block has the `closeGracePeriodMs` of the manager to end.
+   * block has the `closeGracePeriodMs` of the manager to end, then it's aborted.
    *
    * @example
    * ```typescript

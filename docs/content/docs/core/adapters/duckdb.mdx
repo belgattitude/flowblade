@@ -295,13 +295,19 @@ const countOrders = async () => {
   await using manager = new DuckdbConnectionManager({ instance });
   const ds = new DuckdbDatasource({ connection: manager });
   await using cross = new CrossQuery({ duckdb: ds });
+  const statement = cross.queryBuilder
+    .with({ orders }) // your source, ie: kyselySource(dsPg, ...)
+    .sql(({ ref }) => sql<{ total: number }>`
+      SELECT count(*)::INT AS total FROM ${ref.orders}
+    `);
 
   return await cross.queryOneOrThrow(statement);
 }; // <- closed here: cross, manager, then instance
 ```
 
-A query that you didn't await, or a stream that you left open (`for await` closes
-it), delays the end of the block by up to the `closeGracePeriodMs` of the manager.
+Await your calls before the end of the block. The ones of `cross` still running are
+aborted right away. A query of `ds`, or a stream left open (`for await` closes it),
+has the `closeGracePeriodMs` of the manager to end, then it's aborted.
 A server keeps one manager: close it when the app stops. See
 [where `await using` works](/docs/sqlduck/cross-query#where-await-using-works):
 Node.js 22 needs a compilation.

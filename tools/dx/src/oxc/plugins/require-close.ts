@@ -34,26 +34,47 @@ const isMember = ({ parent }: AstNode, name: string): boolean =>
   parent?.type === "MemberExpression" &&
   (parent as AstNode & { property: { name?: string } }).property.name === name;
 
-/** What it's given to, also in an object or an array: `{ manager }`. */
+/** They use what they're given, and never close it: returning one isn't enough. */
+const borrowers = new Set(["CrossQuery", "DuckdbDatasource", "QueryExporter"]);
+
+/** What only wraps a value: an object, an array, or a TypeScript assertion. */
+const wrappers = new Set([
+  "Property",
+  "ObjectExpression",
+  "ArrayExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+]);
+
+/** What it's given to, also when wrapped: `{ manager } as const`. */
 const findReceiver = (identifier: AstNode): AstNode | undefined =>
-  findParent(
-    identifier,
-    ({ type }) =>
-      !["Property", "ObjectExpression", "ArrayExpression"].includes(type)
-  );
+  findParent(identifier, ({ type }) => !wrappers.has(type));
+
+const isInSameFunction = (node: AstNode, other: AstNode): boolean =>
+  findParent(node, isFunction) === findParent(other, isFunction);
 
 /** ie: `new DuckdbDatasource({ connection: manager })`. */
 const isGivenToConstructor = (identifier: AstNode): boolean =>
   findReceiver(identifier)?.type === "NewExpression";
 
-/** ie: `return manager`, `return { manager }` or `return new App(manager)`. */
-const isReturned = (identifier: AstNode): boolean => {
-  const receiver = findReceiver(identifier);
-  return (
-    receiver?.type === "ReturnStatement" ||
-    (receiver?.type === "NewExpression" &&
-      findReceiver(receiver)?.type === "ReturnStatement")
+/** ie: `new App({ manager })`, which may close it. */
+const isOwner = (node: AstNode | undefined): node is AstNode =>
+  node?.type === "NewExpression" &&
+  !borrowers.has(
+    (node as AstNode & { callee: { name?: string } }).callee.name ?? ""
   );
+
+/**
+ * ie: `return manager`, `return { manager }` or `return new App(manager)`, by the
+ * function that creates it: a nested one may never be called.
+ */
+const isReturned = (identifier: AstNode, declaration: AstNode): boolean => {
+  const receiver = findReceiver(identifier);
+  const isGivenToCaller =
+    receiver?.type === "ReturnStatement" ||
+    (isOwner(receiver) && findReceiver(receiver)?.type === "ReturnStatement");
+  return isGivenToCaller && isInSameFunction(identifier, declaration);
 };
 
 /** The `try` calling `cross.close()` in its `finally`. */
@@ -68,8 +89,8 @@ const findClosingTry = (identifier: AstNode): AstNode | undefined => {
 
 /**
  * Whether it's used before the `try`, which doesn't close it when this throws.
- * Building a statement or another instance is fine, and so is a function called
- * later.
+ * Building a statement or another instance is fine: nothing is open before the
+ * first call. So is a function called later.
  */
 const isUsedBefore = (
   closingTry: AstNode,
@@ -82,7 +103,7 @@ const isUsedBefore = (
       identifier.range[0] < closingTry.range[0] &&
       !isMember(identifier, "queryBuilder") &&
       !isGivenToConstructor(identifier) &&
-      findParent(identifier, isFunction) === findParent(declaration, isFunction)
+      isInSameFunction(identifier, declaration)
   );
 
 /**
@@ -122,7 +143,7 @@ export const requireClose: OxlintRule = {
         const isHandled = identifiers.some((identifier) => {
           const closingTry = findClosingTry(identifier);
           return (
-            isReturned(identifier) ||
+            isReturned(identifier, node) ||
             (closingTry !== undefined &&
               !isUsedBefore(closingTry, node, identifiers))
           );

@@ -390,27 +390,42 @@ const isFinalizer = (node) =>
 const isMember = ({ parent }, name) =>
   parent.type === "MemberExpression" && parent.property.name === name;
 
-// What it's given to, also in an object or an array: `{ manager }`
+// They use what they're given, and never close it: returning one isn't enough
+const BORROWERS = new Set(["CrossQuery", "DuckdbDatasource", "QueryExporter"]);
+
+// What only wraps a value: an object, an array, or a TypeScript assertion
+const WRAPPERS = new Set([
+  "Property",
+  "ObjectExpression",
+  "ArrayExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+]);
+
+// What it's given to, also when wrapped: `{ manager } as const`
 const findReceiver = (identifier) =>
-  findParent(
-    identifier,
-    ({ type }) =>
-      !["Property", "ObjectExpression", "ArrayExpression"].includes(type)
-  );
+  findParent(identifier, ({ type }) => !WRAPPERS.has(type));
+
+const isInSameFunction = (node, other) =>
+  findParent(node, isFunction) === findParent(other, isFunction);
 
 // ie: `new DuckdbDatasource({ connection: manager })`
 const isGivenToConstructor = (identifier) =>
   findReceiver(identifier)?.type === "NewExpression";
 
-// ie: `return manager`, `return { manager }` or `return new App(manager)`: the
-// caller closes it
-const isReturned = (identifier) => {
+// ie: `new App({ manager })`, which may close it
+const isOwner = (node) =>
+  node?.type === "NewExpression" && !BORROWERS.has(node.callee.name);
+
+// ie: `return manager`, `return { manager }` or `return new App(manager)`, by the
+// function that creates it: the caller closes it
+const isReturned = (identifier, declaration) => {
   const receiver = findReceiver(identifier);
-  return (
+  const isGivenToCaller =
     receiver?.type === "ReturnStatement" ||
-    (receiver?.type === "NewExpression" &&
-      findReceiver(receiver)?.type === "ReturnStatement")
-  );
+    (isOwner(receiver) && findReceiver(receiver)?.type === "ReturnStatement");
+  return isGivenToCaller && isInSameFunction(identifier, declaration);
 };
 
 // The `try` calling `cross.close()` in its `finally`
@@ -424,7 +439,8 @@ const findClosingTry = (identifier) => {
 };
 
 // Before the `try`, nothing closes it when it throws. Building a statement or
-// another instance is fine, and so is a function called later
+// another instance is fine: nothing is open before the first call. So is a
+// function called later
 const isUsedBefore = (closingTry, declaration, identifiers) =>
   identifiers.some(
     (identifier) =>
@@ -432,7 +448,7 @@ const isUsedBefore = (closingTry, declaration, identifiers) =>
       identifier.range[0] < closingTry.range[0] &&
       !isMember(identifier, "queryBuilder") &&
       !isGivenToConstructor(identifier) &&
-      findParent(identifier, isFunction) === findParent(declaration, isFunction)
+      isInSameFunction(identifier, declaration)
   );
 
 const rule = {
@@ -459,7 +475,7 @@ const rule = {
       const isHandled = identifiers.some((identifier) => {
         const closingTry = findClosingTry(identifier);
         return (
-          isReturned(identifier) ||
+          isReturned(identifier, node) ||
           (closingTry && !isUsedBefore(closingTry, node, identifiers))
         );
       });

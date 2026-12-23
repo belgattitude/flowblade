@@ -41,6 +41,18 @@ const accepted = [
     code: "const create = () => { const manager = new DuckdbConnectionManager({}); return new App({ manager }); };",
   },
   {
+    name: "returned with a TypeScript assertion",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); return { manager } as const; };",
+  },
+  {
+    name: "returned as non null",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); return manager!; };",
+  },
+  {
+    name: "returned in another instance with a TypeScript assertion",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); return new App({ manager } satisfies Params) as unknown; };",
+  },
+  {
     name: "outside of a function",
     code: "export const cross = new CrossQuery({});",
   },
@@ -78,6 +90,18 @@ const reported = [
   {
     name: "a manager never closed",
     code: "const run = async () => { const manager = new DuckdbConnectionManager({}); const ds = new DuckdbDatasource({ connection: manager }); await ds.query(); };",
+  },
+  {
+    name: "only returned by a nested function",
+    code: "const run = async () => { const cross = new CrossQuery({}); const snapshot = () => { return { cross }; }; await cross.query(); };",
+  },
+  {
+    name: "a manager only returned in a datasource, which can't close it",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); return new DuckdbDatasource({ connection: manager }); };",
+  },
+  {
+    name: "a CrossQuery only returned in an exporter, which can't close it",
+    code: "const create = () => { const cross = new CrossQuery({}); return { exporter: new QueryExporter({ datasource: cross }) }; };",
   },
   {
     name: "a manager whose result is returned",
