@@ -158,7 +158,8 @@ export type CrossQuerySource<out TRow = unknown> = {
   readonly source: CrossQuerySourceQuery;
   /**
    * Options specific to the datasource, given to its `stream()`, ie: the
-   * `inflightQueryAbortStrategy` of a `KyselyDatasource`.
+   * `inflightQueryAbortStrategy` of a `KyselyDatasource`. A `timeout` set here
+   * also applies when the call has its own, the first one to abort wins.
    */
   readonly streamOptions?: Readonly<Record<string, unknown>>;
   /**
