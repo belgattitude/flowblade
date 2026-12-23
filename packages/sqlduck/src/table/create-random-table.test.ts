@@ -18,4 +18,13 @@ describe("createRandomTable", () => {
     expect(createdTable.schemaName).toBe("test_schema");
     expect(createdTable.databaseName).toBe("test_database");
   });
+
+  it("should accept a reserved keyword as prefix, not other characters", () => {
+    expect(createRandomTable({ prefix: "ORDER" }).tableName).toMatch(
+      /^ORDER_[a-z0-9]{15}$/
+    );
+    expect(() => createRandomTable({ prefix: "my-table" })).toThrow(
+      "Invalid table prefix"
+    );
+  });
 });
