@@ -4,6 +4,18 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `CrossQuery` calls load their sources before taking a connection
+
+With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. The sources of up to 16 calls now load at the same time, instead of `maxConnections`:
+
+- The other databases can receive more queries at the same time: up to 16 × the `concurrency` of the `CrossQuery`.
+- The tables of more calls can be in memory at the same time.
+- The meta of a result has two `cross-query:acquire` spans: before the loads, then before the DuckDB query.
+
+**Migrate**: nothing to do, unless your sources are large or your databases can't take more queries. Then lower `maxLoadingConnections` on the manager. If you raised `maxConnections` because of slow sources, you can lower it again.
+
+## 0.60.0
+
 ### `createDuckKysekyQueryBuilder` is renamed
 
 The name had a typo. The previous one still works, but is deprecated. **Migrate**: use `createDuckKyselyQueryBuilder`.

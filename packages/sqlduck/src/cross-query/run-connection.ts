@@ -30,6 +30,13 @@ export type RunConnection = {
   readonly runCallback: <T>(fn: () => Promise<T> | T) => Promise<T>;
   /** The connection isn't given back before the end of `work`. */
   readonly keepFor: <T>(work: Promise<T>) => Promise<T>;
+  /**
+   * Wait for one of the `maxConnections` of the manager, once the sources are
+   * loaded. Undefined when there is nothing to wait for.
+   */
+  readonly takeTurn:
+    | ((signal: AbortSignal | undefined) => Promise<void>)
+    | undefined;
   /** Aborted when the manager needs the connection back. */
   readonly closeSignal: AbortSignal | undefined;
   /**
@@ -72,6 +79,8 @@ export const getCurrentConnection = (
     runInContext: (fn) => fn(),
     runCallback: async (fn) => await fn(),
     keepFor: track,
+    // its owner did, or loads its own sources
+    takeTurn: undefined,
     closeSignal,
     endSignal,
     giveBack: async () => undefined,
@@ -97,9 +106,8 @@ export const takeConnection = async (
   const works = new Set<Promise<unknown>>();
 
   const hold = async (held: DuckdbDatasource): Promise<void> => {
-    const { closeSignal, track, refuseLateQueries } = getConnectionLifecycle(
-      held.getConnection()
-    );
+    const { closeSignal, track, takeTurn, refuseLateQueries } =
+      getConnectionLifecycle(held.getConnection());
     const runInContext = AsyncLocalStorage.snapshot();
     let running = 0;
     taken.resolve({
@@ -124,6 +132,7 @@ export const takeConnection = async (
           works.delete(work);
         }
       },
+      takeTurn,
       closeSignal,
       giveBack: async (isAborted) => {
         if (running > 0) {
@@ -142,7 +151,7 @@ export const takeConnection = async (
 
   void (async () => {
     try {
-      await dsDuck.withConnection(hold, options);
+      await dsDuck.withConnection(hold, { ...options, isLoading: true });
     } catch (error) {
       // Ignored once taken: the run is aborted by `closeSignal`
       taken.reject(error);

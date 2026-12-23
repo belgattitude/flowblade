@@ -147,7 +147,11 @@ const it = createDuckTestIsolated()
       /** Nothing left: the connections are free, and the tables dropped. */
       const expectClean = async (): Promise<void> => {
         await vi.waitFor(async () => {
-          expect(manager.getStats()).toMatchObject({ active: 0, waiting: 0 });
+          expect(manager.getStats()).toMatchObject({
+            active: 0,
+            waiting: 0,
+            loading: 0,
+          });
           await expect(countTables(conn, "_mat_")).resolves.toBe(0);
         });
       };
@@ -445,24 +449,17 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         const release = await holdAll();
         const order: string[] = [];
         const run = async (priority?: DuckdbPriority) => {
-          const datasource = createSourceDatasource(async function* users() {
-            order.push(priority ?? "default");
-            yield* [1, 2].map((id) => {
-              return { id, name: "a" };
-            });
-          });
           await calls[name](
             { cross, ds, directory },
-            {
-              source: usersSource(datasource),
-              ...(priority === undefined ? {} : { priority }),
-            }
+            priority === undefined ? {} : { priority }
           );
+          order.push(priority ?? "default");
         };
         // the one of the datasource, "low", by default
         const running = [run(), run("normal"), run("high")];
+        // their sources are loaded
         await vi.waitFor(() => {
-          expect(manager.getStats().waiting).toBe(3);
+          expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 3 });
         });
         release();
         await Promise.all(running);
@@ -482,12 +479,13 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       expect(meta.getSpans().map((span) => span.type)).toStrictEqual([
         "cross-query:acquire",
         "materialization",
+        "cross-query:acquire",
         "sql",
         "cross-query:cleanup",
       ]);
       expect(
-        meta.getSpansByType("cross-query:acquire")[0]?.timeMs
-      ).toBeGreaterThanOrEqual(25);
+        meta.getSpansByType("cross-query:acquire")[1]?.timeMs
+      ).toBeGreaterThanOrEqual(20);
 
       // nothing to wait for
       const single = new CrossQuery({ duckdb: conn });
@@ -498,17 +496,16 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
 
     it.for(callNames)(
       "until it's aborted (%s)",
-      async (name, { directory, setup }) => {
+      async (name, { conn, directory, setup }) => {
         const { manager, ds, cross, expectClean, holdAll } = setup({
           // not what ends the wait
           acquireTimeoutMs: 60_000,
         });
         const release = await holdAll();
         const controller = new AbortController();
-        const datasource = createSourceDatasource();
         const call = calls[name](
           { cross, ds, directory },
-          { source: usersSource(datasource), signal: controller.signal }
+          { signal: controller.signal }
         );
         const outcome = Promise.allSettled([call]);
         await vi.waitFor(() => {
@@ -519,8 +516,9 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         await expect(outcome).resolves.toMatchObject([
           { reason: { name: "QAbortedError", cause: { message: "gone" } } },
         ]);
-        expect(manager.getStats().waiting).toBe(0);
-        expect(datasource.stream).not.toHaveBeenCalled();
+        expect(manager.getStats()).toMatchObject({ waiting: 0, loading: 0 });
+        // doesn't wait for a connection
+        await expect(countTables(conn)).resolves.toBe(0);
 
         release();
         await expectClean();
@@ -540,9 +538,12 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         code: "ABORTED",
         cause: { name: "TimeoutError" },
       });
-      expect(
-        meta.getSpansByType("cross-query:acquire")[0]?.timeMs
-      ).toBeGreaterThanOrEqual(25);
+      expect(meta.getSpans().map((span) => span.type)).toStrictEqual([
+        "cross-query:acquire",
+        "materialization",
+        "cross-query:acquire",
+        "cross-query:cleanup",
+      ]);
 
       release();
       await expectClean();
@@ -616,6 +617,169 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       );
 
       release();
+    });
+  });
+
+  describe("loads its sources before taking one of the maxConnections", () => {
+    it.for(callNames)(
+      "all the calls at the same time (%s)",
+      async (name, { directory, setup }) => {
+        const { manager, ds, cross, expectClean } = setup({
+          maxConnections: 1,
+        });
+        const gate = Promise.withResolvers<undefined>();
+        let started = 0;
+        const datasource = createSourceDatasource(async function* users() {
+          started++;
+          if (started === 5) {
+            gate.resolve(undefined);
+          }
+          // never, when they wait for each other
+          await gate.promise;
+          yield { id: 1, name: "a" };
+          yield { id: 2, name: "b" };
+        });
+        const results = await Promise.all(
+          Array.from(
+            { length: 5 },
+            async () =>
+              await calls[name](
+                { cross, ds, directory },
+                { source: usersSource(datasource) }
+              )
+          )
+        );
+
+        expect(results).toStrictEqual(results.map(() => ids));
+        expect(manager.getStats().maxConnections).toBe(1);
+
+        await expectClean();
+      }
+    );
+
+    it("up to maxLoadingConnections calls", async ({ conn, setup }) => {
+      const { manager, cross, expectClean, holdAll } = setup({
+        maxConnections: 1,
+        maxLoadingConnections: 2,
+      });
+      const release = await holdAll();
+      const datasource = createSourceDatasource();
+      const queries = Array.from(
+        { length: 5 },
+        async () =>
+          await cross.query(statementOf(cross, usersSource(datasource)))
+      );
+      await vi.waitFor(() => {
+        // 2 waiting for their turn, 3 to load
+        expect(manager.getStats()).toMatchObject({ waiting: 5, loading: 2 });
+      });
+
+      // the tables of the calls waiting for a connection are limited too
+      expect(datasource.stream).toHaveBeenCalledTimes(2);
+      await expect(countTables(conn, "_mat_")).resolves.toBe(2);
+
+      release();
+      const results = await Promise.all(queries);
+
+      expect(results.map(({ data }) => data)).toStrictEqual(
+        results.map(() => ids)
+      );
+
+      await expectClean();
+    });
+
+    it("with sources slower than acquireTimeoutMs", async ({ setup }) => {
+      const { cross, expectClean } = setup({
+        maxConnections: 1,
+        acquireTimeoutMs: 100,
+      });
+      const datasource = createSourceDatasource(async function* users() {
+        await sleep(150);
+        yield { id: 1, name: "a" };
+      });
+      const results = await Promise.all(
+        Array.from(
+          { length: 4 },
+          async () =>
+            await cross.query(statementOf(cross, usersSource(datasource)))
+        )
+      );
+
+      expect(results.map(({ error }) => error)).toStrictEqual(
+        results.map(() => undefined)
+      );
+
+      await expectClean();
+    });
+
+    it("on the connection of its query", async ({ setup }) => {
+      let opened = 0;
+      const { cross, expectClean } = setup({
+        maxConnections: 1,
+        onConnect: async (connection) => {
+          opened++;
+          const id = opened;
+          await connection.run(`SET VARIABLE opened = ${id}`);
+          await connection.run(`CREATE SCHEMA own_${id}`);
+          await connection.run(`USE own_${id}`);
+        },
+      });
+      const run = async () =>
+        await cross.withTables(
+          { sources: { users: usersSource() } },
+          async ({ dsDuck, tables }) => {
+            const { data } = await dsDuck.queryOneOrThrow(
+              sql<{ opened: number }>`SELECT getvariable('opened') AS opened`
+            );
+            return tables.users.getFullName().includes(`own_${data.opened}`);
+          }
+        );
+
+      await expect(Promise.all([run(), run(), run()])).resolves.toStrictEqual([
+        true,
+        true,
+        true,
+      ]);
+      expect(opened).toBe(3);
+
+      await expectClean();
+    });
+
+    it("not in withConnection(), which has its connection", async ({
+      setup,
+    }) => {
+      const { manager, ds, cross, expectClean } = setup({ maxConnections: 1 });
+      const { datasource, started, open } = createGatedDatasource();
+      const call = ds.withConnection(
+        async () =>
+          await cross.query(statementOf(cross, usersSource(datasource)))
+      );
+      await started;
+
+      expect(manager.getStats()).toMatchObject({ active: 1, loading: 0 });
+
+      open();
+
+      await expect(call).resolves.toMatchObject({ data: ids });
+
+      await expectClean();
+    });
+
+    it("then runs its query, also when the manager closes meanwhile", async ({
+      setup,
+    }) => {
+      const { manager, cross, expectClean } = setup({ maxConnections: 1 });
+      const { datasource, started, open } = createGatedDatasource();
+      const query = cross.query(statementOf(cross, usersSource(datasource)));
+      await started;
+      const closing = manager.close();
+      await sleep(10);
+      open();
+
+      await expect(query).resolves.toMatchObject({ data: ids });
+
+      await closing;
+      await expectClean();
     });
   });
 
@@ -1097,7 +1261,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       const queries = [run(), run(), run()];
       await started;
       await vi.waitFor(() => {
-        expect(manager.getStats().active).toBe(3);
+        expect(manager.getStats().loading).toBe(3);
       });
       await sleep(20);
       open();
@@ -1113,7 +1277,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       "goes on loading for the others once aborted (%s)",
       async (kind, { conn, setup }) => {
         const { manager, cross, expectClean } = setup(
-          { maxConnections: 2 },
+          { maxLoadingConnections: 2 },
           { dedupeConcurrentLoads: kind === "dedupe" }
         );
         const { datasource, started, open } = createGatedDatasource();
@@ -1126,7 +1290,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         await started;
         const second = cross.query(statementOf(cross, source));
         await vi.waitFor(() => {
-          expect(manager.getStats().active).toBe(2);
+          expect(manager.getStats().loading).toBe(2);
         });
         await sleep(20);
         controller.abort();
@@ -1140,7 +1304,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         const third = cross.query(statementOf(cross));
         await sleep(20);
 
-        expect(manager.getStats()).toMatchObject({ active: 2, waiting: 1 });
+        expect(manager.getStats()).toMatchObject({ loading: 2, waiting: 1 });
 
         open();
 
@@ -1170,7 +1334,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       );
       await started;
       await vi.waitFor(() => {
-        expect(manager.getStats().active).toBe(2);
+        expect(manager.getStats().loading).toBe(2);
       });
       await sleep(20);
       controllers[0]?.abort();
@@ -1202,7 +1366,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       await started;
       const second = run();
       await vi.waitFor(() => {
-        expect(manager.getStats().active).toBe(2);
+        expect(manager.getStats().loading).toBe(2);
       });
       await sleep(20);
       vi.useFakeTimers({
@@ -1218,7 +1382,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
           await sleep(2);
         }
 
-        expect(manager.getStats().active).toBe(2);
+        expect(manager.getStats().loading).toBe(2);
       } finally {
         vi.useRealTimers();
       }

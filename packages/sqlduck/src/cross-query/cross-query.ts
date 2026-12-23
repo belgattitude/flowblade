@@ -134,8 +134,8 @@ type Run = {
   callerSignal: AbortSignal | undefined;
   /** Same, also aborted by `close()`. */
   signal: AbortSignal;
-  /** The steps done to start it. */
-  spans: readonly QMetaSpan[];
+  /** The steps done so far, also the ones of a run that fails. */
+  spans: QMetaSpan[];
   /** Give the connection back, once the tables are dropped. */
   end: (options?: ReleaseOptions) => Promise<void>;
 };
@@ -176,21 +176,6 @@ const toInnerTimeout = (
   callTimeout === undefined ? {} : { timeout: Infinity };
 
 type MaterializationOrigin = NonNullable<QMetaMaterializationSpan["origin"]>;
-
-/**
- * A source can't be materialized: carries the spans of the steps done.
- */
-class MaterializeError extends Error {
-  readonly spans: QMetaSpan[];
-  constructor(
-    message: string,
-    options: { cause: unknown; spans: QMetaSpan[] }
-  ) {
-    super(message, { cause: options.cause });
-    this.name = "MaterializeError";
-    this.spans = options.spans;
-  }
-}
 
 type Materialized<out TSources extends CrossQuerySources> = {
   context: CrossQueryContext<TSources>;
@@ -291,6 +276,23 @@ const createFailedResult = (
     },
     meta
   );
+};
+
+/** Add the time of a wait for the manager to the spans, also when it fails. */
+const measureAcquire = async <T>(
+  spans: QMetaSpan[],
+  wait: Promise<T>
+): Promise<T> => {
+  const start = Date.now();
+  try {
+    return await wait;
+  } finally {
+    spans.push({
+      type: "cross-query:acquire",
+      timeMs: Date.now() - start,
+      affectedRows: 0,
+    });
+  }
 };
 
 /**
@@ -398,9 +400,9 @@ const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
  *
  * @example
  * ```typescript
- * // Up to 8 calls at the same time, each one keeps its own connection, also
- * // while its sources load
- * const manager = new DuckdbConnectionManager({ instance, maxConnections: 8 });
+ * // Up to 2 DuckDB queries at the same time, while the sources of up to 16 calls
+ * // load
+ * const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
  * const cross = new CrossQuery({
  *   duckdb: new DuckdbDatasource({ connection: manager }),
  * });
@@ -1078,30 +1080,22 @@ export class CrossQuery implements DatasourceInterface {
   readonly #startRun = async (
     signal: AbortSignal | undefined,
     { priority, isStream }: RunOptions,
-    /** Receives the steps done, also when it fails. */
+    /** Receives the steps of the run, also when it fails. */
     spans: QMetaSpan[]
   ): Promise<Run> => {
     const endRun = this.#beginRun();
     let connection: RunConnection | undefined;
     try {
       const closing = this.#closeController.signal;
-      if (hasConnection(this.#dsDuck)) {
-        connection = getCurrentConnection(this.#dsDuck);
-      } else {
-        const start = Date.now();
-        try {
-          connection = await takeConnection(this.#dsDuck, {
-            ...(priority === undefined ? {} : { priority }),
-            signal: combineSignals(signal, closing) ?? closing,
-          });
-        } finally {
-          spans.push({
-            type: "cross-query:acquire",
-            timeMs: Date.now() - start,
-            affectedRows: 0,
-          });
-        }
-      }
+      connection = hasConnection(this.#dsDuck)
+        ? getCurrentConnection(this.#dsDuck)
+        : await measureAcquire(
+            spans,
+            takeConnection(this.#dsDuck, {
+              ...(priority === undefined ? {} : { priority }),
+              signal: combineSignals(signal, closing) ?? closing,
+            })
+          );
       const duckdb = connection.dsDuck.getConnection();
       this.#instance = duckdb.instance;
       this.#closeWithConnection();
@@ -1153,7 +1147,7 @@ export class CrossQuery implements DatasourceInterface {
     const { sources, run, cache, timeout, priority } = params;
     let { signal } = params;
     // the steps done before a failure
-    let spans: QMetaSpan[] = [];
+    const spans: QMetaSpan[] = [];
     let materialized: Materialized<TSources>;
     try {
       const started = await this.#startRun(signal, { priority }, spans);
@@ -1162,9 +1156,6 @@ export class CrossQuery implements DatasourceInterface {
         timeout,
       });
     } catch (error) {
-      if (error instanceof MaterializeError) {
-        ({ spans } = error);
-      }
       return createFailedResult(error, signal, new QMeta({ spans }));
     }
     let result: Awaited<AsyncQResult<TData, QueryQError>>;
@@ -1393,14 +1384,11 @@ export class CrossQuery implements DatasourceInterface {
    * Create and load the tables of the sources, reusing the cached ones.
    * @throws {Error} If there is no source.
    * @throws {Error} If a source alias has other characters than alphanumeric ones and underscores.
-   * @throws {MaterializeError} If a source fails to load, after releasing the tables.
+   * @throws {Error} If a source fails to load, after releasing the tables.
+   * @throws {unknown} If it gives up waiting for its turn to query (abort reason, `DuckdbAcquireTimeoutError`), after releasing the tables.
    */
   readonly #materializeRun = async <TSources extends CrossQuerySources>(
-    {
-      connection,
-      signal,
-      spans: startSpans,
-    }: Pick<Run, "connection" | "signal" | "spans">,
+    { connection, signal, spans }: Pick<Run, "connection" | "signal" | "spans">,
     sources: TSources,
     callCache: CrossQueryCallCacheOptions | undefined,
     hasTimeout: boolean
@@ -1425,7 +1413,6 @@ export class CrossQuery implements DatasourceInterface {
       hasTimeout,
     });
     const release = this.#createRelease(items, signal);
-    const spans: QMetaSpan[] = [...startSpans];
     if (attachMs !== undefined) {
       spans.push({
         type: "cross-query:attach",
@@ -1444,14 +1431,12 @@ export class CrossQuery implements DatasourceInterface {
       signal,
       connection.keepFor
     );
+    spans.push(...toMaterializationSpans(items, results));
     if (failure !== undefined) {
-      const cleanup = await release();
-      throw new MaterializeError(
+      spans.push(await release());
+      throw new Error(
         `Can't materialize source '${failure.alias}' into table ${failure.table} - ${getErrorMessage(failure.cause)}`,
-        {
-          cause: failure.cause,
-          spans: [...spans, ...toMaterializationSpans(items, results), cleanup],
-        }
+        { cause: failure.cause }
       );
     }
     this.#logger.debug(
@@ -1462,6 +1447,14 @@ export class CrossQuery implements DatasourceInterface {
         summary: summarizeOrigins(items),
       }
     );
+    if (connection.takeTurn !== undefined) {
+      try {
+        await measureAcquire(spans, connection.takeTurn(signal));
+      } catch (error) {
+        spans.push(await release());
+        throw error;
+      }
+    }
 
     const context = {
       dsDuck: connection.dsDuck,
@@ -1475,7 +1468,7 @@ export class CrossQuery implements DatasourceInterface {
     return {
       context,
       signal,
-      spans: [...spans, ...toMaterializationSpans(items, results)],
+      spans,
       release,
     };
   };

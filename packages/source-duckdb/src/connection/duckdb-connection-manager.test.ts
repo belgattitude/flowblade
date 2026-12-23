@@ -121,6 +121,8 @@ describe("DuckdbConnectionManager", () => {
           active: 0,
           waiting: 0,
           maxConnections: 2,
+          loading: 0,
+          maxLoadingConnections: 16,
         });
       });
     });

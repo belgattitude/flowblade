@@ -329,7 +329,7 @@ import {
   DuckdbDatasource,
 } from "@flowblade/source-duckdb";
 
-const manager = new DuckdbConnectionManager({ instance, maxConnections: 8 });
+const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 const cross = new CrossQuery({
   duckdb: new DuckdbDatasource({ connection: manager }),
 });
@@ -337,27 +337,34 @@ const cross = new CrossQuery({
 await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 ```
 
-- Each call takes **one connection**, from its first load to the drop of its tables. When they are all in use, the next calls wait: the highest `priority` goes first, the one of the datasource by default. `stream()`, `withTables()` and the exports have this option too.
+- Each call has **its own connection**, from its first load to the drop of its tables. When too many calls are running, the next ones wait, see [how many connections](#how-many-connections). The highest `priority` goes first, the one of the datasource by default. `stream()`, `withTables()` and the exports have this option too.
 - The wait ends with the `signal` or the `timeout` of the call, or after the `acquireTimeoutMs` of the manager: `30_000` (30 seconds) by default.
 - Everything run in the `withTables()` callback uses the connection of the call, also with your own datasource or another `cross.query()`. The callback keeps it until it ends, even aborted: give its `signal` to what it awaits. After `cross.close()`, its queries are refused. An export uses the one of its `source`, when the exporter has a datasource of the same manager.
 - The loop of a `stream()` isn't a callback: a query in it needs another connection. When streams use them all, it fails after `acquireTimeoutMs`.
 - The connections share the cached tables and the file. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
-- `dedupeConcurrentLoads` only shares a load between the calls that have a connection. The ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.
+- `dedupeConcurrentLoads` only shares a load between the calls loading at the same time. Above `maxLoadingConnections`, the ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.
 - A call waiting for the load of another one keeps its connection without using it: the `idleTimeoutMs` of the manager, `7_200_000` (2 hours) by default, must be longer than your loads.
 - `getConnection()` throws, unless it's called in a `withConnection()` callback.
 
 ### How many connections
 
-A call keeps its connection while its sources load. Set `maxConnections` to the number of calls you want to run at the same time: with too few, the calls wait for each other's sources. The time of 16 calls sent together:
+`maxConnections` limits the DuckDB queries running at the same time, not the sources. A call works in two steps:
 
-| | One connection, no manager | `maxConnections: 2` | `8` | `16` |
-| --- | --- | --- | --- | --- |
-| Slow sources (200 ms), light query | 275 ms | 1,683 ms | 425 ms | 220 ms |
-| Fast sources, heavy query | 5,007 ms | 2,592 ms | 1,368 ms | 1,367 ms |
+1. It loads its sources. Up to `maxLoadingConnections` calls do it at the same time, `16` by default.
+2. It waits for one of the `maxConnections`, `2` by default, then runs its DuckDB query.
 
-- On a single connection, the sources of all the calls load together, but their DuckDB queries run one after the other. A `stream()` also makes the other calls fail (`Resource In Use Error`).
-- A call that waits for a connection longer than `acquireTimeoutMs` fails with `QUERY_FAILED`: slow sources and a low `maxConnections` make it more likely.
-- A connection waiting for a source uses no thread. The DuckDB queries do, and share the memory: see the [limits of the manager](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) before setting 4 or more.
+The time of 16 calls sent together:
+
+| | One connection, no manager | `maxConnections: 2` | `maxConnections: 8` |
+| --- | --- | --- | --- |
+| Slow sources (200 ms), light query | 234 ms | 226 ms | 222 ms |
+| Fast sources, heavy query | 1,363 ms | 714 ms | 403 ms |
+
+- **Heavy DuckDB queries**: raise `maxConnections`. They use threads and share the memory, see the [limits of the manager](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) before setting 4 or more.
+- **Large sources**: lower `maxLoadingConnections`. A call waiting for its DuckDB query already has its tables in memory, unless you use `storage: { file }`.
+- **Load on the other databases**: they receive up to `maxLoadingConnections` × [`concurrency`](#load-strategy-and-concurrency) queries at the same time.
+- Each wait can last `acquireTimeoutMs`. The call then fails with `QUERY_FAILED`, and its tables are dropped.
+- In a `withConnection()` or a transaction callback, a call loads its sources on the connection of the callback.
 
 ## Deduplicating concurrent loads
 
@@ -491,7 +498,7 @@ Every step of a call is reported in the meta of the result (also when it fails) 
 
 | Step | Meta span | Notes |
 | --- | --- | --- |
-| Wait for a connection | `cross-query:acquire` | only with a `DuckdbConnectionManager`, `timeMs` is the wait |
+| Wait for a connection | `cross-query:acquire` | only with a `DuckdbConnectionManager`, `timeMs` is the wait. Twice: before the loads, then before your DuckDB query |
 | Attach the file (`storage: { file }`) | `cross-query:attach` | only in the call that attaches it |
 | Materialize each source | `materialization` | one per source, in order, see below |
 | Your DuckDB query | `sql` | added by `dsDuck` |

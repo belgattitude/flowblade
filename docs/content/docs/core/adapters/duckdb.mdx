@@ -169,6 +169,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | --- | --- | --- |
 | `instance` | | The DuckDB database |
 | `maxConnections` | `2` | Queries running at the same time, the others wait |
+| `maxLoadingConnections` | `16` | [`CrossQuery`](/docs/sqlduck/cross-query#how-many-connections) calls loading their sources at the same time, on top of `maxConnections` |
 | `maxQueueSize` | `Infinity` | Maximum number of calls waiting for a connection, see [Full queue](#full-queue) |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
@@ -184,9 +185,6 @@ A running query keeps one of the 4 threads that Node.js uses for files, DNS
 lookups and more. Before setting `maxConnections` to 4 or more, start Node.js with
 more threads, ie: `UV_THREADPOOL_SIZE=8 node server.js`, or long queries can
 block them.
-
-A `CrossQuery` needs more connections, see
-[how many](/docs/sqlduck/cross-query#how-many-connections).
 
 ### Priority
 
@@ -222,6 +220,8 @@ if (error?.cause instanceof DuckdbQueueFullError) {
 - A refused call never runs later, whatever its priority. With `0`, a call is
   refused as soon as all the connections are in use.
 - To choose a limit, watch `manager.getStats().waiting`.
+- The `CrossQuery` calls loading their sources count as waiting: they need a
+  connection for their query next.
 - The `retry` of a write conflict waits in the queue again. If it's refused, the
   conflict is the `cause` of the `DuckdbQueueFullError`.
 

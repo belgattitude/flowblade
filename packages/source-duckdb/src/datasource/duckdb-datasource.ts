@@ -549,7 +549,9 @@ export class DuckdbDatasource
    */
   withConnection = async <T>(
     fn: (ds: DuckdbDatasource) => Promise<T>,
-    options?: Pick<QueryOptions, "signal"> & DuckdbPriorityOptions
+    options?: Pick<QueryOptions, "signal"> &
+      DuckdbPriorityOptions &
+      Pick<DuckdbAcquireOptions, "isLoading">
   ): Promise<T> => {
     options?.signal?.throwIfAborted();
     if (!isConnectionProvider(this.db)) {
@@ -559,10 +561,10 @@ export class DuckdbDatasource
     if (held !== undefined) {
       return await fn(new DuckdbDatasource(this.getConnectionParams(held)));
     }
-    const lease = await this.acquireLease(
-      this.db,
-      this.getAcquireOptions(options, options?.signal)
-    );
+    const lease = await this.acquireLease(this.db, {
+      ...this.getAcquireOptions(options, options?.signal),
+      ...(options?.isLoading === true ? { isLoading: true } : {}),
+    });
     const { connection } = lease;
     const hold: ProviderHold = {
       provider: this.db,
