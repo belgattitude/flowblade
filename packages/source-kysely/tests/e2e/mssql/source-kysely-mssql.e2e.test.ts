@@ -303,10 +303,11 @@ describe("MSSQL e2e tests", () => {
         // an aggregation without rows for a long time
         const query = ds.queryBuilder
           .selectFrom(
+            // bigint: the sum of the ids can overflow an int
             sql<{ n: number }>`(
               SELECT count_big(*) AS n /* slow_stream */
               FROM sys.all_columns a, sys.all_columns b, sys.all_columns c
-              WHERE a.object_id + b.object_id + c.object_id = 1
+              WHERE CAST(a.object_id AS bigint) + b.object_id + c.object_id = 1
             )`.as("t")
           )
           .select(sql<number>`t.n`.as("n"));

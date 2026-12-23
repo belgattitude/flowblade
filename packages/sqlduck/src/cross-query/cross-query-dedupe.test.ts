@@ -197,6 +197,41 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     ).toStrictEqual([5000, Infinity]);
   });
 
+  it("only shares the loads of the sources with the same abort strategy", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const withStrategy = (
+      inflightQueryAbortStrategy: "cancel query" | "ignore query"
+    ) => {
+      return {
+        ...usersSource(gated.ds),
+        streamOptions: { inflightQueryAbortStrategy },
+      };
+    };
+    const pending = Promise.all([
+      run(cross, withStrategy("cancel query")),
+      run(cross, withStrategy("cancel query")),
+      run(cross, withStrategy("ignore query")),
+    ]);
+    await waitForStreams(gated, 2);
+    gated.open();
+    const results = await pending;
+
+    expect(results.map(({ data }) => data)).toStrictEqual([
+      [{ id: 1 }],
+      [{ id: 1 }],
+      [{ id: 2 }],
+    ]);
+    expect(gated.stream.mock.calls.map(([, options]) => options)).toStrictEqual(
+      [
+        expect.objectContaining({ inflightQueryAbortStrategy: "cancel query" }),
+        expect.objectContaining({ inflightQueryAbortStrategy: "ignore query" }),
+      ]
+    );
+  });
+
   it("keeps the timeout of a source in a call with a timeout", async ({
     conn,
   }) => {
