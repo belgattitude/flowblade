@@ -39,8 +39,9 @@ const createFileName = (): string => {
  *
  * On Linux and macOS, a file is deleted as soon as it's attached. DuckDB still
  * uses it, and the system frees the space when it's detached, or when the
- * process ends for any reason: nothing is left after a crash. Windows refuses
- * to delete a file in use: it's deleted once detached.
+ * process ends for any reason: nothing is left after a crash. When it can't be
+ * deleted while in use (always on Windows), it's deleted once detached: a crash
+ * before that leaves it.
  */
 export class ScratchDatabases {
   readonly #directory: string;

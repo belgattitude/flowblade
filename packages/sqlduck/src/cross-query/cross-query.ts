@@ -1823,7 +1823,11 @@ export class CrossQuery implements DatasourceInterface {
       return await this.#loadOn(connection, item, signal);
     }
     const start = Date.now();
-    await this.#scratch.attach(databaseName, connection.instance);
+    // given up when aborted: it's removed once attached, see `#dropTable`
+    await raceAbort(
+      this.#scratch.attach(databaseName, connection.instance),
+      signal
+    );
     item.attachMs = Date.now() - start;
     // A transaction only writes to one database: the load isn't part of it, and
     // its rows are visible in it.

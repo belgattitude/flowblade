@@ -407,7 +407,7 @@ The callback's `db` only compiles the final query using Kysely's Postgres dialec
 
 `kyselySource(datasource, { query, schema })` binds a query to the datasource running it: the query is built from the datasource's `queryBuilder`, so it can't be built for one database and run on another, and its rows are checked against the zod schema.
 
-Keep large materializations out of memory with a DuckDB file, and tune how rows are loaded:
+Keep large materializations out of memory with temporary databases on disk, and tune how rows are loaded:
 
 ```typescript
 import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
@@ -424,7 +424,7 @@ const cross = new CrossQuery({
 try {
   await cross.query(statement);
 } finally {
-  await cross.close(); // detaches the file (it is kept)
+  await cross.close(); // removes the temporary databases
 }
 ```
 

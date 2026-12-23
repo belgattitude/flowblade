@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DuckDBConnection } from "@duckdb/node-api";
+import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
 import {
   DuckdbConnectionManager,
@@ -13,7 +13,14 @@ import {
 } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
-import { afterEach, beforeEach, describe, expect, vi } from "vitest";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  onTestFinished,
+  vi,
+} from "vitest";
 import * as z from "zod";
 
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
@@ -225,6 +232,42 @@ describe("CrossQuery with a storage directory", () => {
     await expect(readdir(directory)).resolves.toStrictEqual([]);
   });
 
+  it.each([false, true])(
+    "doesn't wait for the attach once aborted (dedupe: %s)",
+    async (dedupeConcurrentLoads) => {
+      const instance = await DuckDBInstance.create();
+      const conn = await instance.connect();
+      const cross = createCross(conn, { dedupeConcurrentLoads });
+      const held = Promise.withResolvers<undefined>();
+      // resolved from `conn`, which has its own object for the instance
+      const connect = vi
+        .spyOn(DuckDBInstance.prototype, "connect")
+        .mockImplementationOnce(async function connectLater(
+          this: DuckDBInstance
+        ) {
+          await held.promise;
+          return await this.connect();
+        });
+      const pending = cross.query(createStatement(cross), { timeout: 50 });
+      const first = await Promise.race([pending, sleep(3500, "stuck")]);
+
+      expect(connect).toHaveBeenCalledOnce();
+
+      held.resolve(undefined);
+      connect.mockRestore();
+
+      expect(first).toMatchObject({ error: { code: "ABORTED" } });
+
+      await cross.close();
+
+      await expect.poll(() => countAttached(conn)).toBe(0);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+
+      conn.closeSync();
+      instance.closeSync();
+    }
+  );
+
   it("works in a transaction that writes to another database", async ({
     conn,
   }) => {
@@ -357,15 +400,21 @@ setInterval(ignore, 1000);`
       const child = spawn(process.execPath, [script], {
         stdio: ["ignore", "pipe", "inherit"],
       });
+      const exited = once(child, "exit");
+      // also when the test times out
+      onTestFinished(async () => {
+        child.kill("SIGKILL");
+        await exited;
+      });
       const [output] = (await Promise.race([
         once(child.stdout, "data"),
-        once(child, "exit"),
+        exited,
       ])) as unknown[];
 
       expect(String(output)).toContain("ready");
 
       child.kill("SIGKILL");
-      await once(child, "exit");
+      await exited;
 
       await expect(readdir(directory)).resolves.toStrictEqual([]);
     }
