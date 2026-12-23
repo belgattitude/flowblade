@@ -1,5 +1,21 @@
 # @flowblade/sqlduck
 
+## 0.59.0
+
+### Minor Changes
+
+- [#1642](https://github.com/belgattitude/flowblade/pull/1642) [`df074db`](https://github.com/belgattitude/flowblade/commit/df074dbd77e5b4747888fa8c45bc6efddf41369f) Thanks [@belgattitude](https://github.com/belgattitude)! - fix(sqlduck): the reserved keywords are refused whatever their case, and match DuckDB 2.0.1
+  
+  - A `database` or a `schema` named like a reserved keyword in lower case (`order`) is refused with a clear message, in `CrossQuery` and the `source` of `QueryExporter`. It was accepted, then failed with a parser error of DuckDB.
+  - The source aliases of `CrossQuery` can be reserved keywords, whatever their case: `{ ORDER: ... }` was refused, while `{ order: ... }` worked. Same for the `prefix` of `createRandomTable()`.
+  - `duckReservedKeywords` has 24 more keywords (`SHOW`, `FULL`, `PIVOT`...), and 15 less that work without quotes (`ROW`, `CURRENT_DATE`...). The identifiers validated with `@flowblade/sqlduck/zod` and `@flowblade/sqlduck/valibot` follow it, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/UPGRADE.md#unreleased).
+
+### Patch Changes
+
+- Updated dependencies [[`d1162c9`](https://github.com/belgattitude/flowblade/commit/d1162c9e3c30405a6aa843d53c8a4c8747a69982), [`d1162c9`](https://github.com/belgattitude/flowblade/commit/d1162c9e3c30405a6aa843d53c8a4c8747a69982)]:
+  - @flowblade/core@0.17.0
+  - @flowblade/source-duckdb@0.42.0
+
 ## 0.58.1
 
 ### Patch Changes
