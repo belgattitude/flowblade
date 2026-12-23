@@ -1,4 +1,4 @@
-import type { DatasourceRetryOptions } from "../datasource/retry.interface";
+import type { RetryableQueryOptions } from "../datasource/retry.interface";
 import type {
   SavepointOptions,
   TransactionOptions,
@@ -118,7 +118,7 @@ export type RunTransactionParams<in out TTx, out TData> = {
    * Datasource default retry options (ie: `defaultOptions.transaction.retry`),
    * the `options.retry` fields win.
    */
-  defaultRetry?: DatasourceRetryOptions | undefined;
+  defaultRetry?: RetryableQueryOptions["retry"];
   /**
    * Message of the driver errors, defaults to the error message.
    */
@@ -777,8 +777,8 @@ export type RunQueryWithRetryParams<TData> = {
   /**
    * The `retry` option of the query, its fields win over `defaultRetry`.
    */
-  retry: DatasourceRetryOptions | undefined;
-  defaultRetry?: DatasourceRetryOptions | undefined;
+  retry: RetryableQueryOptions["retry"];
+  defaultRetry?: RetryableQueryOptions["retry"];
   /**
    * Ends the wait before a retry, `run` must use it as well: it then returns
    * the "ABORTED" result.

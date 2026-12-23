@@ -1,5 +1,6 @@
 import type {
   DatasourceRetryOptions,
+  RetryableQueryOptions,
   RetryOptions,
 } from "../datasource/retry.interface";
 import { QAbortedError } from "../errors/q-aborted-error";
@@ -16,6 +17,9 @@ import { isTransientDbError } from "./is-transient-db-error";
 const DEFAULT_MAX_ATTEMPTS = 4;
 const DEFAULT_BASE_DELAY_MS = 250;
 const DEFAULT_MAX_DELAY_MS = 5000;
+
+/** The `retry` option of a query or a transaction. */
+type Retry = RetryableQueryOptions["retry"];
 
 type ResolvedRetry = {
   maxAttempts: number;
@@ -69,16 +73,30 @@ const getCustomDelay = (
   return undefined;
 };
 
+/** `true` has no field: the ones of the datasource are used, or the default. */
+const toRetryOptions = (retry: Retry): DatasourceRetryOptions | undefined => {
+  if (typeof retry === "boolean") {
+    return retry ? {} : undefined;
+  }
+  return retry;
+};
+
 /**
  * The retry options, the fields given for the call win over the datasource
- * defaults. Without any of them, there's a single attempt.
+ * defaults. Without any of them, or with `false` for the call, there's a single
+ * attempt.
  *
  * @throws {RangeError} when an option is invalid
  */
 export const resolveRetry = (
-  retry: DatasourceRetryOptions | undefined,
-  defaultRetry?: DatasourceRetryOptions
+  callRetry: Retry,
+  datasourceRetry?: Retry
 ): ResolvedRetry => {
+  if (callRetry === false) {
+    return { maxAttempts: 1, getDelayMs: () => 0, shouldRetry: undefined };
+  }
+  const retry = toRetryOptions(callRetry);
+  const defaultRetry = toRetryOptions(datasourceRetry);
   // the deprecated `delayMs` never enabled the retries by itself
   const isEnabled = [retry, defaultRetry].some(
     (options) =>
@@ -116,6 +134,28 @@ export const resolveRetry = (
   };
 };
 /* oxlint-enable typescript/no-deprecated */
+
+/**
+ * Check the default `retry` options of a datasource, to fail early in its
+ * constructor.
+ *
+ * @throws {RangeError} when `query.retry` or `transaction.retry` is invalid
+ *
+ * @example
+ * ```typescript
+ * constructor(params: Params) {
+ *   assertValidDefaultRetry(params.defaultOptions);
+ * }
+ * ```
+ */
+export const assertValidDefaultRetry = (
+  defaultOptions:
+    | { query?: { retry?: Retry }; transaction?: { retry?: Retry } }
+    | undefined
+): void => {
+  resolveRetry(defaultOptions?.query?.retry);
+  resolveRetry(defaultOptions?.transaction?.retry);
+};
 
 /**
  * Wait, rejects with the abort reason when aborted.
@@ -242,8 +282,8 @@ export const runWithRetry = async <T>(params: {
  */
 export type WithDbRetryOptions = RetryOptions & {
   /**
-   * Stop retrying when aborted, even during the wait. Give it to the operation
-   * too, to abort the attempt that is running.
+   * Stop retrying when aborted, even during the wait. The operation receives it,
+   * to abort the attempt that is running.
    */
   signal?: AbortSignal;
   /**
@@ -276,10 +316,16 @@ export type WithDbRetryOptions = RetryOptions & {
  *   () => db.transaction().execute((trx) => createOrder(trx)),
  *   { maxAttempts: 5, baseDelayMs: 500 }
  * );
+ *
+ * // the function receives the signal
+ * const products = await withDbRetry(
+ *   ({ signal }) => sql`SELECT * FROM product`.execute(db, { signal }),
+ *   { signal: AbortSignal.timeout(10_000) } // 10 seconds
+ * );
  * ```
  */
 export const withDbRetry = async <T>(
-  operation: () => Promise<T>,
+  operation: (params: { signal?: AbortSignal }) => Promise<T>,
   options: WithDbRetryOptions = {}
 ): Promise<T> => {
   const { signal, onRetry, ...retryOptions } = options;
@@ -288,7 +334,7 @@ export const withDbRetry = async <T>(
   return await runWithRetry({
     run: async () => {
       signal?.throwIfAborted();
-      return await operation();
+      return await operation(signal === undefined ? {} : { signal });
     },
     retry,
     shouldRetry: (error) => signal?.aborted !== true && shouldRetry(error),

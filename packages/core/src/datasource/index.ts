@@ -51,6 +51,7 @@ export {
   createDriverColumnModel,
   type DriverColumns,
 } from "../cm/driver/create-driver-column-model";
+export { assertValidDefaultRetry } from "../utils/with-db-retry";
 export { assertNumericDelay } from "../utils/assert-numeric-delay";
 export {
   getSqlTransactionFeatures,
