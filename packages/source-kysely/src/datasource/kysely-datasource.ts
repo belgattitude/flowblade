@@ -20,6 +20,7 @@ import {
   type SavepointOptions,
   type SavepointOrThrowOptions,
   type TransactionSavepointInterface,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
   assertValidDefaultRetry,
@@ -43,6 +44,7 @@ import {
   type SpanLogger,
   toOneRowQResult,
   type TransactionBeginContext,
+  getSqlTransactionFeatures,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type {
@@ -58,6 +60,7 @@ import type {
 } from "kysely";
 
 import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
+import { getKyselyDatabase } from "../internal/get-kysely-database.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
 import {
@@ -333,6 +336,31 @@ export class KyselyDatasource<in out TDatabase>
         inflightQueryAbortStrategy,
         ...defaultOptions.query,
       },
+    };
+  }
+
+  /**
+   * What the datasource supports, according to its database.
+   *
+   * @example
+   * ```typescript
+   * ds.features.isolationLevels; // [] on SQLite
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    const { adapter } = this.db.getExecutor();
+    const database = getKyselyDatabase(adapter);
+    const isTransaction = this.isInTransaction();
+    return {
+      ...getSqlTransactionFeatures(database),
+      transactions: !isTransaction,
+      savepoints: true,
+      queryRetry: !isTransaction,
+      // with "cancel query" as `inflightQueryAbortStrategy`. It needs another
+      // connection, and the dialects with a single one can't do it (ie: PGlite)
+      queryCancellation:
+        database !== undefined && adapter.supportsMultipleConnections !== false,
+      columnModel: false,
     };
   }
 

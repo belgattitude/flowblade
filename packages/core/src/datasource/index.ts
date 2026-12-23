@@ -49,6 +49,10 @@ export {
 } from "../utils/datasource.helpers";
 export { assertValidDefaultRetry } from "../utils/with-db-retry";
 export { assertNumericDelay } from "../utils/assert-numeric-delay";
+export {
+  getSqlTransactionFeatures,
+  type SqlDatabase,
+} from "../utils/sql-transaction-features";
 export { settleAfterAbort } from "../utils/settle-after-abort";
 export {
   type QueryAttempt,

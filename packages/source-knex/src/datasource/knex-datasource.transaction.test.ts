@@ -35,6 +35,20 @@ describe("KnexDatasource transactions", () => {
     await db.destroy();
   });
 
+  describe("features", () => {
+    it("should tell that the transactions can't be nested", async () => {
+      const { data: features } = await ds.transactionOrThrow((tx) =>
+        Promise.resolve(tx.features)
+      );
+
+      expect(features).toMatchObject({
+        transactions: false,
+        savepoints: true,
+        queryRetry: false,
+      });
+    });
+  });
+
   describe("transaction", () => {
     it("should commit when the callback resolves", async () => {
       const { data, error, meta } = await ds.transaction(

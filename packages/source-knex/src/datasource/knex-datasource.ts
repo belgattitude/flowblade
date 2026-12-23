@@ -20,6 +20,7 @@ import {
   type TransactionQError,
   type TransactionSavepointInterface,
   type TransactionScopeInterface,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
   assertValidDefaultRetry,
@@ -43,11 +44,13 @@ import {
   type SpanLogger,
   toOneRowQResult,
   type TransactionBeginContext,
+  getSqlTransactionFeatures,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
 import { bindSqlServerStream } from "../internal/bind-sql-server-stream.ts";
+import { getKnexDatabase } from "../internal/get-knex-database.ts";
 import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
 import {
   type NormalizedKnexResponse,
@@ -352,6 +355,27 @@ export class KnexDatasource
       }
     };
     this.defaultOptions = params.defaultOptions ?? {};
+  }
+
+  /**
+   * What the datasource supports, according to its database.
+   *
+   * @example
+   * ```typescript
+   * ds.features.isolationLevels; // [] on SQLite
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    const isTransactionDatasource = isTransaction(this.db);
+    return {
+      ...getSqlTransactionFeatures(getKnexDatabase(this.getDialect())),
+      transactions: !isTransactionDatasource,
+      savepoints: true,
+      queryRetry: !isTransactionDatasource,
+      // only after its `timeout`, not with a `signal`
+      queryCancellation: false,
+      columnModel: false,
+    };
   }
 
   /**

@@ -26,6 +26,7 @@ import {
   type TransactionQError,
   type TransactionOrThrowOptions,
   type TransactionScopeInterface,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
   assertValidDefaultRetry,
@@ -463,6 +464,27 @@ export class DuckdbDatasource
       logParams: this.logParams,
     });
     this.defaultOptions = params.defaultOptions ?? {};
+  }
+
+  /**
+   * What the datasource supports.
+   *
+   * @example
+   * ```typescript
+   * ds.features.transactions; // true
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    const isInTransaction = this.transactionContext !== undefined;
+    return {
+      transactions: !isInTransaction,
+      savepoints: false,
+      isolationLevels: [],
+      accessMode: true,
+      queryRetry: !isInTransaction,
+      queryCancellation: true,
+      columnModel: true,
+    };
   }
 
   /**
