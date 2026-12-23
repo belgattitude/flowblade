@@ -18,6 +18,7 @@ import {
 import type { ValueMapperFn } from "../converter/create-duck-column-converters.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
+import { isCheckpointRefused } from "../manager/database/utils/is-checkpoint-refused.ts";
 import { createTableFromZod } from "../table/create-table-from-zod.ts";
 import { getTableCreateFromZod } from "../table/get-table-create-from-zod.ts";
 import type { TableCreateOptions } from "../table/get-table-create-from-zod.ts";
@@ -118,10 +119,6 @@ export type DuckTableLoaderParams = {
    */
   defaultCheckpoint?: LoadCheckpointOptions;
 };
-
-/** DuckDB refuses a checkpoint while another connection writes. */
-const isCheckpointRefused = (error: unknown): boolean =>
-  getErrorMessage(error).includes("other write transactions active");
 
 const modeToCreateOption = {
   create: "CREATE",

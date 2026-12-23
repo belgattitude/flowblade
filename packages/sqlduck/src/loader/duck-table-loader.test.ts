@@ -189,6 +189,7 @@ describe("DuckTableLoader", () => {
           options: { accessMode: "READ_WRITE" },
         });
         await before?.(name);
+        records.length = 0;
         const result = await new DuckTableLoader({ conn }).load({
           table: new Table({ name: "test_cp", database: name }),
           schema,
@@ -197,11 +198,7 @@ describe("DuckTableLoader", () => {
         });
         return {
           result,
-          logs: records
-            .filter(({ rawMessage }) =>
-              String(rawMessage).includes("checkpoint")
-            )
-            .map(({ level }) => level),
+          logs: records.filter(({ level }) => level !== "info"),
         };
       };
 
@@ -225,7 +222,11 @@ describe("DuckTableLoader", () => {
         await writer.run("ROLLBACK");
 
         expect(result.totalRows).toBe(3);
-        expect(logs).toStrictEqual(["debug"]);
+        expect(logs.map(({ level }) => level)).not.toContain("error");
+        expect(logs.map(({ level }) => level)).not.toContain("warning");
+        expect(logs.map(({ rawMessage }) => rawMessage)).toContainEqual(
+          expect.stringContaining("another connection is writing")
+        );
       });
 
       it("should warn for another reason", async ({ conn, onTestFinished }) => {
@@ -246,7 +247,9 @@ describe("DuckTableLoader", () => {
         });
 
         expect(result.totalRows).toBe(3);
-        expect(logs).toStrictEqual(["warning"]);
+        expect(
+          logs.map(({ level }) => level).filter((level) => level !== "debug")
+        ).toStrictEqual(["error", "warning"]);
       });
     });
 

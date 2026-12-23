@@ -40,7 +40,9 @@ export class ManagerQueryExecutor {
      * logged: bind sensitive values instead of inlining them.
      */
     values?: DuckDBValue[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    /** Failures that aren't logged as errors, they are still thrown. */
+    isExpected?: (error: unknown) => boolean
   ): Promise<TRow[]> => {
     const fnName = `${this.#className}.${name}`;
     const startTime = Date.now();
@@ -63,7 +65,8 @@ export class ManagerQueryExecutor {
     } catch (error) {
       const errorMessage = getErrorMessage(error);
       const timeMs = Date.now() - startTime;
-      this.#logger.error('Failed to run "{name}" - {errorMessage}', {
+      const level = isExpected?.(error) === true ? "debug" : "error";
+      this.#logger[level]('Failed to run "{name}" - {errorMessage}', {
         name: fnName,
         sql: rawSql,
         timeMs,
