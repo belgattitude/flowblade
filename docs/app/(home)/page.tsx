@@ -9,22 +9,24 @@ import { githubUrl } from "@/lib/shared";
 
 const queryCode = `const { data, error, meta } = await ds.query(
   db.selectFrom("user").select(["id", "name"]),
-  { name: "listUsers", signal: AbortSignal.timeout(5_000) }
+  { name: "listUsers", timeout: 5_000 }
 );
 
 if (error) {
-  // error.code: "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED", nothing is thrown
+  // nothing is thrown, error.code tells why:
+  // "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED"
   return new Response(error.message, { status: 500 });
 }
 
 // data is typed: { id: number; name: string }[]
-console.log(\`\${data.length} rows in \${meta.getTotalTimeMs()}ms\`);`;
+console.log(data.length, meta.getTotalTimeMs());`;
 
 const transactionCode = `const { data: orderId, error } = await ds.transaction(
   async (tx) => {
-    const { data: order } = await tx.queryOneOrThrow(createOrder);
+    const { data: order } =
+      await tx.queryOneOrThrow(createOrder);
     await tx.queryOrThrow(reserveStock(order.id));
-    return order.id; // committed when the callback returns
+    return order.id; // then committed
   },
   {
     isolationLevel: "serializable",

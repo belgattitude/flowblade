@@ -370,3 +370,8 @@ a.fb-plate:hover > .fb-tick-br {
 .fb-code .s { color: hsl(150 40% 40%); }
 .dark .fb-code .s { color: hsl(150 45% 65%); }
 .fb-code .c { color: var(--color-fd-muted-foreground); }
+
+/* long names in the headings, ie: `NativeChunkAppenderStrategy`, on a phone */
+.prose :is(h2, h3, h4) code {
+  overflow-wrap: anywhere;
+}

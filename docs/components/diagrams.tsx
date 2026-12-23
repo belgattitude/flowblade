@@ -220,8 +220,8 @@ export function SqlduckOverview() {
       </text>
 
       <Node x={20} y={40} w={180} h={54} title="Your rows" sub="arrays, generators, streams" />
-      <Node x={20} y={118} w={180} h={54} title="Postgres, SQL Server..." sub="through Flowblade datasources" />
-      <Node x={20} y={196} w={180} h={54} title="Query results" sub="Kysely source, any datasource" />
+      <Node x={20} y={118} w={180} h={54} title="Postgres, SQL Server..." sub="Kysely queries" />
+      <Node x={20} y={196} w={180} h={54} title="Databricks" sub="SQL queries" />
 
       <Group x={250} y={36} w={280} h={262} label="DUCKDB" />
       <Node x={270} y={60} w={240} h={48} title="DuckTableLoader" sub="Zod schema, appender" mono accent />
@@ -235,7 +235,7 @@ export function SqlduckOverview() {
 
       <Arrow d="M200 67 H268" accent />
       <Arrow d="M200 145 H268" accent />
-      <Arrow d="M200 223 C 235 223, 235 160, 268 156" />
+      <Arrow d="M200 223 C 235 223, 235 160, 268 156" accent />
       <Arrow d="M512 212 C 545 212, 545 67, 578 67" accent />
       <Arrow d="M512 212 C 545 212, 545 145, 578 145" accent />
       <Arrow d="M512 212 C 545 212, 545 223, 578 223" accent />
@@ -807,7 +807,9 @@ export function BenchChart({
       })}
       <path d={`M${left} ${top - 4} V${height - 6}`} stroke={C.border} />
     </Frame>
-    <table className="sr-only">
+    {/* a table ignores the width of sr-only, and would widen the page */}
+    <div className="sr-only">
+    <table>
       <caption>{title}, mean latency in milliseconds (lower is better)</caption>
       <thead>
         <tr>
@@ -828,6 +830,7 @@ export function BenchChart({
         ))}
       </tbody>
     </table>
+    </div>
     </>
   );
 }
