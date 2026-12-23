@@ -1,5 +1,89 @@
 # @flowblade/sqlduck
 
+## 0.58.0
+
+### Minor Changes
+
+- [#1630](https://github.com/belgattitude/flowblade/pull/1630) [`76a545d`](https://github.com/belgattitude/flowblade/commit/76a545de9db294ff9d696e00e635a7268d9dba40) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: cancel the queries of the other sources on the database when a `CrossQuery` source fails
+  
+  - `@flowblade/source-kysely`: `stream()` supports `inflightQueryAbortStrategy`, per call or with `defaultOptions.stream` (defaults to the `query` one). With `"cancel query"`, an aborted stream no longer runs on the database until its next chunk. With MySQL, set the `controlConnection` of its dialect: without it, the cancellation needs a free connection of the pool. If you already set it in `defaultOptions.query`, it now applies to the streams, also in a transaction: with Postgres, a cancelled stream fails its transaction, like a cancelled query.
+  - `@flowblade/sqlduck`: `kyselySource` cancels its query on the database when another source fails, on an abort and on `close()`. In a transaction, it only stops waiting, whatever the default of the datasource: a cancelled query would fail the transaction. The `inflightQueryAbortStrategy` of the `kyselySource` always wins, set it to `"ignore query"` for the previous behavior. The other sources are aborted with an explicit reason (`Source 'orders' failed`).
+
+- [#1632](https://github.com/belgattitude/flowblade/pull/1632) [`c441869`](https://github.com/belgattitude/flowblade/commit/c44186991ef16d10478218a2543f880bdeebc17a) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(source-duckdb): `DuckdbConnectionManager`, run the queries on several connections with a priority queue
+  
+  ```typescript
+  const instance = await DuckDBInstance.create("/data/app.duckdb");
+  const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+  
+  const ds = new DuckdbDatasource({ connection: manager, priority: "low" });
+  await ds.query(query, { priority: "high" }); // the query wins
+  ```
+  
+  - Each query, stream and transaction has its own connection: transactions no longer block the other queries, and an abort only interrupts its own query.
+  - `priority`: `"low"`, `"normal"` (default) or `"high"`, per datasource and per call.
+  - `scheduling`: `"priority"` (default) or `"fifo"`; `acquireTimeoutMs`: maximum wait for a connection.
+  - `manager.close()` gives the running queries a grace period (`closeGracePeriodMs`, 5 seconds by default), then aborts them: `ABORTED` with a `DuckdbManagerClosedError` as `cause`.
+  - `ds.withConnection()` runs several queries on the same connection, ie: for `TEMP` tables or sqlduck.
+  - `maxConnections` is 2 by default: a running query keeps a thread of the Node.js pool busy, set `UV_THREADPOOL_SIZE` to use more.
+  - A `CrossQuery` built on the connection of a `withConnection()` or `transaction()` callback drops its tables, cached ones included, and detaches its file before the connection is closed, at the end of the callback or by `manager.close()`. `DuckTableLoader` stops as well when the manager closes.
+  - The cleanup of `CrossQuery` never waits for the manager: the tables are dropped and the file detached also when all its connections are in use, or when it's closed. A table that can't be dropped is now logged as a warning.
+  - The `CrossQuery` instances using the same `storage: { file }` share it: it's detached with the last one.
+  - For your own code, see `getConnectionLifecycle()`.
+  
+  Nothing can hold a connection forever anymore, with a manager or a single `DuckDBConnection`:
+  
+  - `acquireTimeoutMs` (30 seconds by default) also applies to a single connection: a call waiting for a transaction, a stream or `withConnectionLock()` fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running. It ends the calls waiting for each other.
+  - `idleTimeoutMs` (2 hours by default): a stream, transaction, `withConnection()` or `withConnectionLock()` keeping a connection without using it is aborted, with a `DuckdbIdleTimeoutError` as `cause`. It never stops a running query, and a free connection stays available. The callback of `withConnectionLock()` receives a `signal`.
+  - The callback of an aborted transaction has 1 second to end, the transaction is then rolled back even if it goes on. Same for Kysely and Knex. With DuckDB, the late queries of this callback are refused, also the ones of the datasource it was called on. Same for the callback of an aborted `withConnection()`.
+  - An aborted `DuckTableLoader` no longer waits for a source that never ends. Its last `onProgress` call runs once the connection is released, it can't fail the load.
+  - `runOnConnection()` throws when called in the callback of another one on the same connection.
+  
+  The time waiting for a connection is in the meta: `acquireTimeMs` in the `sql` spans of DuckDB, Kysely and Knex, and in the `transaction` spans of DuckDB. It's no longer part of their `timeMs`, nor of `meta.getTotalTimeMs()`. A query that fails to get a connection returns its error, with the time it waited.
+  
+  Adds the `p-queue` dependency.
+
+- [#1629](https://github.com/belgattitude/flowblade/pull/1629) [`7ec166b`](https://github.com/belgattitude/flowblade/commit/7ec166b4ca91d9ebbebb0b930d3493781fcdb39b) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: `timeout` option (milliseconds) for the queries and streams, with a default per datasource
+  
+  ```typescript
+  const ds = new KyselyDatasource({
+    connection: db,
+    defaultOptions: {
+      query: { timeout: 30_000 }, // 30 seconds, also used by queryOrThrow(), queryOne()...
+      stream: { timeout: 300_000 }, // 5 minutes
+    },
+  });
+  
+  // The first of the two to abort wins
+  await ds.query(query, { timeout: 5_000, signal: request.signal }); // 5 seconds
+  ```
+  
+  The error is the one of `AbortSignal.timeout()`: `ABORTED` with a `TimeoutError` as `cause`. `Infinity` disables the default. In `CrossQuery`, the timeout covers the sources and the DuckDB query. It replaces the default timeouts of the datasources used in it.
+  
+  - The timeout includes the wait for a connection. `@flowblade/source-knex` doesn't run a query aborted meanwhile: it was run later, once the pool had a connection.
+  - `@flowblade/source-knex`: a query still running after its `timeout` is cancelled (Postgres, MySQL), or its connection is replaced (SQL Server, outside of a transaction), to give the connection back.
+  - `@flowblade/source-knex`: on SQL Server, a stream aborted or left early cancels its request before it gives the connection back. The next query of the connection could wait forever, and the transaction couldn't be committed.
+  - `@flowblade/source-duckdb`: an abort or a timeout only interrupts its own query, no longer the other ones sent on the same connection. `getColumnModel()` is interrupted too. New `runOnConnection()` to do the same with the queries sent directly on the connection.
+  - `@flowblade/source-kysely`: when the dialect doesn't support the `inflightQueryAbortStrategy` (ie: SQLite), the query runs with `"ignore query"` and a warning (once) instead of failing.
+  - `@flowblade/source-kysely`: a transaction waits for its aborted queries to end on the database before the commit or the rollback.
+  - `@flowblade/sqlduck`: `QueryExporter` doesn't use the default `timeout` of its datasource, an export can take much longer than a query.
+  - `@flowblade/sqlduck`: `CrossQuery` returns `ABORTED` when a source is aborted by the default timeout of its datasource. With `dedupeConcurrentLoads` or a `cache`, the calls with and without a timeout don't share their loads in progress.
+  - `@flowblade/sqlduck`: `DuckTableLoader` rejects with the abort reason when a statement is interrupted, and `withMaterializedKyselyQuery()` returns the failures of the row count instead of throwing them. New optional `signal` in the context of the load strategies and in `DuckDatabaseManager.checkpoint()`.
+  - `@flowblade/sqlduck`: an aborted load no longer waits for the other queries of the connection to close its appender or to checkpoint. `CrossQuery.close()` waits up to 1 second for the tables that an aborted call didn't have the time to drop, then logs a warning.
+
+- [#1631](https://github.com/belgattitude/flowblade/pull/1631) [`81540c9`](https://github.com/belgattitude/flowblade/commit/81540c9e56bb50c49fef30eb6835eeeb4268ab4d) Thanks [@belgattitude](https://github.com/belgattitude)! - feat(sqlduck): release the resources of slow, stalled or unread streams and exports
+  
+  - `CrossQuery.stream()`: when the consumer takes more than `idleTimeoutMs` between two reads (**60 seconds by default**), the stream is closed, its temporary tables are dropped and the next read throws a `QErrors.Aborted`. An abort (`signal`, `timeout`, `close()`) now also releases a stream that isn't being read. Raise `idleTimeoutMs` if processing a row can take longer, `Infinity` disables it. In a transaction, a stream ended this way prevents the commit, like any failed query.
+  - `QueryExporter.toResponse()`: `maxStreamTimeMs`, the maximum time to read the whole response (**30 minutes by default**), for the clients reading very slowly without stopping.
+  - `QueryExporter`: the `directory` of the temporary files of `toResponse()` can be set in the constructor, `defaultOptions: { toResponse: { directory } }`.
+  - `idleTimeoutMs` and `maxStreamTimeMs` can be set once in the constructors: `new CrossQuery({ defaultOptions: { stream } })` and `new QueryExporter({ defaultOptions: { toResponse } })`.
+  - `QueryExporter`: `timeout` option for the export query, its `source` included. It replaces the default timeouts of the datasources of the `source`.
+
+### Patch Changes
+
+- Updated dependencies [[`c441869`](https://github.com/belgattitude/flowblade/commit/c44186991ef16d10478218a2543f880bdeebc17a), [`c441869`](https://github.com/belgattitude/flowblade/commit/c44186991ef16d10478218a2543f880bdeebc17a), [`c441869`](https://github.com/belgattitude/flowblade/commit/c44186991ef16d10478218a2543f880bdeebc17a), [`7ec166b`](https://github.com/belgattitude/flowblade/commit/7ec166b4ca91d9ebbebb0b930d3493781fcdb39b)]:
+  - @flowblade/core@0.16.0
+  - @flowblade/source-duckdb@0.40.0
+
 ## 0.57.1
 
 ### Patch Changes
