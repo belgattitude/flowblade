@@ -372,7 +372,7 @@ const { data, error } = await ds.transaction(fn, {
 });
 ```
 
-The queries have the same `retry` option, for a `QUERY_CONFLICT`. Set the defaults of the datasource with `defaultOptions`, the fields passed per call win (ie: `{ maxAttempts: 1 }` disables the retries):
+The queries have the same `retry` option, for a `QUERY_CONFLICT`. Set the defaults of the datasource with `defaultOptions`, the fields passed per call win (`retry: false` disables the retries):
 
 ```typescript
 const ds = new KyselyDatasource({

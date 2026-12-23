@@ -78,7 +78,8 @@ export type RetryableQueryOptions = {
    * Run the query again when it conflicts with a concurrent write
    * ("QUERY_CONFLICT": deadlock, serialization failure...), up to 4 attempts by
    * default, with an exponential backoff and jitter: 0-250ms, 0-500ms then
-   * 0-1s. `{}` enables it with the default options.
+   * 0-1s. `true` enables it with the options of the datasource, or the default
+   * ones.
    *
    * The connection is released during the wait. `signal` and `timeout` cover
    * all the attempts, `meta` is the one of the last attempt.
@@ -87,12 +88,13 @@ export type RetryableQueryOptions = {
    * one statement: the previous ones of a multi-statement query would run again.
    *
    * The fields win over the datasource `defaultOptions.query.retry`, no retry
-   * without any of them. `{ maxAttempts: 1 }` disables the default one.
+   * without any of them. `false` never retries, even with a default.
    *
    * @example
    * ```typescript
+   * await ds.query(updateStock, { retry: true });
    * await ds.query(updateStock, { retry: { maxAttempts: 3 } });
    * ```
    */
-  retry?: DatasourceRetryOptions;
+  retry?: boolean | DatasourceRetryOptions;
 };

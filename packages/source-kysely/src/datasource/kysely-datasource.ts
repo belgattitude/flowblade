@@ -22,6 +22,7 @@ import {
   type TransactionSavepointInterface,
 } from "@flowblade/core";
 import {
+  assertValidDefaultRetry,
   assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
@@ -324,6 +325,7 @@ export class KyselyDatasource<in out TDatabase>
     // oxlint-disable-next-line typescript/no-deprecated -- still supported as an alias
     const { defaultOptions = {}, inflightQueryAbortStrategy } = params;
     assertValidDefaultTimeouts(defaultOptions);
+    assertValidDefaultRetry(defaultOptions);
     this.defaultOptions = {
       ...defaultOptions,
       query: {

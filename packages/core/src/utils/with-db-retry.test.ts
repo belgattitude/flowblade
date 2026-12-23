@@ -5,7 +5,7 @@ import { QMeta } from "../meta/q-meta";
 import { QResult } from "../query-result/q-result";
 import type { QErrorCode } from "../query-result/types";
 import { isTransientDbError } from "./is-transient-db-error";
-import { withDbRetry } from "./with-db-retry";
+import { assertValidDefaultRetry, withDbRetry } from "./with-db-retry";
 
 const createDeadlock = () =>
   Object.assign(new Error("deadlock detected"), { code: "40P01" });
@@ -19,13 +19,15 @@ const createFailure = (code: QErrorCode, cause: unknown = createDeadlock()) =>
 /** Fails `failures` times, then returns "done". */
 const createOperation = (failures: number, createError = createDeadlock) => {
   let calls = 0;
-  return vi.fn<() => Promise<string>>(async () => {
-    calls++;
-    if (calls <= failures) {
-      throw createError();
+  return vi.fn<(params: { signal?: AbortSignal }) => Promise<string>>(
+    async () => {
+      calls++;
+      if (calls <= failures) {
+        throw createError();
+      }
+      return "done";
     }
-    return "done";
-  });
+  );
 };
 
 describe(withDbRetry, () => {
@@ -41,7 +43,7 @@ describe(withDbRetry, () => {
 
   /** Runs the retries without waiting, returns their delays. */
   const run = async (
-    operation: () => Promise<unknown>,
+    operation: Parameters<typeof withDbRetry>[0],
     options?: Parameters<typeof withDbRetry>[1]
   ) => {
     const delays: number[] = [];
@@ -93,6 +95,23 @@ describe(withDbRetry, () => {
     expect(half.delays).toStrictEqual([5, 10, 20, 25, 25]);
     expect(lowest.delays).toStrictEqual([0, 0, 0, 0, 0]);
     expect(highest.delays).toStrictEqual([9, 19, 39, 49, 49]);
+  });
+
+  it("should give the signal to each attempt", async () => {
+    const { signal } = new AbortController();
+    const operation = createOperation(2);
+    await run(operation, { signal });
+
+    expect(operation.mock.calls).toStrictEqual([
+      [{ signal }],
+      [{ signal }],
+      [{ signal }],
+    ]);
+
+    const withoutSignal = createOperation(0);
+    await run(withoutSignal);
+
+    expect(withoutSignal.mock.calls).toStrictEqual([[{}]]);
   });
 
   it("should not retry with a single attempt", async () => {
@@ -235,6 +254,35 @@ describe(withDbRetry, () => {
       expect(operation).not.toHaveBeenCalled();
     }
   );
+});
+
+describe(assertValidDefaultRetry, () => {
+  it("should refuse invalid options of the queries and the transactions", () => {
+    expect(() => {
+      assertValidDefaultRetry({ query: { retry: { maxAttempts: 0 } } });
+    }).toThrow(
+      new RangeError("retry.maxAttempts must be a positive integer, got 0")
+    );
+    expect(() => {
+      assertValidDefaultRetry({ transaction: { retry: { baseDelayMs: -1 } } });
+    }).toThrow(
+      new RangeError(
+        "retry.baseDelayMs must be a non-negative finite number, got -1"
+      )
+    );
+  });
+
+  it("should accept the valid ones", () => {
+    expect(() => {
+      assertValidDefaultRetry(undefined);
+      assertValidDefaultRetry({});
+      assertValidDefaultRetry({
+        query: { retry: true },
+        transaction: { retry: false },
+      });
+      assertValidDefaultRetry({ query: { retry: { maxAttempts: 1 } } });
+    }).not.toThrow();
+  });
 });
 
 describe(isTransientDbError, () => {

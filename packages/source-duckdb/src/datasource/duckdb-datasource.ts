@@ -28,6 +28,7 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
+  assertValidDefaultRetry,
   assertValidDefaultTimeouts,
   combineSignals,
   createQResultSuccess,
@@ -435,6 +436,7 @@ export class DuckdbDatasource
   constructor(params: DuckdbDatasourceParams) {
     const { acquireTimeoutMs, idleTimeoutMs } = params;
     assertValidDefaultTimeouts(params.defaultOptions);
+    assertValidDefaultRetry(params.defaultOptions);
     this.db = params.connection;
     if (
       (acquireTimeoutMs !== undefined || idleTimeoutMs !== undefined) &&

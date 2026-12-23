@@ -22,6 +22,7 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
+  assertValidDefaultRetry,
   assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
@@ -327,6 +328,7 @@ export class KnexDatasource
 
   constructor(params: Params) {
     assertValidDefaultTimeouts(params.defaultOptions);
+    assertValidDefaultRetry(params.defaultOptions);
     this.db = params.connection;
     this.logger = params.logger ?? knexDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
