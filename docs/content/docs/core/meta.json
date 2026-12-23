@@ -8,6 +8,7 @@
     "datasource-contract",
     "results-and-errors",
     "metadata",
+    "logging",
     "transactions",
     "retries",
     "column-model",

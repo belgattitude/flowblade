@@ -6,7 +6,8 @@ description: Choose how DuckTableLoader writes rows. ChunkAppender, NativeChunkA
 `DuckTableLoader` converts the rows with the Zod schema, then hands them, chunk
 by chunk, to a **strategy** that writes them into the table. The strategy is
 the only thing that changes between a fast bulk load, a load that tells you
-which row is wrong, and an upsert.
+which row is wrong, and an upsert. The other options are in
+[Load options](/docs/sqlduck/load-options).
 
 ```typescript
 import { DuckTableLoader, NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";
@@ -120,7 +121,7 @@ new ChunkAppenderStrategy({ chunkSize: 2048, flushEveryRows: 204_800 });
 
 `flushEveryRows` controls when buffered rows reach the table, it is not a
 database checkpoint. Each flush has a fixed cost, so frequent flushes slow the
-load down: on 1M rows, flushing every 20 480 rows is about 11% slower than every
+load down: on 1M rows, flushing every 20 480 rows is about 10% slower than every
 204 800, and after every chunk about 38% slower. The chunk size itself hardly
 matters (512, 1024 and 2048 rows are within 2%). If the load runs in a transaction, other
 connections can't see the flushed rows until it commits. The appender is always
@@ -135,8 +136,7 @@ is: ISO strings, Dates, safe integers and dashed uuids are written without a
 BigInt or a DuckDB value per item, and any other input goes through the usual
 converters, with the same accepted values and errors. Dates and arrays are
 copied when the row is read, so a producer can reuse them between rows. It is
-the fastest
-strategy in the benchmarks above.
+the fastest strategy in the benchmarks above.
 
 ```typescript
 import { NativeChunkAppenderStrategy } from "@flowblade/sqlduck/loader";

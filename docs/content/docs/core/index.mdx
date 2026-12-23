@@ -20,7 +20,8 @@ You normally get it as a dependency of an adapter. Install it directly to write 
 | Errors | Typed error codes and exception classes with suggested HTTP statuses. | `QError`, `QErrors` |
 | Metadata | Timing, SQL text, parameters and affected rows of each query, and the columns of the result. | `QMeta`, `QMetaSqlSpan` |
 | Column model | An immutable description of the columns of a query (name, type, nullability, display hints), driver independent. See [Column model](/docs/core/column-model). | `QColumnModel`, `QColumnType` |
-| Transactions | Transaction, savepoint, retry and domain rollback contracts. | `TransactionalDatasourceInterface`, `QErrors.DomainRollback` |
+| Transactions | Transaction, savepoint and domain rollback contracts. | `TransactionalDatasourceInterface`, `QErrors.DomainRollback` |
+| Retries | Run a query or a transaction again after a conflict, such as a deadlock. See [Retries](/docs/core/retries). | `RetryOptions`, `withDbRetry` |
 | Implementation helpers | What an adapter needs to build results, spans, transactions and savepoints. | `@flowblade/core/datasource` |
 
 Two entry points:
@@ -34,24 +35,20 @@ Two entry points:
 
 <CoreArchitecture />
 
-
 **What core decides** (identical for every adapter):
+
 - the shape of the result: `{ data, error, meta }`, and what `queryOne()` does with zero or several rows
 - the error codes (`QUERY_FAILED`, `ABORTED`, `TOO_MANY_RESULTS`, `TRANSACTION_CONFLICT`...) and their classes
 - what the metadata records, and the transaction semantics (commit, rollback, retry, domain rollback)
 
 **What an adapter decides** (and documents in its own page):
-- the type of the query it accepts: a Kysely query builder, a Knex builder, or an `sql` template tag for DuckDB
+
+- the type of the query it accepts: a Kysely query builder, a Knex builder, or the [`sql` tag](/docs/core/sql-tag) for DuckDB and Databricks SQL
 - how rows are typed and read from the driver, how streaming and cancellation are done
 - which transaction features the database supports (isolation levels, savepoints)
 - extras that only make sense for its database, like `getColumnModel()` for DuckDB
 
-| Adapter | Wraps | Query input | `stream()` | Transactions | Savepoints | Column model |
-| --- | --- | --- | --- | --- | --- | --- |
-| [`source-kysely`](/docs/core/adapters/kysely) | a Kysely instance | Kysely builders or raw | yes | yes, isolation level and access mode | yes | `meta.columnModel`, with `withColumnModel()` |
-| [`source-knex`](/docs/core/adapters/knex) | a Knex instance | Knex builders or raw | yes | yes, isolation level and access mode | yes | `meta.columnModel` |
-| [`source-duckdb`](/docs/core/adapters/duckdb) | a DuckDB connection | `sql` tag from `@flowblade/sql-tag` | yes | yes, access mode only (no isolation level) | no | `meta.columnModel` and `getColumnModel()` |
-| [`source-databricks-sql`](/docs/core/adapters/databricks-sql) | a Databricks SQL session | `sql` tag from `@flowblade/sql-tag` | yes | no (the driver has none) | no | not yet |
+[Adapters](/docs/core/adapters) compares them, and [Transactions](/docs/core/transactions#support-by-adapter) lists what each database supports.
 
 [`sqlduck`](/docs/sqlduck) is built on top: it loads rows into DuckDB with `source-duckdb` and its `CrossQuery` uses any core datasource as a source of rows.
 
@@ -92,16 +89,15 @@ export const countRows = async (ds: DatasourceInterface, query: unknown) => {
 };
 ```
 
-
-
-
 ## Read next
 
 <Cards>
   <Card title="Why Flowblade" href="/docs/core/why">The problems solved and the principles behind the design.</Card>
   <Card title="Datasource contract" href="/docs/core/datasource-contract">query, queryOne, stream and cancellation.</Card>
   <Card title="Results and errors" href="/docs/core/results-and-errors">QResult, error codes and QErrors.</Card>
-  <Card title="Transactions" href="/docs/core/transactions">Callback transactions, savepoints, retries, domain rollbacks.</Card>
+  <Card title="Transactions" href="/docs/core/transactions">Callback transactions, savepoints, domain rollbacks.</Card>
+  <Card title="Retries" href="/docs/core/retries">Run again after a deadlock or a write conflict.</Card>
   <Card title="Metadata" href="/docs/core/metadata">Spans, timings and the column model of a result.</Card>
+  <Card title="Logging" href="/docs/core/logging">See the queries in your logs with LogTape.</Card>
   <Card title="Adapters" href="/docs/core/adapters">Compare Kysely, Knex, DuckDB and Databricks SQL.</Card>
 </Cards>

@@ -356,7 +356,7 @@ const { data } = await ds.transactionOrThrow(async (tx) => {
 });
 ```
 
-Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://belgattitude.github.io/flowblade/docs/core#domain-rollbacks) for an example.
+Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://flowblade.pages.dev/docs/core/transactions#domain-rollbacks) for an example.
 
 On SQL Server, a trigger or other database logic can roll back the transaction before Flowblade starts its cleanup. If the cleanup rollback then returns driver error `3903` (no corresponding active transaction), Flowblade treats that rollback as already complete and preserves the original callback error, including `QErrors.DomainRollback`. Other rollback errors are still reported as `TRANSACTION_FAILED`.
 

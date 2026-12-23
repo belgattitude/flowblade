@@ -176,7 +176,7 @@ namesOnly.getColumn("id")?.nullable; // undefined
 When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, `RIGHT`, `FULL` and `ASOF LEFT/RIGHT/FULL` outer joins, and marks every result column `true` when one is detected. Comments and quoted text are ignored, but this is not a full SQL parser, and a view can hide an outer join.
 </Callout>
 
-`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null. :::
+`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null.
 
 ## Column types
 

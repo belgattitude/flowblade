@@ -1,0 +1,91 @@
+---
+title: "Helpers"
+description: "Validate table names and settings, check a schema against a type, and write DuckDB queries with Kysely."
+---
+
+Small functions exported by `@flowblade/sqlduck`, for your own code.
+
+## Validate names and settings
+
+Check a value that comes from a user or from the environment, before you use it in
+DuckDB:
+
+```typescript
+import { duckValidatorsZod } from "@flowblade/sqlduck/zod";
+
+duckValidatorsZod.tableName.parse("my_table"); // ok
+duckValidatorsZod.tableName.parse("my table"); // throws a ZodError
+
+duckValidatorsZod.memoryLimit.parse("2.7GB"); // ok, also "80%"
+duckValidatorsZod.threads.parse("4"); // ok
+```
+
+It also has `aliasName` and `schemaName`. With Valibot, use `duckValidatorsValibot` of
+`@flowblade/sqlduck/valibot`.
+
+## Attach a database from a connection string
+
+`duckDsnZodSchema` turns a connection string into the parameters of
+[`attach()`](/docs/sqlduck/managers#database-manager):
+
+```typescript
+import { DuckDatabaseManager } from "@flowblade/sqlduck";
+import { duckDsnZodSchema } from "@flowblade/sqlduck/zod";
+
+const params = duckDsnZodSchema.parse(
+  "duckdb://filesystem/mydb?path=/data/app.duckdb&accessMode=READ_ONLY"
+);
+// { type: "filesystem", alias: "mydb", path: "/data/app.duckdb", options: { accessMode: "READ_ONLY" } }
+
+await new DuckDatabaseManager(conn).attach(params);
+```
+
+With Valibot, use `duckDsnValibotSchema`.
+
+## Check a schema against a type
+
+`ensureZodTableSchema` doesn't compile when the schema differs from your type:
+
+```typescript
+import { ensureZodTableSchema } from "@flowblade/sqlduck/zod";
+import * as z from "zod";
+
+type User = { id: number; name: string | null };
+
+const userSchema = ensureZodTableSchema<User>(
+  z.strictObject({
+    id: z.int32(),
+    name: z.nullable(z.string()),
+  })
+);
+```
+
+## Write DuckDB queries with Kysely
+
+`createDuckKyselyQueryBuilder` gives you the typed builder of
+[Kysely](https://kysely.dev/) for the tables of DuckDB. `compileDuckQuery` turns the
+query into one that a `DuckdbDatasource` runs:
+
+```typescript
+import {
+  compileDuckQuery,
+  createDuckKyselyQueryBuilder,
+} from "@flowblade/sqlduck/kysely";
+
+type DB = { user: { id: number; name: string } };
+
+const qb = createDuckKyselyQueryBuilder<DB>();
+const query = qb.selectFrom("user").select(["id", "name"]).where("id", "=", 1);
+
+const { data } = await ds.queryOrThrow<{ id: number; name: string }[]>(
+  compileDuckQuery(query)
+);
+```
+
+`kysely` must be installed. To join several databases with Kysely, see
+[Cross-query](/docs/sqlduck/cross-query#building-the-query-with-kysely).
+
+## Internal exports
+
+`FileSystemUtils` (`@flowblade/sqlduck/filesystem`) is made for SQLDuck itself. It can
+change without notice: don't use it in your application.

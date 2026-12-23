@@ -31,7 +31,7 @@ if (type?.kind === "decimal") {
 }
 ```
 
-> **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
+## 0.16.0
 
 ### New `QUERY_CONFLICT` error code
 
@@ -59,6 +59,10 @@ if (error?.code === "QUERY_FAILED" || error?.code === "QUERY_CONFLICT") {
   reportFailure(error);
 }
 ```
+
+## 0.10.0
+
+> **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
 
 ### Transaction domain rollbacks and narrowed transaction errors
 

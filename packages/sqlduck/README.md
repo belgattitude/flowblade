@@ -12,7 +12,8 @@
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
-DuckDBInstance.create(undefined, {
+
+const instance = await DuckDBInstance.create(undefined, {
   access_mode: "READ_WRITE",
   max_memory: "512M",
 });
@@ -32,7 +33,7 @@ const dbManager = new DuckDatabaseManager(conn);
 const database = await dbManager.attach({
   type: "memory", // can be 'filesystem', ...
   alias: "mydb",
-  options: { COMPRESS: "false" },
+  options: { compress: false },
 });
 
 // Define a zod schema, it will be used to create the table
@@ -75,7 +76,7 @@ const rows = reader.getRowObjectsJS();
 // [{id: 1, name: 'John'}, {id: 2, name: 'Jane'}]]
 ```
 
-The loading strategy (DuckDB appender by default, row appender, prepared inserts with upserts), modes, checkpoints, progress and tuning are described in the [loader documentation](./docs/loader.md).
+The loading strategy (DuckDB appender by default, row appender, prepared inserts with upserts), modes, checkpoints, progress and tuning are described in the documentation: [DuckTableLoader](https://flowblade.pages.dev/docs/sqlduck/load), [load options](https://flowblade.pages.dev/docs/sqlduck/load-options) and [load strategies](https://flowblade.pages.dev/docs/sqlduck/strategies).
 
 ### Export a query
 
@@ -120,7 +121,7 @@ import { DuckSecretsManager } from "@flowblade/sqlduck";
 await new DuckSecretsManager(conn).create({
   name: "exports_azure",
   type: "azure",
-  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING,
+  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING!,
   scope: "az://exports/",
 });
 
@@ -153,12 +154,11 @@ return await exporter.toResponse({
 With `node:http` or Express, pipe it into the server response:
 
 ```typescript
-import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 
 const response = await exporter.toResponse({ sql, format });
 res.writeHead(response.status, Object.fromEntries(response.headers));
-await pipeline(Readable.fromWeb(response.body), res);
+await pipeline(response.body!, res);
 ```
 
 The query is exported to a temporary file first, so a failing query rejects before any byte is sent, and the DuckDB connection is free while the client downloads. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. As a safety net, a response whose body is left unread for `idleTimeoutMs`, before its first read or between two reads, fails and its temporary file is removed as well. So does a body not fully read within `maxStreamTimeMs`.
@@ -284,7 +284,7 @@ const secrets = new DuckSecretsManager(conn);
 await secrets.create({
   name: "exports_azure",
   type: "azure",
-  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING,
+  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING!,
   scope: "az://exports/",
 });
 
@@ -459,11 +459,11 @@ const fresher = statement.cache({ ttl: "30s" });
 
 `cross.withTables({ sources, signal }, async ({ dsDuck, ref }) => ...)` is the escape hatch when a single statement isn't enough (several DuckDB queries on the same tables, your own result...). It throws like `stream()`.
 
-Databricks queries are joined the same way with `databricksSource(dsDatabricks, { query: sql`...`, schema })`, see [Databricks sources](./docs/cross-query.md#databricks-sources-databrickssource).
+Databricks queries are joined the same way with `databricksSource(dsDatabricks, { query: sql`...`, schema })`, see [Databricks sources](https://flowblade.pages.dev/docs/sqlduck/cross-query#databricks-sources-databrickssource).
 
 The meta of the result reports every step (`cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`, `deduped`), the `sql` span and `cross-query:cleanup`).
 
-See the [cross-query guide](./docs/cross-query.md) for caching, errors, aborts, lifecycle and limitations.
+See the [cross-query guide](https://flowblade.pages.dev/docs/sqlduck/cross-query) for caching, errors, aborts, lifecycle and limitations.
 
 ### Transactions
 

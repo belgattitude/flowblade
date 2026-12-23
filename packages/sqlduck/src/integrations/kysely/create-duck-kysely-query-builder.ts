@@ -23,7 +23,26 @@ type KyselyQueryBuilder<in out TDatabase> = Pick<
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let kyselyCache: undefined | Kysely<any>;
 
-export const createDuckKysekyQueryBuilder = <TDatabase>(params?: {
+/**
+ * Create a Kysely query builder to write typed DuckDB queries. It only builds
+ * them: a `DuckdbDatasource` runs them, see `compileDuckQuery()`.
+ *
+ * @example
+ * ```typescript
+ * import {
+ *   compileDuckQuery,
+ *   createDuckKyselyQueryBuilder,
+ * } from "@flowblade/sqlduck/kysely";
+ *
+ * type DB = { user: { id: number; name: string } };
+ *
+ * const qb = createDuckKyselyQueryBuilder<DB>();
+ * const query = qb.selectFrom("user").select(["id", "name"]);
+ *
+ * const { data } = await ds.queryOrThrow<DB["user"][]>(compileDuckQuery(query));
+ * ```
+ */
+export const createDuckKyselyQueryBuilder = <TDatabase>(params?: {
   schema?: string;
 }): KyselyQueryBuilder<TDatabase> => {
   kyselyCache ??= new Kysely<TDatabase>({
@@ -40,3 +59,8 @@ export const createDuckKysekyQueryBuilder = <TDatabase>(params?: {
   }
   return kyselyCache;
 };
+
+/**
+ * @deprecated Use `createDuckKyselyQueryBuilder`, this name has a typo.
+ */
+export const createDuckKysekyQueryBuilder = createDuckKyselyQueryBuilder;
