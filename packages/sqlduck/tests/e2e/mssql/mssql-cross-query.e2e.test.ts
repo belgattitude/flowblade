@@ -12,7 +12,7 @@ import { beforeAll, describe, expect, inject, it, vi } from "vitest";
 import * as z from "zod";
 
 import { openDuckdbTestMemoryDb } from "#tests/utils/create-duckdb-test-memory-db.ts";
-import { testTempDir } from "#tests/utils/get-test-temp-dir.ts";
+import { createTestTempDir } from "#tests/utils/get-test-temp-dir.ts";
 
 import { CrossQuery, kyselySource } from "../../../src/cross-query/index.ts";
 import { QueryExporter } from "../../../src/export/query-exporter.ts";
@@ -34,7 +34,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
     });
     ({ conn: duckConn } = duckDb);
     memory = new DuckMemory(duckConn);
-    directory = await mkdtemp(path.join(testTempDir, "cross-query-"));
+    directory = await createTestTempDir("cross-query-");
 
     return async () => {
       duckDb.close();

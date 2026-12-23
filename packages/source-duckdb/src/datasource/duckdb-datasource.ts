@@ -777,6 +777,13 @@ export class DuckdbDatasource
     });
   };
 
+  /**
+   * The timeout of `stream()` set in the `defaultOptions`, for the code
+   * running a stream to know when it ends.
+   */
+  readonly getDefaultStreamTimeout = (): number | undefined =>
+    this.defaultOptions.stream?.timeout;
+
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:

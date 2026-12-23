@@ -85,9 +85,37 @@ export type ExportFormat =
   | ParquetExportFormat
   | ExcelExportFormat;
 
+/**
+ * Default options of the `QueryExporter` methods, keyed by method name.
+ */
+export type QueryExporterDefaultOptions = {
+  toResponse?: Pick<
+    ToResponseParams,
+    "directory" | "idleTimeoutMs" | "maxStreamTimeMs"
+  >;
+};
+
 export type QueryExporterParams = {
   /** Datasource used to run the export queries. */
   datasource: DuckdbDatasource;
+  /**
+   * Default options, keyed by method name. The options passed per call win.
+   *
+   * @example
+   * ```typescript
+   * const exporter = new QueryExporter({
+   *   datasource,
+   *   defaultOptions: {
+   *     toResponse: {
+   *       directory: "/var/tmp/exports",
+   *       idleTimeoutMs: 30_000,
+   *       maxStreamTimeMs: 10 * 60_000,
+   *     },
+   *   },
+   * });
+   * ```
+   */
+  defaultOptions?: QueryExporterDefaultOptions;
   /**
    * Optional logtape/logger to use for logging export timings and failures.
    * If not provided, a default logger will be used.
@@ -251,11 +279,21 @@ export type ExportQueryParams = (
    *   sql: sql`SELECT * FROM big_table`,
    *   format: { type: "parquet" },
    *   file: "/data/exports/big.parquet",
-   *   signal: AbortSignal.timeout(30_000),
+   *   signal: request.signal,
    * });
    * ```
    */
   signal?: AbortSignal;
+  /**
+   * Cancels the export after this number of milliseconds, loading its `source`
+   * included. Can be combined with `signal`, the first one to abort wins.
+   * Reading the response of `toResponse()` isn't included, see
+   * `idleTimeoutMs` and `maxStreamTimeMs`.
+   *
+   * No timeout by default: the `defaultOptions.query.timeout` of the datasource
+   * doesn't apply to the exports.
+   */
+  timeout?: number;
 };
 
 export type ToFileParams = ExportQueryParams & {
@@ -290,7 +328,10 @@ export type ToResponseParams = ExportQueryParams & {
   filename?: string;
   /**
    * Existing directory in which the temporary file backing the response is
-   * created. Defaults to `os.tmpdir()`.
+   * created. It needs enough space for the exports being downloaded. Set it
+   * for all the responses with the `defaultOptions.toResponse` of the exporter.
+   *
+   * @default os.tmpdir()
    */
   directory?: string;
   /**
@@ -311,7 +352,8 @@ export type ToResponseParams = ExportQueryParams & {
    * Maximum time in milliseconds the response body can wait to be read,
    * before its first read as well as between two reads. An unread or stalled
    * response then fails and its temporary file is removed. `Infinity`
-   * disables this safety net.
+   * disables this safety net. Set it for all the responses with the
+   * `defaultOptions.toResponse` of the exporter.
    *
    * @example
    * ```typescript
@@ -326,6 +368,16 @@ export type ToResponseParams = ExportQueryParams & {
    * @default 60_000
    */
   idleTimeoutMs?: number;
+  /**
+   * Maximum time in milliseconds to read the whole response body: bounds a
+   * client reading very slowly without ever stopping, which `idleTimeoutMs`
+   * doesn't. The response then fails and its temporary file is removed.
+   * `Infinity` disables this safety net. Set it for all the responses with the
+   * `defaultOptions.toResponse` of the exporter.
+   *
+   * @default 1_800_000 (30 minutes)
+   */
+  maxStreamTimeMs?: number;
   /**
    * Cancels the query, then the streaming of the response once it is
    * returned: the body fails with the abort reason and its temporary file is

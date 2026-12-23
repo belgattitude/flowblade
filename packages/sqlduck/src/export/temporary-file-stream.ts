@@ -11,7 +11,7 @@ export type TemporaryFileStreamOutcome =
   | "cancelled"
   /** Aborted through the signal */
   | "aborted"
-  /** Left unread for longer than the idle timeout */
+  /** Left unread for longer than the idle timeout, or read too slowly */
   | "timeout"
   /** The file could not be read */
   | "failed";
@@ -25,6 +25,11 @@ type TemporaryFileStreamParams = {
    * disables the timeout.
    */
   idleTimeoutMs: number;
+  /**
+   * Maximum time in milliseconds to read the whole stream, from its creation.
+   * `Infinity` disables the timeout.
+   */
+  maxStreamTimeMs: number;
   signal?: AbortSignal | undefined;
   /** Called once, when the stream is done with the file for any reason. */
   onClose: (outcome: TemporaryFileStreamOutcome) => Promise<void>;
@@ -43,6 +48,7 @@ type TemporaryFileStreamParams = {
  *   filePath: "/tmp/export-1/users.csv",
  *   sizeBytes: 1024,
  *   idleTimeoutMs: 60_000,
+ *   maxStreamTimeMs: 1_800_000,
  *   signal: request.signal,
  *   onClose: async (outcome) => {
  *     // "completed" | "cancelled" | "aborted" | "timeout" | "failed"
@@ -55,10 +61,18 @@ type TemporaryFileStreamParams = {
 export const createTemporaryFileStream = (
   params: TemporaryFileStreamParams
 ): ReadableStream<Uint8Array> => {
-  const { filePath, sizeBytes, idleTimeoutMs, signal, onClose } = params;
+  const {
+    filePath,
+    sizeBytes,
+    idleTimeoutMs,
+    maxStreamTimeMs,
+    signal,
+    onClose,
+  } = params;
   let handle: FileHandle | undefined;
   let closed = false;
   let idleTimer: ReturnType<typeof setTimeout> | undefined;
+  let maxTimer: ReturnType<typeof setTimeout> | undefined;
   let sentBytes = 0;
 
   let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -71,6 +85,7 @@ export const createTemporaryFileStream = (
     }
     closed = true;
     clearTimeout(idleTimer);
+    clearTimeout(maxTimer);
     listeners.abort();
     try {
       // Waits for a pending read to complete
@@ -92,22 +107,30 @@ export const createTemporaryFileStream = (
     void close(outcome);
   };
 
-  const armIdleTimer = (): void => {
-    clearTimeout(idleTimer);
-    if (!Number.isFinite(idleTimeoutMs)) {
-      return;
+  const failAfter = (
+    timeoutMs: number,
+    message: string
+  ): ReturnType<typeof setTimeout> | undefined => {
+    if (!Number.isFinite(timeoutMs)) {
+      return undefined;
     }
-    idleTimer = setTimeout(
+    const timer = setTimeout(
       () => {
-        failStream(
-          "timeout",
-          new Error(`Export response left unread for ${idleTimeoutMs}ms`)
-        );
+        failStream("timeout", new Error(message));
       },
-      Math.min(idleTimeoutMs, MAX_TIMER_MS)
+      Math.min(timeoutMs, MAX_TIMER_MS)
     );
     // Never keeps the process alive (timers are numbers in some runtimes)
-    (idleTimer as { unref?: () => void }).unref?.();
+    (timer as { unref?: () => void }).unref?.();
+    return timer;
+  };
+
+  const armIdleTimer = (): void => {
+    clearTimeout(idleTimer);
+    idleTimer = failAfter(
+      idleTimeoutMs,
+      `Export response left unread for ${idleTimeoutMs}ms`
+    );
   };
 
   return new ReadableStream<Uint8Array>(
@@ -127,6 +150,10 @@ export const createTemporaryFileStream = (
           { once: true, signal: listeners.signal }
         );
         armIdleTimer();
+        maxTimer = failAfter(
+          maxStreamTimeMs,
+          `Export response not fully read within ${maxStreamTimeMs}ms`
+        );
       },
       pull: async (controller) => {
         // The consumer is reading: time spent on the disk is not idle time

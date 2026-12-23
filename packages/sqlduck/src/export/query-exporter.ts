@@ -2,6 +2,7 @@ import { mkdtemp, rename, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 
+import { createQuerySignal } from "@flowblade/core/datasource";
 import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { sql as sqlTag, type SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
@@ -14,6 +15,7 @@ import {
 } from "../integrations/kysely/materialize-kysely-query.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { createAttachmentDisposition } from "./content-disposition.ts";
 import {
   compileCopyQuery,
@@ -91,7 +93,56 @@ const compressedContentTypes = {
   zstd: "application/zstd",
 } as const;
 
+type ResponseTimeouts = Pick<
+  ToResponseParams,
+  "idleTimeoutMs" | "maxStreamTimeMs"
+>;
+
 const DEFAULT_IDLE_TIMEOUT_MS = 60_000;
+const DEFAULT_MAX_STREAM_TIME_MS = 30 * 60_000;
+
+/**
+ * The timeouts of a response: the ones of the call, then the ones of the
+ * exporter.
+ *
+ * @throws {RangeError} when a timeout isn't a positive number
+ */
+const resolveResponseTimeouts = (
+  params?: ResponseTimeouts,
+  defaults?: ResponseTimeouts
+): Required<ResponseTimeouts> => {
+  const idleTimeoutMs =
+    params?.idleTimeoutMs ?? defaults?.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
+  if (!(idleTimeoutMs > 0)) {
+    throw new RangeError("idleTimeoutMs must be a positive number");
+  }
+  const maxStreamTimeMs =
+    params?.maxStreamTimeMs ??
+    defaults?.maxStreamTimeMs ??
+    DEFAULT_MAX_STREAM_TIME_MS;
+  if (!(maxStreamTimeMs > 0)) {
+    throw new RangeError("maxStreamTimeMs must be a positive number");
+  }
+  return { idleTimeoutMs, maxStreamTimeMs };
+};
+
+/**
+ * Merge the `timeout` of an export into its `signal`.
+ *
+ * @throws {RangeError} when the timeout is invalid
+ */
+const withTimeoutSignal = <TParams extends ExportQueryParams>(
+  params: TParams
+): TParams => {
+  if (params.timeout === undefined) {
+    return params;
+  }
+  const signal = createQuerySignal({
+    options: params,
+    defaultTimeout: undefined,
+  });
+  return signal === undefined ? params : { ...params, signal };
+};
 
 // DuckDB extension handling each object storage url scheme
 const objectStorageExtensions = {
@@ -180,12 +231,24 @@ const responseOutcomeLogLevels = {
 export class QueryExporter {
   readonly #datasource: DuckdbDatasource;
   readonly #logger: Logger;
+  readonly #responseTimeouts: Required<ResponseTimeouts>;
+  readonly #responseDirectory: string | undefined;
   // Extensions already installed and loaded through this exporter
   readonly #ensuredExtensions = new Set<string>();
 
+  /**
+   * @throws {RangeError} when a default timeout isn't a positive number
+   * @throws {Error} when the default directory is empty or blank
+   */
   constructor(params: QueryExporterParams) {
     this.#datasource = params.datasource;
     this.#logger = params.logger ?? sqlduckDefaultLogtapeLogger;
+    this.#responseTimeouts = resolveResponseTimeouts(
+      params.defaultOptions?.toResponse
+    );
+    const directory = params.defaultOptions?.toResponse?.directory;
+    this.#responseDirectory =
+      directory === undefined ? undefined : assertPath("directory", directory);
   }
 
   /**
@@ -212,8 +275,9 @@ export class QueryExporter {
    * console.log(file.rowCount, file.sizeBytes, file.timeMs);
    * ```
    */
-  toFile = async (params: ToFileParams): Promise<ExportedFile> => {
+  toFile = async (fileParams: ToFileParams): Promise<ExportedFile> => {
     const timeStart = performance.now();
+    const params = withTimeoutSignal(fileParams);
     const { format, signal } = params;
     validateFormat(format);
     const filePath = path.resolve(assertPath("file", params.file));
@@ -272,7 +336,8 @@ export class QueryExporter {
    *
    * @throws {unknown} If the URL/format is invalid, DuckDB export or
    *   object-storage I/O fails, or the operation is aborted. The underlying
-   *   error or abort reason is propagated.
+   *   error or abort reason is propagated. When it aborts as the upload ends,
+   *   the object may already be written.
    *
    * @example
    * ```typescript
@@ -293,9 +358,10 @@ export class QueryExporter {
    * ```
    */
   toObjectStorage = async (
-    params: ToObjectStorageParams
+    objectParams: ToObjectStorageParams
   ): Promise<ExportedObject> => {
     const timeStart = performance.now();
+    const params = withTimeoutSignal(objectParams);
     const { format, signal, url } = params;
     validateFormat(format);
     const extension = getObjectStorageExtension(url);
@@ -330,8 +396,14 @@ export class QueryExporter {
    * it as a download. The temporary file is removed when the body has been
    * fully read, is cancelled (ie: the client disconnects) or fails.
    *
+   * The DuckDB connection is only used to write the file: it's free for other
+   * queries once the response is returned, however slow the client is.
+   *
    * As a safety net, a response left unread for `idleTimeoutMs` (60 seconds
-   * by default) fails and its temporary file is removed as well.
+   * by default) or not fully read within `maxStreamTimeMs` (30 minutes by
+   * default) fails and its temporary file is removed as well. Change them per
+   * call, or for all of them with the `defaultOptions` of the constructor. The tables of a `source`
+   * are already dropped when the response is returned.
    *
    * The query runs before the response is returned: a failing query rejects
    * instead of producing a broken download.
@@ -376,16 +448,21 @@ export class QueryExporter {
     const timeStart = performance.now();
     const { format, signal } = params;
     validateFormat(format);
-    const directory = assertPath("directory", params.directory ?? os.tmpdir());
+    const directory = assertPath(
+      "directory",
+      params.directory ?? this.#responseDirectory ?? os.tmpdir()
+    );
     const { extension, contentType, contentEncoding } = getFormatInfo(format);
     const filename = assertPath(
       "filename",
       params.filename ?? `export.${extension}`
     );
-    const idleTimeoutMs = params.idleTimeoutMs ?? DEFAULT_IDLE_TIMEOUT_MS;
-    if (!(idleTimeoutMs > 0)) {
-      throw new RangeError("idleTimeoutMs must be a positive number");
-    }
+    const { idleTimeoutMs, maxStreamTimeMs } = resolveResponseTimeouts(
+      params,
+      this.#responseTimeouts
+    );
+    // The body is streamed with the signal alone, the timeout is for the query
+    const queryParams = withTimeoutSignal(params);
     signal?.throwIfAborted();
 
     const temporaryDirectory = await mkdtemp(
@@ -404,7 +481,7 @@ export class QueryExporter {
     try {
       const { sizeBytes, queryTimeMs } = await this.#copyTo(
         temporaryPath,
-        params
+        queryParams
       );
 
       const headers = new Headers(params.headers);
@@ -422,6 +499,7 @@ export class QueryExporter {
         filePath: temporaryPath,
         sizeBytes,
         idleTimeoutMs,
+        maxStreamTimeMs,
         signal,
         onClose: async (outcome) => {
           await this.#removeResponseFile({
@@ -446,7 +524,7 @@ export class QueryExporter {
       );
       return new Response(body, { headers });
     } catch (error) {
-      this.#logFailure(error, params, timeStart);
+      this.#logFailure(error, queryParams, timeStart);
       throw await this.#withCleanup(error, temporaryDirectory);
     }
   };
@@ -528,6 +606,7 @@ export class QueryExporter {
     if (isExportableQuery(params.source)) {
       return await params.source[EXPORTABLE_QUERY].open({
         signal: params.signal,
+        timeout: params.timeout,
       });
     }
     const { source, materialization, signal } = params;
@@ -540,7 +619,15 @@ export class QueryExporter {
     const materializedTable = createMaterializedTable(materialization ?? {});
     const tableName = materializedTable.getFullName();
     const release = async (): Promise<void> => {
-      await dropTableQuietly(this.#datasource, materializedTable);
+      const drop = (async () => {
+        await dropTableQuietly(this.#datasource, materializedTable);
+      })();
+      if (!(await waitForDrop(drop, signal))) {
+        this.#logger.warn(
+          "The temporary table '{table}' of an aborted export isn't dropped yet, it's done when the connection is free",
+          { table: tableName }
+        );
+      }
     };
     try {
       const loaded = await loadKyselyQueryIntoTable({

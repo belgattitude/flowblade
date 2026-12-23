@@ -21,7 +21,14 @@ export type ExportableQueryHandle = {
    * It throws (`QErrors.QueryFailed`, or `QErrors.Aborted` when aborted with
    * `signal`) when the query can't be prepared.
    */
-  open: (params: { signal?: AbortSignal | undefined }) => Promise<{
+  open: (params: {
+    signal?: AbortSignal | undefined;
+    /**
+     * The timeout of the export, already in the `signal`: it replaces the
+     * default ones of the sources.
+     */
+    timeout?: number | undefined;
+  }) => Promise<{
     sql: SqlTag<unknown[]>;
     /** A query lifecycle signal, such as a `CrossQuery` shutdown signal. */
     signal?: AbortSignal | undefined;

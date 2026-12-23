@@ -28,6 +28,7 @@ describe("createTemporaryFileStream", () => {
       filePath: file.filePath,
       sizeBytes: file.sizeBytes,
       idleTimeoutMs: 1000,
+      maxStreamTimeMs: Infinity,
       onClose,
     });
 
@@ -46,6 +47,7 @@ describe("createTemporaryFileStream", () => {
       filePath: file.filePath,
       sizeBytes: file.sizeBytes,
       idleTimeoutMs: 1000,
+      maxStreamTimeMs: Infinity,
       signal: AbortSignal.abort(new Error("already aborted")),
       onClose,
     });
@@ -67,6 +69,7 @@ describe("createTemporaryFileStream", () => {
       filePath: file.filePath,
       sizeBytes: file.sizeBytes,
       idleTimeoutMs: Number.MAX_SAFE_INTEGER,
+      maxStreamTimeMs: Infinity,
       onClose,
     });
     await setTimeout(20);
@@ -84,6 +87,7 @@ describe("createTemporaryFileStream", () => {
       filePath: path.join(os.tmpdir(), "sqlduck-stream-missing", "file.txt"),
       sizeBytes: 5,
       idleTimeoutMs: 1000,
+      maxStreamTimeMs: Infinity,
       onClose,
     });
 

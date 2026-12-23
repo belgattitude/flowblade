@@ -161,7 +161,7 @@ res.writeHead(response.status, Object.fromEntries(response.headers));
 await pipeline(Readable.fromWeb(response.body), res);
 ```
 
-The query is exported to a temporary file first, so a failing query rejects before any byte is sent. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. As a safety net, a response whose body is left unread for `idleTimeoutMs`, before its first read or between two reads, fails and its temporary file is removed as well.
+The query is exported to a temporary file first, so a failing query rejects before any byte is sent, and the DuckDB connection is free while the client downloads. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. As a safety net, a response whose body is left unread for `idleTimeoutMs`, before its first read or between two reads, fails and its temporary file is removed as well. So does a body not fully read within `maxStreamTimeMs`.
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -169,7 +169,24 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` |  | Additional response headers, ie: `Cache-Control` |
 | `idleTimeoutMs` | `60_000` | Maximum time the body can wait to be read; `Infinity` disables it |
+| `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
 | `signal` |  | Cancels the query, then the streaming of the response, read or not |
+| `timeout` |  | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
+
+Set your own defaults for all the responses in the constructor:
+
+```typescript
+const exporter = new QueryExporter({
+  datasource,
+  defaultOptions: {
+    toResponse: {
+      directory: "/var/tmp/exports", // must exist
+      idleTimeoutMs: 30_000,
+      maxStreamTimeMs: 10 * 60_000,
+    },
+  },
+});
+```
 
 A compressed CSV is sent as a compressed file (`application/gzip` or `application/zstd`, `export.csv.gz`), without `Content-Encoding`.
 
@@ -390,7 +407,7 @@ try {
 }
 ```
 
-The same statement can be consumed in several ways. `stream()` yields the rows while DuckDB produces them, and drops the tables when the iteration ends (completion, `break` or error). It throws while iterating (`QErrors.QueryFailed`, `QErrors.Aborted`), and the DuckDB connection is busy until the iteration ends.
+The same statement can be consumed in several ways. `stream()` yields the rows while DuckDB produces them, and drops the tables when the iteration ends (completion, `break` or error). It throws while iterating (`QErrors.QueryFailed`, `QErrors.Aborted`), and the DuckDB connection is busy until the iteration ends. A stream left unread for more than `idleTimeoutMs` (60 seconds by default) is closed and its tables are dropped.
 
 ```typescript
 const rows = await cross.queryOrThrow(salesByUser); // { data, meta }, throws on error

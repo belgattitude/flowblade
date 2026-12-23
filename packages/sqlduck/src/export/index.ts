@@ -17,6 +17,7 @@ export type {
   ExportQueryParams,
   ExportSqlSource,
   ParquetExportFormat,
+  QueryExporterDefaultOptions,
   QueryExporterParams,
   ToFileParams,
   ToObjectStorageParams,

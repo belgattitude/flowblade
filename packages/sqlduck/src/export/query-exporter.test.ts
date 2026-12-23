@@ -1,4 +1,11 @@
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  mkdtemp,
+  readFile,
+  readdir,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
@@ -12,8 +19,10 @@ import * as z from "zod";
 import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTest } from "#tests/utils/duck-test.ts";
 
+import { CrossQuery } from "../cross-query/cross-query.ts";
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
 import { QueryExporter } from "./query-exporter.ts";
 
@@ -571,6 +580,157 @@ describe("QueryExporter", () => {
     });
   });
 
+  describe("timeout", () => {
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+    /** A statement whose source gives a row, then waits to be aborted. */
+    const createStalledStatement = (conn: DuckDBConnection) => {
+      const stream = vi.fn<
+        (
+          query: unknown,
+          options: { signal: AbortSignal; timeout?: number }
+        ) => AsyncGenerator
+      >(async function* rows(_query, { signal }) {
+        yield { id: 1 };
+        await setTimeout(60_000, undefined, { signal });
+      });
+      const cross = new CrossQuery({ duckdb: conn });
+      const statement = cross.queryBuilder
+        .with({
+          users: {
+            datasource: { stream } as never,
+            source: new KyselyQueryWithZodSchema({
+              query: createDummyKyselyDb<{ user: { id: number } }>("postgresql")
+                .selectFrom("user")
+                .select("id"),
+              schema: z.strictObject({ id: z.int32() }),
+            }),
+          },
+        })
+        .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`);
+      return { statement, stream };
+    };
+
+    it("cancels the query of toFile and removes the partial file", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+
+      await expect(
+        exporter.toFile({
+          sql: sql`SELECT count(*) AS n FROM range(100000000000)`,
+          format: { type: "csv" },
+          file: path.join(directory, "slow.csv"),
+          timeout: 50,
+        })
+      ).rejects.toMatchObject(timeoutError);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("cancels a slow source, drops its tables and replaces its default timeout", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const { statement, stream } = createStalledStatement(conn);
+
+      await expect(
+        exporter.toFile({
+          source: statement,
+          format: { type: "csv" },
+          file: path.join(directory, "slow.csv"),
+          timeout: 200,
+        })
+      ).rejects.toMatchObject(timeoutError);
+
+      const [, options] = stream.mock.calls[0] ?? [];
+
+      expect(options?.signal.aborted).toBe(true);
+      expect(options?.timeout).toBe(Infinity);
+
+      const tables = await conn.runAndReadAll("SELECT * FROM duckdb_tables()");
+
+      expect(tables.currentRowCount).toBe(0);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("doesn't wait for a transaction to drop the table of a kysely source", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
+      const exporter = new QueryExporter({ datasource });
+      const begun = Promise.withResolvers<undefined>();
+      const gate = Promise.withResolvers<undefined>();
+      const transaction = datasource.transaction(async () => {
+        begun.resolve(undefined);
+        await gate.promise;
+      });
+      await begun.promise;
+
+      const outcome = await Promise.race([
+        exporter
+          .toFile({
+            source: new KyselyQueryWithZodSchema({
+              query: createDummyKyselyDb<{ user: { id: number } }>("postgresql")
+                .selectFrom("user")
+                .select("id"),
+              schema: z.strictObject({ id: z.int32() }),
+            }),
+            format: { type: "csv" },
+            file: path.join(directory, "slow.csv"),
+            timeout: 20,
+          })
+          .catch((error: unknown) => error),
+        setTimeout(4000, "waiting"),
+      ]);
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("isn't dropped yet"),
+        { table: expect.any(String) }
+      );
+
+      warn.mockRestore();
+      gate.resolve(undefined);
+      await transaction;
+
+      expect(outcome).toMatchObject({
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("cancels a slow source of toObjectStorage", async ({ conn }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const exporter = new QueryExporter({ datasource });
+      const { queryOrThrow } = datasource;
+      // the extension would be downloaded
+      vi.spyOn(datasource, "queryOrThrow").mockImplementation(
+        async (query, options) =>
+          options?.name === "sqlduck.export.extension"
+            ? ({ data: [] } as never)
+            : await queryOrThrow(query, options)
+      );
+
+      await expect(
+        exporter.toObjectStorage({
+          source: createStalledStatement(conn).statement,
+          format: { type: "csv" },
+          url: "s3://bucket/slow.csv",
+          timeout: 200,
+        })
+      ).rejects.toMatchObject(timeoutError);
+    });
+  });
+
   describe("toObjectStorage", () => {
     it("rejects local paths and unsupported urls before running a query", async ({
       conn,
@@ -731,6 +891,224 @@ describe("QueryExporter", () => {
       await expect(reader?.read()).rejects.toThrow(
         "Export response left unread for 20ms"
       );
+    });
+
+    it("fails a response read too slowly after maxStreamTimeMs", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(1000000)`,
+        format: { type: "csv" },
+        directory,
+        maxStreamTimeMs: 100,
+      });
+      const reader = response.body?.getReader();
+      const readSlowly = async () => {
+        // never idle for long, but it would take seconds
+        for (;;) {
+          const chunk = await reader?.read();
+          if (chunk?.done !== false) {
+            return;
+          }
+          await setTimeout(20);
+        }
+      };
+
+      await expect(readSlowly()).rejects.toThrow(
+        "Export response not fully read within 100ms"
+      );
+
+      await expectEmptyDirectory(directory);
+    });
+
+    it("cancels the query after the timeout, not the reading of the response", async ({
+      conn,
+      directory,
+    }) => {
+      // the default of the datasource doesn't apply on top of the timeout
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({
+          connection: conn,
+          defaultOptions: { query: { timeout: 1 } },
+        }),
+      });
+      const params = { format: { type: "csv" }, directory } as const;
+
+      await expect(
+        exporter.toResponse({
+          ...params,
+          sql: sql`SELECT count(*) AS n FROM range(100000000000)`,
+          timeout: 50,
+          signal: new AbortController().signal,
+        })
+      ).rejects.toMatchObject({
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }),
+      });
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+
+      const response = await exporter.toResponse({
+        ...params,
+        sql: sql`SELECT range AS id FROM range(1000)`,
+        timeout: 1000,
+      });
+      await setTimeout(1100);
+
+      await expect(response.text()).resolves.toMatch(/999/);
+    });
+
+    it("rejects an invalid timeout or maxStreamTimeMs", async ({
+      conn,
+      directory,
+    }) => {
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+      });
+      const params = {
+        sql: sql`SELECT 1`,
+        format: { type: "csv" },
+        directory,
+      } as const;
+
+      await expect(
+        exporter.toResponse({ ...params, maxStreamTimeMs: 0 })
+      ).rejects.toThrow("maxStreamTimeMs must be a positive number");
+      await expect(
+        exporter.toResponse({ ...params, timeout: -1 })
+      ).rejects.toThrow("Invalid timeout '-1'");
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    });
+
+    it("uses the default timeouts, of the constructor when set", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const params = {
+        sql: sql`SELECT 1 AS one`,
+        format: { type: "csv" },
+        directory,
+      } as const;
+      const getDelays = async (
+        exporter: QueryExporter,
+        options?: { idleTimeoutMs?: number; maxStreamTimeMs?: number }
+      ) => {
+        const spy = vi.spyOn(globalThis, "setTimeout");
+        const response = await exporter.toResponse({ ...params, ...options });
+        const delays = spy.mock.calls.map(([, delay]) => delay);
+        spy.mockRestore();
+        await response.body?.cancel();
+        // idle, then max
+        return delays.slice(-2);
+      };
+      const byDefault = new QueryExporter({ datasource });
+      const configured = new QueryExporter({
+        datasource,
+        defaultOptions: {
+          toResponse: { idleTimeoutMs: 5000, maxStreamTimeMs: 10_000 },
+        },
+      });
+
+      await expect(getDelays(byDefault)).resolves.toStrictEqual([
+        60_000,
+        30 * 60_000,
+      ]);
+      await expect(getDelays(configured)).resolves.toStrictEqual([
+        5000, 10_000,
+      ]);
+      // the call wins, the other default is kept
+      await expect(
+        getDelays(configured, { idleTimeoutMs: 7000 })
+      ).resolves.toStrictEqual([7000, 10_000]);
+    });
+
+    it("writes the temporary file in the directory of the constructor, unless the call has one", async ({
+      conn,
+      directory,
+    }) => {
+      const defaultDirectory = path.join(directory, "default");
+      const callDirectory = path.join(directory, "call");
+      await Promise.all([mkdir(defaultDirectory), mkdir(callDirectory)]);
+      const exporter = new QueryExporter({
+        datasource: new DuckdbDatasource({ connection: conn }),
+        defaultOptions: { toResponse: { directory: defaultDirectory } },
+      });
+      const params = {
+        sql: sql`SELECT 1 AS one`,
+        format: { type: "csv" },
+      } as const;
+
+      const byDefault = await exporter.toResponse(params);
+
+      await expect(readdir(defaultDirectory)).resolves.toHaveLength(1);
+
+      const byCall = await exporter.toResponse({
+        ...params,
+        directory: callDirectory,
+      });
+
+      await expect(readdir(defaultDirectory)).resolves.toHaveLength(1);
+      await expect(readdir(callDirectory)).resolves.toHaveLength(1);
+
+      await Promise.all([byDefault.text(), byCall.body?.cancel()]);
+      await expectEmptyDirectory(defaultDirectory);
+      await expectEmptyDirectory(callDirectory);
+    });
+
+    it("doesn't hold the connection while the response is read", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const exporter = new QueryExporter({
+        datasource,
+        defaultOptions: { toResponse: { directory } },
+      });
+      // larger than a chunk: it can't be sent at once
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(100000)`,
+        format: { type: "csv", header: false },
+      });
+      const other = await datasource.query(sql`SELECT 1 AS unread`);
+      const reader = response.body?.getReader();
+      await reader?.read();
+      // a transaction needs the connection for itself
+      const transaction = await datasource.transaction(
+        async (tx) => await tx.queryOrThrow(sql`SELECT 2 AS partly_read`)
+      );
+
+      expect(other.error).toBeUndefined();
+      expect(transaction.error).toBeUndefined();
+      await expect(readdir(directory)).resolves.toHaveLength(1);
+
+      await reader?.cancel();
+      await expectEmptyDirectory(directory);
+    });
+
+    it("refuses invalid default options", ({ conn }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+
+      expect(
+        () =>
+          new QueryExporter({
+            datasource,
+            defaultOptions: { toResponse: { directory: " " } },
+          })
+      ).toThrow("directory must be a non-empty path");
+
+      for (const [name, toResponse] of [
+        ["idleTimeoutMs", { idleTimeoutMs: 0 }],
+        ["maxStreamTimeMs", { maxStreamTimeMs: Number.NaN }],
+      ] as const) {
+        expect(
+          () =>
+            new QueryExporter({ datasource, defaultOptions: { toResponse } })
+        ).toThrow(`${name} must be a positive number`);
+      }
     });
 
     it("does not time out a response read in time", async ({
