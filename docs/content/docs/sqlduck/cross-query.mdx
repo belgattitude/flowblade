@@ -303,17 +303,135 @@ With `directory`, each table is loaded in its own DuckDB database, removed as so
 
 `storage: { file: "/data/scratch.duckdb" }` is deprecated: its file stays on disk after `close()`, and only one process can use it. Replace it with `directory`.
 
-### Close it automatically
+### Close it
 
-`await using` calls `close()` at the end of the block, also when it throws:
+A `CrossQuery` created for one job (a script, a request, an export) must be closed at the end of it. Otherwise, its cached tables and their temporary databases stay until the process ends.
+
+With `await using`, it's closed at the end of the block, also when something throws:
 
 ```typescript
-await using cross = new CrossQuery({
-  duckdb: dsDuck,
-  storage: { directory: "/data/scratch" },
-});
-const { data } = await cross.query(statement);
+const exportUsers = async () => {
+  await using cross = new CrossQuery({
+    duckdb: dsDuck,
+    storage: { directory: "/data/scratch" },
+  });
+  return await cross.query(statement);
+}; // <- `cross.close()` is called here
 ```
+
+Without it, call `close()` in a `finally`. It does the same:
+
+```typescript
+const exportUsers = async () => {
+  const cross = new CrossQuery({
+    duckdb: dsDuck,
+    storage: { directory: "/data/scratch" },
+  });
+  try {
+    return await cross.query(statement);
+  } finally {
+    await cross.close();
+  }
+};
+```
+
+Don't close an instance shared by the whole app, ie: the one of [`getOrCreateCrossQuery`](#one-instance-per-process-getorcreatecrossquery), at the end of a request: it aborts the calls of the others and drops their cached tables. Close it when the app stops.
+
+#### Where `await using` works
+
+It's a recent syntax of JavaScript ([explicit resource management](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/await_using)):
+
+| Runtime | Without compilation |
+| ------- | ------------------- |
+| Node.js | From 24. **Not in 22**: it's a `SyntaxError`, also in a `.ts` file |
+| Bun     | Yes (tested from 1.1) |
+| Deno    | Yes (tested from 2.3), only in `.ts` files with 2.0 |
+
+On Node.js 22, compile it, or use `finally`:
+
+- **TypeScript**: `"target": "ES2023"` or lower, with `"lib": ["ESNext"]`. The `ESNext` target keeps the syntax.
+- **Vite 8**: `vite build` converts it, unless `build.target` is `"esnext"`. The dev server doesn't: add `oxc: { target: "node22" }` to your config.
+
+#### Enforce it with oxlint
+
+Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using` or a `close()` in a `finally`. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
+
+```js title="oxlint/require-close.js"
+// The classes to close, and the ones of your own
+const CLASSES = new Set(["CrossQuery"]);
+
+const findParent = (node, isMatch) => {
+  let { parent } = node;
+  while (parent && !isMatch(parent)) {
+    parent = parent.parent;
+  }
+  return parent;
+};
+
+const isFunction = (node) => node.type.includes("Function");
+
+// `cross.close()` in a `finally`
+const isClosed = ({ parent }) =>
+  parent.type === "MemberExpression" &&
+  parent.property.name === "close" &&
+  findParent(
+    parent,
+    (node) =>
+      node.parent?.type === "TryStatement" && node.parent.finalizer === node
+  );
+
+const rule = {
+  meta: {
+    type: "problem",
+    messages: {
+      missing:
+        "Use `await using {{name}} = new {{type}}()`, or call `{{name}}.close()` in a `finally`.",
+    },
+  },
+  create: (context) => ({
+    VariableDeclarator: (node) => {
+      const type = node.init?.type === "NewExpression" && node.init.callee.name;
+      if (
+        !CLASSES.has(type) ||
+        node.parent.kind === "await using" ||
+        // outside of a function, it lives as long as the app
+        !findParent(node, isFunction)
+      ) {
+        return;
+      }
+      const [variable] = context.sourceCode.getDeclaredVariables(node);
+      const isHandled = variable.references.some(
+        ({ identifier }) =>
+          // returned: the caller closes it
+          identifier.parent.type === "ReturnStatement" || isClosed(identifier)
+      );
+      if (!isHandled) {
+        context.report({
+          node,
+          messageId: "missing",
+          data: { name: variable.name, type },
+        });
+      }
+    },
+  }),
+};
+
+export default {
+  meta: { name: "resources" },
+  rules: { "require-close": rule },
+};
+```
+
+```json title=".oxlintrc.json"
+{
+  "jsPlugins": ["./oxlint/require-close.js"],
+  "rules": {
+    "resources/require-close": "error"
+  }
+}
+```
+
+JS plugins are still in alpha in oxlint. This one was tested with 1.81 and 1.99.
 
 ## Load strategy and concurrency
 
