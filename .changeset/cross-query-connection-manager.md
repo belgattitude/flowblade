@@ -1,4 +1,5 @@
 ---
+"@flowblade/source-duckdb": minor
 "@flowblade/sqlduck": minor
 ---
 
@@ -17,6 +18,7 @@ await cross.query(statement, { priority: "high" });
 - New `priority` option (`"low"`, `"normal"` or `"high"`) for these calls, and for the exports of a `sql` query.
 - The `signal`, the `timeout` and `cross.close()` also stop the wait for a connection. The wait is in the meta, as a `cross-query:acquire` span.
 - The connections share the cached tables, the loads in progress and the `storage: { file }`.
+- A callback that goes on after `cross.close()` has its queries refused, they don't run on another connection. `getConnectionLifecycle()` of `@flowblade/source-duckdb` has a `refuseLateQueries()` for it.
 - `QueryExporter` exports a Kysely `source` with a `DuckdbConnectionManager`, it failed before.
 
 Nothing changes with a single connection.

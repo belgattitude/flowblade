@@ -339,7 +339,7 @@ await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 
 - Each call takes **one connection**, from its first load to the drop of its tables. When they are all in use, the next calls wait: the highest `priority` goes first, the one of the datasource by default. `stream()`, `withTables()` and the exports have this option too.
 - The wait ends with the `signal` or the `timeout` of the call, or after the `acquireTimeoutMs` of the manager: `30_000` (30 seconds) by default.
-- Everything run in the `withTables()` callback uses the connection of the call, also with your own datasource or another `cross.query()`. An export uses the one of its `source`, when the exporter has a datasource of the same manager.
+- Everything run in the `withTables()` callback uses the connection of the call, also with your own datasource or another `cross.query()`. The callback keeps it until it ends, even aborted: give its `signal` to what it awaits. After `cross.close()`, its queries are refused. An export uses the one of its `source`, when the exporter has a datasource of the same manager.
 - The loop of a `stream()` isn't a callback: a query in it needs another connection. When streams use them all, it fails after `acquireTimeoutMs`.
 - The connections share the cached tables and the file. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
 - `dedupeConcurrentLoads` only shares a load between the calls that have a connection. The ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.

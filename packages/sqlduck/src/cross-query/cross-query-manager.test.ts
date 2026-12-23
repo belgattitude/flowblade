@@ -1214,6 +1214,68 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       }
     );
 
+    it.for(["close", "idle"] as const)(
+      "refuses the late queries of a withTables() callback (%s)",
+      async (reason, { conn, setup }) => {
+        // another connection is free
+        const { ds, cross, expectClean } = setup({
+          maxConnections: 2,
+          ...(reason === "idle" ? { idleTimeoutMs: 50 } : {}),
+        });
+        await conn.run("CREATE TABLE late (id INTEGER)");
+        const insert = sql`INSERT INTO late VALUES (1)`;
+        const started = Promise.withResolvers<undefined>();
+        const late = Promise.withResolvers<unknown>();
+        const afterwards = Promise.withResolvers<unknown>();
+        const calling = cross.withTables(
+          { sources: { users: usersSource() } },
+          async ({ signal }) => {
+            started.resolve(undefined);
+            // goes on once aborted, and its connection given back
+            await vi.waitFor(() => {
+              expect(signal?.aborted).toBe(true);
+            });
+            await sleep(50);
+            late.resolve(
+              await Promise.all([
+                ds.query(insert),
+                ds.transaction(async (tx) => await tx.queryOrThrow(insert)),
+                Promise.allSettled([
+                  ds.withConnection(async (held) => await held.query(insert)),
+                ]),
+                cross.query(statementOf(cross)),
+              ])
+            );
+            setTimeout(() => {
+              // not the callback anymore: a query like any other
+              afterwards.resolve(ds.query(sql`SELECT 1 AS one`));
+            }, 10);
+          }
+        );
+        await started.promise;
+        if (reason === "close") {
+          await cross.close();
+        }
+
+        await expect(late.promise).resolves.toMatchObject([
+          { error: { code: "ABORTED" } },
+          { error: { code: "TRANSACTION_FAILED" } },
+          [{ status: "rejected" }],
+          { error: { message: expect.any(String) } },
+        ]);
+
+        await calling;
+        const reader = await conn.runAndReadAll("FROM late");
+
+        expect(reader.getRows()).toStrictEqual([]);
+        await expect(afterwards.promise).resolves.toMatchObject({
+          data: [{ one: 1 }],
+        });
+
+        await expectClean();
+      }
+    );
+
     it("lets the calls end with graceful, the waiting ones too", async ({
       setup,
     }) => {

@@ -200,6 +200,7 @@ type Materialized<out TSources extends CrossQuerySources> = {
   spans: QMetaSpan[];
   /** To call what might use the connection of the run, ie: a user callback. */
   runInContext: RunConnection["runInContext"];
+  runCallback: RunConnection["runCallback"];
   /** Drop or give back the tables, returns the span of the step. */
   release: (options?: ReleaseOptions) => Promise<QMetaSpan>;
 };
@@ -880,8 +881,8 @@ export class CrossQuery implements DatasourceInterface {
       { priority: params.priority }
     );
     try {
-      const { context, runInContext } = materialized;
-      return await runInContext(() => run(context));
+      const { context, runCallback } = materialized;
+      return await runCallback(() => run(context));
     } finally {
       await materialized.release();
     }
@@ -1335,7 +1336,7 @@ export class CrossQuery implements DatasourceInterface {
     callCache: CrossQueryCallCacheOptions | undefined,
     { releaseOnClose = true, timeout }: MaterializeOptions
   ): Promise<Materialized<TSources>> => {
-    const { runInContext, closeSignal } = connection;
+    const { runInContext, runCallback, closeSignal } = connection;
     try {
       const materialized = await runInContext(
         async () =>
@@ -1380,7 +1381,7 @@ export class CrossQuery implements DatasourceInterface {
           once: true,
         });
       }
-      return { ...materialized, runInContext, release };
+      return { ...materialized, runInContext, runCallback, release };
     } catch (error) {
       await end();
       throw error;
@@ -1402,7 +1403,7 @@ export class CrossQuery implements DatasourceInterface {
     sources: TSources,
     callCache: CrossQueryCallCacheOptions | undefined,
     hasTimeout: boolean
-  ): Promise<Omit<Materialized<TSources>, "runInContext">> => {
+  ): Promise<Omit<Materialized<TSources>, "runInContext" | "runCallback">> => {
     const callTtlMs =
       callCache?.ttl === undefined ? undefined : parseDuration(callCache.ttl);
     const entries = getSourceEntries(sources);

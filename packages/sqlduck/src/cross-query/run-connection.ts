@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import { combineSignals } from "@flowblade/core/datasource";
 import {
   type DuckdbDatasource,
   type DuckdbPriorityOptions,
@@ -21,6 +22,12 @@ export type RunConnection = {
    * the manager use it there, rather than another one.
    */
   readonly runInContext: <T>(fn: () => T) => T;
+  /**
+   * `runInContext()` for a callback of the user. It can still run once the
+   * connection is given back (ie: `cross.close()`): its next queries are then
+   * refused, rather than run on another connection.
+   */
+  readonly runCallback: <T>(fn: () => Promise<T> | T) => Promise<T>;
   /** The connection isn't given back before the end of `work`. */
   readonly keepFor: <T>(work: Promise<T>) => Promise<T>;
   /** Aborted when the manager needs the connection back. */
@@ -63,6 +70,7 @@ export const getCurrentConnection = (
   return {
     dsDuck,
     runInContext: (fn) => fn(),
+    runCallback: async (fn) => await fn(),
     keepFor: track,
     closeSignal,
     endSignal,
@@ -89,10 +97,25 @@ export const takeConnection = async (
   const works = new Set<Promise<unknown>>();
 
   const hold = async (held: DuckdbDatasource): Promise<void> => {
-    const { closeSignal, track } = getConnectionLifecycle(held.getConnection());
+    const { closeSignal, track, refuseLateQueries } = getConnectionLifecycle(
+      held.getConnection()
+    );
+    const runInContext = AsyncLocalStorage.snapshot();
+    let running = 0;
     taken.resolve({
       dsDuck: held,
-      runInContext: AsyncLocalStorage.snapshot(),
+      runInContext,
+      runCallback: async (fn) => {
+        running++;
+        try {
+          return await runInContext(fn);
+        } finally {
+          running--;
+          if (running === 0) {
+            refuseLateQueries(undefined);
+          }
+        }
+      },
       keepFor: async (work) => {
         works.add(work);
         try {
@@ -103,6 +126,9 @@ export const takeConnection = async (
       },
       closeSignal,
       giveBack: async (isAborted) => {
+        if (running > 0) {
+          refuseLateQueries(combineSignals(options.signal, closeSignal));
+        }
         done.resolve(undefined);
         if (works.size === 0) {
           await waitForDrop(givenBack.promise, options.signal, isAborted);
