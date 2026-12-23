@@ -119,6 +119,10 @@ export type DuckTableLoaderParams = {
   defaultCheckpoint?: LoadCheckpointOptions;
 };
 
+/** DuckDB refuses a checkpoint while another connection writes. */
+const isCheckpointRefused = (error: unknown): boolean =>
+  getErrorMessage(error).includes("other write transactions active");
+
 const modeToCreateOption = {
   create: "CREATE",
   createOrReplace: "CREATE_OR_REPLACE",
@@ -517,7 +521,8 @@ export class DuckTableLoader {
 
   /**
    * Checkpoint the database, a failure is logged: the rows are loaded anyway.
-   * Same once `signal` aborts.
+   * Same once `signal` aborts. DuckDB refuses it while another connection
+   * writes: that's expected, a next checkpoint writes these rows too.
    */
   readonly #tryCheckpoint = async (
     database: string,
@@ -530,6 +535,13 @@ export class DuckTableLoader {
         signal,
       });
     } catch (error) {
+      if (isCheckpointRefused(error)) {
+        this.#logger.debug(
+          "Database '{database}' not checkpointed {phase} loading data into table '{table}', another connection is writing",
+          { database, phase, table: tableFullName }
+        );
+        return;
+      }
       this.#logger.warning(
         "Failed to checkpoint database '{database}' {phase} loading data into table '{table}' - {errorMessage}",
         {

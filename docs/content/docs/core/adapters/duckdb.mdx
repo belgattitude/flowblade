@@ -185,6 +185,9 @@ lookups and more. Before setting `maxConnections` to 4 or more, start Node.js wi
 more threads, ie: `UV_THREADPOOL_SIZE=8 node server.js`, or long queries can
 block them.
 
+A `CrossQuery` needs more connections, see
+[how many](/docs/sqlduck/cross-query#how-many-connections).
+
 ### Priority
 
 `"low"`, `"normal"` (default) or `"high"`, for a datasource or a query. Several

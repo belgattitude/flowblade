@@ -398,8 +398,9 @@ const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
  *
  * @example
  * ```typescript
- * // Several calls at the same time, each one on its own connection
- * const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+ * // Up to 8 calls at the same time, each one keeps its own connection, also
+ * // while its sources load
+ * const manager = new DuckdbConnectionManager({ instance, maxConnections: 8 });
  * const cross = new CrossQuery({
  *   duckdb: new DuckdbDatasource({ connection: manager }),
  * });

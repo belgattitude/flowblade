@@ -169,6 +169,87 @@ describe("DuckTableLoader", () => {
       expect(countCheckpoints()).toBe(1);
     });
 
+    describe("when it fails", () => {
+      const loadLogged = async (params: {
+        conn: DuckDBConnection;
+        onTestFinished: (fn: () => Promise<void>) => void;
+        name: string;
+        /** Before the load, once the database is attached. */
+        before?: (database: string) => Promise<void>;
+      }) => {
+        const { conn, onTestFinished, name, before } = params;
+        const records: LogRecord[] = [];
+        await configureTestLogger(records);
+        onTestFinished(async () => await reset());
+        await mkdir(testTempDir, { recursive: true });
+        await new DuckDatabaseManager(conn).attachOrReplace({
+          type: "filesystem",
+          alias: name,
+          path: path.join(testTempDir, `${name}.db`),
+          options: { accessMode: "READ_WRITE" },
+        });
+        await before?.(name);
+        const result = await new DuckTableLoader({ conn }).load({
+          table: new Table({ name: "test_cp", database: name }),
+          schema,
+          rows: rows(3),
+          mode: "createOrReplace",
+        });
+        return {
+          result,
+          logs: records
+            .filter(({ rawMessage }) =>
+              String(rawMessage).includes("checkpoint")
+            )
+            .map(({ level }) => level),
+        };
+      };
+
+      it("should not warn when another connection is writing", async ({
+        conn,
+        onTestFinished,
+      }) => {
+        const writer = await conn.instance.connect();
+        onTestFinished(() => writer.closeSync());
+        const { result, logs } = await loadLogged({
+          conn,
+          onTestFinished,
+          name: "loader_refused_db",
+          before: async (database) => {
+            await writer.run("BEGIN");
+            await writer.run(
+              `CREATE OR REPLACE TABLE ${database}.other AS SELECT 1 AS id`
+            );
+          },
+        });
+        await writer.run("ROLLBACK");
+
+        expect(result.totalRows).toBe(3);
+        expect(logs).toStrictEqual(["debug"]);
+      });
+
+      it("should warn for another reason", async ({ conn, onTestFinished }) => {
+        const runAndReadAll = conn.runAndReadAll.bind(conn);
+        const spy = vi
+          .spyOn(conn, "runAndReadAll")
+          .mockImplementation(async (...args) => {
+            if (args[0].startsWith("CHECKPOINT")) {
+              throw new Error("disk full");
+            }
+            return await runAndReadAll(...args);
+          });
+        onTestFinished(() => spy.mockRestore());
+        const { result, logs } = await loadLogged({
+          conn,
+          onTestFinished,
+          name: "loader_failed_db",
+        });
+
+        expect(result.totalRows).toBe(3);
+        expect(logs).toStrictEqual(["warning"]);
+      });
+    });
+
     it("should not checkpoint by default an in-memory database, whatever its name", async ({
       conn,
       onTestFinished,

@@ -54,6 +54,9 @@ export type DuckdbConnectionManagerParams = {
    * default: with as many connections, long queries would block the file
    * reads, the dns lookups... of the process. Keep it lower, or start Node.js
    * with a larger `UV_THREADPOOL_SIZE`.
+   *
+   * A `CrossQuery` call also keeps its connection while it waits for its
+   * sources, which uses no thread: it needs more connections.
    * @default 2
    */
   maxConnections?: number;
