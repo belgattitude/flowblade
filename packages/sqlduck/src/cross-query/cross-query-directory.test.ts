@@ -514,11 +514,13 @@ describe("CrossQuery with a storage directory", () => {
   });
 
   it("keeps a transaction active while the rows come", async ({ conn }) => {
-    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 200 });
+    // shorter than the load, but much longer than the wait for a row: the CI
+    // can be slow
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 1000 });
     const cross = createCross(ds);
     const slow = createDatasource(async function* rows() {
       for (let id = 1; id <= 8; id++) {
-        await sleep(50);
+        await sleep(150);
         yield { id, name: "a" };
       }
     });
