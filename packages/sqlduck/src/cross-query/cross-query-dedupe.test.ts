@@ -168,6 +168,123 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     await cross.close();
   });
 
+  it("only shares the loads of the sources with the same timeout", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const withTimeout = (timeout: number) => {
+      return { ...usersSource(gated.ds), streamOptions: { timeout } };
+    };
+    const pending = Promise.all([
+      run(cross, withTimeout(5000)),
+      run(cross, withTimeout(5000)),
+      run(cross, withTimeout(Infinity)),
+    ]);
+    await waitForStreams(gated, 2);
+    gated.open();
+    const results = await pending;
+
+    expect(results.map(({ data }) => data)).toStrictEqual([
+      [{ id: 1 }],
+      [{ id: 1 }],
+      [{ id: 2 }],
+    ]);
+    expect(
+      gated.stream.mock.calls.map(
+        ([, options]) => (options as { timeout?: number }).timeout
+      )
+    ).toStrictEqual([5000, Infinity]);
+  });
+
+  it("only shares the loads of the sources with the same abort strategy", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const withStrategy = (
+      inflightQueryAbortStrategy: "cancel query" | "ignore query"
+    ) => {
+      return {
+        ...usersSource(gated.ds),
+        streamOptions: { inflightQueryAbortStrategy },
+      };
+    };
+    const pending = Promise.all([
+      run(cross, withStrategy("cancel query")),
+      run(cross, withStrategy("cancel query")),
+      run(cross, withStrategy("ignore query")),
+    ]);
+    await waitForStreams(gated, 2);
+    gated.open();
+    const results = await pending;
+
+    expect(results.map(({ data }) => data)).toStrictEqual([
+      [{ id: 1 }],
+      [{ id: 1 }],
+      [{ id: 2 }],
+    ]);
+    expect(gated.stream.mock.calls.map(([, options]) => options)).toStrictEqual(
+      [
+        expect.objectContaining({ inflightQueryAbortStrategy: "cancel query" }),
+        expect.objectContaining({ inflightQueryAbortStrategy: "ignore query" }),
+      ]
+    );
+  });
+
+  it("keeps the timeout of a source in a call with a timeout", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const query = async (timeout?: number) =>
+      await cross.query(
+        cross.queryBuilder
+          .with({
+            users: {
+              ...usersSource(gated.ds),
+              streamOptions: { timeout: 5000 },
+            },
+          })
+          .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`),
+        timeout === undefined ? {} : { timeout }
+      );
+    // the same timeout for the source: one load
+    const pending = Promise.all([query(), query(60_000), query(Infinity)]);
+    await waitForStreams(gated, 1);
+    gated.open();
+    await pending;
+
+    expect(gated.stream).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ timeout: 5000 })
+    );
+  });
+
+  it("replaces the default timeout of a source whose timeout is undefined", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads: true });
+    const query = async (streamOptions: { timeout?: number | undefined }) =>
+      await cross.query(
+        cross.queryBuilder
+          .with({ users: { ...usersSource(gated.ds), streamOptions } })
+          .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`),
+        { timeout: 60_000 }
+      );
+    // the same thing, written differently: one load
+    const pending = Promise.all([query({ timeout: undefined }), query({})]);
+    await waitForStreams(gated, 1);
+    gated.open();
+    await pending;
+
+    expect(gated.stream).toHaveBeenCalledExactlyOnceWith(
+      expect.anything(),
+      expect.objectContaining({ timeout: Infinity })
+    );
+  });
+
   it("doesn't share the loads of the calls with and without a timeout", async ({
     conn,
   }) => {
@@ -403,5 +520,40 @@ describe("CrossQuery dedupeConcurrentLoads", () => {
     expect(results.every((r) => r.error !== undefined)).toBe(true);
     expect(gated.signals[0]?.aborted).toBe(true);
     await expect(countTables(conn)).resolves.toBe(0);
+  });
+
+  it("keeps a shared load running when another source of one of its calls fails", async ({
+    conn,
+  }) => {
+    const gated = createGatedDatasource();
+    const failing = createGatedDatasource();
+    const cross = new CrossQuery({
+      duckdb: conn,
+      concurrency: 2,
+      dedupeConcurrentLoads: true,
+    });
+    const survivor = run(cross, usersSource(gated.ds));
+    const failed = cross.query(
+      cross.queryBuilder
+        .with({ users: usersSource(gated.ds), broken: usersSource(failing.ds) })
+        .sql(({ ref }) => sql<{ id: number }>`SELECT id FROM ${ref.users}`)
+    );
+    await waitForStreams(gated, 1);
+    await waitForStreams(failing, 1);
+    failing.fail(new Error("down"));
+
+    const { error } = await failed;
+
+    expect(error?.message).toMatch(/source 'broken'.*down/);
+    expect(gated.signals[0]?.aborted).toBe(false);
+
+    gated.open();
+
+    const { data } = await survivor;
+
+    expect(data).toStrictEqual([{ id: 1 }]);
+    await expect(countTables(conn)).resolves.toBe(0);
+
+    await cross.close();
   });
 });

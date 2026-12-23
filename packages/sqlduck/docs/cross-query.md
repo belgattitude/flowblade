@@ -549,6 +549,18 @@ if (result.error?.code === "ABORTED") {
 
 The abort stops the source streams (support depends on the datasource), the loads and the DuckDB query. The timeout replaces the default ones of the datasources. The temporary tables created so far are dropped.
 
+When a source fails, the other ones are cancelled the same way, whether you pass a `signal` or not, and the sources not started are skipped. The error is the one of the source that failed. A load shared with another call (`cache`, `dedupeConcurrentLoads`) goes on as long as a call waits for it.
+
+`kyselySource` cancels its query on the database (`"cancel query"`), when the dialect supports it, unless the `defaultOptions` of the datasource say otherwise. A datasource in a transaction only stops waiting (`"ignore query"`): with Postgres, a cancelled query fails its transaction. Set `inflightQueryAbortStrategy` to change it:
+
+```typescript
+kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  inflightQueryAbortStrategy: "ignore query", // only stop waiting
+});
+```
+
 ## Errors
 
 | Situation | `query()` | `stream()`, exports, `withTables()` |

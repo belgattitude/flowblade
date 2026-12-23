@@ -339,6 +339,7 @@ await Promise.all([cross.query(statement), cross.query(statement)]);
 - Aborting one call only stops it from waiting, the load is aborted when its last call gives up. When the load fails, every waiting call gets the error.
 - Don't change the materialized tables in `withTables()`: another call may be reading the same one.
 - Loads aren't shared inside a DuckDB transaction, or when a parameter can't be compared (a custom class instance).
+- Loads are only shared between sources with the same `timeout` and the same `inflightQueryAbortStrategy`.
 - The same query under two aliases of one call is loaded once only if both load at the same time (`concurrency` of 2 or more).
 
 ## Caching the materialized tables
@@ -576,6 +577,18 @@ if (result.error?.code === "ABORTED") {
 With both, the first one to abort wins. The exports and `withTables()` only take a `signal`.
 
 The signal stops the source streams (support depends on the datasource), the loads and the DuckDB query. The temporary tables created so far are dropped.
+
+When a source fails, the other ones are cancelled the same way, whether you pass a `signal` or not, and the sources not started are skipped. The error is the one of the source that failed. A load shared with another call (`cache`, `dedupeConcurrentLoads`) goes on as long as a call waits for it.
+
+`kyselySource` cancels its query on the database (`"cancel query"`), when the dialect supports it, unless the `defaultOptions` of the datasource say otherwise. A datasource in a transaction only stops waiting (`"ignore query"`), whatever its `defaultOptions`: with Postgres, a cancelled query fails its transaction. Set `inflightQueryAbortStrategy` to change it, it always wins, also in a transaction:
+
+```typescript
+kyselySource(dsPg, {
+  query: (qb) => qb.selectFrom("user").select(["id", "name"]),
+  schema: z.strictObject({ id: z.int32(), name: z.string() }),
+  inflightQueryAbortStrategy: "ignore query", // only stop waiting
+});
+```
 
 ## Errors
 

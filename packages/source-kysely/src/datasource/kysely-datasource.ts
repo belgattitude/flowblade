@@ -61,6 +61,7 @@ import {
   isUnsupportedAbortStrategyError,
 } from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
+import { streamWithAbortStrategy } from "../internal/stream-with-abort-strategy.ts";
 import {
   trackConnection,
   type TrackedConnection,
@@ -108,8 +109,9 @@ type Params<TDatabase> = {
   /**
    * Default options, keyed by method name, the options passed per query win:
    * - `query`: options of `query()`, also used by the methods running it
-   *   (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`),
-   * - `stream`: options of `stream()` (`timeout`),
+   *   (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`), its
+   *   `inflightQueryAbortStrategy` is also the default one of `stream()`,
+   * - `stream`: options of `stream()`,
    * - `queryOrThrow` / `queryOneOrThrow`: error factories, used by the named
    *   method only,
    * - `transaction`: options of `transaction()` and `transactionOrThrow()`
@@ -176,15 +178,30 @@ export type KyselyQueryOptions = QueryOptions & {
 };
 
 /**
+ * Options of `stream()`: the core ones plus the `inflightQueryAbortStrategy`,
+ * see `KyselyQueryOptions`. The query is cancelled on the database, rather
+ * than running until its next chunk. `'kill session'` only cancels the query
+ * too, when the dialect supports it.
+ */
+export type KyselyQueryStreamOptions = QueryStreamOptions &
+  Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
+
+/**
  * Datasource default options of the `KyselyDatasource`: the core defaults
  * plus the `query()` options.
  */
 export type KyselyDatasourceDefaultOptions = DatasourceDefaultOptions & {
   /**
    * Default options of `query()`, also used by the methods running it
-   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
+   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`), and by
+   * `stream()` unless `stream` overrides it.
    */
   query?: Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
+  /**
+   * Default options of `stream()`. The `inflightQueryAbortStrategy` defaults
+   * to the `query` one.
+   */
+  stream?: Pick<KyselyQueryStreamOptions, "inflightQueryAbortStrategy">;
 };
 
 type KyselyQueryOrRawQuery<T = unknown> = Compilable<T> | RawBuilder<T>;
@@ -288,6 +305,14 @@ export class KyselyDatasource<in out TDatabase>
       },
     };
   }
+
+  /**
+   * The `inflightQueryAbortStrategy` of `stream()` set in the `defaultOptions`,
+   * if any.
+   */
+  getDefaultStreamAbortStrategy = (): InflightQueryAbortStrategy | undefined =>
+    this.defaultOptions.stream?.inflightQueryAbortStrategy ??
+    this.defaultOptions.query?.inflightQueryAbortStrategy;
 
   /**
    * Return the underlying Kysely instance.
@@ -678,8 +703,10 @@ export class KyselyDatasource<in out TDatabase>
    * ended is supported and releases the database connection.
    *
    * Unlike `query()`, errors are thrown while iterating: a `QErrors.QueryFailed`,
-   * or a `QErrors.Aborted` when aborted with `signal`. Only query builders
-   * can be streamed, raw `sql` queries throw.
+   * or a `QErrors.Aborted` when aborted with `signal`: the
+   * `inflightQueryAbortStrategy` option decides what happens to the running
+   * query, like for `query()`. Only query builders can be streamed, raw `sql`
+   * queries throw.
    *
    * @example
    * ```typescript
@@ -708,7 +735,7 @@ export class KyselyDatasource<in out TDatabase>
     TData extends unknown[] = KyselyInferQueryOrRawQuery<TQuery>,
   >(
     query: TQuery,
-    options?: QueryStreamOptions
+    options?: KyselyQueryStreamOptions
   ): AsyncIterableIterator<TData[0]> {
     if (!isKyselyStreamable(query)) {
       throw new Error("Query is not streamable, be sure to check usage");
@@ -739,8 +766,33 @@ export class KyselyDatasource<in out TDatabase>
       this.transactionContext?.assertActive();
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
-      const executor = this.getExecutor(tracked);
-      const results = executor.stream(compiled, chunkSize ?? 100, { signal });
+      const results = streamWithAbortStrategy({
+        executor: this.getExecutor(tracked),
+        compiled,
+        chunkSize: chunkSize ?? 100,
+        signal,
+        strategy:
+          options?.inflightQueryAbortStrategy ??
+          this.getDefaultStreamAbortStrategy(),
+        onGivenUp: () => {
+          this.logger.debug(
+            'Streaming query "{queryName}" ended before it could be cancelled on the database, no connection was free to do it',
+            this.spanLogger.props(name, span, "stream")
+          );
+        },
+        onCancelFailed: (error) => {
+          this.logger.warn(
+            'Streaming query "{queryName}" could not be cancelled on the database: {errorMessage}',
+            {
+              ...this.spanLogger.props(name, span, "stream"),
+              errorMessage:
+                error === undefined
+                  ? "not supported by the dialect"
+                  : getErrorMessage(error),
+            }
+          );
+        },
+      });
       for await (const { rows } of iterateUntilAborted(results, signal)) {
         for (const row of rows as TData[0][]) {
           // The rows already fetched aren't delivered after an abort

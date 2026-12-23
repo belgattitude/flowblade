@@ -17,6 +17,7 @@ import {
   expectTypeOf,
   inject,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -297,6 +298,90 @@ describe("MSSQL e2e tests", () => {
           expect(data).toStrictEqual([{ count: insertedRows }]);
         }
       );
+
+      it("should stop a running stream on the server with 'cancel query'", async () => {
+        // an aggregation without rows for a long time
+        const query = ds.queryBuilder
+          .selectFrom(
+            // bigint: the sum of the ids can overflow an int
+            sql<{ n: number }>`(
+              SELECT count_big(*) AS n /* slow_stream */
+              FROM sys.all_columns a, sys.all_columns b, sys.all_columns c
+              WHERE CAST(a.object_id AS bigint) + b.object_id + c.object_id = 1
+            )`.as("t")
+          )
+          .select(sql<number>`t.n`.as("n"));
+        const countRunning = async () => {
+          const { data } = await ds.queryOneOrThrow(sql<{ count: number }>`
+            SELECT count(*) AS count FROM sys.dm_exec_requests r
+            CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+            WHERE r.session_id <> @@SPID AND t.text LIKE '%slow_stream%'`);
+          return data.count;
+        };
+        const controller = new AbortController();
+        const reason = new Error("another source failed");
+        const consuming = Array.fromAsync(
+          ds.stream(query, {
+            signal: controller.signal,
+            inflightQueryAbortStrategy: "cancel query",
+          })
+        );
+        // handled below, once aborted
+        consuming.catch(() => undefined);
+        await vi.waitFor(
+          async () => {
+            await expect(countRunning()).resolves.toBe(1);
+          },
+          { timeout: 3000 }
+        );
+        controller.abort(reason);
+
+        await expect(consuming).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: reason,
+        });
+
+        await vi.waitFor(
+          async () => {
+            await expect(countRunning()).resolves.toBe(0);
+          },
+          { timeout: 2000 }
+        );
+      });
+
+      it("should stop the streams aborted while they start, and run them again", async () => {
+        const own = createMssqlDatasource<mssqlE2eDb>(inject("mssql"), {
+          max: 1,
+        });
+        const query = own.queryBuilder
+          .selectFrom("TestTable as t")
+          .select(["t.id"])
+          .orderBy("t.id")
+          .top(5);
+        const read = (signal?: AbortSignal) =>
+          Array.fromAsync(
+            own.stream(query, {
+              signal,
+              inflightQueryAbortStrategy: "cancel query",
+            })
+          );
+        const rows = await read();
+        for (let i = 0; i < 20; i++) {
+          const controller = new AbortController();
+          const consuming = read(controller.signal);
+          consuming.catch(() => undefined);
+          await sleep(i / 4);
+          controller.abort();
+          await Promise.allSettled([consuming]);
+
+          // on the same connection: not hit by the cancellation
+          await expect(read()).resolves.toStrictEqual(rows);
+        }
+
+        expect(rows).toHaveLength(5);
+
+        await own.getConnection().destroy();
+      });
 
       it("should not start a stream when the signal is already aborted", async () => {
         const query = ds.queryBuilder

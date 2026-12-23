@@ -76,6 +76,8 @@ export async function* iterateUntilAborted<T>(
       const next = await raceAbort(items.next(), signal);
       reading = false;
       if (next.done === true) {
+        // A cancelled query can end without error, never report it as complete
+        signal?.throwIfAborted();
         return;
       }
       yield next.value;

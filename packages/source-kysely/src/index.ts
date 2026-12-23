@@ -3,6 +3,7 @@ export { KyselyDatasource } from "./datasource/kysely-datasource.ts";
 export type {
   KyselyDatasourceDefaultOptions,
   KyselyQueryOptions,
+  KyselyQueryStreamOptions,
   KyselyTransactionDatasource,
 } from "./datasource/kysely-datasource.ts";
 export { DatasourceHelpers } from "./helpers/datasource-helpers.ts";

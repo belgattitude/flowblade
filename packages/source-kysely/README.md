@@ -442,11 +442,13 @@ By default the query keeps running on the database once aborted, only the result
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
-    // Used by query(), queryOrThrow(), queryOne() and queryOneOrThrow()
+    // Used by query(), queryOrThrow(), queryOne(), queryOneOrThrow(), and by
+    // stream() unless `stream` below overrides it
     query: {
       // 'ignore query' (default) | 'cancel query' | 'kill session'
       inflightQueryAbortStrategy: "cancel query",
     },
+    stream: { inflightQueryAbortStrategy: "ignore query" },
   },
 });
 
@@ -457,7 +459,7 @@ await ds.query(query, {
 });
 ```
 
-> **Note**: Dialects that can't cancel fall back to `'ignore query'` with a warning. Postgres and MySQL cancel through an extra connection, Ms SqlServer through the same one.
+> **Note**: Dialects that can't cancel fall back to `'ignore query'` with a warning. Postgres and MySQL cancel through an extra connection, Ms SqlServer through the same one. MySQL needs the `controlConnection` of its dialect: without it, it uses one of the pool, and the query runs to its end when there is none free. For a stream, `'kill session'` cancels the query rather than killing the session, when the dialect supports it.
 
 ## Logging
 

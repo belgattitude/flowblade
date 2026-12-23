@@ -118,6 +118,21 @@ type MaterializeOptions = {
 const ABORTED_CLEANUP_MS = 1000;
 
 /**
+ * How the load of an item ends: only the ones with the same timeout and the
+ * same abort strategy are shared. The calls waiting for a load get its failure,
+ * and the last one to give up aborts it, with the strategy of the first one.
+ */
+const getLoadPolicy = ({ source, hasTimeout }: Item): string => {
+  const { timeout, inflightQueryAbortStrategy: strategy } =
+    source.streamOptions ?? {};
+  const fallback = hasTimeout ? "call" : "default";
+  return [
+    typeof timeout === "number" ? timeout : fallback,
+    typeof strategy === "string" ? strategy : "default",
+  ].join(":");
+};
+
+/**
  * The timeout of a `CrossQuery` call is in its signal, and covers everything:
  * it replaces the default timeouts of the datasources running it.
  */
@@ -1334,7 +1349,7 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Load the sources, `concurrency` at a time. The first failure aborts the
-   * loads in progress and the ones not started.
+   * loads in progress and the ones not started, it's the one reported.
    */
   readonly #loadAll = async (
     items: Item[],
@@ -1369,7 +1384,10 @@ export class CrossQuery implements DatasourceInterface {
               table: item.table.getFullName(),
               cause: error,
             };
-            controller.abort(error);
+            // tells a cancelled source from a failing one in its logs
+            controller.abort(
+              new Error(`Source '${item.alias}' failed`, { cause: error })
+            );
           }
         }
       }
@@ -1403,8 +1421,7 @@ export class CrossQuery implements DatasourceInterface {
     }
     const { entry, hit } = await this.#getRegistry(cache).acquire({
       key: cache.key,
-      // a load has the default timeout of its source, or not: not shared by both
-      loadKey: `${cache.key}:${item.hasTimeout ? "call" : "default"}`,
+      loadKey: `${cache.key}:${getLoadPolicy(item)}`,
       options: cache.options,
       maxAgeMs: cache.maxAgeMs,
       signal,
@@ -1455,7 +1472,13 @@ export class CrossQuery implements DatasourceInterface {
   };
 
   readonly #loadInto = async (
-    { alias, source: { datasource, source }, table, cache, hasTimeout }: Item,
+    {
+      alias,
+      source: { datasource, source, streamOptions },
+      table,
+      cache,
+      hasTimeout,
+    }: Item,
     signal: AbortSignal
   ): Promise<LoadResult> => {
     const strategy = this.#strategy;
@@ -1467,11 +1490,16 @@ export class CrossQuery implements DatasourceInterface {
       table,
       schema: source.getSchema(),
       rows: datasource.stream(source.getQuery(), {
+        ...streamOptions,
+        // instead of the default one of the datasource, not of the one of the
+        // source: the first of the two to abort wins
+        ...(hasTimeout && streamOptions?.timeout === undefined
+          ? { timeout: Infinity }
+          : {}),
         // the name of the query in the datasource logs
         name: alias,
         chunkSize: strategy.chunkSize,
         signal,
-        ...(hasTimeout ? { timeout: Infinity } : {}),
       }),
       mode: "create",
       checkpoint: {

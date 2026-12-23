@@ -109,7 +109,15 @@ Set `inflightQueryAbortStrategy` to `"cancel query"` or `"kill session"` to
 request cancellation when the dialect supports it. Unsupported cancellation
 falls back to ignoring the in-flight query, with a warning. A datasource-wide
 default is configured under `defaultOptions.query`; it can also be set per
-query.
+query. It applies to `stream()` too, `defaultOptions.stream` overrides it.
+For a stream, `"kill session"` cancels the query rather than killing the
+session, when the dialect supports it.
+
+The cancellation needs another connection with Postgres and MySQL. Postgres
+opens one, MySQL needs the `controlConnection` of its dialect: without it, it
+uses one of the pool, and the query runs to its end when there is none free, or
+in a transaction. With Postgres, a query or a stream cancelled in a transaction
+fails the transaction: its next queries are refused until the rollback.
 
 ## Transactions and savepoints
 

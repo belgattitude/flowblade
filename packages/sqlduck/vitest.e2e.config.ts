@@ -21,7 +21,11 @@ export default createVitestConfig({
         test: {
           name: "e2e",
           include: ["./tests/e2e/**/*.test.{js,jsx,ts,tsx}"],
-          exclude: ["./tests/e2e/mssql/**", "./tests/e2e/azure/**"],
+          exclude: [
+            "./tests/e2e/mssql/**",
+            "./tests/e2e/postgres/**",
+            "./tests/e2e/azure/**",
+          ],
         },
       },
       {
@@ -30,6 +34,15 @@ export default createVitestConfig({
           include: ["./tests/e2e/mssql/**/*.test.{js,jsx,ts,tsx}"],
           // Starts one container shared by all mssql test files
           globalSetup: ["./tests/e2e/mssql/global-setup.ts"],
+          testTimeout: 10_000,
+        },
+      },
+      {
+        test: {
+          name: "e2e-postgres",
+          include: ["./tests/e2e/postgres/**/*.test.{js,jsx,ts,tsx}"],
+          // Starts one container shared by all postgres test files
+          globalSetup: ["./tests/e2e/postgres/global-setup.ts"],
           testTimeout: 10_000,
         },
       },

@@ -1,5 +1,5 @@
 import type { DatasourceInterface } from "@flowblade/core";
-import type { InferResult } from "kysely";
+import type { InferResult, InflightQueryAbortStrategy } from "kysely";
 
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import type { AnySelectQueryBuilder } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
@@ -14,6 +14,10 @@ import type { CrossQuerySource } from "./types.ts";
  */
 export type QueryBuilderDatasource = DatasourceInterface & {
   readonly queryBuilder: unknown;
+  /** The strategy set in the `defaultOptions` of a `KyselyDatasource`. */
+  readonly getDefaultStreamAbortStrategy?: () =>
+    | InflightQueryAbortStrategy
+    | undefined;
 };
 
 const KYSELY_DIALECTS: Readonly<Record<string, string>> = {
@@ -47,6 +51,10 @@ export const detectKyselySourceDatabase = (queryBuilder: unknown): string => {
   const dialect = byName ?? detectByCapabilities(adapter);
   return dialect === undefined ? "kysely" : `kysely/${dialect}`;
 };
+
+/** Whether the queries of a Kysely instance run in a transaction. */
+const isInTransaction = (queryBuilder: unknown): boolean =>
+  (queryBuilder as { isTransaction?: boolean } | null)?.isTransaction === true;
 
 type KyselyAdapterLike = {
   constructor?: { name?: string };
@@ -121,6 +129,15 @@ export const kyselySource = <
      * the dialect of the datasource when not set.
      */
     sourceDatabase?: string;
+    /**
+     * What happens to the running query when the source is aborted: another
+     * source failed, the `signal` or the `timeout` of the call aborted, or the
+     * `CrossQuery` is closed. Cancelled on the database by default, with a
+     * warning when the dialect can't (ie: SQLite). Not in a transaction: with
+     * Postgres, the next queries of the transaction would fail.
+     * @default "ignore query" in a transaction, or the one of the datasource `defaultOptions`, or "cancel query"
+     */
+    inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
   }
 ): CrossQuerySource<InferResult<TQuery>[number]> => {
   if (params.cache !== undefined) {
@@ -133,6 +150,14 @@ export const kyselySource = <
       params.sourceDatabase ??
       detectKyselySourceDatabase(datasource.queryBuilder),
     datasource,
+    streamOptions: {
+      inflightQueryAbortStrategy:
+        params.inflightQueryAbortStrategy ??
+        // first: a transaction has the `defaultOptions` of its datasource
+        (isInTransaction(datasource.queryBuilder)
+          ? "ignore query"
+          : (datasource.getDefaultStreamAbortStrategy?.() ?? "cancel query")),
+    },
     source: new KyselyQueryWithZodSchema<TQuery>({
       query: params.query(datasource.queryBuilder),
       schema: params.schema,
