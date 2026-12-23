@@ -293,7 +293,7 @@ new CrossQuery({
 
 With `directory`, each table is loaded in its own DuckDB database, removed as soon as the table isn't needed: at the end of the call, or when a cached table expires or is invalidated. Its space goes back to the disk at once.
 
-- The directory is created if it doesn't exist. Several processes or containers can use the same one: each database has a unique name, they never share a file.
+- The directory is created if it doesn't exist. Several processes or containers can use the same one, also while you deploy a new version: each database has a unique name, they never share a file.
 - On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash.
 - On Windows, or when the filesystem refuses to delete a file in use, it's deleted once nothing reads it, at the latest by `close()`. A crash, or a process that ends without `close()`, can leave `crossquery_…` files: delete them when no process uses the directory.
 - In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
@@ -460,7 +460,7 @@ const cross = new CrossQuery({
 - `cross.cache.clear()` is not allowed inside a DuckDB transaction: a rollback could restore dropped tables after the cache registry has forgotten them.
 - **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
 - **It applies to every way of running a statement** (`query()`, `stream()`, the exports...), and sources with and without `cache` can be mixed in a call.
-- Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossQuery`: with `storage: { directory }` each one has its own temporary database. `close()` drops them.
+- Cached tables are named `_cache_<alias>_<key>_<random>` (`_mat_<alias>_<random>` for the others). The key is a short SHA-256 of the query, its parameters, the schema and the `namespace`: the same source has the same one in all your containers, to recognize it in the logs. Get it with `compile()`, in `sources[].cache.key`. They live in the storage of the `CrossQuery`: with `storage: { directory }` each one has its own temporary database. `close()` drops them.
 
 ### Choosing the ttl
 

@@ -1573,41 +1573,46 @@ export class CrossQuery implements DatasourceInterface {
     // the names are generated from validated aliases
     return entries.map(([alias, source]) => {
       const { cache } = source;
-      const item: Item = {
-        alias,
-        source,
-        table: createRandomTable({
-          prefix: `${cache === undefined || !cacheable ? "_mat" : "_cache"}_${alias}`,
-          ...(this.#scratch === undefined
-            ? target
-            : { database: this.#scratch.createName() }),
-          // the current database can have any name
-          quoted: true,
-        }),
-        hasTimeout,
-      };
-      if (cache !== undefined && cacheable) {
+      const isCached = cache !== undefined && cacheable;
+      let itemCache: Item["cache"];
+      // in the names of a cached table, to recognize its query
+      let cacheKey: string | undefined;
+      if (isCached) {
         // the call wins over the source, which wins over the default
         const options = normalizeCacheOptions(
           cache,
           callCache?.ttl ?? cache.ttl ?? this.#defaultTtl
         );
-        const compiled = source.source.compile();
-        item.cache = {
+        const { sql, parameters } = source.source.compile();
+        cacheKey = createCacheKey({
+          namespace: options.namespace,
+          sql,
+          parameters,
+          schema: source.source.getSchema(),
+        });
+        itemCache = {
           isDedupe: false,
           options,
           ...(callTtlMs === undefined ? {} : { maxAgeMs: callTtlMs }),
-          key: createCacheKey({
-            namespace: options.namespace,
-            sql: compiled.sql,
-            parameters: compiled.parameters,
-            schema: source.source.getSchema(),
-          }),
+          key: cacheKey,
         };
       } else if (this.#dedupe !== undefined && cacheable) {
-        item.cache = this.#getDedupeOptions(alias, source);
+        itemCache = this.#getDedupeOptions(alias, source);
       }
-      return item;
+      return {
+        alias,
+        source,
+        table: createRandomTable({
+          prefix: isCached ? `_cache_${alias}_${cacheKey}` : `_mat_${alias}`,
+          ...(this.#scratch === undefined
+            ? target
+            : { database: this.#scratch.createName(cacheKey) }),
+          // the current database can have any name
+          quoted: true,
+        }),
+        ...(itemCache === undefined ? {} : { cache: itemCache }),
+        hasTimeout,
+      };
     });
   };
 
@@ -1849,7 +1854,11 @@ export class CrossQuery implements DatasourceInterface {
     const start = Date.now();
     // given up when aborted: it's removed once attached, see `#dropTable`
     await raceAbort(
-      this.#scratch.attach(databaseName, connection.instance),
+      this.#scratch.attach(
+        databaseName,
+        connection.instance,
+        item.cache?.isDedupe === false ? item.cache.key : undefined
+      ),
       signal
     );
     item.attachMs = Date.now() - start;

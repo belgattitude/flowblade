@@ -24,13 +24,16 @@ const deleteFile = async (file: string): Promise<void> => {
   );
 };
 
-/** ie: `crossquery_20261223T122309_<uuid>.duckdb`, never used by another process. */
-const createFileName = (): string => {
+/**
+ * ie: `crossquery_20261223T122309_<key>_<uuid>.duckdb`. Never used by another
+ * process, even for the same query.
+ */
+const createFileName = (key: string | undefined): string => {
   const date = new Date()
     .toISOString()
     .replaceAll(/[-:]/g, "")
     .replace(/\..*$/, "");
-  return `crossquery_${date}_${randomUUID()}.duckdb`;
+  return `${["crossquery", date, key, randomUUID()].filter(Boolean).join("_")}.duckdb`;
 };
 
 /**
@@ -66,19 +69,24 @@ export class ScratchDatabases {
     this.#logger = logger;
   }
 
-  /** A name for `attach()`, valid in an SQL query. */
-  createName = (): string => `crossquery_${randomSuffix()}`;
+  /** A name for `attach()`, valid in an SQL query. `key`: of the cached table. */
+  createName = (key?: string): string =>
+    ["crossquery", key, randomSuffix()].filter(Boolean).join("_");
 
   /**
    * Create the database and attach it to the instance.
    *
    * @throws {Error} when the directory isn't writable, or the file can't be attached
    */
-  attach = async (name: string, instance: DuckDBInstance): Promise<void> => {
+  attach = async (
+    name: string,
+    instance: DuckDBInstance,
+    key?: string
+  ): Promise<void> => {
     const scratch: Scratch = {
       file: path.join(
         /*turbopackIgnore: true*/ this.#directory,
-        createFileName()
+        createFileName(key)
       ),
       mayHaveFiles: false,
     };

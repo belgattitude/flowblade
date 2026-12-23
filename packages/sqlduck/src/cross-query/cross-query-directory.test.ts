@@ -252,6 +252,58 @@ describe("CrossQuery with a storage directory", () => {
     await expect(readdir(directory)).resolves.toStrictEqual([]);
   });
 
+  it("has the cache key in the names of a cached table", async ({ conn }) => {
+    const platform = vi
+      .spyOn(process, "platform", "get")
+      .mockReturnValue("win32");
+    const getNames = async (id: number) => {
+      // ie: another container, with the same directory
+      const cross = createCross(conn);
+      const { tables, files } = await cross.withTables(
+        {
+          sources: {
+            users: kyselySource(createDatasource(), {
+              query: (qb) =>
+                qb
+                  .selectFrom("user")
+                  .select(["id", "name"])
+                  .where("id", "=", id),
+              schema: z.strictObject({ id: z.int32(), name: z.string() }),
+              cache: { namespace: "pg", ttl: "1m" },
+            }),
+          },
+        },
+        async (context) => {
+          return {
+            tables: context.tables,
+            files: await readdir(directory),
+          };
+        }
+      );
+      await cross.close();
+      const { databaseName = "", tableName } = tables.users;
+      const hashes = [databaseName, tableName, files[0] ?? ""].map(
+        (name) => /_([\da-z]{25})_/.exec(name)?.[1]
+      );
+      return { hashes, databaseName, file: files[0] };
+    };
+    try {
+      const first = await getNames(1);
+      const same = await getNames(1);
+      const other = await getNames(2);
+
+      expect(first.hashes[0]).toMatch(/^[\da-z]{25}$/);
+      expect(new Set(first.hashes).size).toBe(1);
+      expect(same.hashes).toStrictEqual(first.hashes);
+      expect(other.hashes).not.toStrictEqual(first.hashes);
+      // two processes never open the same file, even for the same query
+      expect(same.file).not.toBe(first.file);
+      expect(same.databaseName).not.toBe(first.databaseName);
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
   it("only attaches what it loads", async ({ conn }) => {
     const cross = createCross(conn);
     const statement = cross.queryBuilder

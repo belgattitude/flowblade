@@ -82,6 +82,14 @@ describe("createCacheKey", () => {
     expect(keys.size).toBe(5);
   });
 
+  it("always has 25 digits or lowercase letters", () => {
+    for (let id = 0; id < 200; id++) {
+      expect(createCacheKey({ ...base, parameters: [id] })).toMatch(
+        /^[\da-z]{25}$/
+      );
+    }
+  });
+
   it("depends on the structure of the schema, not on its instance", () => {
     const first = z.object({ id: z.int32(), name: z.string() });
     const same = z.object({ id: z.int32(), name: z.string() });
