@@ -575,7 +575,10 @@ export class DuckdbDatasource
         );
       } finally {
         isRunning = false;
-        hold.abandoned = undefined;
+        // not the one of `refuseLateQueries()`
+        if (hold.abandoned === lease.signal) {
+          hold.abandoned = undefined;
+        }
       }
     };
     try {
@@ -592,7 +595,7 @@ export class DuckdbDatasource
       hold.released = true;
       if (isRunning) {
         // its late queries are refused, rather than run on another connection
-        hold.abandoned = lease.signal;
+        hold.abandoned ??= lease.signal;
       }
       await this.giveBack(lease, scope);
     }

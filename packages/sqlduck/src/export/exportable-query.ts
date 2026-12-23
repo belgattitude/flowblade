@@ -1,3 +1,4 @@
+import type { DuckdbPriority } from "@flowblade/source-duckdb";
 import type { SqlTag } from "@flowblade/sql-tag";
 
 /**
@@ -23,6 +24,8 @@ export type ExportableQueryHandle = {
    */
   open: (params: {
     signal?: AbortSignal | undefined;
+    /** When it waits for a connection of a `DuckdbConnectionManager`. */
+    priority?: DuckdbPriority | undefined;
     /**
      * The timeout of the export, already in the `signal`: it replaces the
      * default ones of the sources.
@@ -32,6 +35,11 @@ export type ExportableQueryHandle = {
     sql: SqlTag<unknown[]>;
     /** A query lifecycle signal, such as a `CrossQuery` shutdown signal. */
     signal?: AbortSignal | undefined;
+    /**
+     * Run the export on the connection of the query, not on another one of the
+     * manager: they could all be waiting for each other.
+     */
+    runInContext?: (<T>(fn: () => T) => T) | undefined;
     release: () => Promise<void>;
   }>;
 };

@@ -269,7 +269,8 @@ export type ProviderHold = {
   running?: boolean;
   /**
    * What aborted a `withConnection()` whose callback still runs: its connection
-   * is given back, and it doesn't get another one.
+   * is given back, and it doesn't get another one. See also
+   * `refuseLateQueries()` of the lifecycle.
    */
   abandoned?: AbortSignal | undefined;
 };
@@ -470,6 +471,14 @@ export type DuckdbConnectionLifecycle = {
    * callback of `withConnectionLock()` when there is one.
    */
   readonly markActive: () => void;
+  /**
+   * For a library ending its `withConnection()` while a callback of its user
+   * still runs in it: the next queries of this callback fail with the reason of
+   * the aborted `signal`, they don't get another connection. Call it again with
+   * `undefined` once the callback has ended. Get it in the callback of
+   * `withConnection()`.
+   */
+  readonly refuseLateQueries: (signal: AbortSignal | undefined) => void;
 };
 
 /**
@@ -495,6 +504,9 @@ export const getConnectionLifecycle = (
   const activity = getConnectionActivity(connection);
   // oxlint-disable-next-line no-use-before-define -- only called later
   const hold = getContextHold(getConnectionLock(connection));
+  const providerHold = providerHoldStorage
+    .getStore()
+    ?.findLast((h) => h.connection === connection && isHeld(h));
   return {
     closeSignal: getLeaseSignal(connection),
     endSignal: getStreamSignal(connection) ?? endedSignals.get(connection),
@@ -502,6 +514,11 @@ export const getConnectionLifecycle = (
     markActive: () => {
       activity.markUsed();
       hold?.activity?.markUsed();
+    },
+    refuseLateQueries: (signal) => {
+      if (providerHold !== undefined) {
+        providerHold.abandoned = signal;
+      }
     },
   };
 };

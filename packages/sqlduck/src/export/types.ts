@@ -1,4 +1,7 @@
-import type { DuckdbDatasource } from "@flowblade/source-duckdb";
+import type {
+  DuckdbDatasource,
+  DuckdbPriority,
+} from "@flowblade/source-duckdb";
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
@@ -294,6 +297,14 @@ export type ExportQueryParams = (
    * doesn't apply to the exports.
    */
   timeout?: number;
+  /**
+   * Priority of the export when it waits for a connection of a
+   * `DuckdbConnectionManager`: the highest is served first. Not used with a
+   * single connection.
+   *
+   * Defaults to the `priority` of the datasource.
+   */
+  priority?: DuckdbPriority;
 };
 
 export type ToFileParams = ExportQueryParams & {

@@ -176,14 +176,6 @@ describe("CrossQuery", () => {
     );
     await expect(countMaterializedTables(conn)).resolves.toBe(0);
 
-    // no connection of its own to load the sources
-    const cross = new CrossQuery({ duckdb: ds });
-    const { error } = await cross.query(
-      joinStatement(cross, createDatasources())
-    );
-
-    expect(error?.message).toContain("ds.withConnection()");
-
     await manager.close();
   });
 

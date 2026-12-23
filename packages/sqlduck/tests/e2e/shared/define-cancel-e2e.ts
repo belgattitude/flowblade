@@ -211,6 +211,52 @@ export const defineCancelE2e = ({
       await rm(directory, { recursive: true, force: true });
     });
 
+    it("gives the connection of an aborted call to the next one", async () => {
+      const { manager, duck } = createDuck(duckConn);
+      const cross = new CrossQuery({ duckdb: duck });
+      const statement = cross.queryBuilder
+        .with({ stock: stockSource(ds) })
+        .sql(
+          ({ ref }) =>
+            sql<{ id: number }>`SELECT id FROM ${ref.stock} ORDER BY id`
+        );
+      const controller = new AbortController();
+      const calls: ReturnType<typeof cross.query>[] = [];
+      await withBlockedTable(async () => {
+        const blocked = cross.query(statement, { signal: controller.signal });
+        await waitForBlocked(1);
+        calls.push(
+          cross.query(statement),
+          cross.query(statement),
+          cross.query(statement, { priority: "high" })
+        );
+
+        expect(manager.getStats()).toMatchObject({ active: 1, waiting: 3 });
+
+        controller.abort();
+
+        await expect(blocked).resolves.toMatchObject({
+          error: { code: "ABORTED" },
+        });
+
+        // its query is cancelled, the one of the next call is now blocked
+        await vi.waitFor(() => {
+          expect(manager.getStats()).toMatchObject({ active: 1, waiting: 2 });
+        });
+        await waitForBlocked(1);
+      });
+      const results = await Promise.all(calls);
+
+      expect(
+        results.map(({ data, error }) => error?.message ?? data)
+      ).toStrictEqual(results.map(() => [{ id: 1 }, { id: 2 }]));
+      expect(manager.getStats().active).toBe(0);
+      await expect(countDuckdbTables()).resolves.toBe(0);
+
+      await cross.close();
+      await manager.close();
+    });
+
     it("doesn't wait forever for a source that doesn't answer", async () => {
       const { manager, duck } = createDuck(duckConn, 1000);
       await withBlockedTable(async () => {

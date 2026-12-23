@@ -424,6 +424,42 @@ describe("connection timeouts", () => {
     });
   });
 
+  it("refuses the late queries after refuseLateQueries()", async ({
+    createManaged,
+  }) => {
+    const ds = createManaged({});
+    const ended = Promise.withResolvers<undefined>();
+    const late = Promise.withResolvers<unknown>();
+    const afterwards = Promise.withResolvers<unknown>();
+    // ie: a library ending the connection of a callback that still runs
+    await ds.withConnection(async (held) => {
+      const { refuseLateQueries } = getConnectionLifecycle(
+        held.getConnection()
+      );
+      const goOn = async () => {
+        await ended.promise;
+        late.resolve(await ds.query(one));
+        refuseLateQueries(undefined);
+        afterwards.resolve(await ds.query(one));
+      };
+      void goOn();
+      refuseLateQueries(AbortSignal.abort(new Error("closed")));
+
+      // it still has its connection
+      await expect(ds.query(one)).resolves.toMatchObject({
+        data: [{ one: 1 }],
+      });
+    });
+    ended.resolve(undefined);
+
+    await expect(late.promise).resolves.toMatchObject({
+      error: { code: "ABORTED", cause: { message: "closed" } },
+    });
+    await expect(afterwards.promise).resolves.toMatchObject({
+      data: [{ one: 1 }],
+    });
+  });
+
   it("refuses the late queries of a transaction in an ended withConnection()", async ({
     createManaged,
   }) => {

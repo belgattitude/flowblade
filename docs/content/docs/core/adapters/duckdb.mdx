@@ -247,8 +247,7 @@ it isn't retried.
 ### Keep the same connection
 
 `TEMP` tables, `USE` and variables are lost after each query. Use
-`withConnection()` to run several queries on the same connection, or with
-sqlduck:
+`withConnection()` to run several queries on the same connection:
 
 ```typescript
 const rows = await ds.withConnection(async (conn) => {
@@ -256,15 +255,12 @@ const rows = await ds.withConnection(async (conn) => {
   const { data } = await conn.queryOrThrow(sql`SELECT * FROM top`);
   return data;
 });
-
-await ds.withConnection(async (conn) => {
-  const cross = new CrossQuery({ duckdb: conn });
-  return await cross.queryOrThrow(statement);
-});
 ```
 
 The end of the callback waits for the queries you didn't await, and closes the
-streams left open. When it's aborted, the callback has 1 second to end.
+streams left open. When it's aborted, the callback has 1 second to end. A
+[`CrossQuery`](/docs/sqlduck/cross-query#several-calls-at-the-same-time) doesn't
+need it: each of its calls keeps its own connection.
 
 In the callback, `ds` uses this connection too. Elsewhere, a stream keeps its
 connection until its last row: avoid running a query for each row. When streams
@@ -278,8 +274,9 @@ await manager.close();
 instance.closeSync();
 ```
 
-Close a `CrossQuery` built on `ds` before the instance. One built on the
-connection of a `withConnection()` or `transaction()` callback is closed with it.
+Close a `CrossQuery` built on `ds` before the instance: before or after the
+manager, both work. One built on the connection of a `withConnection()` or
+`transaction()` callback is closed with it.
 
 `close()` refuses new queries and lets the running ones finish for 5 seconds.
 The remaining ones are then `ABORTED`, with a `DuckdbManagerClosedError` as
