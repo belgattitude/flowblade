@@ -293,7 +293,7 @@ new CrossQuery({
 });
 ```
 
-- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded.
+- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded, except while another connection is writing (DuckDB refuses it).
 - `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, then a file attached by the `CrossQuery` is **detached**. The file is not deleted. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
 - Several `CrossQuery` of the same DuckDB instance can use the same `file`: it's detached when the last one is closed.
 - `database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise the constructor throws.
@@ -329,7 +329,7 @@ import {
   DuckdbDatasource,
 } from "@flowblade/source-duckdb";
 
-const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+const manager = new DuckdbConnectionManager({ instance, maxConnections: 8 });
 const cross = new CrossQuery({
   duckdb: new DuckdbDatasource({ connection: manager }),
 });
@@ -345,6 +345,19 @@ await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 - `dedupeConcurrentLoads` only shares a load between the calls that have a connection. The ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.
 - A call waiting for the load of another one keeps its connection without using it: the `idleTimeoutMs` of the manager, `7_200_000` (2 hours) by default, must be longer than your loads.
 - `getConnection()` throws, unless it's called in a `withConnection()` callback.
+
+### How many connections
+
+A call keeps its connection while its sources load. Set `maxConnections` to the number of calls you want to run at the same time: with too few, the calls wait for each other's sources. The time of 16 calls sent together:
+
+| | One connection, no manager | `maxConnections: 2` | `8` | `16` |
+| --- | --- | --- | --- | --- |
+| Slow sources (200 ms), light query | 275 ms | 1,683 ms | 425 ms | 220 ms |
+| Fast sources, heavy query | 5,007 ms | 2,592 ms | 1,368 ms | 1,367 ms |
+
+- On a single connection, the sources of all the calls load together, but their DuckDB queries run one after the other. A `stream()` also makes the other calls fail (`Resource In Use Error`).
+- A call that waits for a connection longer than `acquireTimeoutMs` fails with `QUERY_FAILED`: slow sources and a low `maxConnections` make it more likely.
+- A connection waiting for a source uses no thread. The DuckDB queries do, and share the memory: see the [limits of the manager](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) before setting 4 or more.
 
 ## Deduplicating concurrent loads
 
@@ -466,7 +479,7 @@ A longer `ttl` on a statement can't revive an expired table: it is reused while 
 Limits to know:
 
 - The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
-- **Cached tables in memory are uncompressed**: `cache: { memory: { compress: true } }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). Sources without `cache` and file or attached storage are unaffected.
+- **Cached tables in memory are uncompressed**: `cache: { memory: { compress: true } }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). A table loaded while another connection is writing can stay uncompressed. Sources without `cache` and file or attached storage are unaffected.
 - There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.

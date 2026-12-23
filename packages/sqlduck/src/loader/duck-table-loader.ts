@@ -18,6 +18,7 @@ import {
 import type { ValueMapperFn } from "../converter/create-duck-column-converters.ts";
 import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { DuckDatabaseManager } from "../manager/database/duck-database-manager.ts";
+import { isCheckpointRefused } from "../manager/database/utils/is-checkpoint-refused.ts";
 import { createTableFromZod } from "../table/create-table-from-zod.ts";
 import { getTableCreateFromZod } from "../table/get-table-create-from-zod.ts";
 import type { TableCreateOptions } from "../table/get-table-create-from-zod.ts";
@@ -517,7 +518,8 @@ export class DuckTableLoader {
 
   /**
    * Checkpoint the database, a failure is logged: the rows are loaded anyway.
-   * Same once `signal` aborts.
+   * Same once `signal` aborts. DuckDB refuses it while another connection
+   * writes: that's expected, a next checkpoint writes these rows too.
    */
   readonly #tryCheckpoint = async (
     database: string,
@@ -530,6 +532,13 @@ export class DuckTableLoader {
         signal,
       });
     } catch (error) {
+      if (isCheckpointRefused(error)) {
+        this.#logger.debug(
+          "Database '{database}' not checkpointed {phase} loading data into table '{table}', another connection is writing",
+          { database, phase, table: tableFullName }
+        );
+        return;
+      }
       this.#logger.warning(
         "Failed to checkpoint database '{database}' {phase} loading data into table '{table}' - {errorMessage}",
         {

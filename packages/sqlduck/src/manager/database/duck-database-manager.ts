@@ -18,6 +18,7 @@ import type { duckDatabaseManagerZodSchemas } from "../../validation/zod/manager
 import { ManagerQueryExecutor } from "../core/manager-query-executor.ts";
 import { DuckDatabaseAttachCommand } from "./commands/duck-database-attach-command.ts";
 import { getAlreadyAttachedDatabaseFromError } from "./utils/get-already-attached-database-from-error.ts";
+import { isCheckpointRefused } from "./utils/is-checkpoint-refused.ts";
 
 export type GetDatabaseInfo = z.infer<
   typeof duckDatabaseManagerZodSchemas.getDatabases
@@ -312,7 +313,7 @@ export class DuckDatabaseManager {
    *
    * The name is quoted, any attached database name works, including the
    * ones derived from a file name (ie: `my-data` for `my-data.db`).
-   * @throws if the database is not attached, or once `options.signal` aborts
+   * @throws if the database is not attached, while another connection is writing, or once `options.signal` aborts
    */
   checkpoint = async (
     dbAlias: string,
@@ -325,7 +326,8 @@ export class DuckDatabaseManager {
       `checkpoint(${dbAlias})`,
       `CHECKPOINT ${quoteIdentifier(dbAlias)}`,
       undefined,
-      options?.signal
+      options?.signal,
+      isCheckpointRefused
     );
     return true;
   };

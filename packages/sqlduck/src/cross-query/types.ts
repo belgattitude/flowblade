@@ -99,7 +99,8 @@ export type CrossQueryParams = {
    *
    * With a datasource using a `DuckdbConnectionManager`, several calls run at
    * the same time: each one holds its own connection until its tables are
-   * dropped.
+   * dropped, also while its sources load. Set `maxConnections` to the number of
+   * calls to run at the same time.
    */
   duckdb: DuckdbDatasource | DuckDBConnection;
   /** @default "memory" */
