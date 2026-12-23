@@ -27,7 +27,7 @@ const transactionCode = `const { data: orderId, error } = await ds.transaction(
   },
   {
     isolationLevel: "serializable",
-    retry: { maxRetries: 3 }, // conflicts, with backoff
+    retry: { maxAttempts: 3 }, // conflicts, with backoff
   }
 );
 

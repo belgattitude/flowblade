@@ -1,7 +1,7 @@
+import type { RetryableQueryOptions } from "../datasource/retry.interface";
 import type {
   SavepointOptions,
   TransactionOptions,
-  TransactionRetryOptions,
 } from "../datasource/transaction.interface";
 import { QAbortedError } from "../errors/q-aborted-error";
 import { QDomainRollbackError } from "../errors/q-domain-rollback-error";
@@ -22,10 +22,10 @@ import type {
   QueryQError,
   TransactionQError,
 } from "../query-result/types";
-import { isError } from "./brand";
 import { getErrorMessage as defaultGetErrorMessage } from "./datasource.helpers";
-import { createExponentialBackoff } from "./retry-backoff";
+import { findInCauses } from "./find-in-causes";
 import { settleAfterAbort } from "./settle-after-abort";
+import { isEndedOnPurpose, resolveRetry, runWithRetry } from "./with-db-retry";
 
 const withTransactionErrorMessage = <TError extends Error>(
   error: TError,
@@ -118,7 +118,7 @@ export type RunTransactionParams<in out TTx, out TData> = {
    * Datasource default retry options (ie: `defaultOptions.transaction.retry`),
    * the `options.retry` fields win.
    */
-  defaultRetry?: Partial<TransactionRetryOptions> | undefined;
+  defaultRetry?: RetryableQueryOptions["retry"];
   /**
    * Message of the driver errors, defaults to the error message.
    */
@@ -143,48 +143,6 @@ export type RunTransactionParams<in out TTx, out TData> = {
 };
 
 /**
- * Default retry delay: exponential backoff (50ms, 100ms, 200ms... up to 1s)
- * with "equal jitter", half of the backoff is randomized: 25-50ms, 50-100ms,
- * 100-200ms... up to 500ms-1s.
- *
- * The jitter spreads the retries of transactions conflicting with each other
- * (they'd retry at the same time and conflict again), half of the backoff is
- * kept to never retry at once (ie: a deadlock victim while the other
- * transaction still holds its locks).
- */
-export const defaultRetryDelayMs = createExponentialBackoff();
-
-/**
- * The retry options, the `options.retry` fields win over the datasource
- * defaults (ie: the default `delayMs` is kept with a per call `maxRetries`).
- */
-const mergeRetry = (
-  retry: TransactionRetryOptions | undefined,
-  defaultRetry: Partial<TransactionRetryOptions> | undefined
-): TransactionRetryOptions | undefined =>
-  defaultRetry === undefined
-    ? retry
-    : { maxRetries: 0, ...defaultRetry, ...retry };
-
-/**
- * The error, or one of its causes, matching `predicate`.
- */
-const findInCauses = (
-  error: unknown,
-  predicate: (error: unknown) => boolean
-): unknown => {
-  let current = error;
-  // bounded: causes can be cyclic
-  for (let depth = 0; depth < 5 && current !== undefined; depth++) {
-    if (predicate(current)) {
-      return current;
-    }
-    current = isError(current) ? current.cause : undefined;
-  }
-  return undefined;
-};
-
-/**
  * A function telling whether an error (or one of its causes) is a conflict
  * with a concurrent transaction, always false without `isConflictError`.
  */
@@ -195,6 +153,34 @@ const createConflictMatcher =
   (error) =>
     isConflictError !== undefined &&
     findInCauses(error, isConflictError) !== undefined;
+
+/**
+ * The `shouldRetry` option, or the conflicts of the datasource by default. When
+ * it throws, the error isn't retried.
+ */
+const createShouldRetry =
+  (
+    shouldRetry: ((error: unknown) => boolean) | undefined,
+    conflictCode: QError["code"],
+    logger: TransactionLogger | undefined
+  ) =>
+  (
+    error: unknown,
+    result: { error?: { code: QError["code"] } | undefined } | undefined
+  ): boolean => {
+    if (shouldRetry === undefined) {
+      return result?.error?.code === conflictCode;
+    }
+    try {
+      return shouldRetry(error);
+    } catch (predicateError) {
+      logger?.warn(
+        "retry.shouldRetry failed, the error isn't retried: {errorMessage}",
+        { errorMessage: defaultGetErrorMessage(predicateError) }
+      );
+      return false;
+    }
+  };
 
 const abortedError = (message: string, cause: unknown): QAbortedError =>
   withTransactionErrorMessage(new QAbortedError(message, { cause }), message);
@@ -329,37 +315,6 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
   };
 };
 
-const isValidRetry = (retry: TransactionRetryOptions | undefined): boolean =>
-  retry === undefined ||
-  (Number.isInteger(retry.maxRetries) && retry.maxRetries >= 0);
-
-const invalidRetryMessage = (
-  retry: TransactionRetryOptions | undefined
-): string =>
-  `retry.maxRetries must be a non-negative integer, got ${retry?.maxRetries}`;
-
-/**
- * Wait, rejects with the abort reason when aborted.
- */
-const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
-  signal?.throwIfAborted();
-  // not Promise.withResolvers(): not supported by the targeted browsers
-  // oxlint-disable-next-line promise/avoid-new -- wraps setTimeout
-  await new Promise<void>((resolve, reject) => {
-    const pending: { timer?: ReturnType<typeof setTimeout> } = {};
-    const onAbort = () => {
-      clearTimeout(pending.timer);
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-      reject(signal?.reason);
-    };
-    pending.timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
-};
-
 /**
  * Resolve with the promise, or reject with the abort reason as soon as
  * aborted: the promise goes on, `onLate` receives its value when it resolves
@@ -460,7 +415,9 @@ const logResult = <TData, TError extends QError>(
  */
 const runAttempt = async <TTx, TData>(
   params: RunTransactionParams<TTx, TData>,
-  retries: number
+  retries: number,
+  /** The callback ended it, and the result is another error: never retried. */
+  onEndedByCallback: () => void
 ): AsyncQResult<TData, TransactionQError> => {
   const {
     begin,
@@ -614,7 +571,15 @@ const runAttempt = async <TTx, TData>(
     if (rollbackFailure !== undefined) {
       // the database rolls back on conflict (ie: SQL Server deadlock victim),
       // the rollback then fails: report the conflict
-      return conflict("rolled back", error) ?? rollbackFailure;
+      const conflictResult = conflict("rolled back", error);
+      if (
+        isAborted() ||
+        isEndedOnPurpose(error) ||
+        tracker.getQueryError() === undefined
+      ) {
+        onEndedByCallback();
+      }
+      return conflictResult ?? rollbackFailure;
     }
     if (isAborted()) {
       return aborted("rolled back");
@@ -727,7 +692,13 @@ const runAttempt = async <TTx, TData>(
 export const runTransaction = async <TTx, TData>(
   params: RunTransactionParams<TTx, TData>
 ): AsyncQResult<TData, TransactionQError> => {
-  const { options, defaultRetry, onRetry, log } = params;
+  const {
+    options,
+    defaultRetry,
+    onRetry,
+    log,
+    getErrorMessage = defaultGetErrorMessage,
+  } = params;
   const name = options?.name ?? "anonymous";
   const logProps = {
     transactionName: name,
@@ -742,90 +713,108 @@ export const runTransaction = async <TTx, TData>(
   };
   log?.logger.debug('Beginning transaction "{transactionName}"', logProps);
 
-  const retry = mergeRetry(options?.retry, defaultRetry);
-  if (!isValidRetry(retry)) {
-    const message = invalidRetryMessage(retry);
-    // never throws, like the other failures
-    return logResult(
-      new QResult<TData, TransactionQError>({
-        meta: new QMeta({ name }),
-        error: failedError(message),
-      }),
-      log?.logger,
-      logProps
+  let result: QResult<TData, TransactionQError>;
+  try {
+    const resolved = resolveRetry(options?.retry, defaultRetry);
+    const shouldRetry = createShouldRetry(
+      resolved.shouldRetry,
+      "TRANSACTION_CONFLICT",
+      log?.logger
     );
+    let isEndedByCallback = false;
+    result = await runWithRetry({
+      run: (retries) =>
+        runAttempt(params, retries, () => {
+          isEndedByCallback = true;
+        }),
+      retry: resolved,
+      shouldRetry: (error, failed) =>
+        !isEndedByCallback && shouldRetry(error, failed),
+      signal: options?.signal,
+      onRetry: ({ retry, delayMs }, failed) => {
+        if (failed?.error === undefined) {
+          return;
+        }
+        const { error } = failed;
+        log?.logger.warn(
+          'Transaction "{transactionName}" failed, retry {retry} in {delayMs}ms: {errorMessage}',
+          { ...logProps, retry, delayMs, errorMessage: error.message }
+        );
+        onRetry?.({ retry, delayMs, error });
+      },
+    });
+  } catch (error) {
+    // an invalid `retry` option: never throws, like the other failures
+    result = new QResult<TData, TransactionQError>({
+      meta: new QMeta({ name }),
+      error: failedError(getErrorMessage(error), error),
+    });
   }
-  const maxRetries = retry?.maxRetries ?? 0;
-  const { delayMs = defaultRetryDelayMs } = retry ?? {};
-  const signal = options?.signal;
+  return logResult(result, log?.logger, logProps);
+};
 
-  let retries = 0;
-  for (;;) {
-    // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
-    const result = await runAttempt(params, retries);
-    if (
-      result.error?.code !== "TRANSACTION_CONFLICT" ||
-      retries >= maxRetries
-    ) {
-      return logResult(result, log?.logger, logProps);
-    }
-    retries++;
-    const wait = typeof delayMs === "number" ? delayMs : delayMs(retries);
-    log?.logger.warn(
-      'Transaction "{transactionName}" conflicts with a concurrent one, retry {retry} in {delayMs}ms: {errorMessage}',
-      {
-        ...logProps,
-        retry: retries,
-        delayMs: wait,
-        errorMessage: result.error.message,
-      }
-    );
-    onRetry?.({ retry: retries, delayMs: wait, error: result.error });
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
-      await sleep(wait, signal);
-    } catch {
-      // aborted while waiting: the next attempt returns "ABORTED"
-    }
-  }
+/**
+ * One attempt of a query run by `runQueryWithRetry()`.
+ */
+export type QueryAttempt = {
+  /**
+   * Number of retries: 0 for the first attempt. To set as the `retries` of the
+   * sql span when it's a retry.
+   */
+  retries: number;
+  /**
+   * Give the log of a failure rather than logging it: it's only called when the
+   * query isn't retried.
+   */
+  onFailure: (log: () => void) => void;
 };
 
 export type RunQueryWithRetryParams<TData> = {
   /**
    * Run the query once.
    */
-  run: () => AsyncQResult<TData, QueryQError>;
+  run: (attempt: QueryAttempt) => AsyncQResult<TData, QueryQError>;
   /**
    * The `retry` option of the query, its fields win over `defaultRetry`.
    */
-  retry: Partial<TransactionRetryOptions> | undefined;
-  defaultRetry?: Partial<TransactionRetryOptions> | undefined;
+  retry: RetryableQueryOptions["retry"];
+  defaultRetry?: RetryableQueryOptions["retry"];
+  /**
+   * Whether running the query again can be enough, whatever `shouldRetry`
+   * accepts: false when it was part of a transaction. Defaults to true.
+   */
+  canRetry?: (error: QueryQError) => boolean;
   /**
    * Ends the wait before a retry, `run` must use it as well: it then returns
    * the "ABORTED" result.
    */
   signal: AbortSignal | undefined;
   /**
-   * Called before waiting for a retry, ie: to log it.
+   * Called before waiting for a retry.
    */
   onRetry?: (params: {
     retry: number;
     delayMs: number;
     error: QueryQError;
   }) => void;
+  /**
+   * Log the retries (warn).
+   */
+  log?: { logger: TransactionLogger; source: string; queryName: string };
 };
 
 /**
- * Run a query again while it fails with a "QUERY_CONFLICT", and return the
- * result of the last attempt. Same options and backoff as the transactions.
- * Not for the queries of a transaction: the whole transaction must run again.
+ * Run a query again while it fails with a "QUERY_CONFLICT" (or an error accepted
+ * by `shouldRetry`), and return the result of the last attempt. Same options and
+ * backoff as the transactions. Not for the queries of a transaction: the whole
+ * transaction must run again.
  *
- * @throws {RangeError} when `maxRetries` isn't a non-negative integer
+ * @throws {RangeError} when a retry option is invalid
  *
  * @example
  * ```typescript
  * return await runQueryWithRetry({
- *   run: () => this.runQuery(rawQuery, { ...options, signal }),
+ *   run: ({ retries }) => this.runQuery(rawQuery, { ...options, signal }, retries),
  *   retry: options?.retry,
  *   defaultRetry: this.defaultOptions.query?.retry,
  *   signal,
@@ -835,28 +824,51 @@ export type RunQueryWithRetryParams<TData> = {
 export const runQueryWithRetry = async <TData>(
   params: RunQueryWithRetryParams<TData>
 ): AsyncQResult<TData, QueryQError> => {
-  const { run, defaultRetry, signal, onRetry } = params;
-  const retry = { maxRetries: 0, ...defaultRetry, ...params.retry };
-  if (!isValidRetry(retry)) {
-    throw new RangeError(invalidRetryMessage(retry));
-  }
-  const { maxRetries, delayMs = defaultRetryDelayMs } = retry;
-  for (let retries = 1; ; retries++) {
-    // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
-    const result = await run();
-    const { error } = result;
-    if (error?.code !== "QUERY_CONFLICT" || retries > maxRetries) {
-      return result;
-    }
-    const wait = typeof delayMs === "number" ? delayMs : delayMs(retries);
-    onRetry?.({ retry: retries, delayMs: wait, error });
-    try {
-      // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
-      await sleep(wait, signal);
-    } catch {
-      // aborted while waiting: the next attempt returns "ABORTED"
-    }
-  }
+  const { run, retry, defaultRetry, canRetry, signal, onRetry, log } = params;
+  const resolved = resolveRetry(retry, defaultRetry);
+  const shouldRetry = createShouldRetry(
+    resolved.shouldRetry,
+    "QUERY_CONFLICT",
+    log?.logger
+  );
+  let logFailure: (() => void) | undefined;
+  const result = await runWithRetry({
+    run: async (retries) => {
+      logFailure = undefined;
+      return await run({
+        retries,
+        onFailure: (logAttempt) => {
+          logFailure = logAttempt;
+        },
+      });
+    },
+    retry: resolved,
+    shouldRetry: (error, failed) =>
+      (failed?.error === undefined || canRetry?.(failed.error) !== false) &&
+      shouldRetry(error, failed),
+    signal,
+    onRetry: ({ retry: retryNumber, delayMs }, failed) => {
+      if (failed?.error === undefined) {
+        return;
+      }
+      const { error } = failed;
+      log?.logger.warn(
+        'Query "{queryName}" failed, retry {retry} in {delayMs}ms: {errorMessage}',
+        {
+          queryName: log.queryName,
+          source: log.source,
+          method: "query",
+          retry: retryNumber,
+          delayMs,
+          errorMessage: error.message,
+        }
+      );
+      onRetry?.({ retry: retryNumber, delayMs, error });
+    },
+  });
+  // not retried, or no attempt left
+  logFailure?.();
+  return result;
 };
 
 export type RunSavepointParams<in out TSp, out TData> = {

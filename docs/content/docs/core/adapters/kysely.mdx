@@ -141,7 +141,7 @@ const { data: newId } = await ds.transactionOrThrow(
   {
     name: "createPerson",
     isolationLevel: "serializable",
-    retry: { maxRetries: 3 },
+    retry: { maxAttempts: 3 },
   }
 );
 ```
@@ -149,9 +149,13 @@ const { data: newId } = await ds.transactionOrThrow(
 Transaction options include `isolationLevel`, `accessMode`, `signal`,
 `retry` and `onFailedQuery`. Database support varies. Conflicts such as
 serialization failures and deadlocks are recognized for Postgres, SQL Server
-and MySQL; configure `isTransactionConflict` for other drivers. Retries are
-opt-in, use exponential backoff with jitter, and call the callback again.
-Keep external side effects outside retried callbacks.
+and MySQL; configure `isTransactionConflict` for other drivers.
+[Retries](/docs/core/retries) are opt-in, for the transactions (the callback is
+called again: keep external side effects out of it) and for the queries:
+
+```typescript
+await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+```
 
 Failed queries roll back the transaction by default, even if the callback
 handles the returned error. `onFailedQuery: "commit"` can be used only when
@@ -165,7 +169,7 @@ example, a duplicate insert) without rolling back the whole transaction.
 Savepoint support depends on the Kysely dialect.
 
 See [core transaction semantics](/docs/core/transactions) for error states,
-retry defaults, metadata and general guidance.
+metadata and general guidance.
 
 ## SQL Server and Azure SQL Edge
 

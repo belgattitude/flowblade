@@ -338,34 +338,25 @@ Conflicts with a concurrent transaction (serialization failure, deadlock) are re
 
 ```typescript
 const { data, error } = await ds.transaction(fn, {
-  // waits 25-50ms, 50-100ms then 100-200ms by default (exponential backoff
-  // with jitter), or set delayMs: (retry) => ms
-  retry: { maxRetries: 3 },
+  // up to 3 attempts, after a random delay of 0-250ms then 0-500ms
+  retry: { maxAttempts: 3 },
 });
 ```
 
-The retry policy can be set for all the transactions of the datasource with `defaultOptions.transaction.retry`, the `retry` fields passed per transaction win (ie: `{ maxRetries: 0 }` disables the retries). `createExponentialBackoff()` configures the delay (`initialDelayMs`, `maxDelayMs` and `jitter`: `"equal"` by default, `"full"` or `"none"`):
+The queries have the same `retry` option, for a `QUERY_CONFLICT`. Set the defaults of the datasource with `defaultOptions`, the fields passed per call win (`retry: false` disables the retries):
 
 ```typescript
-import { createExponentialBackoff } from "@flowblade/core";
-
 const ds = new DuckdbDatasource({
   connection: conn,
   defaultOptions: {
-    transaction: {
-      retry: {
-        maxRetries: 3,
-        // 0-100ms, 0-200ms then 0-400ms
-        delayMs: createExponentialBackoff({
-          initialDelayMs: 100,
-          maxDelayMs: 2000, // 2 seconds
-          jitter: "full",
-        }),
-      },
-    },
+    query: { retry: { maxAttempts: 3 } },
+    // 0-500ms, 0-1s, 0-2s then 0-4s between the attempts
+    transaction: { retry: { maxAttempts: 5, baseDelayMs: 500 } },
   },
 });
 ```
+
+The options are `maxAttempts` (4 by default), `baseDelayMs` (250ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://flowblade.pages.dev/docs/core/retries).
 
 DuckDB conflicts happen between connections of the same database (ie: `Conflict on update!`).
 
@@ -405,7 +396,7 @@ const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 const ds = new DuckdbDatasource({ connection: manager });
 
 await ds.query(urgentQuery, { priority: "high" }); // "low", "normal" or "high"
-await ds.query(updateStock, { retry: { maxRetries: 3 } }); // on a write conflict
+await ds.query(updateStock, { retry: { maxAttempts: 3 } }); // on a write conflict
 
 // Lets the running queries finish for 5 seconds, then aborts them
 await manager.close();

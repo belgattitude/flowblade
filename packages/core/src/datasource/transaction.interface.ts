@@ -2,6 +2,7 @@ import type { QErrorFactory } from "../errors/q-error-factories";
 import type { QMeta } from "../meta/q-meta";
 import type { AsyncQResult, TransactionQError } from "../query-result/types";
 import type { DatasourceInterface } from "./datasource.interface";
+import type { DatasourceRetryOptions } from "./retry.interface";
 
 /**
  * Transaction isolation level, support depends on the database
@@ -33,10 +34,12 @@ export type TransactionOptions = {
   signal?: AbortSignal;
   /**
    * Isolation level, defaults to the database default (ie: "read committed").
+   * See `ds.features.isolationLevels` for the supported ones.
    */
   isolationLevel?: TransactionIsolationLevel;
   /**
    * Access mode, defaults to the database default (ie: "read write").
+   * Ignored on SQL Server and SQLite, see `ds.features.accessMode`.
    */
   accessMode?: TransactionAccessMode;
   /**
@@ -44,13 +47,17 @@ export type TransactionOptions = {
    * ("TRANSACTION_CONFLICT": serialization failure, deadlock...), the callback
    * is called again: keep its side effects in the transaction.
    *
+   * Up to 4 attempts by default, with an exponential backoff and jitter:
+   * 0-250ms, 0-500ms then 0-1s. `true` enables it with the options of the
+   * datasource, or the default ones. `false` never retries, even with a default.
+   *
    * @example
    * ```typescript
-   * { retry: { maxRetries: 3 } } // waits 25-50ms, 50-100ms then 100-200ms
-   * { retry: { maxRetries: 5, delayMs: (retry) => retry * 100 } }
+   * { retry: true } // the default options
+   * { retry: { maxAttempts: 5, baseDelayMs: 500 } }
    * ```
    */
-  retry?: TransactionRetryOptions;
+  retry?: boolean | DatasourceRetryOptions;
   /**
    * What to do when a query failed in the transaction but the callback
    * handled the error (ie: `tx.query()` never throws) and returned:
@@ -69,20 +76,11 @@ export type TransactionOptions = {
   onFailedQuery?: "rollback" | "commit";
 };
 
-export type TransactionRetryOptions = {
-  /**
-   * Retries after the first attempt, a non-negative integer.
-   */
-  maxRetries: number;
-  /**
-   * Delay before a retry in milliseconds, or a function of the retry number
-   * (1 for the first retry). Defaults to an exponential backoff with jitter
-   * (half of the delay is random, to spread the concurrent retries): 25-50ms,
-   * 50-100ms, 100-200ms... up to 500ms-1s. Use `createExponentialBackoff()`
-   * to configure it.
-   */
-  delayMs?: number | ((retry: number) => number);
-};
+/**
+ * @deprecated Use `DatasourceRetryOptions`, the options are the same for the
+ * queries and the transactions.
+ */
+export type TransactionRetryOptions = DatasourceRetryOptions;
 
 /**
  * Datasource level default options of `transaction()` and
@@ -90,20 +88,18 @@ export type TransactionRetryOptions = {
  *
  * @example
  * ```typescript
- * import { createExponentialBackoff } from "@flowblade/core";
- *
+ * // all the transactions run again after a conflict, up to 3 attempts
  * const transactionDefaults: TransactionDefaultOptions = {
- *   // Only the retry delay: the transactions retry when they set maxRetries
- *   retry: { delayMs: createExponentialBackoff({ jitter: "full" }) },
+ *   retry: { maxAttempts: 3 },
  * };
  * ```
  */
 export type TransactionDefaultOptions = {
   /**
    * Default `retry` options, the fields of the `retry` option passed per
-   * transaction win (ie: `{ maxRetries: 0 }` disables the default retries).
+   * transaction win, `false` disables the retries for this transaction.
    */
-  retry?: Partial<TransactionRetryOptions>;
+  retry?: boolean | DatasourceRetryOptions;
 };
 
 /**
@@ -267,7 +263,7 @@ export interface TransactionalDatasourceInterface<
    *     name: "createOrder",
    *     isolationLevel: "serializable",
    *     // serialization failures are expected, run it again on conflict
-   *     retry: { maxRetries: 3 },
+   *     retry: { maxAttempts: 3 },
    *   }
    * );
    * if (error) {

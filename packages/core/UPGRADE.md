@@ -4,6 +4,22 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### New `retry` options
+
+The `retry` option of the transactions, and now of the queries, has new fields. The previous ones still work, but are deprecated.
+
+| Before | After |
+| --- | --- |
+| `maxRetries: 3` | `maxAttempts: 4`, the first attempt is counted |
+| `delayMs: createExponentialBackoff({ initialDelayMs: 100, maxDelayMs: 2000 })` | `baseDelayMs: 100, maxDelayMs: 2000` |
+| `delayMs: 100`, or your own function | `baseDelayMs` and `maxDelayMs`: the delay is always random |
+
+- The default delay changes: 0-250ms, 0-500ms, 0-1s... up to 5 seconds. It was 25-50ms, 50-100ms, 100-200ms... up to 1 second. **Migrate**: `{ baseDelayMs: 50, maxDelayMs: 1000 }` is the closest to the previous one.
+- `retry: true`, or `{}`, enables the retries with 4 attempts. `retry: false` disables them for a call.
+- An invalid default `retry` option now throws a `RangeError` in the constructor of the datasource. Before, each call returned an error.
+- `TransactionRetryOptions` is replaced by `DatasourceRetryOptions`, and its `maxRetries` is now optional.
+- The message of the log of a retry is now `Transaction "{transactionName}" failed, retry {retry} in {delayMs}ms: {errorMessage}`.
+
 > **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
 
 ### New `QUERY_CONFLICT` error code

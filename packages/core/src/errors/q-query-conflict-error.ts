@@ -6,7 +6,7 @@ import { addBrand, brandKey, hasBrand } from "../utils/brand";
  * `QErrors.QueryConflict`. The `cause` holds the driver error.
  *
  * The database rolled the statement back: running it again usually succeeds, see
- * the `retry` option of the DuckDB `query()`. In a transaction, the whole transaction must run
+ * the `retry` option of `query()`. In a transaction, the whole transaction must run
  * again: it's reported as a `QErrors.TransactionConflict` instead.
  *
  * `instanceof` also recognizes errors created by another copy of the

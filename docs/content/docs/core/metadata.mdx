@@ -11,7 +11,8 @@ elapsed time (`timeMs`), the time spent waiting for a connection
 their status and timing; transaction metadata also includes isolation/access
 mode and retry count where applicable. Metadata is useful for logging and
 diagnostics. Adapter loggers can omit parameter values, while parameters remain
-available in metadata. `acquireTimeMs` is `undefined` when the adapter doesn't
+available in metadata. `retries` is the number of [retries](/docs/core/retries) of
+the query or transaction, when there were any. `acquireTimeMs` is `undefined` when the adapter doesn't
 measure it (Databricks SQL): the wait is then part of `timeMs`.
 
 `meta.columnModel` holds the columns of the result as a

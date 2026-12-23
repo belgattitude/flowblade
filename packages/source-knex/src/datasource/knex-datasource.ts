@@ -11,6 +11,7 @@ import {
   type QueryOrThrowOptions,
   type QueryQError,
   type QueryStreamOptions,
+  type RetryableQueryOptions,
   type SavepointOptions,
   type SavepointOrThrowOptions,
   type TransactionalDatasourceInterface,
@@ -19,8 +20,10 @@ import {
   type TransactionQError,
   type TransactionSavepointInterface,
   type TransactionScopeInterface,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
+  assertValidDefaultRetry,
   assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
@@ -34,16 +37,20 @@ import {
   getErrorMessage,
   getOneRowOrThrow,
   isDriverTransactionConflict,
+  type QueryAttempt,
+  runQueryWithRetry,
   runSavepoint,
   runTransaction,
   type SpanLogger,
   toOneRowQResult,
   type TransactionBeginContext,
+  getSqlTransactionFeatures,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
 import { bindSqlServerStream } from "../internal/bind-sql-server-stream.ts";
+import { getKnexDatabase } from "../internal/get-knex-database.ts";
 import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
 import {
   type NormalizedKnexResponse,
@@ -75,8 +82,8 @@ type Params = {
   /**
    * Whether a driver error is a conflict with a concurrent transaction
    * (serialization failure, deadlock): reported as a "TRANSACTION_CONFLICT"
-   * error by `transaction()`, retried with its `retry` option, and as a
-   * "QUERY_CONFLICT" by the queries run outside of a transaction.
+   * error by `transaction()`, and as a "QUERY_CONFLICT" by the queries run
+   * outside of a transaction. Both are retried with the `retry` option.
    *
    * Defaults to recognize the Postgres ("40001", "40P01"), SQL Server (1205,
    * 3960) and MySQL (1213) errors.
@@ -92,25 +99,54 @@ type Params = {
   /**
    * Default options, keyed by method name, the options passed per query win
    * (`query` and `stream` timeouts, `queryOrThrow`, `queryOneOrThrow` error
-   * factories and the `transaction` retry policy).
+   * factories, the `query` and `transaction` retry policies).
    *
    * @example
    * ```typescript
-   * import { createExponentialBackoff } from "@flowblade/core";
-   *
    * defaultOptions: {
    *   // Also used by queryOrThrow(), queryOne() and queryOneOrThrow()
-   *   query: { timeout: 30_000 }, // 30 seconds
+   *   query: {
+   *     timeout: 30_000, // 30 seconds
+   *     // Run the conflicting queries again, up to 3 attempts
+   *     retry: { maxAttempts: 3 },
+   *   },
    *   transaction: {
-   *     retry: {
-   *       maxRetries: 3,
-   *       delayMs: createExponentialBackoff({ initialDelayMs: 100 }),
-   *     },
+   *     // 0-500ms, 0-1s, 0-2s then 0-4s between the attempts
+   *     retry: { maxAttempts: 5, baseDelayMs: 500 },
    *   },
    * }
    * ```
    */
-  defaultOptions?: DatasourceDefaultOptions;
+  defaultOptions?: KnexDatasourceDefaultOptions;
+};
+
+/**
+ * Options of `query()`, and of the methods running it.
+ */
+export type KnexQueryOptions = QueryOptions & RetryableQueryOptions;
+
+/**
+ * Datasource default options of the `KnexDatasource`: the core defaults plus
+ * the `query()` options.
+ */
+export type KnexDatasourceDefaultOptions = DatasourceDefaultOptions & {
+  /**
+   * Default options of `query()`, also used by the methods running it
+   * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
+   */
+  query?: Pick<KnexQueryOptions, "retry">;
+};
+
+/**
+ * How `runQuery()` runs one attempt of a query.
+ */
+type RunQueryContext = Partial<QueryAttempt> & {
+  /**
+   * The signal of the query, its `timeout` included.
+   *
+   * @throws {RangeError} when an option is invalid
+   */
+  getSignal: () => AbortSignal | undefined;
 };
 
 /**
@@ -264,7 +300,7 @@ export class KnexDatasource
   private readonly logger: Logger;
   private readonly logParams: boolean;
   private readonly spanLogger: SpanLogger;
-  private readonly defaultOptions: DatasourceDefaultOptions;
+  private readonly defaultOptions: KnexDatasourceDefaultOptions;
   private readonly isTransactionConflict: (error: unknown) => boolean;
   /**
    * Transaction datasource only: the transaction signal (combined with the
@@ -295,6 +331,7 @@ export class KnexDatasource
 
   constructor(params: Params) {
     assertValidDefaultTimeouts(params.defaultOptions);
+    assertValidDefaultRetry(params.defaultOptions);
     this.db = params.connection;
     this.logger = params.logger ?? knexDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
@@ -321,6 +358,27 @@ export class KnexDatasource
   }
 
   /**
+   * What the datasource supports, according to its database.
+   *
+   * @example
+   * ```typescript
+   * ds.features.isolationLevels; // [] on SQLite
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    const isTransactionDatasource = isTransaction(this.db);
+    return {
+      ...getSqlTransactionFeatures(getKnexDatabase(this.getDialect())),
+      transactions: !isTransactionDatasource,
+      savepoints: true,
+      queryRetry: !isTransactionDatasource,
+      // only after its `timeout`, not with a `signal`
+      queryCancellation: false,
+      columnModel: false,
+    };
+  }
+
+  /**
    * Return the underlying Knex instance (or transaction).
    *
    * Warning: using the underlying driver connection isn't recommended
@@ -335,7 +393,8 @@ export class KnexDatasource
    * `code` "QUERY_FAILED" and the driver error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
    * A deadlock or a serialization failure outside of a transaction has the `code`
-   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again.
+   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again,
+   * see the `retry` option.
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * Accepts a Knex query builder or a `knex.raw()` query. The rows are
@@ -373,30 +432,95 @@ export class KnexDatasource
     TData extends unknown[] = KnexInferRows<TQuery>,
   >(
     query: TQuery,
-    options?: QueryOptions
+    options?: KnexQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const result = this.runQuery<TQuery, TData>(query, options);
+    const result = this.runQueryWithRetry<TQuery, TData>(query, options);
     // in a transaction: it waits for the query, even when not awaited
     return await (this.transactionContext?.trackQuery(result) ?? result);
   };
 
-  private readonly runQuery = async <
+  /**
+   * Run a query, see `query()`.
+   */
+  private readonly runQueryWithRetry = async <
     TQuery extends KnexQuery,
-    TData extends unknown[] = KnexInferRows<TQuery>,
+    TData extends unknown[],
   >(
     query: TQuery,
-    options?: QueryOptions
+    options: KnexQueryOptions | undefined
   ): AsyncQResult<TData, QueryQError> => {
+    const timeout = options?.timeout ?? this.defaultOptions.query?.timeout;
+    const queryOptions = { name: options?.name, timeout };
+    const getSignal = () => this.getSignal(options, timeout);
+    const retry = options?.retry;
+    const defaultRetry = this.defaultOptions.query?.retry;
+    if (
+      this.isInTransaction(query) ||
+      (retry === undefined && defaultRetry === undefined)
+    ) {
+      return await this.runQuery(query, queryOptions, { getSignal });
+    }
+    try {
+      // one signal for all the attempts: the timeout isn't restarted
+      const signal = getSignal();
+      const startMs = performance.now();
+      const snapshot = this.snapshot(query);
+      return await runQueryWithRetry({
+        run: (attempt) =>
+          this.runQuery<TQuery, TData>(
+            snapshot,
+            {
+              ...queryOptions,
+              // what's left of it, Knex cancels the query at the end
+              timeout:
+                timeout === undefined
+                  ? undefined
+                  : Math.max(0, timeout - (performance.now() - startMs)),
+            },
+            { ...attempt, getSignal: () => signal }
+          ),
+        retry,
+        defaultRetry,
+        signal,
+        log: {
+          logger: this.logger,
+          source: "knex",
+          queryName: options?.name ?? "anonymous",
+        },
+      });
+    } catch (error) {
+      // invalid options: reported by the query, it never throws
+      return await this.runQuery(query, queryOptions, {
+        /** @throws {RangeError} always, the query doesn't run */
+        getSignal: () => {
+          throw error;
+        },
+      });
+    }
+  };
+
+  private readonly runQuery = async <
+    TQuery extends KnexQuery,
+    TData extends unknown[],
+  >(
+    query: TQuery,
+    options: { name: string | undefined; timeout: number | undefined },
+    context: RunQueryContext
+  ): AsyncQResult<TData, QueryQError> => {
+    const { getSignal, retries = 0, onFailure } = context;
     const name = options?.name ?? "anonymous";
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
     let timer: ReturnType<typeof createQueryTimer> | undefined;
 
     try {
-      signal = this.getSignal(options, this.defaultOptions.query?.timeout);
+      signal = getSignal();
       const { sql, bindings, method } = query.toSQL() as CompiledKnexQuery;
       // QMeta takes its own frozen copy of the params
       span = createSqlSpan({ sql, params: bindings });
+      if (retries > 0) {
+        span.retries = retries;
+      }
       timer = createQueryTimer(span);
 
       this.logger.debug(
@@ -408,7 +532,7 @@ export class KnexDatasource
       const response: unknown = await raceAbort(
         this.prepare(query, {
           signal,
-          timeout: options?.timeout ?? this.defaultOptions.query?.timeout,
+          timeout: options.timeout,
           onConnection: timer.start,
         }),
         signal,
@@ -439,10 +563,18 @@ export class KnexDatasource
 
       const message = this.getErrorMessage(error);
 
-      this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...this.spanLogger.props(name, span, "query"),
-        errorMessage: message,
-      });
+      const logFailure = () => {
+        this.logger.error('Query "{queryName}" failed: {errorMessage}', {
+          ...this.spanLogger.props(name, span, "query"),
+          errorMessage: message,
+        });
+      };
+      if (onFailure === undefined) {
+        logFailure();
+      } else {
+        // it can be retried
+        onFailure(logFailure);
+      }
       if (span !== undefined) {
         this.transactionContext?.addSpan(span);
       }
@@ -477,7 +609,7 @@ export class KnexDatasource
     TData extends unknown[] = KnexInferRows<TQuery>,
   >(
     query: TQuery,
-    options?: QueryOptions & QueryOrThrowOptions
+    options?: KnexQueryOptions & QueryOrThrowOptions
   ): Promise<{
     data: TData;
     meta: QMeta;
@@ -508,7 +640,7 @@ export class KnexDatasource
     TData extends unknown[] = KnexInferRows<TQuery>,
   >(
     query: TQuery,
-    options?: QueryOptions
+    options?: KnexQueryOptions
   ): AsyncQResult<TData[number] | null, QueryOneQError> => {
     const result = await this.query<TQuery, TData>(query, options);
     if (result.error === undefined) {
@@ -534,7 +666,7 @@ export class KnexDatasource
     TDefault = never,
   >(
     query: TQuery,
-    options?: QueryOptions & QueryOneOrThrowOptions<TDefault>
+    options?: KnexQueryOptions & QueryOneOrThrowOptions<TDefault>
   ): Promise<{
     data: TData[number] | TDefault;
     meta: QMeta;
@@ -827,6 +959,22 @@ export class KnexDatasource
   };
 
   /**
+   * The query as it is now, for its retries: Knex changes a builder in place,
+   * its owner can add a `where()` during the wait. It inherits from the query:
+   * its event listeners are called, and its `timeout()` is kept.
+   */
+  private readonly snapshot = <TQuery extends KnexQuery>(
+    query: TQuery
+  ): TQuery => {
+    const state = Object.entries("clone" in query ? query.clone() : query);
+    return Object.assign(
+      Object.create(query) as TQuery,
+      // the ones of the event emitter
+      Object.fromEntries(state.filter(([key]) => !key.startsWith("_event")))
+    );
+  };
+
+  /**
    * The error message to log and report: without anything that could contain
    * a bound value when `logParams` is false (the driver error stays the
    * `cause` of the result).
@@ -898,19 +1046,24 @@ export class KnexDatasource
     (this.db.client as { dialect?: string }).dialect;
 
   /**
-   * Whether running the query again is enough: in a transaction (of the
-   * datasource, given as its connection, or set on the query with
-   * `transacting()`), the whole transaction must run again.
+   * In a transaction, of the datasource, given as its connection, or set on the
+   * query with `transacting()`.
+   */
+  private readonly isInTransaction = (query: KnexQuery): boolean =>
+    this.transactionContext !== undefined ||
+    this.db.isTransaction === true ||
+    (query as { client?: { transacting?: boolean } }).client?.transacting ===
+      true;
+
+  /**
+   * Whether running the query again is enough: in a transaction, the whole
+   * transaction must run again.
    */
   private readonly isQueryConflict = (
     error: unknown,
     query: KnexQuery
   ): boolean =>
-    this.transactionContext === undefined &&
-    this.db.isTransaction !== true &&
-    (query as { client?: { transacting?: boolean } }).client?.transacting !==
-      true &&
-    this.isTransactionConflict(error);
+    !this.isInTransaction(query) && this.isTransactionConflict(error);
 
   /**
    * Combine the query signal and timeout with the transaction signal, if any.

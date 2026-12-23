@@ -20,14 +20,16 @@ import {
   type QueryQError,
   type QColumnModel,
   type QueryStreamOptions,
+  type RetryableQueryOptions,
   type TransactionalDatasourceInterface,
   type TransactionOptions,
   type TransactionQError,
   type TransactionOrThrowOptions,
-  type TransactionRetryOptions,
   type TransactionScopeInterface,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
+  assertValidDefaultRetry,
   assertValidDefaultTimeouts,
   combineSignals,
   createQResultSuccess,
@@ -40,6 +42,7 @@ import {
   getDataOrThrow,
   getErrorMessage,
   getOneRowOrThrow,
+  type QueryAttempt,
   runQueryWithRetry,
   runTransaction,
   settleAfterAbort,
@@ -162,7 +165,6 @@ export type DuckdbDatasourceParams = {
    *
    * @example
    * ```typescript
-   * import { createExponentialBackoff } from "@flowblade/core";
    * import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
    *
    * defaultOptions: {
@@ -187,19 +189,25 @@ export type DuckdbDatasourceParams = {
    *   },
    *   transaction: {
    *     // Retry the conflicts with another connection, with an exponential
-   *     // backoff: 0-100ms, 0-200ms then 0-400ms
-   *     retry: {
-   *       maxRetries: 3,
-   *       delayMs: createExponentialBackoff({
-   *         initialDelayMs: 100,
-   *         jitter: "full",
-   *       }),
-   *     },
+   *     // backoff: 0-500ms, 0-1s, 0-2s then 0-4s
+   *     retry: { maxAttempts: 5, baseDelayMs: 500 },
    *   },
    * }
    * ```
    */
   defaultOptions?: DuckdbDatasourceDefaultOptions;
+};
+
+/**
+ * How `runQuery()` runs one attempt of a query.
+ */
+type RunQueryContext = Partial<QueryAttempt> & {
+  /**
+   * The signal of the query, its `timeout` included.
+   *
+   * @throws {RangeError} when an option is invalid
+   */
+  getSignal: () => AbortSignal | undefined;
 };
 
 type SqlTagInformation = {
@@ -240,27 +248,8 @@ export type DuckdbQueryOptions = QueryOptions & {
    * to `true`.
    */
   includeColumns?: boolean;
-  /**
-   * Run the query again when it conflicts with a concurrent write of another
-   * connection ("QUERY_CONFLICT"), with the options and the default backoff of
-   * the transactions: 25-50ms, 50-100ms, 100-200ms... up to 500ms-1s.
-   *
-   * The connection is released during the wait. `signal` and `timeout` cover
-   * all the attempts, `meta` is the one of the last attempt.
-   *
-   * Not used in a transaction, set the `retry` option of the transaction. For
-   * one statement: the previous ones of a multi-statement query would run again.
-   *
-   * The fields win over the datasource `defaultOptions.query.retry`, no retry
-   * by default.
-   *
-   * @example
-   * ```typescript
-   * await ds.query(updateStock, { retry: { maxRetries: 3 } });
-   * ```
-   */
-  retry?: Partial<TransactionRetryOptions>;
-} & DuckdbPriorityOptions;
+} & DuckdbPriorityOptions &
+  RetryableQueryOptions;
 
 /**
  * Options of `stream()`, on top of the core ones.
@@ -297,35 +286,42 @@ const commitsPreviousQueries = (sql: string): boolean => {
   return false;
 };
 
-/** The conflicts that failed a transaction started with a `BEGIN` query. */
-const conflictsInTransaction = new WeakSet<Error>();
+/** The errors that failed a transaction started with a `BEGIN` query. */
+const failedInTransaction = new WeakSet<Error>();
 
 /**
- * Run the DuckDB call of a query, in `runOnConnection()`. After a conflict, look
- * for a transaction started with a `BEGIN` query before the connection is used
- * by the next query, which isn't waited for.
+ * Run the DuckDB call of a query, in `runOnConnection()`. After a conflict, or
+ * any error of a query that can be retried, look for a transaction started with
+ * a `BEGIN` query before the connection is used by the next query, which isn't
+ * waited for.
  *
  * @throws {unknown} the error of `fn`
  */
 const withConflictCheck = async <T>(
   connection: DuckDBConnection,
   fn: () => Promise<T>,
-  /** Closes the open result, it blocks the connection. */
-  closeResult?: () => void
+  options?: {
+    /** Closes the open result, it blocks the connection. */
+    closeResult?: () => void;
+    /** `shouldRetry` can accept any error. */
+    canRetry?: boolean;
+  }
 ): Promise<T> => {
   try {
     return await fn();
   } catch (error) {
     if (
       error instanceof Error &&
-      (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error))
+      (options?.canRetry === true ||
+        isDuckdbTransactionConflict(error) ||
+        isDuckdbDuplicateOnCommit(error))
     ) {
       try {
-        closeResult?.();
+        options?.closeResult?.();
         // DuckDB refuses any query in a failed transaction
         await connection.run("SELECT 1");
       } catch {
-        conflictsInTransaction.add(error);
+        failedInTransaction.add(error);
       }
     }
     throw error;
@@ -448,6 +444,7 @@ export class DuckdbDatasource
   constructor(params: DuckdbDatasourceParams) {
     const { acquireTimeoutMs, idleTimeoutMs } = params;
     assertValidDefaultTimeouts(params.defaultOptions);
+    assertValidDefaultRetry(params.defaultOptions);
     this.db = params.connection;
     if (
       (acquireTimeoutMs !== undefined || idleTimeoutMs !== undefined) &&
@@ -467,6 +464,27 @@ export class DuckdbDatasource
       logParams: this.logParams,
     });
     this.defaultOptions = params.defaultOptions ?? {};
+  }
+
+  /**
+   * What the datasource supports.
+   *
+   * @example
+   * ```typescript
+   * ds.features.transactions; // true
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    const isInTransaction = this.transactionContext !== undefined;
+    return {
+      transactions: !isInTransaction,
+      savepoints: false,
+      isolationLevels: [],
+      accessMode: true,
+      queryRetry: !isInTransaction,
+      queryCancellation: true,
+      columnModel: true,
+    };
   }
 
   /**
@@ -691,69 +709,60 @@ export class DuckdbDatasource
     options: DuckdbQueryOptions | undefined,
     session: Session
   ): AsyncQResult<TData, QueryQError> => {
-    const defaultRetry = this.defaultOptions.query?.retry;
+    const getSignal = () =>
+      this.getSignal(
+        options,
+        session.txContext,
+        this.defaultOptions.query?.timeout
+      );
     const retry = options?.retry;
+    const defaultRetry = this.defaultOptions.query?.retry;
     if (
       session.txContext !== undefined ||
       (retry === undefined && defaultRetry === undefined)
     ) {
-      return await this.runQuery(rawQuery, options, session);
+      return await this.runQuery(rawQuery, options, session, { getSignal });
     }
-    const queryName = options?.name ?? "anonymous";
-    const start = Date.now();
-    let logConflict: (() => void) | undefined;
     let conflict: QueryQError | undefined;
     try {
       // one signal for all the attempts: the timeout isn't restarted
       const signal = combineSignals(
-        this.getSignal(options, undefined, this.defaultOptions.query?.timeout),
+        getSignal(),
         "connection" in session ? getLeaseSignal(session.connection) : undefined
       );
-      const attemptOptions = { ...options, signal, timeout: Infinity };
       const result = await runQueryWithRetry({
-        run: () =>
-          this.runQuery(rawQuery, attemptOptions, session, (log) => {
-            logConflict = log;
+        run: (attempt) =>
+          this.runQuery(rawQuery, options, session, {
+            ...attempt,
+            getSignal: () => signal,
           }),
         retry,
         defaultRetry,
+        // in a transaction started with `BEGIN`, all of it must run again
+        canRetry: ({ cause }) =>
+          !(cause instanceof Error && failedInTransaction.has(cause)) &&
+          !commitsPreviousQueries(compileQuery(rawQuery).sql),
         signal,
-        onRetry: ({ retry: retryNumber, delayMs, error }) => {
-          conflict = error;
-          this.logger.warn(
-            'Query "{queryName}" conflicts with a concurrent write, retry {retry} in {delayMs}ms: {errorMessage}',
-            {
-              queryName,
-              source: "duckdb",
-              method: "query",
-              retry: retryNumber,
-              delayMs,
-              errorMessage: error.message,
-            }
-          );
+        log: {
+          logger: this.logger,
+          source: "duckdb",
+          queryName: options?.name ?? "anonymous",
+        },
+        onRetry: ({ error }) => {
+          if (error.code === "QUERY_CONFLICT") {
+            conflict = error;
+          }
         },
       });
-      if (result.error?.code === "QUERY_CONFLICT") {
-        // no retry left
-        logConflict?.();
-      }
       keepRetriedConflict(result.error, conflict);
       return result;
     } catch (error) {
-      // invalid options: query() never throws
-      const { sql, values: params } = compileQuery(rawQuery);
-      const span = createSqlSpan({ sql, params });
-      span.timeMs = Date.now() - start;
-      const message = getErrorMessage(error);
-      this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...this.spanLogger.props(queryName, span, "query"),
-        errorMessage: message,
-      });
-      return createQueryFailure({
-        error,
-        message,
-        signal: undefined,
-        meta: new QMeta({ name: queryName, spans: span }),
+      // invalid options: reported by the query, it never throws
+      return await this.runQuery(rawQuery, options, session, {
+        /** @throws {RangeError} always, the query doesn't run */
+        getSignal: () => {
+          throw error;
+        },
       });
     }
   };
@@ -762,22 +771,21 @@ export class DuckdbDatasource
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options: DuckdbQueryOptions | undefined,
     session: Session,
-    /** Receives the log of a conflict rather than logging it: it can be retried. */
-    onConflict?: (log: () => void) => void
+    context: RunQueryContext
   ): AsyncQResult<TData, QueryQError> => {
+    const { getSignal, retries = 0, onFailure } = context;
     const { txContext } = session;
     const name = options?.name ?? "anonymous";
     let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
+    if (retries > 0) {
+      span.retries = retries;
+    }
     const timer = createQueryTimer(span);
     let acquired: AcquiredConnection | undefined;
     try {
-      signal = this.getSignal(
-        options,
-        txContext,
-        this.defaultOptions.query?.timeout
-      );
+      signal = getSignal();
       this.logger.debug(
         'Executing query "{queryName}"',
         this.spanLogger.props(name, span, "query")
@@ -807,7 +815,8 @@ export class DuckdbDatasource
         return withConflictCheck(
           connection,
           async () =>
-            await connection.runAndReadAll(sql, params as DuckDBValue[])
+            await connection.runAndReadAll(sql, params as DuckDBValue[]),
+          { canRetry: onFailure !== undefined }
         );
       });
       // Never return the results of an aborted query as complete
@@ -839,10 +848,11 @@ export class DuckdbDatasource
           errorMessage: message,
         });
       };
-      if (isConflict && onConflict !== undefined) {
-        onConflict(logFailure);
-      } else {
+      if (onFailure === undefined) {
         logFailure();
+      } else {
+        // it can be retried
+        onFailure(logFailure);
       }
       txContext?.addSpan(span);
       txContext?.onQueryFailed(error);
@@ -1159,13 +1169,11 @@ export class DuckdbDatasource
       });
       const chunks = result.yieldRowObjectJson();
       const fetchChunk = () =>
-        withConflictCheck(
-          connection,
-          async () => await chunks.next(),
-          () => {
+        withConflictCheck(connection, async () => await chunks.next(), {
+          closeResult: () => {
             result?.closeSync();
-          }
-        );
+          },
+        });
       let chunk = await runOnConnection(connection, signal, fetchChunk);
       while (chunk.done !== true) {
         for (const row of chunk.value) {
@@ -1853,7 +1861,7 @@ export class DuckdbDatasource
   ): boolean =>
     txContext === undefined &&
     (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error)) &&
-    !conflictsInTransaction.has(error as Error) &&
+    !failedInTransaction.has(error as Error) &&
     !commitsPreviousQueries(sql);
 
   /**

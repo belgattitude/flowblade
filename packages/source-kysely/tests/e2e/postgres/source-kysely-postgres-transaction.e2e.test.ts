@@ -9,6 +9,7 @@ import {
   expect,
   inject,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -22,6 +23,25 @@ import {
 } from "./create-postgres-datasource.ts";
 
 type Tx = KyselyTransactionDatasource<PostgresE2eDb>;
+
+/**
+ * Wait until another session is blocked by the transaction. The locks are read
+ * live, unlike pg_stat_activity which is cached in a transaction.
+ */
+const waitUntilBlocking = async (
+  tx: KyselyTransactionDatasource<PostgresE2eDb>
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { data } = await tx.queryOrThrow(
+        sql`SELECT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`
+      );
+
+      expect(data).not.toHaveLength(0);
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 describe("Postgres e2e transactions", () => {
   let ds: KyselyDatasource<PostgresE2eDb>;
@@ -360,6 +380,68 @@ describe("Postgres e2e transactions", () => {
       expect(result.meta.getSpans()[0]).toMatchObject({ retries: 1 });
       // the concurrent change and the retried transaction
       await expect(getQuantity(1)).resolves.toBe(8);
+    });
+
+    it("should support what its features declare, and nothing else", async () => {
+      const levels = [
+        "read uncommitted",
+        "read committed",
+        "repeatable read",
+        "serializable",
+        "snapshot",
+      ] as const;
+      const accepted: string[] = [];
+      for (const isolationLevel of levels) {
+        const { error } = await ds.transaction(
+          (tx) => tx.queryOrThrow(sql`SELECT 1 AS n`),
+          { isolationLevel }
+        );
+        if (error === undefined) {
+          accepted.push(isolationLevel);
+        }
+      }
+      let isWriteRefused: boolean | undefined;
+      await ds.transaction(
+        async (tx) => {
+          const { error } = await tx.query(sql`UPDATE stock SET quantity = 0`);
+          isWriteRefused = error !== undefined;
+          tx.rollback();
+        },
+        { accessMode: "read only" }
+      );
+
+      expect(accepted).toStrictEqual(ds.features.isolationLevels);
+      expect(isWriteRefused).toBe(ds.features.accessMode);
+    });
+
+    it("should retry a query chosen as the deadlock victim", async () => {
+      // one statement updating the row 1, then 2
+      const updateBoth = sql`DO $$ BEGIN
+        UPDATE stock SET quantity = quantity - 1 WHERE id = 1;
+        UPDATE stock SET quantity = quantity - 1 WHERE id = 2;
+      END $$`;
+      let retried: ReturnType<typeof runUpdate> | undefined;
+      const runUpdate = () =>
+        ds.query(updateBoth, { retry: { baseDelayMs: 10 } });
+      await ds.transactionOrThrow(async (tx) => {
+        // the query detects the deadlock first (after 1s by default)
+        await tx.queryOrThrow(sql`SET LOCAL deadlock_timeout = '10s'`);
+        await decrement(tx, 2);
+        retried = runUpdate();
+        // it holds the row 1, and waits for the row 2
+        await waitUntilBlocking(tx);
+        await decrement(tx, 1);
+      });
+      const result = await retried;
+
+      expect(result?.error).toBeUndefined();
+      // 40P01 deadlock detected
+      expect(result?.meta.getSpansByType("sql")).toMatchObject([
+        { retries: 1 },
+      ]);
+      // both the transaction and the query
+      await expect(getQuantity(1)).resolves.toBe(8);
+      await expect(getQuantity(2)).resolves.toBe(8);
     });
 
     it("should retry the deadlock victim", async () => {

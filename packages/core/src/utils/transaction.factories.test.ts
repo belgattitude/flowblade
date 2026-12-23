@@ -2,10 +2,15 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
-import { QErrors } from "../index";
+import { type DatasourceRetryOptions, QErrors, QMeta } from "../index";
 import type { QMetaSqlSpan } from "../meta/q-meta";
-import { createSqlSpan, getDataOrThrow } from "./datasource.factories";
-import { defaultRetryDelayMs, runTransaction } from "./transaction.factories";
+import {
+  createQResultError,
+  createQResultSuccess,
+  createSqlSpan,
+  getDataOrThrow,
+} from "./datasource.factories";
+import { runQueryWithRetry, runTransaction } from "./transaction.factories";
 
 type FakeTx = {
   query: (sql: string) => Promise<void>;
@@ -948,7 +953,7 @@ describe(runTransaction, () => {
     it("should use an exponential backoff with jitter by default", async () => {
       const { run } = createDriver();
       const onRetry = vi.fn<(info: { delayMs: number }) => void>();
-      const random = vi.spyOn(Math, "random").mockReturnValue(0);
+      const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
       try {
         await run(
           () => Promise.reject(createConflict()),
@@ -960,34 +965,224 @@ describe(runTransaction, () => {
       }
 
       expect(onRetry.mock.calls.map(([info]) => info.delayMs)).toStrictEqual([
-        25, 50,
+        125, 250,
       ]);
     });
 
-    it("should bound the default retry delay", () => {
-      const random = vi.spyOn(Math, "random");
+    it("should enable or disable the retries with a boolean", async () => {
+      vi.useFakeTimers();
       try {
-        random.mockReturnValue(0);
+        const count = async (
+          retry: boolean | DatasourceRetryOptions | undefined,
+          defaultRetry?: boolean | DatasourceRetryOptions
+        ) => {
+          const { driver, run } = createDriver();
+          const [result] = await Promise.all([
+            run(
+              async () => {
+                throw createConflict();
+              },
+              retry === undefined ? {} : { retry },
+              {
+                isConflictError,
+                ...(defaultRetry === undefined ? {} : { defaultRetry }),
+              }
+            ),
+            vi.runAllTimersAsync(),
+          ]);
 
-        expect([1, 2, 3, 5, 6, 10].map(defaultRetryDelayMs)).toStrictEqual([
-          25, 50, 100, 400, 500, 500,
-        ]);
+          expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
 
-        random.mockReturnValue(0.999_999);
+          return driver.begin.mock.calls.length;
+        };
 
-        expect([1, 2, 3, 5, 6, 10].map(defaultRetryDelayMs)).toStrictEqual([
-          50, 100, 200, 800, 1000, 1000,
-        ]);
+        const counts = [
+          await count(true),
+          await count(false),
+          await count(undefined, true),
+          await count(undefined, false),
+          // the options of the datasource
+          await count(true, { maxAttempts: 2 }),
+          await count(false, { maxAttempts: 2 }),
+          await count(false, true),
+          // the call wins
+          await count(true, false),
+          await count({ maxAttempts: 3 }, false),
+          await count({ maxAttempts: 3 }, true),
+        ];
+
+        expect(counts).toStrictEqual([4, 1, 4, 1, 2, 1, 1, 4, 3, 3]);
       } finally {
-        random.mockRestore();
+        vi.useRealTimers();
       }
-      for (let i = 0; i < 1000; i++) {
-        const delay = defaultRetryDelayMs(3);
+    });
 
-        expect(Number.isInteger(delay)).toBe(true);
-        expect(delay).toBeGreaterThanOrEqual(100);
-        expect(delay).toBeLessThanOrEqual(200);
-      }
+    it("should retry with the new options, the per call fields win", async () => {
+      const conflict = () => Promise.reject(createConflict());
+      const count = async (
+        retry: boolean | DatasourceRetryOptions | undefined,
+        defaultRetry?: boolean | DatasourceRetryOptions
+      ) => {
+        const { driver, run } = createDriver();
+        await run(conflict, retry === undefined ? {} : { retry }, {
+          isConflictError,
+          ...(defaultRetry === undefined ? {} : { defaultRetry }),
+        });
+        return driver.begin.mock.calls.length;
+      };
+      const fast = { baseDelayMs: 0 };
+
+      const counts = await Promise.all([
+        count(undefined),
+        // `retry` enables it, with 4 attempts
+        count(fast),
+        count(undefined, fast),
+        count({ maxAttempts: 2 }, fast),
+        count({ maxAttempts: 1 }, { maxAttempts: 5, ...fast }),
+        count({}, { maxAttempts: 3, ...fast }),
+        // the deprecated option still wins per call
+        count({ maxRetries: 0 }, { maxAttempts: 5, ...fast }),
+        count({ maxAttempts: 2 }, { maxRetries: 5, delayMs: 0 }),
+        // `delayMs` is ignored, not the options replacing it
+        count({ baseDelayMs: 0, delayMs: 0 }),
+        count({ maxDelayMs: 0, delayMs: 0 }),
+        count({ shouldRetry: () => true, delayMs: 0 }),
+      ]);
+
+      expect(counts).toStrictEqual([1, 4, 4, 2, 1, 3, 1, 2, 4, 4, 4]);
+    });
+
+    describe("when the rollback fails", () => {
+      const runAll = async (
+        fn: (tx: FakeTx, controller: AbortController) => Promise<unknown>
+      ) => {
+        const { driver, run } = createDriver({
+          rollback: () => Promise.reject(new Error("connection lost")),
+        });
+        const controller = new AbortController();
+        const result = await run((tx) => fn(tx, controller), {
+          signal: controller.signal,
+          retry: { maxAttempts: 2, baseDelayMs: 0, shouldRetry: () => true },
+        });
+        return [result.error?.code, driver.begin.mock.calls.length];
+      };
+
+      it("should not retry what the callback ended", async () => {
+        const outcomes = await Promise.all([
+          runAll(async () => {
+            throw new Error("out of stock");
+          }),
+          runAll(async () => {
+            throw new QErrors.DomainRollback("out of stock");
+          }),
+          // decided after a failed query
+          runAll(async (tx) => {
+            tx.failedQuery("INSERT 1", new Error("query error"));
+            throw new QErrors.DomainRollback("out of stock");
+          }),
+          runAll(async (tx, controller) => {
+            tx.failedQuery("INSERT 1", new Error("query error"));
+            controller.abort();
+            throw new Error("aborted");
+          }),
+        ]);
+
+        expect(outcomes).toStrictEqual(
+          Array.from({ length: 4 }, () => ["TRANSACTION_FAILED", 1])
+        );
+      });
+
+      it("should retry a failed query with shouldRetry", async () => {
+        // ie: the connection is lost, the rollback fails too
+        const outcome = await runAll(async (tx) => {
+          const queryError = new Error("connection lost");
+          tx.failedQuery("INSERT 1", queryError);
+          throw queryError;
+        });
+
+        expect(outcome).toStrictEqual(["TRANSACTION_FAILED", 2]);
+      });
+    });
+
+    it("should let the new delay options win over a default delayMs", async () => {
+      const delayMs = vi.fn<(retry: number) => number>(() => 0);
+      const { run } = createDriver();
+      await run(
+        () => Promise.reject(createConflict()),
+        { retry: { baseDelayMs: 0 } },
+        { isConflictError, defaultRetry: { maxRetries: 2, delayMs } }
+      );
+
+      expect(delayMs).not.toHaveBeenCalled();
+    });
+
+    it("should retry the errors accepted by shouldRetry only", async () => {
+      const lost = Object.assign(new Error("too many clients"), {
+        code: "53300",
+      });
+      const shouldRetry = vi.fn<(error: unknown) => boolean>(
+        (failure) => (failure as Error).cause === lost
+      );
+      const retry = { baseDelayMs: 0, shouldRetry };
+      const { driver, run } = createDriver();
+      driver.begin.mockRejectedValueOnce(lost);
+
+      const result = await run(async () => 1, { retry }, { isConflictError });
+
+      expect(result.data).toBe(1);
+      expect(shouldRetry).toHaveBeenCalledOnce();
+      expect(shouldRetry.mock.calls[0]?.[0]).toBeInstanceOf(
+        QErrors.TransactionFailed
+      );
+
+      // it replaces the default
+      const conflicting = await run(
+        () => Promise.reject(createConflict()),
+        { retry },
+        { isConflictError }
+      );
+
+      expect(conflicting.error?.code).toBe("TRANSACTION_CONFLICT");
+      expect(shouldRetry).toHaveBeenCalledTimes(2);
+    });
+
+    it("should never retry a rollback or an abort, whatever shouldRetry", async () => {
+      const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+      const { driver, run } = createDriver();
+      const retry = { baseDelayMs: 0, shouldRetry };
+
+      await run(() => Promise.reject(new QErrors.RolledBack("no")), { retry });
+      await run(() => Promise.reject(new QErrors.DomainRollback("sold out")), {
+        retry,
+      });
+      await run(async () => 1, { retry, signal: AbortSignal.abort() });
+
+      expect(shouldRetry).not.toHaveBeenCalled();
+      expect(driver.begin).toHaveBeenCalledTimes(2);
+    });
+
+    it("should report the database error when shouldRetry throws", async () => {
+      const log = () =>
+        vi.fn<(message: string, properties?: unknown) => void>();
+      const logger = { debug: log(), info: log(), warn: log(), error: log() };
+      const { run } = createDriver();
+      const result = await run(
+        () => Promise.reject(createConflict()),
+        {
+          retry: {
+            shouldRetry: () => {
+              throw new Error("bad predicate");
+            },
+          },
+        },
+        { isConflictError, log: { logger, source: "test" } }
+      );
+
+      expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
+      expect(logger.warn).toHaveBeenCalledWith(
+        "retry.shouldRetry failed, the error isn't retried: {errorMessage}",
+        { errorMessage: "bad predicate" }
+      );
     });
 
     it("should not retry the other errors", async () => {
@@ -1118,10 +1313,97 @@ describe(runTransaction, () => {
       );
 
       expect(logger.warn.mock.calls.map(([message]) => message)).toStrictEqual([
-        'Transaction "{transactionName}" conflicts with a concurrent one, retry {retry} in {delayMs}ms: {errorMessage}',
+        'Transaction "{transactionName}" failed, retry {retry} in {delayMs}ms: {errorMessage}',
         'Transaction "{transactionName}" conflicts with a concurrent one: {errorMessage}',
       ]);
       expect(logger.warn.mock.calls[1]?.[1]).toMatchObject({ retries: 1 });
     });
+  });
+});
+
+describe(runQueryWithRetry, () => {
+  const conflict = createQResultError(
+    { message: "conflict", code: "QUERY_CONFLICT" },
+    new QMeta({})
+  );
+  const failed = createQResultError(
+    { message: "failed", code: "QUERY_FAILED" },
+    new QMeta({})
+  );
+
+  it("should tell the number of retries, and log the last failure only", async () => {
+    const attempts: number[] = [];
+    const logFailure = vi.fn<(attempt: number) => void>();
+    const result = await runQueryWithRetry({
+      run: async ({ retries, onFailure }) => {
+        attempts.push(retries);
+        onFailure(() => {
+          logFailure(retries);
+        });
+        return conflict;
+      },
+      retry: { maxAttempts: 3, baseDelayMs: 0 },
+      signal: undefined,
+    });
+
+    expect(result).toBe(conflict);
+    expect(attempts).toStrictEqual([0, 1, 2]);
+    expect(logFailure.mock.calls).toStrictEqual([[2]]);
+  });
+
+  it("should not retry what canRetry refuses, whatever shouldRetry accepts", async () => {
+    const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+    const canRetry = vi.fn<(error: { code: string }) => boolean>(
+      ({ code }) => code === "QUERY_CONFLICT"
+    );
+    const run = vi
+      .fn<() => Promise<typeof conflict | typeof failed>>()
+      .mockResolvedValueOnce(conflict)
+      .mockResolvedValue(failed);
+    const result = await runQueryWithRetry({
+      run,
+      retry: { baseDelayMs: 0, shouldRetry },
+      canRetry,
+      signal: undefined,
+    });
+
+    expect(result).toBe(failed);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(shouldRetry).toHaveBeenCalledOnce();
+  });
+
+  it("should not log a failure that is followed by a success", async () => {
+    const logFailure = vi.fn<() => void>();
+    const success = createQResultSuccess([1], new QMeta({}));
+    const result = await runQueryWithRetry<number[]>({
+      run: async ({ retries, onFailure }) => {
+        if (retries > 0) {
+          return success;
+        }
+        onFailure(logFailure);
+        return conflict;
+      },
+      retry: { baseDelayMs: 0 },
+      signal: undefined,
+    });
+
+    expect(result).toBe(success);
+    expect(logFailure).not.toHaveBeenCalled();
+  });
+
+  it("should retry the other errors with shouldRetry only", async () => {
+    const run = vi.fn<() => Promise<typeof failed>>(async () => failed);
+    const params = { run, signal: undefined };
+    await runQueryWithRetry({ ...params, retry: { baseDelayMs: 0 } });
+
+    expect(run).toHaveBeenCalledOnce();
+
+    await runQueryWithRetry({
+      ...params,
+      retry: { maxAttempts: 2 },
+      defaultRetry: { baseDelayMs: 0, shouldRetry: () => true },
+    });
+
+    expect(run).toHaveBeenCalledTimes(3);
   });
 });

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, inject, it } from "vitest";
+import { afterAll, describe, expect, inject, it, vi } from "vitest";
 
 import type { KnexTransactionDatasource } from "../../../src/index.ts";
 import { defineSharedE2e, type Stock } from "../shared/define-shared-e2e.ts";
@@ -6,6 +6,26 @@ import { createMssqlDatasource } from "./create-mssql-datasource.ts";
 
 const info = inject("mssql");
 const ds = createMssqlDatasource(info);
+
+/**
+ * Wait until another session is blocked by the transaction.
+ */
+const waitUntilBlocking = async (
+  tx: KnexTransactionDatasource
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { data } = await tx.queryOrThrow(
+        tx.queryBuilder.raw(
+          "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID"
+        )
+      );
+
+      expect(data).not.toHaveLength(0);
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 describe("MSSQL e2e", () => {
   defineSharedE2e({
@@ -175,6 +195,81 @@ describe("MSSQL e2e", () => {
         retries: 1,
       });
       await expect(getName()).resolves.toBe("transaction");
+    });
+
+    it("should support what its features declare, and nothing else", async () => {
+      const levels = [
+        "read uncommitted",
+        "read committed",
+        "repeatable read",
+        "serializable",
+        "snapshot",
+      ] as const;
+      const accepted: string[] = [];
+      for (const isolationLevel of levels) {
+        const { error } = await ds.transaction(
+          (tx) => tx.queryOrThrow(tx.queryBuilder.raw("SELECT 1 AS n")),
+          { isolationLevel }
+        );
+        if (error === undefined) {
+          accepted.push(isolationLevel);
+        }
+      }
+      let isWriteRefused: boolean | undefined;
+      await ds.transaction(
+        async (tx) => {
+          const { error } = await tx.query(
+            tx.queryBuilder("stock").update({ name: "read only" })
+          );
+          isWriteRefused = error !== undefined;
+          tx.rollback();
+        },
+        { accessMode: "read only" }
+      );
+
+      expect(accepted).toStrictEqual(ds.features.isolationLevels);
+      expect(isWriteRefused).toBe(ds.features.accessMode);
+    });
+
+    it("should retry a query chosen as the deadlock victim", async () => {
+      const rename = (tx: KnexTransactionDatasource, id: number) =>
+        tx.queryOrThrow(
+          tx
+            .queryBuilder<Stock>("stock")
+            .update({ name: "transaction" })
+            .where({ id })
+        );
+      let retried: ReturnType<typeof runUpdate> | undefined;
+      // one statement updating both rows, in the order of the primary key
+      const runUpdate = () =>
+        ds.query(
+          ds
+            .queryBuilder<Stock>("stock")
+            .update({ name: "query" })
+            .where("id", "<=", 2),
+          { retry: { baseDelayMs: 10 } }
+        );
+      await ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(
+          tx.queryBuilder.raw("SET DEADLOCK_PRIORITY HIGH")
+        );
+        await rename(tx, 2);
+        retried = runUpdate();
+        // it holds the first row, and waits for the second one
+        await waitUntilBlocking(tx);
+        await rename(tx, 1);
+        await tx.queryOrThrow(
+          tx.queryBuilder.raw("SET DEADLOCK_PRIORITY NORMAL")
+        );
+      });
+      const result = await retried;
+
+      expect(result?.error).toBeUndefined();
+      // 1205: deadlock victim
+      expect(result?.meta.getSpansByType("sql")).toMatchObject([
+        { retries: 1 },
+      ]);
+      await expect(getName()).resolves.toBe("query");
     });
   });
 });

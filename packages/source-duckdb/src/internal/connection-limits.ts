@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { assertNumericDelay } from "@flowblade/core/datasource";
 
 import { DuckdbIdleTimeoutError } from "../connection/duckdb-timeout-errors.ts";
 
@@ -7,19 +8,6 @@ export const MAX_TIMER_MS = 2_147_483_647;
 
 /** What still uses a connection at its release, without running anything. */
 export const RELEASE_TIMEOUT_MS = 5000;
-
-/**
- * Check a delay option.
- *
- * @throws {RangeError} when it isn't a positive number (or `Infinity`)
- */
-export const assertDelay = (name: string, value: number): void => {
-  if (!(value > 0)) {
-    throw new RangeError(
-      `${name} must be a positive number or Infinity, got ${value}`
-    );
-  }
-};
 
 export type ConnectionLimits = {
   /** Maximum wait for something that isn't running a query. */
@@ -64,8 +52,8 @@ export const setConnectionLimits = (
     acquireTimeoutMs = current.acquireTimeoutMs,
     idleTimeoutMs = current.idleTimeoutMs,
   } = limits;
-  assertDelay("acquireTimeoutMs", acquireTimeoutMs);
-  assertDelay("idleTimeoutMs", idleTimeoutMs);
+  assertNumericDelay("acquireTimeoutMs", acquireTimeoutMs, "positive");
+  assertNumericDelay("idleTimeoutMs", idleTimeoutMs, "positive");
   connectionLimits.set(connection, { acquireTimeoutMs, idleTimeoutMs });
 };
 

@@ -389,6 +389,142 @@ describe("KyselyDatasource transactions", () => {
         });
     });
 
+    describe("retry of a query", () => {
+      const retry = { baseDelayMs: 0 };
+      /** Conflicts `conflicts` times, then returns a row. */
+      const createConflicting = (
+        conflicts: number,
+        defaultOptions?: KyselyDatasourceDefaultOptions
+      ) => {
+        let runs = 0;
+        const created = createDatasource({
+          handler: async () => {
+            runs++;
+            if (runs <= conflicts) {
+              throw Object.assign(new Error("deadlock detected"), {
+                code: "40P01",
+              });
+            }
+            return { rows: [{ id: 1 }] };
+          },
+          ...(defaultOptions === undefined ? {} : { defaultOptions }),
+        });
+        const query = created.ds.queryBuilder
+          .selectFrom("product")
+          .select("id");
+        return { ...created, query };
+      };
+
+      it("should run the query again after a conflict", async () => {
+        const { ds, calls, logger, query, getReleased } = createConflicting(2);
+        const result = await ds.query(query, { retry });
+
+        expect(result.data).toStrictEqual([{ id: 1 }]);
+        expect(calls).toHaveLength(3);
+        expect(getReleased()).toBe(3);
+        expect(result.meta.getSpansByType("sql")).toMatchObject([
+          { retries: 2 },
+        ]);
+        expect(logger.warn).toHaveBeenCalledTimes(2);
+        expect(logger.error).not.toHaveBeenCalled();
+      });
+
+      it("should be off by default, and report the last conflict", async () => {
+        const { ds, calls, logger, query } = createConflicting(10);
+
+        await expect(ds.query(query)).resolves.toMatchObject({
+          error: { code: "QUERY_CONFLICT" },
+        });
+        expect(calls).toHaveLength(1);
+        expect(logger.error).toHaveBeenCalledOnce();
+
+        await expect(ds.queryOrThrow(query, { retry })).rejects.toBeInstanceOf(
+          QErrors.QueryConflict
+        );
+        // 4 attempts
+        expect(calls).toHaveLength(5);
+        // once per query, not per attempt
+        expect(logger.error).toHaveBeenCalledTimes(2);
+      });
+
+      it("should use defaultOptions.query.retry, the call wins", async () => {
+        const { ds, calls, query } = createConflicting(10, {
+          query: { retry: { maxAttempts: 2, ...retry } },
+        });
+        await ds.query(query);
+        await ds.queryOne(query);
+
+        expect(calls).toHaveLength(4);
+
+        await ds.query(query, { retry: { maxAttempts: 1 } });
+
+        expect(calls).toHaveLength(5);
+
+        await ds.query(query, { retry: false });
+
+        expect(calls).toHaveLength(6);
+
+        // the default options of the datasource
+        await ds.query(query, { retry: true });
+
+        expect(calls).toHaveLength(8);
+
+        // not the streams
+        await expect(Array.fromAsync(ds.stream(query))).resolves.toHaveLength(
+          1
+        );
+      });
+
+      it("should never retry in a transaction", async () => {
+        const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+        const { ds, calls, query } = createConflicting(10);
+        const options = { retry: { ...retry, shouldRetry } };
+        await ds.transaction((tx) => tx.queryOrThrow(query, options));
+
+        expect(calls).toHaveLength(3);
+
+        // given as its connection
+        await ds
+          .getConnection()
+          .transaction()
+          .execute(async (trx) => {
+            await new KyselyDatasource<Database>({ connection: trx }).query(
+              query,
+              options
+            );
+          });
+
+        expect(calls.filter((call) => call.startsWith("select"))).toHaveLength(
+          2
+        );
+        expect(shouldRetry).not.toHaveBeenCalled();
+      });
+
+      it("should cover all the attempts with the timeout", async () => {
+        const { ds, query } = createConflicting(Infinity);
+        const { error } = await ds.query(query, {
+          timeout: 50,
+          retry: { maxAttempts: 10_000, baseDelayMs: 5, maxDelayMs: 5 },
+        });
+
+        expect(error).toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("should report an invalid option without running the query", async () => {
+        const { ds, calls, query } = createConflicting(0);
+        const { error } = await ds.query(query, { retry: { maxAttempts: 0 } });
+
+        expect(error).toMatchObject({
+          code: "QUERY_FAILED",
+          message: "retry.maxAttempts must be a positive integer, got 0",
+        });
+        expect(calls).toHaveLength(0);
+      });
+    });
+
     it("should retry the conflicts with defaultOptions.transaction.retry", async () => {
       const conflict = Object.assign(new Error("could not serialize access"), {
         code: "40001",

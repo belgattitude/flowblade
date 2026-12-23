@@ -47,8 +47,8 @@ const assertDelay = (name: string, value: number): void => {
  * first retry) is `min(maxDelayMs, initialDelayMs * 2 ** (n - 1))`, randomized
  * by `jitter`, rounded to the millisecond.
  *
- * The default (`createExponentialBackoff()`) is the default retry delay of
- * the transactions: 25-50ms, 50-100ms, 100-200ms... up to 500ms-1s.
+ * @deprecated Use the `baseDelayMs` and `maxDelayMs` options of `retry`, always
+ * with a full jitter.
  *
  * @throws {TypeError} when a delay isn't a non-negative finite number
  *

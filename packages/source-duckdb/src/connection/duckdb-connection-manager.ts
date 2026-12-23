@@ -1,8 +1,8 @@
 import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import { assertNumericDelay } from "@flowblade/core/datasource";
 import PQueue from "p-queue";
 
 import {
-  assertDelay,
   DEFAULT_LIMITS,
   getConnectionActivity,
   MAX_TIMER_MS,
@@ -127,19 +127,6 @@ export class DuckdbManagerClosedError extends Error {
 }
 
 /**
- * Check a grace period: no `Infinity`, it could wait forever.
- *
- * @throws {RangeError} when it isn't a finite number, or is negative
- */
-const assertGracePeriod = (name: string, value: number): void => {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new RangeError(
-      `${name} must be a non-negative finite number, got ${value}`
-    );
-  }
-};
-
-/**
  * @throws {RangeError} when it isn't a non-negative integer or `Infinity`
  */
 const assertMaxQueueSize = (value: number): void => {
@@ -234,9 +221,13 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       );
     }
     assertMaxQueueSize(maxQueueSize);
-    assertDelay("acquireTimeoutMs", acquireTimeoutMs);
-    assertDelay("idleTimeoutMs", idleTimeoutMs);
-    assertGracePeriod("closeGracePeriodMs", closeGracePeriodMs);
+    assertNumericDelay("acquireTimeoutMs", acquireTimeoutMs, "positive");
+    assertNumericDelay("idleTimeoutMs", idleTimeoutMs, "positive");
+    assertNumericDelay(
+      "closeGracePeriodMs",
+      closeGracePeriodMs,
+      "non-negative finite"
+    );
     this.#instance = instance;
     this.#maxConnections = maxConnections;
     this.#maxQueueSize = maxQueueSize;
@@ -361,7 +352,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     gracePeriodMs?: number;
   }): Promise<void> => {
     const { gracePeriodMs = this.#closeGracePeriodMs } = options ?? {};
-    assertGracePeriod("gracePeriodMs", gracePeriodMs);
+    assertNumericDelay("gracePeriodMs", gracePeriodMs, "non-negative finite");
     this.#closing ??= this.#shutdown(gracePeriodMs);
     await this.#closing;
   };

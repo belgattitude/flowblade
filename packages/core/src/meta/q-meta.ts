@@ -57,6 +57,11 @@ export interface QMetaSqlSpan {
   acquireTimeMs?: number;
   affectedRows: number;
   /**
+   * Number of retries after a conflict (see the `retry` option of the query),
+   * set when retried: the span is the one of the last attempt.
+   */
+  retries?: number;
+  /**
    * Columns (name and SQL type) of the result, in order, also set when the
    * query returns no row. Only set by the datasources able to report them
    * (ie: DuckDB), otherwise undefined.

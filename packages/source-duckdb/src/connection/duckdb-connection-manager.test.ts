@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import { isTransientDbError } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
 import { it as base, describe, expect, vi } from "vitest";
 
@@ -1339,6 +1340,30 @@ describe("DuckdbConnectionManager", () => {
         ).resolves.toMatchObject({ data: { n: 30 } });
       });
 
+      it("retries with the new options, and reports it in the meta", async ({
+        createManager,
+      }) => {
+        const ds = await createTable(createManager());
+        const unlock = await lockRow(ds);
+        const shouldRetry = vi.fn<(error: unknown) => boolean>((failure) => {
+          void unlock();
+          return isTransientDbError(failure);
+        });
+
+        const { data, error, meta } = await ds.query(update, {
+          retry: { maxAttempts: 50, baseDelayMs: 5, shouldRetry },
+        });
+
+        expect(error).toBeUndefined();
+        expect(data).toHaveLength(1);
+        expect(shouldRetry.mock.calls[0]?.[0]).toBeInstanceOf(
+          QErrors.QueryConflict
+        );
+        expect(meta.getSpansByType("sql")).toMatchObject([
+          { retries: shouldRetry.mock.calls.length },
+        ]);
+      });
+
       it("releases the connection while waiting", async ({ createManager }) => {
         const manager = createManager({ maxConnections: 2 });
         const ds = await createTable(manager);
@@ -1376,6 +1401,7 @@ describe("DuckdbConnectionManager", () => {
 
         delayMs.mockClear();
         await ds.query(update, { retry: { maxRetries: 0 } });
+        await ds.query(update, { retry: false });
 
         expect(delayMs).not.toHaveBeenCalled();
 
@@ -1458,6 +1484,52 @@ describe("DuckdbConnectionManager", () => {
         expect(delayMs).not.toHaveBeenCalled();
 
         await unlock();
+      });
+
+      it("doesn't retry there either when shouldRetry accepts everything", async ({
+        createManager,
+        instance,
+      }) => {
+        const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+        const retry = { maxAttempts: 3, baseDelayMs: 0, shouldRetry };
+        const ds = await createTable(createManager());
+        await ds.queryOrThrow(sql`CREATE TABLE unique_id (id INT PRIMARY KEY)`);
+        const insert = sql`INSERT INTO unique_id VALUES (1)`;
+        const other = await instance.connect();
+        const unlock = await lockRow(ds);
+
+        await ds.withConnection(async (conn) => {
+          const queries = [
+            [update, "Conflict on update"],
+            [insert, "duplicate key"],
+            [sql`COMMIT`, "Failed to commit"],
+          ] as const;
+          for (const [query, message] of queries) {
+            // oxlint-disable no-await-in-loop -- one transaction at a time
+            await conn.queryOrThrow(sql`BEGIN`);
+            await conn.queryOrThrow(insert);
+            if (message === "Failed to commit") {
+              await other.run("INSERT INTO unique_id VALUES (1)");
+            }
+            const { error, meta } = await conn.query(query, { retry });
+
+            // not the one of a second attempt: "Current transaction is aborted"
+            expect(error?.message).toContain(message);
+            expect(meta.getSpansByType("sql")[0]?.retries).toBeUndefined();
+
+            await conn.query(sql`ROLLBACK`);
+            // oxlint-enable no-await-in-loop
+          }
+        });
+        await unlock();
+        other.closeSync();
+
+        expect(shouldRetry).not.toHaveBeenCalled();
+
+        // out of a transaction, any error can be retried
+        const { meta } = await ds.query(sql`FROM missing_table`, { retry });
+
+        expect(meta.getSpansByType("sql")[0]?.retries).toBe(2);
       });
 
       it("logs a retried conflict as a warning, a failure as an error", async ({

@@ -9,6 +9,7 @@
     "results-and-errors",
     "metadata",
     "transactions",
+    "retries",
     "column-model",
     "---Adapters---",
     "adapters",
