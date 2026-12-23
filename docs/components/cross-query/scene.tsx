@@ -25,7 +25,7 @@ const points = (...corners: Point[]) =>
   corners.map((corner) => corner.join(",")).join(" ");
 
 /** Transform of a text written on a top, or on the front left face. */
-export const onTop = ([x, y]: Point) => `matrix(.866 .5 -.866 .5 ${x} ${y})`;
+const onTop = ([x, y]: Point) => `matrix(.866 .5 -.866 .5 ${x} ${y})`;
 const onFront = ([x, y]: Point) => `matrix(.866 .5 0 1 ${x} ${y})`;
 
 type BoxProps = {
@@ -37,7 +37,7 @@ type BoxProps = {
   h: number;
 };
 
-export function Box({ x, y, z = 0, w, d, h }: BoxProps) {
+function Box({ x, y, z = 0, w, d, h }: BoxProps) {
   const top = z + h;
   return (
     <>
@@ -121,7 +121,7 @@ export function Line({
 
 const discs = [2, 1, 0];
 const databaseTop = 62;
-export const databaseBottom = databaseTop + 46;
+const databaseBottom = databaseTop + 46;
 const radius = { x: 36, y: 20.8 };
 
 /** `loads`: seconds between which its query runs. */

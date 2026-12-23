@@ -263,6 +263,11 @@
   stroke: var(--hue);
   stroke-width: 1.5;
 }
+.fb-cq-empty {
+  fill: none;
+  stroke: var(--color-fd-border);
+  stroke-dasharray: 4 4;
+}
 .fb-cq-block {
   fill: color-mix(in oklab, var(--hue) 14%, transparent);
   stroke: color-mix(in oklab, var(--hue) 55%, var(--fb-plate));
@@ -495,6 +500,9 @@
 .fb-cq-technical .fb-cq-match {
   animation-name: fb-cq-match-cell;
 }
+.fb-cq-move {
+  animation: fb-cq-move 0.9s ease-in-out var(--at) forwards;
+}
 .fb-cq-slide {
   opacity: 0;
   animation: fb-cq-slide 0.9s ease-in-out var(--at);
@@ -541,6 +549,9 @@
 }
 @keyframes fb-cq-match-cell {
   15%, 85% { background: color-mix(in oklab, var(--hue) 28%, transparent); }
+}
+@keyframes fb-cq-move {
+  to { transform: translateY(var(--dy)); }
 }
 @keyframes fb-cq-slide {
   15%, 80% { opacity: 1; }
