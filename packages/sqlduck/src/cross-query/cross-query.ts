@@ -594,6 +594,7 @@ export class CrossQuery implements DatasourceInterface {
       storage !== "memory" && "directory" in storage
         ? new ScratchDatabases({
             directory: storage.directory,
+            cleanOlderThan: storage.cleanOlderThan,
             logger: this.#logger,
           })
         : undefined;

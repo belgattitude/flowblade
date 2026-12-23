@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { rm } from "node:fs/promises";
+import fs from "node:fs/promises";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 /** The `.wal`: DuckDB creates it for the time of a checkpoint. */
 const scratchFileName =
@@ -32,16 +33,40 @@ export const resolveScratchDirectory = (directory: string): string => {
   return path.resolve(/*turbopackIgnore: true*/ directory);
 };
 
+export const getErrorCode = (error: unknown): string | undefined =>
+  (error as NodeJS.ErrnoException | undefined)?.code;
+
+/** In use (ie: by an antivirus): the code depends on the system. */
+const isInUse = (error: unknown): boolean =>
+  ["EBUSY", "EPERM", "EACCES"].includes(getErrorCode(error) ?? "");
+
 /**
  * Delete the file of a database and its `.wal`, if they exist.
  *
+ * `maxAttempts`: 1 by default. A file in use is tried again with an exponential
+ * backoff and jitter, like the queries: 0-50ms, 0-100ms, 0-200ms...
+ *
  * @throws {Error} when the system refuses it
  */
-export const deleteScratchFile = async (file: string): Promise<void> => {
-  await Promise.all(
-    [file, `${file}.wal`].map(async (name) => await rm(name, { force: true }))
-  );
+export const deleteScratchFile = async (
+  file: string,
+  maxAttempts = 1
+): Promise<void> => {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
+      await Promise.all(
+        [file, `${file}.wal`].map(
+          async (name) => await fs.rm(name, { force: true })
+        )
+      );
+      return;
+    } catch (error) {
+      if (attempt >= maxAttempts || !isInUse(error)) {
+        throw error;
+      }
+    }
+    // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
+    await sleep(Math.random() * 50 * 2 ** (attempt - 1));
+  }
 };
-
-export const getErrorCode = (error: unknown): string | undefined =>
-  (error as NodeJS.ErrnoException | undefined)?.code;

@@ -1,7 +1,6 @@
 import path from "node:path";
 
 import type { DuckDBInstance } from "@duckdb/node-api";
-import { withDbRetry, type RetryOptions } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
 import { customAlphabet } from "nanoid/non-secure";
 
@@ -10,9 +9,12 @@ import { getErrorMessage } from "../utils/get-error-message.ts";
 import { withNewConnection } from "../utils/with-new-connection.ts";
 import { cleanScratchDirectory } from "./clean-scratch-directory.ts";
 import {
+  parseDuration,
+  type CrossQueryDuration,
+} from "./materialization-cache.ts";
+import {
   createScratchFileName,
   deleteScratchFile,
-  getErrorCode,
   resolveScratchDirectory,
 } from "./scratch-files.ts";
 
@@ -24,14 +26,8 @@ type Scratch = {
   mayHaveFiles: boolean;
 };
 
-/** When closing: up to 1.5 seconds in total, for a use that ends soon. */
-const DELETE_RETRY = {
-  maxAttempts: 6,
-  baseDelayMs: 50,
-  /** In use (ie: by an antivirus), the code depends on the system. */
-  shouldRetry: (error: unknown): boolean =>
-    ["EBUSY", "EPERM", "EACCES"].includes(getErrorCode(error) ?? ""),
-};
+/** Up to 1.5 seconds in total, for a use that ends soon. */
+const MAX_ATTEMPTS_ON_CLOSE = 6;
 
 /**
  * Temporary DuckDB databases in a directory, one per materialized table: its
@@ -48,6 +44,7 @@ const DELETE_RETRY = {
  */
 export class ScratchDatabases {
   readonly #directory: string;
+  readonly #cleanOlderThan: CrossQueryDuration | undefined;
   readonly #logger: Logger;
   readonly #databases = new Map<
     string,
@@ -61,11 +58,20 @@ export class ScratchDatabases {
   #cleaning: Promise<void> | undefined;
 
   /**
-   * @throws {Error} when the directory is empty or blank
+   * @throws {Error} when the directory is empty or blank, or `cleanOlderThan` is invalid
    */
-  constructor(params: { directory: string; logger: Logger }) {
-    const { directory, logger } = params;
+  constructor(params: {
+    directory: string;
+    /** See `CleanScratchDirectoryOptions.olderThan`. */
+    cleanOlderThan?: CrossQueryDuration;
+    logger: Logger;
+  }) {
+    const { directory, cleanOlderThan, logger } = params;
     this.#directory = resolveScratchDirectory(directory);
+    if (cleanOlderThan !== undefined) {
+      parseDuration(cleanOlderThan, "storage cleanOlderThan");
+    }
+    this.#cleanOlderThan = cleanOlderThan;
     this.#logger = logger;
   }
 
@@ -158,7 +164,7 @@ export class ScratchDatabases {
         })
       );
     }
-    await this.#deleteFiles(DELETE_RETRY);
+    await this.#deleteFiles(MAX_ATTEMPTS_ON_CLOSE);
     if (this.#filesToDelete.size > 0) {
       this.#logger.warn(
         "cross-query: could not delete {count} file(s) of the storage directory: {files}",
@@ -189,14 +195,11 @@ export class ScratchDatabases {
    * attached, a transaction or a query that has read the database holds its file
    * until its end.
    */
-  readonly #deleteFiles = async (retry?: RetryOptions): Promise<void> => {
+  readonly #deleteFiles = async (maxAttempts?: number): Promise<void> => {
     await Promise.all(
       [...this.#filesToDelete].map(async (file) => {
         try {
-          await withDbRetry(async () => await deleteScratchFile(file), {
-            maxAttempts: 1,
-            ...retry,
-          });
+          await deleteScratchFile(file, maxAttempts);
           this.#filesToDelete.delete(file);
         } catch (error) {
           this.#logger.debug(
@@ -212,6 +215,7 @@ export class ScratchDatabases {
   readonly #clean = async (): Promise<void> => {
     try {
       const { deleted } = await cleanScratchDirectory(this.#directory, {
+        olderThan: this.#cleanOlderThan,
         logger: this.#logger,
       });
       if (deleted.length > 0) {

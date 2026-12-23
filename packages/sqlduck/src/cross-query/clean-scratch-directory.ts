@@ -1,4 +1,4 @@
-import { lstat, readdir, rm } from "node:fs/promises";
+import fs from "node:fs/promises";
 import path from "node:path";
 
 import type { Logger } from "@logtape/logtape";
@@ -15,6 +15,10 @@ import {
   resolveScratchDirectory,
 } from "./scratch-files.ts";
 
+/**
+ * DuckDB fails when the `.wal` of its checkpoint is deleted by something else. It
+ * exists for a few milliseconds: this is more than enough on a local disk.
+ */
 const DEFAULT_OLDER_THAN: CrossQueryDuration = "1m";
 
 export type CleanScratchDirectoryOptions = {
@@ -22,8 +26,9 @@ export type CleanScratchDirectoryOptions = {
    * Only delete the files last written more than this time ago: a positive
    * number of milliseconds, or a duration like `"30s"` or `"1d"`.
    *
-   * Deleting a file in use is harmless on a local disk. On a network drive, it
-   * can break the query of another server: set it longer than your longest load.
+   * A file in use must not be deleted, the query of another process could fail.
+   * The default is long enough on a local disk. On a network drive, set it longer
+   * than your longest load.
    *
    * @default "1m"
    */
@@ -66,7 +71,7 @@ export const cleanScratchDirectory = async (
   const result: CleanScratchDirectoryResult = { deleted: [], kept: [] };
   let names: string[];
   try {
-    names = await readdir(resolved);
+    names = await fs.readdir(resolved);
   } catch (error) {
     if (getErrorCode(error) === "ENOENT") {
       return result;
@@ -77,7 +82,7 @@ export const cleanScratchDirectory = async (
     names.filter(isScratchFileName).map(async (name) => {
       const file = path.join(/*turbopackIgnore: true*/ resolved, name);
       try {
-        const stats = await lstat(file);
+        const stats = await fs.lstat(file);
         if (!stats.isFile()) {
           return;
         }
@@ -85,7 +90,7 @@ export const cleanScratchDirectory = async (
           result.kept.push(file);
           return;
         }
-        await rm(file);
+        await fs.rm(file);
         result.deleted.push(file);
       } catch (error) {
         // deleted meanwhile by the process using it, or by another cleanup

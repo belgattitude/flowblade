@@ -296,7 +296,7 @@ With `directory`, each table is loaded in its own DuckDB database, removed as so
 - The directory is created if it doesn't exist. Several processes or containers can use the same one, also while you deploy a new version: each database has a unique name, they never share a file.
 - A file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: on Linux and macOS, use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash.
 - Some filesystems (ie: a network drive) refuse to delete a file in use. It's then deleted once nothing reads it, at the latest by `close()`, which tries for up to 1.5 seconds.
-- A crash can still leave a file: a `crossquery_….duckdb.wal` of about 90 bytes, without any row, when a table is being written, or the database when it couldn't be deleted. A `CrossQuery` deletes the ones older than a minute before its first load. See [clean a directory](#clean-a-directory) to do it yourself.
+- A crash can still leave a file: a `crossquery_….duckdb.wal` of about 90 bytes, without any row, when a table is being written, or the database when it couldn't be deleted. A `CrossQuery` deletes the ones last written more than a minute ago before its first load: change it with `storage: { directory, cleanOlderThan: "1h" }`. See [clean a directory](#clean-a-directory) to do it yourself.
 - In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
 - In a transaction, the sources are loaded outside of it: it can still write to another database. In `ds.transaction()`, a source that fails, or a database that can't be created, prevents its commit. After your own `BEGIN` query, it doesn't, whatever the storage: check the `error` before the `COMMIT`.
 - It works with a DuckDB instance opened in read-only mode.
@@ -315,7 +315,7 @@ const { deleted, kept } = await cleanScratchDirectory("/data/scratch", {
 ```
 
 - It only deletes the files created by a `CrossQuery`, directly in this directory. `kept` has the ones that are too recent, or that the system refuses to delete.
-- On a local disk, it's harmless while other processes use the directory. On a network drive, deleting a file that another server uses can break its query: set `olderThan` longer than your longest load.
+- A file in use must not be deleted: the query of its process could fail. The default minute is long enough on a local disk, where DuckDB needs these files for a few milliseconds. On a network drive, set `olderThan`, and `cleanOlderThan`, longer than your longest load.
 
 ### Close it
 

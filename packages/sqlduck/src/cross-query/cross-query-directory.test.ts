@@ -1,14 +1,6 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  mkdir,
-  mkdtemp,
-  readdir,
-  readFile,
-  rm,
-  utimes,
-  writeFile,
-} from "node:fs/promises";
+import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -42,11 +34,6 @@ import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
 import type { CrossQueryParams } from "./types.ts";
 
-vi.mock(import("node:fs/promises"), async (importOriginal) => {
-  const actual = await importOriginal();
-  return { ...actual, rm: vi.fn<typeof actual.rm>(actual.rm) };
-});
-
 const it = createDuckTestIsolated();
 
 /**
@@ -54,21 +41,19 @@ const it = createDuckTestIsolated();
  * drives), while `isInUse()` returns true.
  */
 const refuseToDelete = (isInUse: () => boolean) => {
-  const mock = vi.mocked(rm);
-  const actual = mock.getMockImplementation();
-  mock.mockClear();
-  mock.mockImplementation(async (file, options) => {
+  const { rm } = fs;
+  const spy = vi.spyOn(fs, "rm").mockImplementation(async (file, options) => {
     if (String(file).endsWith(".duckdb") && isInUse()) {
       throw Object.assign(new Error("EBUSY: resource busy or locked"), {
         code: "EBUSY",
       });
     }
-    await actual?.(file, options);
+    await rm(file, options);
   });
   onTestFinished(() => {
-    mock.mockImplementation(actual ?? (async () => undefined));
+    spy.mockRestore();
   });
-  return mock;
+  return spy;
 };
 
 type PgDB = { user: { id: number; name: string } };
@@ -122,13 +107,13 @@ describe("CrossQuery with a storage directory", () => {
   let directory: string;
 
   beforeEach(async () => {
-    root = await mkdtemp(path.join(os.tmpdir(), "cross-query-directory-"));
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "cross-query-directory-"));
     // created by the first call
     directory = path.join(root, "it's", "scratch");
   });
 
   afterEach(async () => {
-    await rm(root, { recursive: true, force: true });
+    await fs.rm(root, { recursive: true, force: true });
   });
 
   const createCross = (
@@ -152,14 +137,14 @@ describe("CrossQuery with a storage directory", () => {
       { affectedRows: 2 },
     ]);
     await expect(countAttached(conn)).resolves.toBe(0);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("has no visible file while the tables are used", async ({ conn }) => {
     const cross = createCross(conn);
     const [files, attached] = await cross.withTables(
       { sources: { users: createSource(createDatasource()) } },
-      async () => [await readdir(directory), await countAttached(conn)]
+      async () => [await fs.readdir(directory), await countAttached(conn)]
     );
 
     expect(files).toStrictEqual([]);
@@ -177,14 +162,14 @@ describe("CrossQuery with a storage directory", () => {
       { sources: { users: createSource(createDatasource()) } },
       async () => {
         isInUse = false;
-        return await readdir(directory);
+        return await fs.readdir(directory);
       }
     );
 
     expect(files).toStrictEqual([
       expect.stringMatching(/^crossquery_\d{8}T\d{6}_[\da-f-]{36}\.duckdb$/),
     ]);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("tries again on close to delete the files still in use", async ({
@@ -195,13 +180,13 @@ describe("CrossQuery with a storage directory", () => {
     const cross = createCross(conn);
     await cross.query(createStatement(cross));
 
-    await expect(readdir(directory)).resolves.toHaveLength(2);
+    await expect(fs.readdir(directory)).resolves.toHaveLength(2);
 
     // two attempts for each file
     refusals = 4;
     await cross.close();
 
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("gives up on close with a warning for a file that stays in use", async ({
@@ -231,7 +216,7 @@ describe("CrossQuery with a storage directory", () => {
       expect.stringContaining("could not delete"),
       expect.objectContaining({ count: 1 })
     );
-    await expect(readdir(directory)).resolves.toHaveLength(1);
+    await expect(fs.readdir(directory)).resolves.toHaveLength(1);
   });
 
   it("deletes the file when the instance is closed first", async () => {
@@ -244,14 +229,14 @@ describe("CrossQuery with a storage directory", () => {
       createStatement(cross, { cache: { namespace: "pg", ttl: "1m" } })
     );
 
-    await expect(readdir(directory)).resolves.toHaveLength(2);
+    await expect(fs.readdir(directory)).resolves.toHaveLength(2);
 
     conn.closeSync();
     instance.closeSync();
     isInUse = false;
     await cross.close().catch(() => undefined);
 
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("deletes what a crash left before its first load", async ({ conn }) => {
@@ -261,24 +246,24 @@ describe("CrossQuery with a storage directory", () => {
       `crossquery_20260101T000000_${"k".repeat(25)}_${uuid}.duckdb`,
     ];
     const recent = `crossquery_20260102T000000_${uuid}.duckdb.wal`;
-    await mkdir(directory, { recursive: true });
+    await fs.mkdir(directory, { recursive: true });
     for (const name of [...old, recent, "customers.duckdb"]) {
-      await writeFile(path.join(directory, name), "");
+      await fs.writeFile(path.join(directory, name), "");
     }
     const anHourAgo = new Date(Date.now() - 3_600_000);
     for (const name of [...old, "customers.duckdb"]) {
-      await utimes(path.join(directory, name), anHourAgo, anHourAgo);
+      await fs.utimes(path.join(directory, name), anHourAgo, anHourAgo);
     }
     const cross = createCross(conn);
 
-    await expect(readdir(directory)).resolves.toHaveLength(4);
+    await expect(fs.readdir(directory)).resolves.toHaveLength(4);
 
     const { data } = await cross.query(createStatement(cross));
     await cross.close();
 
     expect(data).toStrictEqual([{ total: 2 }]);
 
-    const remaining = await readdir(directory);
+    const remaining = await fs.readdir(directory);
 
     expect(remaining.toSorted()).toStrictEqual([recent, "customers.duckdb"]);
   });
@@ -307,6 +292,35 @@ describe("CrossQuery with a storage directory", () => {
 
     connect.mockRestore();
     warn.mockRestore();
+  });
+
+  it("cleans the files older than `cleanOlderThan`", async ({ conn }) => {
+    const name =
+      "crossquery_20260101T000000_0b5e1a52-7c1e-4c53-9f0a-3f6f4d1c2b7e.duckdb.wal";
+    const file = path.join(directory, name);
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(file, "");
+    const twoHoursAgo = new Date(Date.now() - 7_200_000);
+    await fs.utimes(file, twoHoursAgo, twoHoursAgo);
+    const run = async (cleanOlderThan: "1d" | "1h") => {
+      const cross = new CrossQuery({
+        duckdb: conn,
+        storage: { directory, cleanOlderThan },
+      });
+      await cross.queryOrThrow(createStatement(cross));
+      await cross.close();
+      return await fs.readdir(directory);
+    };
+
+    await expect(run("1d")).resolves.toStrictEqual([name]);
+    await expect(run("1h")).resolves.toStrictEqual([]);
+    expect(
+      () =>
+        new CrossQuery({
+          duckdb: conn,
+          storage: { directory, cleanOlderThan: "0s" },
+        })
+    ).toThrow("Invalid storage cleanOlderThan '0s', must be positive");
   });
 
   it("keeps a cached table in its own database until it's invalidated", async ({
@@ -339,7 +353,7 @@ describe("CrossQuery with a storage directory", () => {
     await cross.close();
 
     await expect(countAttached(conn)).resolves.toBe(0);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("has the cache key in the names of a cached table", async ({ conn }) => {
@@ -366,7 +380,7 @@ describe("CrossQuery with a storage directory", () => {
         async (context) => {
           return {
             tables: context.tables,
-            files: await readdir(directory),
+            files: await fs.readdir(directory),
           };
         }
       );
@@ -433,7 +447,7 @@ describe("CrossQuery with a storage directory", () => {
     await cross.close();
 
     await expect(countAttached(conn)).resolves.toBe(0);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it.each([false, true])(
@@ -465,7 +479,7 @@ describe("CrossQuery with a storage directory", () => {
       await cross.close();
 
       await expect.poll(() => countAttached(conn)).toBe(0);
-      await expect(readdir(directory)).resolves.toStrictEqual([]);
+      await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
 
       conn.closeSync();
       instance.closeSync();
@@ -573,7 +587,7 @@ describe("CrossQuery with a storage directory", () => {
 
   it("doesn't commit a transaction whose database can't be created", async () => {
     const file = path.join(root, "file");
-    await writeFile(file, "");
+    await fs.writeFile(file, "");
     const instance = await DuckDBInstance.create();
     const conn = await instance.connect();
     await conn.run("CREATE TABLE totals AS SELECT 1 AS total");
@@ -667,8 +681,8 @@ describe("CrossQuery with a storage directory", () => {
           .find((query) => query.startsWith("ATTACH"));
         const name = /crossquery_\w+-[\w-]+\.duckdb/.exec(attach ?? "")?.[0];
         // what DuckDB leaves when the disk is full
-        await writeFile(path.join(directory, `${name}.wal`), "");
-        return await readdir(directory);
+        await fs.writeFile(path.join(directory, `${name}.wal`), "");
+        return await fs.readdir(directory);
       }
     );
     run.mockRestore();
@@ -676,7 +690,7 @@ describe("CrossQuery with a storage directory", () => {
     expect(files).toStrictEqual([
       expect.stringMatching(/^crossquery_.+\.duckdb\.wal$/),
     ]);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("works for streams and exports", async ({ conn }) => {
@@ -696,7 +710,7 @@ describe("CrossQuery with a storage directory", () => {
       file,
     });
 
-    await expect(readFile(file, "utf8")).resolves.toBe("total\n2\n");
+    await expect(fs.readFile(file, "utf8")).resolves.toBe("total\n2\n");
     await expect(countAttached(conn)).resolves.toBe(0);
   });
 
@@ -733,7 +747,7 @@ describe("CrossQuery with a storage directory", () => {
     await manager.close();
 
     await expect(countAttached(conn)).resolves.toBe(0);
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("fails with a clear error when the directory can't be used", async ({
@@ -744,7 +758,7 @@ describe("CrossQuery with a storage directory", () => {
     ).toThrow("The storage directory must be a non empty string");
 
     const file = path.join(root, "file");
-    await writeFile(file, "");
+    await fs.writeFile(file, "");
     const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
     const cross = new CrossQuery({
       duckdb: conn,
@@ -797,11 +811,11 @@ describe("CrossQuery with a storage directory", () => {
   it("leaves nothing when the process is killed", async () => {
     const { kill } = await holdDatabase();
 
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
 
     await kill();
 
-    await expect(readdir(directory)).resolves.toStrictEqual([]);
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it("isn't disturbed by a cleanup during its loads", async ({ conn }) => {
@@ -813,9 +827,11 @@ describe("CrossQuery with a storage directory", () => {
     });
     const cross = createCross(conn, { concurrency: 2 });
     const done = new AbortController();
+    const deleted: string[] = [];
     const clean = async () => {
       while (!done.signal.aborted) {
-        await cleanScratchDirectory(directory, { olderThan: 0.001 });
+        const result = await cleanScratchDirectory(directory);
+        deleted.push(...result.deleted);
         await sleep(0);
       }
     };
@@ -831,6 +847,8 @@ describe("CrossQuery with a storage directory", () => {
       }
     };
     const [results] = await Promise.all([query(), clean()]);
+
+    expect(deleted).toStrictEqual([]);
 
     for (const { data, error } of results) {
       expect(error).toBeUndefined();
