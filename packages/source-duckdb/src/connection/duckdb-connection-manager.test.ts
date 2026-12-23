@@ -15,6 +15,7 @@ import {
   type DuckdbDatasourceDefaultOptions,
   DuckdbManagerClosedError,
   type DuckdbPriority,
+  DuckdbQueueFullError,
   getConnectionLifecycle,
   QErrors,
   sql,
@@ -669,11 +670,256 @@ describe("DuckdbConnectionManager", () => {
         ).toThrow(RangeError);
       }
 
+      for (const maxQueueSize of [-1, 1.5, Number.NaN, -Infinity]) {
+        expect(() => createManager({ maxQueueSize })).toThrow(
+          "maxQueueSize must be a non-negative integer or Infinity"
+        );
+      }
+
       expect(() => createManager({ acquireTimeoutMs: 0 })).toThrow(RangeError);
       await expect(
         // @ts-expect-error unknown level, ie: from a JS caller
         createManager().acquire({ priority: "urgent" })
       ).rejects.toThrow('priority must be "low", "normal" or "high"');
+    });
+  });
+
+  describe("maxQueueSize", () => {
+    const update = sql`UPDATE t SET n = n + 1`;
+    const full = expect.objectContaining({ name: "DuckdbQueueFullError" });
+
+    it("refuses the next calls right away, they never run", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1, maxQueueSize: 1 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 0 AS n`);
+      const lease = await manager.acquire();
+      const accepted = ds.query(sql`SELECT 1`);
+      const callback = vi.fn<() => Promise<void>>(async () => undefined);
+
+      const query = await ds.query(update);
+      const transaction = await ds.transaction(callback);
+
+      expect(query.error).toMatchObject({
+        code: "QUERY_FAILED",
+        message:
+          "The queue of the DuckdbConnectionManager is full (1 in use, 1 waiting)",
+        cause: expect.any(DuckdbQueueFullError),
+      });
+      // it didn't wait, nor run
+      expect(query.meta.getLatestSpan()?.timeMs).toBe(0);
+      expect(query.meta.getSpansByType("sql")[0]?.acquireTimeMs).toBeLessThan(
+        500
+      );
+      expect(transaction.error).toMatchObject({
+        code: "TRANSACTION_FAILED",
+        cause: full,
+      });
+      await expect(ds.stream(update).next()).rejects.toMatchObject({
+        code: "QUERY_FAILED",
+        cause: full,
+      });
+      await expect(ds.withConnection(callback)).rejects.toBeInstanceOf(
+        DuckdbQueueFullError
+      );
+      expect(manager.getStats()).toMatchObject({ active: 1, waiting: 1 });
+
+      lease.release();
+
+      await expect(accepted).resolves.toMatchObject({ error: undefined });
+      await expect(ds.queryOrThrow(sql`FROM t`)).resolves.toMatchObject({
+        data: [{ n: 0 }],
+      });
+      expect(callback).not.toHaveBeenCalled();
+    });
+
+    it.for(["priority", "fifo"] as const)(
+      "is exact for the calls of a same tick, whatever their priority (%s)",
+      async (scheduling, { createManager }) => {
+        const manager = createManager({
+          maxConnections: 2,
+          maxQueueSize: 3,
+          scheduling,
+        });
+        const priorities = [
+          ...Array.from({ length: 6 }, () => "low" as const),
+          "high" as const,
+        ];
+
+        const results = await Promise.allSettled(
+          priorities.map(async (priority) => {
+            const lease = await manager.acquire({ priority });
+            await sleep(1);
+            lease.release();
+          })
+        );
+
+        expect(results.map(({ status }) => status)).toStrictEqual([
+          ...Array.from({ length: 5 }, () => "fulfilled"),
+          "rejected",
+          "rejected",
+        ]);
+        expect(results.at(-1)).toMatchObject({ reason: full });
+      }
+    );
+
+    it("only refuses without a free connection with 0", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 2, maxQueueSize: 0 });
+      const [first, second] = await Promise.all([
+        manager.acquire(),
+        manager.acquire(),
+      ]);
+
+      await expect(manager.acquire()).rejects.toThrow(
+        "is full (2 in use, 0 waiting)"
+      );
+
+      // free at once, even if the queue doesn't know it yet
+      first.release();
+      const [third, refused] = await Promise.allSettled([
+        manager.acquire(),
+        manager.acquire(),
+      ]);
+
+      expect(third.status).toBe("fulfilled");
+      expect(refused).toMatchObject({ status: "rejected", reason: full });
+
+      second.release();
+    });
+
+    it("gives the place of a call that gave up back", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1, maxQueueSize: 1 });
+      const lease = await manager.acquire();
+      const reason = new Error("left");
+      const controller = new AbortController();
+
+      const aborted = manager.acquire({ signal: controller.signal });
+      controller.abort(reason);
+      const next = manager.acquire({ signal: AbortSignal.timeout(10) });
+
+      await expect(Promise.allSettled([aborted, next])).resolves.toMatchObject([
+        { status: "rejected", reason },
+        { status: "rejected", reason: { name: "TimeoutError" } },
+      ]);
+
+      const last = manager.acquire();
+      lease.release();
+      const { release } = await last;
+      release();
+    });
+
+    it("gives the place back after acquireTimeoutMs", async ({
+      createManager,
+    }) => {
+      const manager = createManager({
+        maxConnections: 1,
+        maxQueueSize: 1,
+        acquireTimeoutMs: 10,
+      });
+      await manager.acquire();
+
+      for (let i = 0; i < 2; i++) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await expect(manager.acquire()).rejects.toBeInstanceOf(
+          DuckdbAcquireTimeoutError
+        );
+      }
+    });
+
+    it("gives the connection back when it can't be opened", async ({
+      createManager,
+    }) => {
+      const onConnect = vi.fn<() => void>().mockImplementationOnce(() => {
+        throw new Error("no schema");
+      });
+      const manager = createManager({
+        maxConnections: 1,
+        maxQueueSize: 0,
+        onConnect,
+      });
+
+      await expect(manager.acquire()).rejects.toThrow("no schema");
+      await expect(manager.acquire()).resolves.toBeDefined();
+      await expect(manager.acquire()).rejects.toBeInstanceOf(
+        DuckdbQueueFullError
+      );
+    });
+
+    it("reports a closed manager rather than a full queue", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 1, maxQueueSize: 1 });
+      await manager.acquire();
+      const waiting = manager.acquire();
+      const closing = manager.close({ gracePeriodMs: 0 });
+      const results = await Promise.allSettled([waiting, manager.acquire()]);
+      await closing;
+
+      expect(results).toMatchObject([
+        { reason: expect.any(DuckdbManagerClosedError) },
+        { reason: expect.any(DuckdbManagerClosedError) },
+      ]);
+    });
+
+    it("still tells about the conflict when a retry is refused", async ({
+      createManager,
+    }) => {
+      const manager = createManager({ maxConnections: 2, maxQueueSize: 0 });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await ds.queryOrThrow(sql`CREATE TABLE t AS SELECT 0 AS n`);
+      const gate = createGate();
+      const updated = createGate();
+      const locking = ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(update);
+        updated.resume();
+        await gate.paused;
+      });
+      await updated.paused;
+      const leases: Promise<{ release: () => void }>[] = [];
+      const retry = {
+        maxRetries: 3,
+        // another call takes the connection before the retry
+        delayMs: () => {
+          leases.push(manager.acquire());
+          return 0;
+        },
+      };
+      const releaseLeases = async () => {
+        for (const { release } of await Promise.all(leases.splice(0))) {
+          release();
+        }
+      };
+
+      const query = await ds.query(update, { retry });
+      await releaseLeases();
+      const transaction = await ds.transaction(
+        async (tx) => await tx.queryOrThrow(update),
+        { retry }
+      );
+      await releaseLeases();
+
+      expect(query.error).toMatchObject({
+        code: "QUERY_FAILED",
+        cause: {
+          name: "DuckdbQueueFullError",
+          cause: { code: "QUERY_CONFLICT" },
+        },
+      });
+      expect(transaction.error).toMatchObject({
+        code: "TRANSACTION_FAILED",
+        cause: {
+          name: "DuckdbQueueFullError",
+          cause: { code: "TRANSACTION_CONFLICT" },
+        },
+      });
+
+      gate.resume();
+      await locking;
     });
   });
 

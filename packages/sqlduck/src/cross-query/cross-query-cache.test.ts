@@ -169,38 +169,43 @@ describe("CrossQuery on a DuckdbConnectionManager", () => {
     return { datasource, started: started.promise, open: gate.resolve };
   };
 
-  it("drops an expired table while all the connections are busy", async ({
-    conn,
-  }) => {
-    const manager = new DuckdbConnectionManager({
-      instance: conn.instance,
-      maxConnections: 1,
-      acquireTimeoutMs: 20,
-    });
-    const ds = new DuckdbDatasource({ connection: manager });
-    const cross = new CrossQuery({ duckdb: ds });
-    const source = usersSource(createDatasource(), { namespace: "pg", ttl: 1 });
-    await ds.withConnection(
-      async () => await cross.queryOrThrow(statement(cross, source))
-    );
-    const busy = Promise.withResolvers<undefined>();
-    const holding = ds.withConnection(async () => {
-      await busy.promise;
-    });
-    await setTimeout(5);
+  it.for([Infinity, 0])(
+    "drops an expired table while all the connections are busy (maxQueueSize: %s)",
+    async (maxQueueSize, { conn }) => {
+      const manager = new DuckdbConnectionManager({
+        instance: conn.instance,
+        maxConnections: 1,
+        maxQueueSize,
+        acquireTimeoutMs: 20,
+      });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const cross = new CrossQuery({ duckdb: ds });
+      const source = usersSource(createDatasource(), {
+        namespace: "pg",
+        ttl: 1,
+      });
+      await ds.withConnection(
+        async () => await cross.queryOrThrow(statement(cross, source))
+      );
+      const busy = Promise.withResolvers<undefined>();
+      const holding = ds.withConnection(async () => {
+        await busy.promise;
+      });
+      await setTimeout(5);
 
-    expect(cross.cache.prune()).toBe(1);
+      expect(cross.cache.prune()).toBe(1);
 
-    await vi.waitFor(async () => {
-      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
-    });
+      await vi.waitFor(async () => {
+        await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+      });
 
-    expect(manager.getStats().active).toBe(1);
+      expect(manager.getStats().active).toBe(1);
 
-    busy.resolve(undefined);
-    await holding;
-    await manager.close();
-  });
+      busy.resolve(undefined);
+      await holding;
+      await manager.close();
+    }
+  );
 
   it("cleans up when closed after the manager", async ({ conn }) => {
     const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));

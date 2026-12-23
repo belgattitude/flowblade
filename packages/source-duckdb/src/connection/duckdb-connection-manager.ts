@@ -18,6 +18,7 @@ import type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "./duckdb-connection-provider.ts";
+import { DuckdbQueueFullError } from "./duckdb-queue-full-error.ts";
 import { DuckdbAcquireTimeoutError } from "./duckdb-timeout-errors.ts";
 
 /**
@@ -56,6 +57,14 @@ export type DuckdbConnectionManagerParams = {
    * @default 2
    */
   maxConnections?: number;
+  /**
+   * Maximum number of calls waiting for a connection. The next ones are refused
+   * right away with a `DuckdbQueueFullError`, whatever their priority, rather
+   * than after `acquireTimeoutMs`. `0` refuses a call as soon as all the
+   * connections are in use, `Infinity` never refuses.
+   * @default Infinity
+   */
+  maxQueueSize?: number;
   /**
    * Who gets the next available connection:
    * - `"priority"`: the highest `priority`, then the first to ask. A low
@@ -118,6 +127,17 @@ export class DuckdbManagerClosedError extends Error {
 }
 
 /**
+ * @throws {RangeError} when it isn't a non-negative integer or `Infinity`
+ */
+const assertMaxQueueSize = (value: number): void => {
+  if (value !== Infinity && !(Number.isSafeInteger(value) && value >= 0)) {
+    throw new RangeError(
+      `maxQueueSize must be a non-negative integer or Infinity, got ${value}`
+    );
+  }
+};
+
+/**
  * Run the queries of a `DuckdbDatasource` on several connections of the same
  * database, up to `maxConnections` at a time. The others wait in a queue
  * ordered by priority.
@@ -162,6 +182,7 @@ export class DuckdbManagerClosedError extends Error {
 export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #instance: DuckDBInstance;
   readonly #maxConnections: number;
+  readonly #maxQueueSize: number;
   readonly #scheduling: "priority" | "fifo";
   readonly #acquireTimeoutMs: number;
   readonly #idleTimeoutMs: number;
@@ -169,6 +190,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
   readonly #queue: PQueue;
+  /** Exact, while the queue counts a released slot a bit later. */
+  #slotsInUse = 0;
   /** The connections in use, with what aborts their queries. */
   readonly #leased = new Map<
     DuckDBConnection,
@@ -179,12 +202,13 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   #closing: Promise<void> | undefined;
 
   /**
-   * @throws {RangeError} when `maxConnections` isn't a positive integer, `acquireTimeoutMs` and `idleTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
+   * @throws {RangeError} when `maxConnections` isn't a positive integer, `maxQueueSize` a non-negative one or `Infinity`, `acquireTimeoutMs` and `idleTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
    */
   constructor(params: DuckdbConnectionManagerParams) {
     const {
       instance,
       maxConnections = DEFAULT_MAX_CONNECTIONS,
+      maxQueueSize = Infinity,
       scheduling = "priority",
       acquireTimeoutMs = DEFAULT_LIMITS.acquireTimeoutMs,
       idleTimeoutMs = DEFAULT_LIMITS.idleTimeoutMs,
@@ -196,6 +220,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         `maxConnections must be a positive integer, got ${maxConnections}`
       );
     }
+    assertMaxQueueSize(maxQueueSize);
     assertNumericDelay("acquireTimeoutMs", acquireTimeoutMs, "positive");
     assertNumericDelay("idleTimeoutMs", idleTimeoutMs, "positive");
     assertNumericDelay(
@@ -205,6 +230,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     );
     this.#instance = instance;
     this.#maxConnections = maxConnections;
+    this.#maxQueueSize = maxQueueSize;
     this.#queue = new PQueue({ concurrency: maxConnections });
     this.#scheduling = scheduling;
     this.#acquireTimeoutMs = acquireTimeoutMs;
@@ -233,6 +259,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    * datasource does it for you, prefer `ds.withConnection()`: a connection
    * not released is lost.
    *
+   * @throws {DuckdbQueueFullError} when `maxQueueSize` calls are already waiting
    * @throws {DuckdbAcquireTimeoutError} when no connection is available within `acquireTimeoutMs`
    * @throws {RangeError} when the priority is unknown
    * @throws {Error} when the manager is closed
@@ -260,6 +287,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     }
     this.#assertOpen();
     signal?.throwIfAborted();
+    this.#assertQueueNotFull();
     // Gives up waiting for a slot, then connecting (`onConnect`)
     const giveUp = new AbortController();
     const onAbort = () => {
@@ -364,6 +392,24 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #assertOpen = (): void => {
     if (this.#closing !== undefined) {
       throw new DuckdbManagerClosedError();
+    }
+  };
+
+  /**
+   * Nothing is awaited until the call is in the queue: the limit is exact for
+   * the calls of a same tick.
+   *
+   * @throws {DuckdbQueueFullError} when there is no free slot, and no place left to wait for one
+   */
+  readonly #assertQueueNotFull = (): void => {
+    const waiting = this.#queue.size;
+    if (
+      this.#slotsInUse + waiting >=
+      this.#maxConnections + this.#maxQueueSize
+    ) {
+      throw new DuckdbQueueFullError(
+        `The queue of the DuckdbConnectionManager is full (${this.#slotsInUse} in use, ${waiting} waiting)`
+      );
     }
   };
 
@@ -526,8 +572,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     signal.addEventListener("abort", onAbort, { once: true });
     const holdSlot = async () => {
       signal.removeEventListener("abort", onAbort);
+      this.#slotsInUse++;
       const held = Promise.withResolvers<undefined>();
       granted.resolve(() => {
+        this.#slotsInUse--;
         held.resolve(undefined);
       });
       await held.promise;

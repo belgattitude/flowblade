@@ -618,11 +618,11 @@ describe(KyselyDatasource, () => {
     });
 
     it.for([
-      ["the query runs", 5000, undefined],
-      ["the query times out", 40, "ABORTED"],
+      ["the query runs", 5000, undefined, 150],
+      ["the query times out", 100, "ABORTED", 70],
     ] as const)(
       "should count both waits when the dialect refuses the strategy and %s",
-      async ([_name, timeout, code]) => {
+      async ([_name, timeout, code, minAcquireTimeMs]) => {
         const db = new Kysely<{ brand: { id: number } }>({
           // has a single connection
           dialect: new SqliteDialect({ database: createFakeSqlite() }),
@@ -633,14 +633,14 @@ describe(KyselyDatasource, () => {
             await sleep(ms);
           });
         };
-        const first = hold(20);
+        const first = hold(60);
         const querying = ds.query(
           ds.queryBuilder.selectFrom("brand").select("id"),
           { timeout, inflightQueryAbortStrategy: "cancel query" }
         );
         await sleep(5);
         // gets the connection between the refusal and the query
-        const second = hold(80);
+        const second = hold(120);
         const { error, meta } = await querying;
         await Promise.all([first, second]);
         const [span] = meta.getSpansByType("sql");
@@ -648,9 +648,9 @@ describe(KyselyDatasource, () => {
         expect(error?.code).toBe(code);
         // it never ran when it times out
         expect(span?.timeMs).toBeLessThan(code === undefined ? 60 : 1);
-        expect(span?.acquireTimeMs).toBeGreaterThanOrEqual(
-          code === undefined ? 80 : 35
-        );
+        // more than the second wait alone (120ms, or the 40ms left of the
+        // timeout), with room for the time to compile the query: not a wait
+        expect(span?.acquireTimeMs).toBeGreaterThanOrEqual(minAcquireTimeMs);
       }
     );
 

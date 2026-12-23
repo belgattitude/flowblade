@@ -12,6 +12,7 @@ import {
   QErrors,
   QMeta,
   type DatasourceDefaultOptions,
+  type QError,
   type QueryOneOrThrowOptions,
   type QueryOptions,
   type QueryOrThrowOptions,
@@ -59,6 +60,7 @@ import type {
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "../connection/duckdb-connection-provider.ts";
+import { DuckdbQueueFullError } from "../connection/duckdb-queue-full-error.ts";
 import { DuckdbIdleTimeoutError } from "../connection/duckdb-timeout-errors.ts";
 import {
   getConnectionActivity,
@@ -314,6 +316,19 @@ const withConflictCheck = async <T>(
       }
     }
     throw error;
+  }
+};
+
+/**
+ * The retry of a conflict was refused, the queue of the manager being full: its
+ * error still tells why the first attempt failed.
+ */
+const keepRetriedConflict = (
+  error: QError | undefined,
+  conflict: QError | undefined
+): void => {
+  if (conflict !== undefined && error?.cause instanceof DuckdbQueueFullError) {
+    error.cause.cause = conflict;
   }
 };
 
@@ -677,13 +692,14 @@ export class DuckdbDatasource
     ) {
       return await this.runQuery(rawQuery, options, session, { getSignal });
     }
+    let conflict: QueryQError | undefined;
     try {
       // one signal for all the attempts: the timeout isn't restarted
       const signal = combineSignals(
         getSignal(),
         "connection" in session ? getLeaseSignal(session.connection) : undefined
       );
-      return await runQueryWithRetry({
+      const result = await runQueryWithRetry({
         run: (attempt) =>
           this.runQuery(rawQuery, options, session, {
             ...attempt,
@@ -697,7 +713,14 @@ export class DuckdbDatasource
           source: "duckdb",
           queryName: options?.name ?? "anonymous",
         },
+        onRetry: ({ error }) => {
+          if (error.code === "QUERY_CONFLICT") {
+            conflict = error;
+          }
+        },
       });
+      keepRetriedConflict(result.error, conflict);
+      return result;
     } catch (error) {
       // invalid options: reported by the query, it never throws
       return await this.runQuery(rawQuery, options, session, {
@@ -1530,6 +1553,7 @@ export class DuckdbDatasource
       inUseSignal ?? closing.signal
     );
 
+    let conflict: QError | undefined;
     const result = await runTransaction<
       {
         tx: DuckdbTransactionDatasourceImpl;
@@ -1547,6 +1571,9 @@ export class DuckdbDatasource
         ...(signal === undefined ? {} : { signal }),
       },
       defaultRetry: this.defaultOptions.transaction?.retry,
+      onRetry: ({ error }) => {
+        conflict = error;
+      },
       isConflictError: isDuckdbTransactionConflict,
       log: { logger: this.logger, source: "duckdb" },
       /**
@@ -1712,6 +1739,7 @@ export class DuckdbDatasource
       },
     });
 
+    keepRetriedConflict(result.error, conflict);
     return result;
   };
 
