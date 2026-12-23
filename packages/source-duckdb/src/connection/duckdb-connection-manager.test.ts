@@ -1679,6 +1679,103 @@ describe("DuckdbConnectionManager", () => {
       ]);
     });
 
+    it("is closed by `await using`, also when the block throws", async () => {
+      using instance = await DuckDBInstance.create();
+      const datasources: DuckdbDatasource[] = [];
+      const run = async (fail: boolean) => {
+        await using manager = new DuckdbConnectionManager({ instance });
+        const ds = new DuckdbDatasource({ connection: manager });
+        datasources.push(ds);
+        await ds.queryOrThrow(sql`SELECT 1`);
+        if (fail) {
+          throw new Error("oops");
+        }
+        return "done";
+      };
+
+      await expect(run(false)).resolves.toBe("done");
+      await expect(run(true)).rejects.toThrow("oops");
+
+      for (const ds of datasources) {
+        const { error } = await ds.query(sql`SELECT 1`);
+
+        expect(error?.message).toContain("DuckdbConnectionManager is closed");
+      }
+    });
+
+    it("lets what still runs end with `await using`, up to its grace period", async ({
+      instance,
+    }) => {
+      const run = async (query: typeof slowQuery) => {
+        await using manager = new DuckdbConnectionManager({
+          instance,
+          closeGracePeriodMs: 300,
+        });
+        const running = new DuckdbDatasource({ connection: manager }).query(
+          query
+        );
+        await sleep(5);
+        // in an object: it isn't awaited by the return
+        return { running };
+      };
+      const quick = await run(
+        sql`SELECT count(*) AS n FROM range(20000000) t(i) WHERE i % 7 = 3`
+      );
+      const slow = await run(slowQuery);
+      const results = await Promise.all([quick.running, slow.running]);
+
+      expect(results.map(({ error }) => error?.code)).toStrictEqual([
+        undefined,
+        "ABORTED",
+      ]);
+    });
+
+    it("doesn't wait with `await using` for a stream stopped by an error", async ({
+      instance,
+    }) => {
+      const run = async () => {
+        // the default grace period: 5 seconds
+        await using manager = new DuckdbConnectionManager({ instance });
+        const ds = new DuckdbDatasource({ connection: manager });
+        for await (const row of ds.stream(
+          sql<{ i: number }>`SELECT range AS i FROM range(1000000)`
+        )) {
+          throw new Error(`oops ${row.i}`);
+        }
+      };
+      const start = Date.now();
+
+      await expect(run()).rejects.toThrow("oops 0");
+      expect(Date.now() - start).toBeLessThan(2000);
+    });
+
+    it("aborts with `await using` a stream left open, after the grace period", async ({
+      instance,
+    }) => {
+      const run = async () => {
+        await using manager = new DuckdbConnectionManager({
+          instance,
+          closeGracePeriodMs: 50,
+        });
+        const ds = new DuckdbDatasource({ connection: manager });
+        const stream = ds.stream(
+          sql<{ i: number }>`SELECT range AS i FROM range(1000000)`
+        );
+        const rows = stream[Symbol.asyncIterator]();
+        await rows.next();
+        return { rows, manager };
+      };
+      const { rows, manager } = await run();
+
+      expect(manager.getStats().active).toBe(0);
+      await expect(async () => {
+        // the rows already read are still given
+        for (let row = await rows.next(); row.done !== true;) {
+          row = await rows.next();
+        }
+      }).rejects.toThrow("DuckdbConnectionManager is closed");
+    });
+
     it("never waits longer than the grace period", async ({
       createManager,
     }) => {

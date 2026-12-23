@@ -368,11 +368,11 @@ On Node.js 22, compile it, or use `finally`:
 
 #### Enforce it with oxlint
 
-Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
+Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` or a `DuckdbConnectionManager` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
 
 ```js title="oxlint/require-close.js"
 // The classes to close, and the ones of your own
-const CLASSES = new Set(["CrossQuery"]);
+const CLASSES = new Set(["CrossQuery", "DuckdbConnectionManager"]);
 
 const findParent = (node, isMatch) => {
   let { parent } = node;
@@ -390,6 +390,44 @@ const isFinalizer = (node) =>
 const isMember = ({ parent }, name) =>
   parent.type === "MemberExpression" && parent.property.name === name;
 
+// They use what they're given, and never close it: returning one isn't enough
+const BORROWERS = new Set(["CrossQuery", "DuckdbDatasource", "QueryExporter"]);
+
+// What only wraps a value: an object, an array, or a TypeScript assertion
+const WRAPPERS = new Set([
+  "Property",
+  "ObjectExpression",
+  "ArrayExpression",
+  "TSAsExpression",
+  "TSSatisfiesExpression",
+  "TSNonNullExpression",
+]);
+
+// What it's given to, also when wrapped: `{ manager } as const`
+const findReceiver = (identifier) =>
+  findParent(identifier, ({ type }) => !WRAPPERS.has(type));
+
+const isInSameFunction = (node, other) =>
+  findParent(node, isFunction) === findParent(other, isFunction);
+
+// ie: `new DuckdbDatasource({ connection: manager })`
+const isGivenToConstructor = (identifier) =>
+  findReceiver(identifier)?.type === "NewExpression";
+
+// ie: `new App({ manager })`, which may close it
+const isOwner = (node) =>
+  node?.type === "NewExpression" && !BORROWERS.has(node.callee.name);
+
+// ie: `return manager`, `return { manager }` or `return new App(manager)`, by the
+// function that creates it: the caller closes it
+const isReturned = (identifier, declaration) => {
+  const receiver = findReceiver(identifier);
+  const isGivenToCaller =
+    receiver?.type === "ReturnStatement" ||
+    (isOwner(receiver) && findReceiver(receiver)?.type === "ReturnStatement");
+  return isGivenToCaller && isInSameFunction(identifier, declaration);
+};
+
 // The `try` calling `cross.close()` in its `finally`
 const findClosingTry = (identifier) => {
   const call = identifier.parent.parent;
@@ -400,15 +438,17 @@ const findClosingTry = (identifier) => {
     : undefined;
 };
 
-// Before the `try`, nothing closes it when it throws. Building a statement is
-// fine, and so is a function called later
+// Before the `try`, nothing closes it when it throws. Building a statement or
+// another instance is fine: nothing is open before the first call. So is a
+// function called later
 const isUsedBefore = (closingTry, declaration, identifiers) =>
   identifiers.some(
     (identifier) =>
       identifier.range[0] > declaration.range[1] &&
       identifier.range[0] < closingTry.range[0] &&
       !isMember(identifier, "queryBuilder") &&
-      findParent(identifier, isFunction) === findParent(declaration, isFunction)
+      !isGivenToConstructor(identifier) &&
+      isInSameFunction(identifier, declaration)
   );
 
 const rule = {
@@ -435,8 +475,7 @@ const rule = {
       const isHandled = identifiers.some((identifier) => {
         const closingTry = findClosingTry(identifier);
         return (
-          // returned: the caller closes it
-          identifier.parent.type === "ReturnStatement" ||
+          isReturned(identifier, node) ||
           (closingTry && !isUsedBefore(closingTry, node, identifiers))
         );
       });
