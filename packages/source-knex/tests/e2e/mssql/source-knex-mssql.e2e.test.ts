@@ -1,6 +1,4 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
-import { afterAll, describe, expect, inject, it } from "vitest";
+import { afterAll, describe, expect, inject, it, vi } from "vitest";
 
 import type { KnexTransactionDatasource } from "../../../src/index.ts";
 import { defineSharedE2e, type Stock } from "../shared/define-shared-e2e.ts";
@@ -8,6 +6,26 @@ import { createMssqlDatasource } from "./create-mssql-datasource.ts";
 
 const info = inject("mssql");
 const ds = createMssqlDatasource(info);
+
+/**
+ * Wait until another session is blocked by the transaction.
+ */
+const waitUntilBlocking = async (
+  tx: KnexTransactionDatasource
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { data } = await tx.queryOrThrow(
+        tx.queryBuilder.raw(
+          "SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID"
+        )
+      );
+
+      expect(data).not.toHaveLength(0);
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 describe("MSSQL e2e", () => {
   defineSharedE2e({
@@ -238,7 +256,7 @@ describe("MSSQL e2e", () => {
         await rename(tx, 2);
         retried = runUpdate();
         // it holds the first row, and waits for the second one
-        await sleep(300);
+        await waitUntilBlocking(tx);
         await rename(tx, 1);
         await tx.queryOrThrow(
           tx.queryBuilder.raw("SET DEADLOCK_PRIORITY NORMAL")

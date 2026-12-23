@@ -81,7 +81,12 @@ export const resolveRetry = (
 ): ResolvedRetry => {
   // the deprecated `delayMs` never enabled the retries by itself
   const isEnabled = [retry, defaultRetry].some(
-    (options) => options !== undefined && options.delayMs === undefined
+    (options) =>
+      options !== undefined &&
+      (options.delayMs === undefined ||
+        options.baseDelayMs !== undefined ||
+        options.maxDelayMs !== undefined ||
+        options.shouldRetry !== undefined)
   );
   const maxAttempts =
     getMaxAttempts(retry) ??
@@ -151,7 +156,7 @@ const isFailedQResult = (value: unknown): value is FailedQResult => {
 };
 
 /** Ended on purpose: never retried. */
-const isEndedOnPurpose = (error: unknown): boolean =>
+export const isEndedOnPurpose = (error: unknown): boolean =>
   error instanceof QAbortedError ||
   error instanceof QRolledBackError ||
   error instanceof QDomainRollbackError ||
