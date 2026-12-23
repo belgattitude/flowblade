@@ -1,5 +1,17 @@
 # @flowblade/sqlduck
 
+## 0.62.0
+
+### Minor Changes
+
+- [#1670](https://github.com/belgattitude/flowblade/pull/1670) [`d4ffa1d`](https://github.com/belgattitude/flowblade/commit/d4ffa1d7c42405b8bd301411836e52bf2fb5ac6c) Thanks [@belgattitude](https://github.com/belgattitude)! - `CrossQuery` can load its sources in temporary databases on disk: `storage: { directory: "/data/scratch" }`
+  
+  Each table has its own database, removed with it: no file to clean up, and several processes can use the same directory. On Linux and macOS, no data is left on disk after a crash either, unless the filesystem refuses to delete a file in use.
+  
+  - **Breaking**: `storage: { file }` is removed, use `{ directory }` instead. See the upgrade guide.
+  - The name of a cached table has its cache key, to recognize its query in the logs. The key is shorter, and the same with Node.js, Bun and Deno.
+  - `await using cross = new CrossQuery(...)` closes it at the end of the block. Node.js 22 needs a compilation for this syntax: `close()` in a `finally` does the same.
+
 ## 0.61.0
 
 ### Minor Changes
