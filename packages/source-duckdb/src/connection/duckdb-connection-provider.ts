@@ -14,6 +14,13 @@ export type DuckdbAcquireOptions = {
   priority?: DuckdbPriority | undefined;
   /** Stop waiting for a connection, rejects with the abort reason. */
   signal?: AbortSignal | undefined;
+  /**
+   * The connection first waits for something else than DuckDB, ie: rows of
+   * another database to insert. Until its `takeTurn()`, it's one of the
+   * `maxLoadingConnections` of the `DuckdbConnectionManager`, not of its
+   * `maxConnections`. A custom provider can ignore it.
+   */
+  isLoading?: boolean | undefined;
 };
 
 export type DuckdbConnectionLease = {
@@ -34,4 +41,9 @@ export type DuckdbConnectionLease = {
  */
 export interface DuckdbConnectionProvider {
   acquire: (options?: DuckdbAcquireOptions) => Promise<DuckdbConnectionLease>;
+  /**
+   * Maximum time in milliseconds a connection can be kept without being used,
+   * when there is one: a library refuses a longer timeout of its own.
+   */
+  readonly idleTimeoutMs?: number;
 }

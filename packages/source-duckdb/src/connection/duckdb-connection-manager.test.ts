@@ -121,6 +121,8 @@ describe("DuckdbConnectionManager", () => {
           active: 0,
           waiting: 0,
           maxConnections: 2,
+          loading: 0,
+          maxLoadingConnections: 16,
         });
       });
     });
@@ -704,7 +706,7 @@ describe("DuckdbConnectionManager", () => {
       expect(query.error).toMatchObject({
         code: "QUERY_FAILED",
         message:
-          "The queue of the DuckdbConnectionManager is full (1 in use, 1 waiting)",
+          "The queue of the DuckdbConnectionManager is full (1 in use, 0 loading, 1 waiting)",
         cause: expect.any(DuckdbQueueFullError),
       });
       // it didn't wait, nor run
@@ -774,7 +776,7 @@ describe("DuckdbConnectionManager", () => {
       ]);
 
       await expect(manager.acquire()).rejects.toThrow(
-        "is full (2 in use, 0 waiting)"
+        "is full (2 in use, 0 loading, 0 waiting)"
       );
 
       // free at once, even if the queue doesn't know it yet

@@ -273,9 +273,9 @@ describe("acquiring a connection", () => {
         ds.query(one),
       ]);
 
-      // the second one waits for its turn
+      // the second one waits for its turn, sent a bit after the first one
       expect(getTimes(second.meta).acquire).toBeGreaterThanOrEqual(
-        getTimes(first.meta).run - 5
+        getTimes(first.meta).run * 0.8
       );
       expect(getTimes(second.meta).run).toBeLessThanOrEqual(
         getTimes(first.meta).run

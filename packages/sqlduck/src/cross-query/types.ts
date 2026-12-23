@@ -66,6 +66,10 @@ export type CrossQueryStreamOptions = QueryStreamOptions & {
    * released and the next read throws a `QErrors.Aborted`, with a
    * `TimeoutError` as `cause`. `Infinity` disables this safety net.
    *
+   * It can't be longer than the `idleTimeoutMs` of the connection, 10 minutes by
+   * default: raise it as well, on the `DuckdbDatasource` or the
+   * `DuckdbConnectionManager`.
+   *
    * @example
    * ```typescript
    * // each row can take up to 5 minutes to process
@@ -98,9 +102,9 @@ export type CrossQueryParams = {
    * The DuckDB where the sources are materialized and queried.
    *
    * With a datasource using a `DuckdbConnectionManager`, several calls run at
-   * the same time: each one holds its own connection until its tables are
-   * dropped, also while its sources load. Set `maxConnections` to the number of
-   * calls to run at the same time.
+   * the same time, each one on its own connection until its tables are dropped.
+   * `maxConnections` limits their DuckDB queries, and `maxLoadingConnections` the
+   * calls loading their sources.
    */
   duckdb: DuckdbDatasource | DuckDBConnection;
   /** @default "memory" */

@@ -184,7 +184,7 @@ export class DuckTableLoader {
    * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
    * @throws {Error} when the table database isn't attached, the existing table columns don't match the schema, or mode is 'append' and the table doesn't exist
    * @throws {unknown} the abort reason of `signal`, when aborted
-   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (2 hours by default)
+   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (10 minutes by default)
    */
   load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>

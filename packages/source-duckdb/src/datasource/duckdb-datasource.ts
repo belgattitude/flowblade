@@ -141,7 +141,7 @@ export type DuckdbDatasourceParams = {
    *
    * It never stops a running query, however long it takes, and a connection that
    * nothing uses stays available.
-   * @default 7_200_000 (2 hours)
+   * @default 600_000 (10 minutes)
    */
   idleTimeoutMs?: number;
   /**
@@ -549,7 +549,9 @@ export class DuckdbDatasource
    */
   withConnection = async <T>(
     fn: (ds: DuckdbDatasource) => Promise<T>,
-    options?: Pick<QueryOptions, "signal"> & DuckdbPriorityOptions
+    options?: Pick<QueryOptions, "signal"> &
+      DuckdbPriorityOptions &
+      Pick<DuckdbAcquireOptions, "isLoading">
   ): Promise<T> => {
     options?.signal?.throwIfAborted();
     if (!isConnectionProvider(this.db)) {
@@ -559,10 +561,10 @@ export class DuckdbDatasource
     if (held !== undefined) {
       return await fn(new DuckdbDatasource(this.getConnectionParams(held)));
     }
-    const lease = await this.acquireLease(
-      this.db,
-      this.getAcquireOptions(options, options?.signal)
-    );
+    const lease = await this.acquireLease(this.db, {
+      ...this.getAcquireOptions(options, options?.signal),
+      ...(options?.isLoading === true ? { isLoading: true } : {}),
+    });
     const { connection } = lease;
     const hold: ProviderHold = {
       provider: this.db,
@@ -1331,6 +1333,16 @@ export class DuckdbDatasource
    */
   readonly getDefaultStreamTimeout = (): number | undefined =>
     this.defaultOptions.stream?.timeout;
+
+  /**
+   * The `idleTimeoutMs` of its connection, or of its `DuckdbConnectionManager`:
+   * a library keeping the connection can't wait longer for its user. Undefined
+   * when it isn't known, with a custom connection provider.
+   */
+  readonly getIdleTimeoutMs = (): number | undefined =>
+    isConnectionProvider(this.db)
+      ? this.db.idleTimeoutMs
+      : getConnectionLimits(this.db).idleTimeoutMs;
 
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,

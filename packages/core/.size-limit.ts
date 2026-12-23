@@ -7,7 +7,7 @@ const config = createSizeLimitConfig({
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: { compressed: "7 kB", uncompressed: "25 kB" },
+      limit: { compressed: "7 kB", uncompressed: "25.5 kB" },
     },
     {
       name: "Import { QResult } (ESM)",

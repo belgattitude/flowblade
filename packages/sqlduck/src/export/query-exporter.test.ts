@@ -1156,6 +1156,51 @@ describe("QueryExporter", () => {
       }
     });
 
+    it("refuses an idleTimeoutMs longer than its maxStreamTimeMs", async ({
+      conn,
+      directory,
+    }) => {
+      const datasource = new DuckdbDatasource({ connection: conn });
+      const toResponse = { idleTimeoutMs: 2000, maxStreamTimeMs: 1000 };
+      const params = {
+        sql: sql`SELECT 1 AS one`,
+        format: { type: "csv" },
+        directory,
+      } as const;
+      const message =
+        "idleTimeoutMs (2000) can't be longer than maxStreamTimeMs (1000)";
+
+      expect(
+        () => new QueryExporter({ datasource, defaultOptions: { toResponse } })
+      ).toThrow(message);
+      await expect(
+        new QueryExporter({ datasource }).toResponse({
+          ...params,
+          ...toResponse,
+        })
+      ).rejects.toThrow(message);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+
+      const exporter = new QueryExporter({
+        datasource,
+        defaultOptions: { toResponse: { idleTimeoutMs: 2000 } },
+      });
+      for (const accepted of [
+        // set in different places, or against a default
+        { maxStreamTimeMs: 1000 },
+        { idleTimeoutMs: 60 * 60_000 },
+        // disabled, only the total time matters
+        { idleTimeoutMs: Infinity, maxStreamTimeMs: 1000 },
+        { idleTimeoutMs: 1000, maxStreamTimeMs: 1000 },
+      ]) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        const response = await exporter.toResponse({ ...params, ...accepted });
+
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await expect(response.text()).resolves.toContain("one");
+      }
+    });
+
     it("does not time out a response read in time", async ({
       conn,
       directory,

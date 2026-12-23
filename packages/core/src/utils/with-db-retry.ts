@@ -116,6 +116,20 @@ export const resolveRetry = (
     retry?.maxDelayMs ?? defaultRetry?.maxDelayMs ?? DEFAULT_MAX_DELAY_MS;
   assertNumericDelay("retry.baseDelayMs", baseDelayMs, "non-negative finite");
   assertNumericDelay("retry.maxDelayMs", maxDelayMs, "non-negative finite");
+  // A base delay above the limit set with it (or the default one) does nothing.
+  // One set for the call and the other in the datasource can differ.
+  const otherMaxMs =
+    (retry?.maxDelayMs ?? defaultRetry?.maxDelayMs) === undefined
+      ? DEFAULT_MAX_DELAY_MS
+      : Infinity;
+  for (const options of [retry, defaultRetry]) {
+    const maxMs = options?.maxDelayMs ?? otherMaxMs;
+    if ((options?.baseDelayMs ?? 0) > maxMs) {
+      throw new RangeError(
+        `retry.baseDelayMs can't be longer than maxDelayMs (${maxMs})`
+      );
+    }
+  }
   const delayMs = getCustomDelay(retry, defaultRetry);
   return {
     maxAttempts,

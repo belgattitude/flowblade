@@ -21,7 +21,7 @@ export type ConnectionLimits = {
 
 export const DEFAULT_LIMITS: ConnectionLimits = {
   acquireTimeoutMs: 30_000,
-  idleTimeoutMs: 2 * 3_600_000,
+  idleTimeoutMs: 10 * 60_000,
 };
 
 const connectionLimits = new WeakMap<DuckDBConnection, ConnectionLimits>();

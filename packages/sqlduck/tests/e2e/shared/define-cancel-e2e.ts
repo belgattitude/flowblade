@@ -5,6 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import {
   DuckdbConnectionManager,
+  type DuckdbConnectionManagerParams,
   DuckdbDatasource,
 } from "@flowblade/source-duckdb";
 import type {
@@ -38,11 +39,17 @@ export type CancelE2eParams = {
 };
 
 /** On the only connection of a manager. */
-const createDuck = ({ instance }: DuckDBConnection, idleTimeoutMs?: number) => {
+const createDuck = (
+  { instance }: DuckDBConnection,
+  params?: Pick<
+    DuckdbConnectionManagerParams,
+    "idleTimeoutMs" | "maxLoadingConnections"
+  >
+) => {
   const manager = new DuckdbConnectionManager({
     instance,
     maxConnections: 1,
-    ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
+    ...params,
   });
   return { manager, duck: new DuckdbDatasource({ connection: manager }) };
 };
@@ -211,8 +218,38 @@ export const defineCancelE2e = ({
       await rm(directory, { recursive: true, force: true });
     });
 
-    it("gives the connection of an aborted call to the next one", async () => {
+    it("stays free while the sources of several calls load", async () => {
       const { manager, duck } = createDuck(duckConn);
+      const cross = new CrossQuery({ duckdb: duck });
+      const statement = cross.queryBuilder
+        .with({ stock: stockSource(ds) })
+        .sql(({ ref }) => sql`SELECT id FROM ${ref.stock} ORDER BY id`);
+      const calls: ReturnType<typeof cross.query>[] = [];
+      await withBlockedTable(async () => {
+        calls.push(cross.query(statement), cross.query(statement));
+        // both wait for the server
+        await waitForBlocked(2);
+
+        expect(manager.getStats()).toMatchObject({ active: 0, loading: 2 });
+        await expect(
+          duck.queryOrThrow(sql`SELECT 1 AS one`)
+        ).resolves.toMatchObject({ data: [{ one: 1 }] });
+      });
+      const results = await Promise.all(calls);
+
+      expect(
+        results.map(({ data, error }) => error?.message ?? data)
+      ).toStrictEqual(results.map(() => [{ id: 1 }, { id: 2 }]));
+      await expect(countDuckdbTables()).resolves.toBe(0);
+
+      await cross.close();
+      await manager.close();
+    });
+
+    it("gives the place of an aborted call to the next one", async () => {
+      const { manager, duck } = createDuck(duckConn, {
+        maxLoadingConnections: 1,
+      });
       const cross = new CrossQuery({ duckdb: duck });
       const statement = cross.queryBuilder
         .with({ stock: stockSource(ds) })
@@ -231,7 +268,7 @@ export const defineCancelE2e = ({
           cross.query(statement, { priority: "high" })
         );
 
-        expect(manager.getStats()).toMatchObject({ active: 1, waiting: 3 });
+        expect(manager.getStats()).toMatchObject({ loading: 1, waiting: 3 });
 
         controller.abort();
 
@@ -241,7 +278,7 @@ export const defineCancelE2e = ({
 
         // its query is cancelled, the one of the next call is now blocked
         await vi.waitFor(() => {
-          expect(manager.getStats()).toMatchObject({ active: 1, waiting: 2 });
+          expect(manager.getStats()).toMatchObject({ loading: 1, waiting: 2 });
         });
         await waitForBlocked(1);
       });
@@ -250,7 +287,7 @@ export const defineCancelE2e = ({
       expect(
         results.map(({ data, error }) => error?.message ?? data)
       ).toStrictEqual(results.map(() => [{ id: 1 }, { id: 2 }]));
-      expect(manager.getStats().active).toBe(0);
+      expect(manager.getStats()).toMatchObject({ active: 0, loading: 0 });
       await expect(countDuckdbTables()).resolves.toBe(0);
 
       await cross.close();
@@ -258,7 +295,7 @@ export const defineCancelE2e = ({
     });
 
     it("doesn't wait forever for a source that doesn't answer", async () => {
-      const { manager, duck } = createDuck(duckConn, 1000);
+      const { manager, duck } = createDuck(duckConn, { idleTimeoutMs: 1000 });
       await withBlockedTable(async () => {
         const querying = duck.withConnection(async (held) => {
           const cross = new CrossQuery({ duckdb: held });

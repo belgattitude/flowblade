@@ -10,7 +10,7 @@ import {
   setConnectionLimits,
   watchIdle,
 } from "../internal/connection-limits.ts";
-import { setLeaseSignal } from "../internal/connection-lock.ts";
+import { setLeaseSignal, setLeaseTurn } from "../internal/connection-lock.ts";
 import { interruptQuery } from "../internal/interrupt-query.ts";
 import type {
   DuckdbAcquireOptions,
@@ -26,6 +26,8 @@ import { DuckdbAcquireTimeoutError } from "./duckdb-timeout-errors.ts";
  * threads busy, the others are left to the rest of the process (files, dns...).
  */
 const DEFAULT_MAX_CONNECTIONS = 2;
+/** Or `maxConnections` when it's higher. */
+const DEFAULT_MAX_LOADING_CONNECTIONS = 16;
 const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
 /** Time for the aborted queries to end, before closing their connection. */
 const ABORT_SETTLE_MS = 250;
@@ -55,11 +57,23 @@ export type DuckdbConnectionManagerParams = {
    * reads, the dns lookups... of the process. Keep it lower, or start Node.js
    * with a larger `UV_THREADPOOL_SIZE`.
    *
-   * A `CrossQuery` call also keeps its connection while it waits for its
-   * sources, which uses no thread: it needs more connections.
+   * The connections of the `CrossQuery` calls loading their sources aren't
+   * counted, see `maxLoadingConnections`.
    * @default 2
    */
   maxConnections?: number;
+  /**
+   * Number of `CrossQuery` calls loading their sources at the same time, on top
+   * of `maxConnections`: they mostly wait for the other databases, which uses no
+   * thread. A call then waits for one of the `maxConnections` to run its DuckDB
+   * query, with its tables loaded.
+   *
+   * It limits the queries sent to the other databases (up to the `concurrency`
+   * of the `CrossQuery` for each call), the memory of the loaded tables, and the
+   * inserts of their rows in DuckDB.
+   * @default 16, or `maxConnections` when it's higher
+   */
+  maxLoadingConnections?: number;
   /**
    * Maximum number of calls waiting for a connection. The next ones are refused
    * right away with a `DuckdbQueueFullError`, whatever their priority, rather
@@ -92,7 +106,7 @@ export type DuckdbConnectionManagerParams = {
    *
    * It never stops a running query, however long it takes. The ones run directly
    * on the connection aren't known, see `runOnConnection()`.
-   * @default 7_200_000 (2 hours)
+   * @default 600_000 (10 minutes)
    */
   idleTimeoutMs?: number;
   /**
@@ -128,6 +142,15 @@ export class DuckdbManagerClosedError extends Error {
     super("DuckdbConnectionManager is closed");
   }
 }
+
+/**
+ * @throws {RangeError} when it isn't a positive integer
+ */
+const assertPositiveInteger = (name: string, value: number): void => {
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new RangeError(`${name} must be a positive integer, got ${value}`);
+  }
+};
 
 /**
  * @throws {RangeError} when it isn't a non-negative integer or `Infinity`
@@ -185,16 +208,23 @@ const assertMaxQueueSize = (value: number): void => {
 export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #instance: DuckDBInstance;
   readonly #maxConnections: number;
+  readonly #maxLoadingConnections: number;
   readonly #maxQueueSize: number;
   readonly #scheduling: "priority" | "fifo";
   readonly #acquireTimeoutMs: number;
-  readonly #idleTimeoutMs: number;
+  /** The `idleTimeoutMs` of the constructor, or its default. */
+  readonly idleTimeoutMs: number;
   readonly #closeGracePeriodMs: number;
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
   readonly #queue: PQueue;
-  /** Exact, while the queue counts a released slot a bit later. */
+  /** Same, for the connections that wait for something else than DuckDB. */
+  readonly #loadingQueue: PQueue;
+  /** Exact, while the queues count a released slot a bit later. */
   #slotsInUse = 0;
+  #loadingSlotsInUse = 0;
+  /** The loading connections waiting for their turn, in both queues. */
+  #takingTurn = 0;
   /** The connections in use, with what aborts their queries. */
   readonly #leased = new Map<
     DuckDBConnection,
@@ -205,12 +235,16 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   #closing: Promise<void> | undefined;
 
   /**
-   * @throws {RangeError} when `maxConnections` isn't a positive integer, `maxQueueSize` a non-negative one or `Infinity`, `acquireTimeoutMs` and `idleTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
+   * @throws {RangeError} when `maxConnections` or `maxLoadingConnections` isn't a positive integer, `maxQueueSize` a non-negative one or `Infinity`, `acquireTimeoutMs` and `idleTimeoutMs` a positive number, or `closeGracePeriodMs` a non-negative finite number
    */
   constructor(params: DuckdbConnectionManagerParams) {
     const {
       instance,
       maxConnections = DEFAULT_MAX_CONNECTIONS,
+      maxLoadingConnections = Math.max(
+        DEFAULT_MAX_LOADING_CONNECTIONS,
+        maxConnections
+      ),
       maxQueueSize = Infinity,
       scheduling = "priority",
       acquireTimeoutMs = DEFAULT_LIMITS.acquireTimeoutMs,
@@ -218,11 +252,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       closeGracePeriodMs = DEFAULT_CLOSE_GRACE_PERIOD_MS,
       onConnect,
     } = params;
-    if (!Number.isSafeInteger(maxConnections) || maxConnections < 1) {
-      throw new RangeError(
-        `maxConnections must be a positive integer, got ${maxConnections}`
-      );
-    }
+    assertPositiveInteger("maxConnections", maxConnections);
+    assertPositiveInteger("maxLoadingConnections", maxLoadingConnections);
     assertMaxQueueSize(maxQueueSize);
     assertNumericDelay("acquireTimeoutMs", acquireTimeoutMs, "positive");
     assertNumericDelay("idleTimeoutMs", idleTimeoutMs, "positive");
@@ -235,26 +266,42 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     this.#maxConnections = maxConnections;
     this.#maxQueueSize = maxQueueSize;
     this.#queue = new PQueue({ concurrency: maxConnections });
+    this.#maxLoadingConnections = maxLoadingConnections;
+    this.#loadingQueue = new PQueue({ concurrency: maxLoadingConnections });
     this.#scheduling = scheduling;
     this.#acquireTimeoutMs = acquireTimeoutMs;
-    this.#idleTimeoutMs = idleTimeoutMs;
+    this.idleTimeoutMs = idleTimeoutMs;
     this.#closeGracePeriodMs = closeGracePeriodMs;
     this.#onConnect = onConnect;
   }
 
   /**
    * The connections in use and the calls waiting for one, ie: for monitoring.
+   * Each call is counted once: a `CrossQuery` call is `loading` its sources, then
+   * `waiting` for one of the `maxConnections`, then `active`.
    */
   getStats = (): {
     active: number;
     waiting: number;
     maxConnections: number;
+    loading: number;
+    maxLoadingConnections: number;
   } => {
     return {
       active: this.#queue.pending,
-      waiting: this.#queue.size,
+      waiting: this.#queue.size + this.#loadingQueue.size,
       maxConnections: this.#maxConnections,
+      loading: this.#loadingSlotsInUse - this.#takingTurn,
+      maxLoadingConnections: this.#maxLoadingConnections,
     };
+  };
+
+  readonly #countSlot = (isLoading: boolean, count: 1 | -1): void => {
+    if (isLoading) {
+      this.#loadingSlotsInUse += count;
+    } else {
+      this.#slotsInUse += count;
+    }
   };
 
   /**
@@ -281,7 +328,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   acquire = async (
     options?: DuckdbAcquireOptions
   ): Promise<DuckdbConnectionLease> => {
-    const { priority = "normal", signal } = options ?? {};
+    const { priority = "normal", signal, isLoading = false } = options ?? {};
     const level = PRIORITY_LEVELS.get(priority);
     if (level === undefined) {
       throw new RangeError(
@@ -290,17 +337,41 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     }
     this.#assertOpen();
     signal?.throwIfAborted();
-    this.#assertQueueNotFull();
+    this.#assertQueueNotFull(isLoading);
+    return await this.#withAcquireTimeout(
+      [signal, this.#closed.signal],
+      async (giveUp) => {
+        const releaseSlot = await this.#acquireSlot(level, giveUp, isLoading);
+        return await this.#open(
+          releaseSlot,
+          giveUp,
+          isLoading ? level : undefined
+        );
+      }
+    );
+  };
+
+  /**
+   * Run `fn` with a signal aborted by the first of `signals`, or after
+   * `acquireTimeoutMs`.
+   *
+   * @throws {unknown} the reason of a signal already aborted, or the error of `fn`
+   */
+  readonly #withAcquireTimeout = async <T>(
+    signals: readonly (AbortSignal | undefined)[],
+    fn: (signal: AbortSignal) => Promise<T>
+  ): Promise<T> => {
+    for (const signal of signals) {
+      signal?.throwIfAborted();
+    }
     // Gives up waiting for a slot, then connecting (`onConnect`)
     const giveUp = new AbortController();
-    const onAbort = () => {
-      giveUp.abort(signal?.reason);
+    const onAbort = (event: Event) => {
+      giveUp.abort((event.target as AbortSignal).reason);
     };
-    const onClose = () => {
-      giveUp.abort(this.#closed.signal.reason);
-    };
-    signal?.addEventListener("abort", onAbort, { once: true });
-    this.#closed.signal.addEventListener("abort", onClose, { once: true });
+    for (const signal of signals) {
+      signal?.addEventListener("abort", onAbort, { once: true });
+    }
     const timer = Number.isFinite(this.#acquireTimeoutMs)
       ? setTimeout(
           () => {
@@ -315,12 +386,12 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         )
       : undefined;
     try {
-      const releaseSlot = await this.#acquireSlot(level, giveUp.signal);
-      return await this.#open(releaseSlot, giveUp.signal);
+      return await fn(giveUp.signal);
     } finally {
       clearTimeout(timer);
-      signal?.removeEventListener("abort", onAbort);
-      this.#closed.signal.removeEventListener("abort", onClose);
+      for (const signal of signals) {
+        signal?.removeEventListener("abort", onAbort);
+      }
     }
   };
 
@@ -385,7 +456,12 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #waitForIdle = async (maxMs: number): Promise<void> => {
     const { promise, resolve } = Promise.withResolvers<undefined>();
     const timer = setTimeout(resolve, Math.min(maxMs, MAX_TIMER_MS), undefined);
-    await Promise.race([this.#queue.onIdle(), promise]);
+    const idle = async () => {
+      // a loading connection goes to the other queue
+      await this.#loadingQueue.onIdle();
+      await this.#queue.onIdle();
+    };
+    await Promise.race([idle(), promise]);
     clearTimeout(timer);
   };
 
@@ -404,14 +480,20 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    *
    * @throws {DuckdbQueueFullError} when there is no free slot, and no place left to wait for one
    */
-  readonly #assertQueueNotFull = (): void => {
-    const waiting = this.#queue.size;
-    if (
-      this.#slotsInUse + waiting >=
-      this.#maxConnections + this.#maxQueueSize
-    ) {
+  readonly #assertQueueNotFull = (isLoading: boolean): void => {
+    const waiting = this.#queue.size + this.#loadingQueue.size;
+    const loading = this.#loadingSlotsInUse - this.#takingTurn;
+    // a loading call needs one of the `maxConnections` later: it has its place
+    const isFull =
+      this.#slotsInUse + loading + waiting >=
+      this.#maxConnections + this.#maxQueueSize;
+    const isLoadingFull =
+      isLoading &&
+      this.#loadingSlotsInUse + this.#loadingQueue.size >=
+        this.#maxLoadingConnections + this.#maxQueueSize;
+    if (isFull || isLoadingFull) {
       throw new DuckdbQueueFullError(
-        `The queue of the DuckdbConnectionManager is full (${this.#slotsInUse} in use, ${waiting} waiting)`
+        `The queue of the DuckdbConnectionManager is full (${this.#slotsInUse} in use, ${loading} loading, ${waiting} waiting)`
       );
     }
   };
@@ -422,13 +504,17 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    * @throws {unknown} when connecting or `onConnect` fails, or it was aborted or closed meanwhile (the slot is released)
    */
   readonly #open = async (
-    releaseSlot: () => void,
-    signal: AbortSignal
+    slot: () => void,
+    signal: AbortSignal,
+    /** The priority to wait for its turn, when it's a loading connection. */
+    loadingLevel: number | undefined
   ): Promise<DuckdbConnectionLease> => {
+    let releaseSlot = slot;
     const connection = await this.#connect(releaseSlot, signal);
     const closing = new AbortController();
     let released = false;
     let forced: NodeJS.Timeout | undefined;
+    let leaveQueue: (() => void) | undefined;
     const watching: { stop?: () => void } = {};
     // Once: `close()` might have done it already. A transaction left open is
     // rolled back.
@@ -437,6 +523,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         return;
       }
       released = true;
+      leaveQueue?.();
       watching.stop?.();
       clearTimeout(forced);
       this.#leased.delete(connection);
@@ -447,11 +534,55 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       }
     };
     this.#leased.set(connection, { closing, release });
+    const takeTurn = async (
+      level: number,
+      turnSignal: AbortSignal | undefined
+    ): Promise<void> => {
+      const gone = new AbortController();
+      let isWaiting = true;
+      const endWait = () => {
+        this.#takingTurn -= isWaiting ? 1 : 0;
+        isWaiting = false;
+      };
+      leaveQueue = () => {
+        // at once, like the slot: the counters stay right
+        endWait();
+        gone.abort(new Error("The connection was released"));
+      };
+      const activity = getConnectionActivity(connection);
+      // not idle: it has its own timeout
+      activity.start();
+      this.#takingTurn++;
+      try {
+        // not refused by a closing manager: the call is already in progress
+        const releaseTurn = await this.#withAcquireTimeout(
+          [turnSignal, closing.signal, gone.signal],
+          async (giveUp) => await this.#acquireSlot(level, giveUp, false)
+        );
+        // released as it gets its turn
+        if (gone.signal.aborted) {
+          releaseTurn();
+          throw gone.signal.reason;
+        }
+        releaseSlot();
+        releaseSlot = releaseTurn;
+      } finally {
+        endWait();
+        activity.end();
+      }
+    };
     try {
       setLeaseSignal(connection, closing.signal);
+      if (loadingLevel !== undefined) {
+        let turn: Promise<void> | undefined;
+        setLeaseTurn(connection, async (turnSignal) => {
+          turn ??= takeTurn(loadingLevel, turnSignal);
+          await turn;
+        });
+      }
       setConnectionLimits(connection, {
         acquireTimeoutMs: this.#acquireTimeoutMs,
-        idleTimeoutMs: this.#idleTimeoutMs,
+        idleTimeoutMs: this.idleTimeoutMs,
       });
       await this.#setUp(connection, signal);
       signal.throwIfAborted();
@@ -461,7 +592,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     }
     watching.stop = watchIdle({
       activity: getConnectionActivity(connection),
-      idleTimeoutMs: this.#idleTimeoutMs,
+      idleTimeoutMs: this.idleTimeoutMs,
       onIdle: (error) => {
         // the holder gives it back, unless it's stuck
         forced = setTimeout(release, RELEASE_TIMEOUT_MS);
@@ -563,7 +694,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    */
   readonly #acquireSlot = async (
     level: number,
-    signal: AbortSignal
+    signal: AbortSignal,
+    isLoading: boolean
   ): Promise<() => void> => {
     const granted = Promise.withResolvers<() => void>();
     // Only for the wait: p-queue frees the slot of a started job when its
@@ -575,15 +707,16 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     signal.addEventListener("abort", onAbort, { once: true });
     const holdSlot = async () => {
       signal.removeEventListener("abort", onAbort);
-      this.#slotsInUse++;
+      this.#countSlot(isLoading, 1);
       const held = Promise.withResolvers<undefined>();
       granted.resolve(() => {
-        this.#slotsInUse--;
+        this.#countSlot(isLoading, -1);
         held.resolve(undefined);
       });
       await held.promise;
     };
-    const job = this.#queue.add(holdSlot, {
+    const queue = isLoading ? this.#loadingQueue : this.#queue;
+    const job = queue.add(holdSlot, {
       priority: this.#scheduling === "fifo" ? 0 : level,
       signal: waiting.signal,
     });

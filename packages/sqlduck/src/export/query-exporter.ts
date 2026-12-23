@@ -117,7 +117,7 @@ const DEFAULT_MAX_STREAM_TIME_MS = 30 * 60_000;
  * The timeouts of a response: the ones of the call, then the ones of the
  * exporter.
  *
- * @throws {RangeError} when a timeout isn't a positive number
+ * @throws {RangeError} when a timeout isn't a positive number, or can never be reached
  */
 const resolveResponseTimeouts = (
   params?: ResponseTimeouts,
@@ -134,6 +134,18 @@ const resolveResponseTimeouts = (
     DEFAULT_MAX_STREAM_TIME_MS;
   if (!(maxStreamTimeMs > 0)) {
     throw new RangeError("maxStreamTimeMs must be a positive number");
+  }
+  // one for the call and the other one in the constructor can differ
+  if (
+    params?.idleTimeoutMs !== undefined &&
+    params.maxStreamTimeMs !== undefined &&
+    // disabled, only the other one is wanted
+    idleTimeoutMs !== Infinity &&
+    idleTimeoutMs > maxStreamTimeMs
+  ) {
+    throw new RangeError(
+      `idleTimeoutMs (${idleTimeoutMs}) can't be longer than maxStreamTimeMs (${maxStreamTimeMs}), which would end the response first`
+    );
   }
   return { idleTimeoutMs, maxStreamTimeMs };
 };

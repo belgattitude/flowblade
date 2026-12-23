@@ -355,6 +355,22 @@ export const getLeaseSignal = (
   connection: DuckDBConnection
 ): AbortSignal | undefined => leaseSignals.get(connection);
 
+type TakeTurn = (signal: AbortSignal | undefined) => Promise<void>;
+
+const leaseTurns = new WeakMap<DuckDBConnection, TakeTurn>();
+
+/**
+ * Remember how a connection acquired with `isLoading` waits for its turn.
+ *
+ * @internal
+ */
+export const setLeaseTurn = (
+  connection: DuckDBConnection,
+  takeTurn: TakeTurn
+): void => {
+  leaseTurns.set(connection, takeTurn);
+};
+
 const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
 
 const streamSignals = new WeakMap<DuckDBConnection, AbortSignal>();
@@ -466,6 +482,16 @@ export type DuckdbConnectionLifecycle = {
    */
   readonly track: <T>(work: Promise<T>) => Promise<T>;
   /**
+   * For a connection acquired with `isLoading`: wait for one of the
+   * `maxConnections` before its first query, like any other call. Rejects with
+   * the reason of the aborted `signal`, or with a `DuckdbAcquireTimeoutError`:
+   * the connection is still held, to clean up. Undefined for the other
+   * connections.
+   */
+  readonly takeTurn:
+    | ((signal: AbortSignal | undefined) => Promise<void>)
+    | undefined;
+  /**
    * The connection is still used although nothing runs on it, ie: receiving
    * rows to insert. It isn't given back after `idleTimeoutMs`. Get it in the
    * callback of `withConnectionLock()` when there is one.
@@ -511,6 +537,7 @@ export const getConnectionLifecycle = (
     closeSignal: getLeaseSignal(connection),
     endSignal: getStreamSignal(connection) ?? endedSignals.get(connection),
     track: (work) => trackConnectionWork(connection, work),
+    takeTurn: leaseTurns.get(connection),
     markActive: () => {
       activity.markUsed();
       hold?.activity?.markUsed();
@@ -572,7 +599,7 @@ const neverAborted = new AbortController().signal;
  * - Beginning a transaction on the same connection in `fn` fails, it would
  *   wait for `fn` forever.
  * - The connection isn't locked forever: when `fn` runs nothing with
- *   `runOnConnection()` or a datasource for `idleTimeoutMs` (2 hours by
+ *   `runOnConnection()` or a datasource for `idleTimeoutMs` (10 minutes by
  *   default, see `DuckdbDatasource`), its `signal` aborts and the lock is
  *   released.
  *

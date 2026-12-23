@@ -4,6 +4,12 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### A `baseDelayMs` longer than `maxDelayMs` is refused
+
+`maxDelayMs` limits all the delays of `retry`, so a longer `baseDelayMs` did nothing. It now throws a `RangeError`, when both are set in the same options, or when `baseDelayMs` is longer than the default limit of 5 seconds. **Migrate**: raise `maxDelayMs`.
+
+## 0.18.0
+
 ### `precision` and `scale` of a decimal column are optional
 
 A Postgres `numeric` without a size has none. The `precision` and `scale` of a `decimal` column type are now `number | undefined`: check them before you use them.

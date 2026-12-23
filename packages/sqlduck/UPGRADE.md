@@ -4,6 +4,32 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `CrossQuery` calls load their sources before taking a connection
+
+With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. Up to `maxLoadingConnections` calls now load their sources at the same time, a new option of the manager: `16` by default, or `maxConnections` when it's higher.
+
+- The other databases can receive more queries at the same time: up to `maxLoadingConnections` × the `concurrency` of the `CrossQuery`.
+- The tables of more calls can be in memory at the same time.
+- The inserts of the loaded rows aren't limited by `maxConnections` any more, but by `maxLoadingConnections`.
+- The meta of a result has two `cross-query:acquire` spans: before the loads, then before the DuckDB query.
+
+**Migrate**: nothing to do, unless your sources are large or your databases can't take more queries. Then lower `maxLoadingConnections` on the manager. If you raised `maxConnections` because of slow sources, you can lower it again.
+
+### A load fails after 10 minutes without a row
+
+It was 2 hours: the `idleTimeoutMs` of the DuckDB connection is now 10 minutes by default. It applies to a source of `CrossQuery` or to rows given to the loader, when nothing comes for this time. With a `DuckdbConnectionManager`, it also applies to a `CrossQuery` call waiting for the load of another one, even if its rows keep coming.
+
+**Migrate**: if your source queries take longer than that, raise `idleTimeoutMs` in the constructor of the `DuckdbDatasource` or of the `DuckdbConnectionManager`.
+
+### Timeouts that contradict each other are refused
+
+They now throw a `RangeError`, the longer one was silently ignored:
+
+- `cross.stream()`: an `idleTimeoutMs` longer than the one of the DuckDB connection (10 minutes by default), `Infinity` included. **Migrate**: raise it too, in the constructor of the `DuckdbDatasource` or of the `DuckdbConnectionManager`.
+- `toResponse()`: an `idleTimeoutMs` longer than the `maxStreamTimeMs` set with it. **Migrate**: raise `maxStreamTimeMs`, or remove `idleTimeoutMs`. `Infinity` is still accepted.
+
+## 0.60.0
+
 ### `createDuckKysekyQueryBuilder` is renamed
 
 The name had a typo. The previous one still works, but is deprecated. **Migrate**: use `createDuckKyselyQueryBuilder`.
