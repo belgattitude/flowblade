@@ -1,10 +1,10 @@
 import { createHash } from "node:crypto";
-import { serialize } from "node:v8";
 
 import * as z from "zod";
 
 import type { Table } from "../objects/table.ts";
 import { toError } from "../utils/to-error.ts";
+import { encodeKeyValue } from "./encode-key-value.ts";
 
 /**
  * Duration in milliseconds, or a string like `"500ms"`, `"30s"`, `"10m"`,
@@ -223,7 +223,8 @@ const getSchemaDigest = (schema: z.ZodType): string => {
   if (digest === undefined) {
     digest = createHash("sha256")
       .update(
-        serialize(
+        // the result is plain JSON
+        JSON.stringify(
           z.toJSONSchema(schema, {
             unrepresentable: "any",
             // JSON Schema has no Date nor bigint: without their type, such a
@@ -245,6 +246,11 @@ const getSchemaDigest = (schema: z.ZodType): string => {
  * Key of a cached source: the namespace, the compiled query with its
  * parameters, and the schema of the table.
  *
+ * It decides whose rows a call gets, and parameters come from users: a
+ * cryptographic hash is needed, the collisions of the others (ie: xxHash) are
+ * easy to find on purpose. The first 128 bits of the SHA-256, in base 36: 25
+ * digits or lowercase letters, short and safe in the name of a table or a file.
+ *
  * @throws {unknown} If query parameters cannot be serialized or the schema
  *   cannot be converted to JSON Schema.
  */
@@ -256,10 +262,13 @@ export const createCacheKey = (params: {
 }): string => {
   const { namespace, sql, parameters, schema } = params;
   assertCacheKeyParameters(parameters);
-  return createHash("sha256")
-    .update(serialize([namespace, sql, parameters, getSchemaDigest(schema)]))
+  const hash = createHash("sha256")
+    .update(
+      encodeKeyValue([namespace, sql, parameters, getSchemaDigest(schema)])
+    )
     .digest("hex")
     .slice(0, 32);
+  return BigInt(`0x${hash}`).toString(36).padStart(25, "0");
 };
 
 /**
@@ -339,7 +348,7 @@ const assertCacheKeyParameters = (
         "Unsupported custom array query parameter in cache key"
       );
     }
-    // holes are allowed, they are serialized as undefined
+    // holes are allowed, they are encoded as undefined
     assertCacheKeyChildren(
       value,
       Array.from({ length: value.length }, (_, index) => String(index)),

@@ -190,13 +190,12 @@ export const defineCancelE2e = ({
   describe("with the only connection of a DuckdbConnectionManager", () => {
     it("cleans up a transaction that fails", async () => {
       const directory = await createTestTempDir("manager-");
-      const file = path.join(directory, "cross.duckdb");
       const { manager, duck } = createDuck(duckConn);
       await withBlockedTable(async () => {
         const { error } = await duck.transaction(async (tx) => {
           const result = await queryBoth(ds, {
             duckdb: tx.getConnection(),
-            storage: { file },
+            storage: { directory },
           });
           if (result.error !== undefined) {
             throw new Error(result.error.message);
@@ -208,7 +207,7 @@ export const defineCancelE2e = ({
 
         await waitForBlocked(0);
         const { data } = await duck.queryOrThrow(
-          sql`SELECT database_name FROM duckdb_databases() WHERE path LIKE '%cross.duckdb'`
+          sql`SELECT database_name FROM duckdb_databases() WHERE database_name LIKE 'crossquery%'`
         );
 
         expect(data).toStrictEqual([]);

@@ -114,6 +114,7 @@ The bins run the tool versions pinned by @flowblade/dx, forwarding the arguments
 
 - type-aware linting (`oxlint-tsgolint`)
 - the `eslint-plugin-security`, `eslint-plugin-turbo` (env vars must be declared in `turbo.json`) and `oxlint-plugin-import-zod` (zod must be imported as a namespace) JS plugins
+- `resources/require-close`, a rule of this package (`src/oxc/plugins`): a `CrossQuery` created in a function needs `await using`, or `close()` in a `finally`. It's off in the tests, benchmarks and scripts
 - the monorepo ignore patterns
 - `pedantic` and `nursery` rules turned off, `typescript/require-await` enabled and `typescript/no-deprecated` as a warning
 

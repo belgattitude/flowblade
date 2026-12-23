@@ -265,25 +265,17 @@ What differs from a source:
 - reload it when the data changes: a table you manage has no `ttl`
 - it can't be used with `.kysely()`, whose builder only knows the aliases of the sources. Use `.sql()`
 
-## Memory or file storage
+## Memory or disk storage
 
-By default, the temporary tables live in the current (usually in-memory) database of the DuckDB connection. For large materializations, use a file.
+By default, the temporary tables live in the current (usually in-memory) database of the DuckDB connection. For large sources, load them on disk: give a directory.
 
 ```typescript
 // 1. In memory (default)
 new CrossQuery({ duckdb: dsDuck });
 new CrossQuery({ duckdb: dsDuck, storage: "memory" });
 
-// 2. In a DuckDB file: attached on first use, detached by close()
-const cross = new CrossQuery({
-  duckdb: dsDuck,
-  storage: { file: "/data/scratch.duckdb" },
-});
-try {
-  await cross.query(statement);
-} finally {
-  await cross.close(); // detaches the file (the file itself is kept)
-}
+// 2. On disk: in temporary databases, created in this directory
+new CrossQuery({ duckdb: dsDuck, storage: { directory: "/data/scratch" } });
 
 // 3. In a database you already attached yourself
 await dsDuck.getConnection().run("ATTACH '/data/scratch.duckdb' AS scratch");
@@ -293,10 +285,172 @@ new CrossQuery({
 });
 ```
 
-- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables). Tables loaded in a file are checkpointed once loaded, except while another connection is writing (DuckDB refuses it).
-- `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, then a file attached by the `CrossQuery` is **detached**. The file is not deleted. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
-- Several `CrossQuery` of the same DuckDB instance can use the same `file`: it's detached when the last one is closed.
+- The tables are dropped after every call, except the ones of [cached sources](#caching-the-materialized-tables).
+- `close()` closes **immediately**: the calls in progress are aborted (`query()` returns an error, `stream()` and the exports throw, the `signal` of the query callback is aborted) and their tables dropped, the cached tables are dropped, and what the `CrossQuery` attached is **detached**. New calls are rejected while closing. Use `close({ graceful: true })` to let the calls in progress finish first (up to 2 seconds), or `close({ graceful: { timeout: "10s" } })`: the calls still running when the timeout is over are aborted.
 - `database` and `schema` must be valid, non-reserved DuckDB identifiers, otherwise the constructor throws.
+
+### Temporary databases in a directory
+
+With `directory`, each table is loaded in its own DuckDB database, removed as soon as the table isn't needed: at the end of the call, or when a cached table expires or is invalidated. Its space goes back to the disk at once.
+
+- The directory is created if it doesn't exist. Several processes or containers can use the same one, also while you deploy a new version: each database has a unique name, they never share a file.
+- On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash. A crash while a table is being written can leave a `crossquery_….duckdb.wal` file of about 90 bytes, without any row.
+- On Windows, or when the filesystem refuses to delete a file in use, it's deleted once nothing reads it, at the latest by `close()`. A crash, or a process that ends without `close()`, can leave `crossquery_…` files: delete them when no process uses the directory.
+- In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
+- In a transaction, the sources are loaded outside of it: it can still write to another database. In `ds.transaction()`, a source that fails, or a database that can't be created, prevents its commit. After your own `BEGIN` query, it doesn't, whatever the storage: check the `error` before the `COMMIT`.
+- It works with a DuckDB instance opened in read-only mode.
+- DuckDB also writes to disk when a query needs more than its `memory_limit`, in its own [`temp_directory`](https://duckdb.org/docs/stable/configuration/overview).
+
+### Close it
+
+A `CrossQuery` created for one job (a script, a request, an export) must be closed at the end of it. Otherwise, its cached tables and their temporary databases stay until the process ends.
+
+With `await using`, it's closed at the end of the block, also when something throws:
+
+```typescript
+const exportUsers = async () => {
+  await using cross = new CrossQuery({
+    duckdb: dsDuck,
+    storage: { directory: "/data/scratch" },
+  });
+  return await cross.query(statement);
+}; // <- `cross.close()` is called here
+```
+
+Without it, call `close()` in a `finally`. It does the same:
+
+```typescript
+const exportUsers = async () => {
+  const cross = new CrossQuery({
+    duckdb: dsDuck,
+    storage: { directory: "/data/scratch" },
+  });
+  try {
+    return await cross.query(statement);
+  } finally {
+    await cross.close();
+  }
+};
+```
+
+Don't close an instance shared by the whole app, ie: the one of [`getOrCreateCrossQuery`](#one-instance-per-process-getorcreatecrossquery), at the end of a request: it aborts the calls of the others and drops their cached tables. Close it when the app stops.
+
+#### Where `await using` works
+
+It's a recent syntax of JavaScript ([explicit resource management](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Statements/await_using)):
+
+| Runtime | Without compilation |
+| ------- | ------------------- |
+| Node.js | From 24. **Not in 22**: it's a `SyntaxError`, also in a `.ts` file |
+| Bun     | Yes (tested from 1.1) |
+| Deno    | Yes (tested from 2.3), only in `.ts` files with 2.0 |
+
+On Node.js 22, compile it, or use `finally`:
+
+- **TypeScript**: `"target": "ES2023"` or lower, with `"lib": ["ESNext"]`. The `ESNext` target keeps the syntax.
+- **Vite 8**: `vite build` converts it, unless `build.target` is `"esnext"`. The dev server doesn't: add `oxc: { target: "node22" }` to your config.
+
+#### Enforce it with oxlint
+
+Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
+
+```js title="oxlint/require-close.js"
+// The classes to close, and the ones of your own
+const CLASSES = new Set(["CrossQuery"]);
+
+const findParent = (node, isMatch) => {
+  let { parent } = node;
+  while (parent && !isMatch(parent)) {
+    parent = parent.parent;
+  }
+  return parent;
+};
+
+const isFunction = (node) => node.type.includes("Function");
+
+const isFinalizer = (node) =>
+  node.parent?.type === "TryStatement" && node.parent.finalizer === node;
+
+const isMember = ({ parent }, name) =>
+  parent.type === "MemberExpression" && parent.property.name === name;
+
+// The `try` calling `cross.close()` in its `finally`
+const findClosingTry = (identifier) => {
+  const call = identifier.parent.parent;
+  return isMember(identifier, "close") &&
+    call.type === "CallExpression" &&
+    call.callee === identifier.parent
+    ? findParent(call, isFinalizer)?.parent
+    : undefined;
+};
+
+// Before the `try`, nothing closes it when it throws. Building a statement is
+// fine, and so is a function called later
+const isUsedBefore = (closingTry, declaration, identifiers) =>
+  identifiers.some(
+    (identifier) =>
+      identifier.range[0] > declaration.range[1] &&
+      identifier.range[0] < closingTry.range[0] &&
+      !isMember(identifier, "queryBuilder") &&
+      findParent(identifier, isFunction) === findParent(declaration, isFunction)
+  );
+
+const rule = {
+  meta: {
+    type: "problem",
+    messages: {
+      missing:
+        "Use `await using {{name}} = new {{type}}()`, or call `{{name}}.close()` in a `finally`.",
+    },
+  },
+  create: (context) => ({
+    VariableDeclarator: (node) => {
+      const type = node.init?.type === "NewExpression" && node.init.callee.name;
+      if (
+        !CLASSES.has(type) ||
+        node.parent.kind === "await using" ||
+        // outside of a function, it lives as long as the app
+        !findParent(node, isFunction)
+      ) {
+        return;
+      }
+      const [variable] = context.sourceCode.getDeclaredVariables(node);
+      const identifiers = variable.references.map((item) => item.identifier);
+      const isHandled = identifiers.some((identifier) => {
+        const closingTry = findClosingTry(identifier);
+        return (
+          // returned: the caller closes it
+          identifier.parent.type === "ReturnStatement" ||
+          (closingTry && !isUsedBefore(closingTry, node, identifiers))
+        );
+      });
+      if (!isHandled) {
+        context.report({
+          node,
+          messageId: "missing",
+          data: { name: variable.name, type },
+        });
+      }
+    },
+  }),
+};
+
+export default {
+  meta: { name: "resources" },
+  rules: { "require-close": rule },
+};
+```
+
+```json title=".oxlintrc.json"
+{
+  "jsPlugins": ["./oxlint/require-close.js"],
+  "rules": {
+    "resources/require-close": "error"
+  }
+}
+```
+
+JS plugins are still in alpha in oxlint. This one was tested with 1.81 and 1.99.
 
 ## Load strategy and concurrency
 
@@ -341,7 +495,7 @@ await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 - The wait ends with the `signal` or the `timeout` of the call, or after the `acquireTimeoutMs` of the manager: `30_000` (30 seconds) by default.
 - Everything run in the `withTables()` callback uses the connection of the call, also with your own datasource or another `cross.query()`. The callback keeps it until it ends, even aborted: give its `signal` to what it awaits. After `cross.close()`, its queries are refused. An export uses the one of its `source`, when the exporter has a datasource of the same manager.
 - The loop of a `stream()` isn't a callback: a query in it needs another connection. When streams use them all, it fails after `acquireTimeoutMs`.
-- The connections share the cached tables and the file. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
+- The connections share the cached tables. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
 - `dedupeConcurrentLoads` only shares a load between the calls loading at the same time. Above `maxLoadingConnections`, the ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.
 - A source that sends no row for the `idleTimeoutMs` of the manager, `600_000` (10 minutes) by default, fails its call. So does waiting that long for the load of another call: raise it when your loads are longer.
 - `getConnection()` throws, unless it's called in a `withConnection()` callback.
@@ -361,7 +515,7 @@ The time of 16 calls sent together:
 | Fast sources, heavy query | 1,363 ms | 714 ms | 403 ms |
 
 - **Heavy DuckDB queries**: raise `maxConnections`. They use threads and share the memory, see the [limits of the manager](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) before setting 4 or more.
-- **Large sources**: lower `maxLoadingConnections`, first of all with Databricks: its driver can keep up to 200 MB per source in Node.js. A call waiting for its DuckDB query already has its tables in memory, unless you use `storage: { file }`.
+- **Large sources**: lower `maxLoadingConnections`, first of all with Databricks: its driver can keep up to 200 MB per source in Node.js. A call waiting for its DuckDB query already has its tables in memory, unless you use `storage: { directory }`.
 - **Inserts of the loaded rows**: they are part of the first step, `maxConnections` doesn't limit them. With [`PreparedInsertStrategy`](/docs/sqlduck/strategies), they use the threads of Node.js: lower `maxLoadingConnections`, or start Node.js with more [threads](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager).
 - **Load on the other databases**: they receive up to `maxLoadingConnections` × [`concurrency`](#load-strategy-and-concurrency) queries at the same time.
 - Each wait can last `acquireTimeoutMs`. The call then fails with `QUERY_FAILED`, and its tables are dropped.
@@ -443,7 +597,7 @@ const cross = new CrossQuery({
 - `cross.cache.clear()` is not allowed inside a DuckDB transaction: a rollback could restore dropped tables after the cache registry has forgotten them.
 - **Invalidating while a source is loading is safe.** `invalidate()` (and `clear()`) also apply to the loads in progress: the calls waiting for them still get their table, but it isn't kept and is dropped afterwards, since what it read may be older than the invalidation. Such a load is reported with `origin: "loaded"`, and the next call reads the source again.
 - **It applies to every way of running a statement** (`query()`, `stream()`, the exports...), and sources with and without `cache` can be mixed in a call.
-- Cached tables are named `_cache_<alias>_<random>` (`_mat_…` for the others) and live in the storage of the `CrossQuery`: with `storage: { file }` they are in the attached file, and `close()` drops them.
+- Cached tables are named `_cache_<alias>_<key>_<random>` (`_mat_<alias>_<random>` for the others). The key is a short SHA-256 of the query, its parameters, the schema and the `namespace`: the same source has the same one in all your containers, to recognize it in the logs. Get it with `compile()`, in `sources[].cache.key`. They live in the storage of the `CrossQuery`: with `storage: { directory }` each one has its own temporary database. `close()` drops them.
 
 ### Choosing the ttl
 
@@ -486,12 +640,12 @@ A longer `ttl` on a statement can't revive an expired table: it is reused while 
 
 Limits to know:
 
-- The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
+- The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart.
 - **Cached tables in memory are uncompressed**: `cache: { memory: { compress: true } }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). A table loaded while another connection is writing can stay uncompressed. Sources without `cache` and file or attached storage are unaffected.
 - There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.
-- A crash can leave `_cache_…` tables in a file storage (`close()` drops them): drop them by hand.
+- A crash can leave `_cache_…` tables in a database you attached yourself (`close()` drops them): drop them by hand.
 
 ## Steps in the meta and the logs
 
@@ -502,7 +656,7 @@ Every step of a call is reported in the meta of the result (also when it fails) 
 | Step | Meta span | Notes |
 | --- | --- | --- |
 | Wait for a connection | `cross-query:acquire` | only with a `DuckdbConnectionManager`, `timeMs` is the wait. Twice: before the loads, then before your DuckDB query |
-| Attach the file (`storage: { file }`) | `cross-query:attach` | only in the call that attaches it |
+| Attach a database (`storage: { directory }`) | `cross-query:attach` | only in the calls that attach one |
 | Materialize each source | `materialization` | one per source, in order, see below |
 | Your DuckDB query | `sql` | added by `dsDuck` |
 | Cleanup | `cross-query:cleanup` | `affectedRows` is the number of tables dropped, cached tables are given back, not dropped |
@@ -692,5 +846,4 @@ export const cross = getOrCreateCrossQuery("main", {
 - A statement is one DuckDB query: use `withTables()` for anything else.
 - With `.kysely()`, the query is compiled with the Postgres dialect of Kysely: DuckDB specific syntax needs Kysely's `sql` tag or `.sql()`.
 - The [cache](#caching-the-materialized-tables) is in-process, has no size limit, and isn't reloaded after a restart.
-- `close()` detaches the scratch file, it doesn't delete it.
 - Experimental: the API may change in a minor release.
