@@ -172,6 +172,7 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
 | `signal` |  | Cancels the query, then the streaming of the response, read or not |
 | `timeout` |  | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
+| `priority` |  | Who gets a connection first with a `DuckdbConnectionManager`: `"low"`, `"normal"` or `"high"`. The one of the datasource by default |
 
 Set your own defaults for all the responses in the constructor:
 
@@ -461,7 +462,7 @@ const fresher = statement.cache({ ttl: "30s" });
 
 Databricks queries are joined the same way with `databricksSource(dsDatabricks, { query: sql`...`, schema })`, see [Databricks sources](https://flowblade.pages.dev/docs/sqlduck/cross-query#databricks-sources-databrickssource).
 
-The meta of the result reports every step (`cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`, `deduped`), the `sql` span and `cross-query:cleanup`).
+The meta of the result reports every step (`cross-query:acquire` with a `DuckdbConnectionManager`, `cross-query:attach`, one `materialization` span per source with its `alias` and `origin` (`loaded`, `cache-miss`, `cache-hit`, `cache-shared`, `deduped`), the `sql` span and `cross-query:cleanup`).
 
 See the [cross-query guide](https://flowblade.pages.dev/docs/sqlduck/cross-query) for caching, errors, aborts, lifecycle and limitations.
 

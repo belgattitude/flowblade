@@ -2,9 +2,16 @@ import type { DuckDBConnection } from "@duckdb/node-api";
 import type {
   DatasourceDefaultOptions,
   DatasourceInterface,
+  QueryOneOrThrowOptions,
+  QueryOptions,
+  QueryOrThrowOptions,
   QueryStreamOptions,
 } from "@flowblade/core";
-import type { DuckdbDatasource } from "@flowblade/source-duckdb";
+import type {
+  DuckdbDatasource,
+  DuckdbPriority,
+  DuckdbPriorityOptions,
+} from "@flowblade/source-duckdb";
 import type { sql } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 import type { ZodObject } from "zod";
@@ -32,6 +39,23 @@ export type CrossQueryStorage =
   | { database: string; schema?: string };
 
 /**
+ * Options of `cross.query()` and `cross.queryOne()`.
+ */
+export type CrossQueryOptions = QueryOptions & DuckdbPriorityOptions;
+
+/**
+ * Options of `cross.queryOrThrow()`.
+ */
+export type CrossQueryOrThrowOptions = QueryOrThrowOptions &
+  DuckdbPriorityOptions;
+
+/**
+ * Options of `cross.queryOneOrThrow()`.
+ */
+export type CrossQueryOneOrThrowOptions<TDefault = never> =
+  QueryOneOrThrowOptions<TDefault> & DuckdbPriorityOptions;
+
+/**
  * Options of `cross.stream()`.
  */
 export type CrossQueryStreamOptions = QueryStreamOptions & {
@@ -51,6 +75,14 @@ export type CrossQueryStreamOptions = QueryStreamOptions & {
    * @default 60_000 (60 seconds)
    */
   idleTimeoutMs?: number;
+  /**
+   * Priority of the call when it waits for a connection of a
+   * `DuckdbConnectionManager`: the highest is served first. Not used with a
+   * single connection.
+   *
+   * Defaults to the `priority` of the datasource.
+   */
+  priority?: DuckdbPriority;
 };
 
 /**
@@ -62,7 +94,13 @@ export type CrossQueryDefaultOptions = DatasourceDefaultOptions & {
 };
 
 export type CrossQueryParams = {
-  /** The DuckDB where the sources are materialized and queried. */
+  /**
+   * The DuckDB where the sources are materialized and queried.
+   *
+   * With a datasource using a `DuckdbConnectionManager`, several calls run at
+   * the same time: each one holds its own connection until its tables are
+   * dropped.
+   */
   duckdb: DuckdbDatasource | DuckDBConnection;
   /** @default "memory" */
   storage?: CrossQueryStorage;
@@ -218,6 +256,14 @@ export type CrossQueryWithTablesParams<out TSources extends CrossQuerySources> =
     signal?: AbortSignal;
     /** Cache options of this call, see `CrossQueryCallCacheOptions`. */
     cache?: CrossQueryCallCacheOptions;
+    /**
+     * Priority of the call when it waits for a connection of a
+     * `DuckdbConnectionManager`: the highest is served first. Not used with a
+     * single connection.
+     *
+     * Defaults to the `priority` of the datasource.
+     */
+    priority?: DuckdbPriority;
   };
 
 /**

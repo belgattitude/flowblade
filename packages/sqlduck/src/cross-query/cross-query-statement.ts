@@ -1,3 +1,4 @@
+import type { DuckdbPriority } from "@flowblade/source-duckdb";
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Compilable, Kysely } from "kysely";
 
@@ -34,12 +35,9 @@ export type CrossQueryStatementEngine = {
     options: {
       signal?: AbortSignal | undefined;
       timeout?: number | undefined;
+      priority?: DuckdbPriority | undefined;
     }
-  ) => Promise<{
-    sql: SqlTag<unknown[]>;
-    signal?: AbortSignal | undefined;
-    release: () => Promise<void>;
-  }>;
+  ) => ReturnType<ExportableQueryHandle["open"]>;
 };
 
 /**

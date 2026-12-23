@@ -3,8 +3,11 @@ import os from "node:os";
 import path from "node:path";
 
 import { createQuerySignal } from "@flowblade/core/datasource";
-import type { DuckdbDatasource } from "@flowblade/source-duckdb";
-import { sql as sqlTag, type SqlTag } from "@flowblade/sql-tag";
+import type {
+  DuckdbDatasource,
+  DuckdbPriorityOptions,
+} from "@flowblade/source-duckdb";
+import { sql as sqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import {
@@ -22,7 +25,11 @@ import {
   getFormatInfo,
   validateFormat,
 } from "./export-format.ts";
-import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
+import {
+  EXPORTABLE_QUERY,
+  type ExportableQueryHandle,
+  isExportableQuery,
+} from "./exportable-query.ts";
 import {
   createTemporaryFileStream,
   type TemporaryFileStreamOutcome,
@@ -60,6 +67,11 @@ const removePath = async (target: string): Promise<string | null> => {
     return getErrorMessage(error);
   }
 };
+
+const getPriority = ({ priority }: ExportQueryParams): DuckdbPriorityOptions =>
+  priority === undefined ? {} : { priority };
+
+const callNow = <T>(fn: () => T): T => fn();
 
 /**
  * Text of the exported query for the logs, without its parameter values. Never
@@ -370,7 +382,7 @@ export class QueryExporter {
     signal?.throwIfAborted();
 
     try {
-      await this.#ensureExtension(extension, signal);
+      await this.#ensureExtension(extension, params);
       const { rowCount, queryTimeMs } = await this.#copy(url, params);
       const timeMs = elapsedMs(timeStart);
       this.#logger.info(
@@ -547,12 +559,27 @@ export class QueryExporter {
     output: string,
     params: ExportQueryParams
   ): Promise<{ rowCount: number; queryTimeMs: number }> => {
-    const { format, mapQuery, selectColumns } = params;
-    const { signal } = params;
+    const { format, signal, source } = params;
     if (format.type === "excel") {
-      await this.#ensureExtension("excel", signal);
+      await this.#ensureExtension("excel", params);
     }
+    if (source === undefined || isExportableQuery(source)) {
+      return await this.#copySource(output, params);
+    }
+    // loaded into a table, then exported on the same connection
+    return await this.#datasource.withConnection(
+      async () => await this.#copySource(output, params),
+      { ...getPriority(params), ...(signal === undefined ? {} : { signal }) }
+    );
+  };
+
+  readonly #copySource = async (
+    output: string,
+    params: ExportQueryParams
+  ): Promise<{ rowCount: number; queryTimeMs: number }> => {
+    const { format, mapQuery, selectColumns, signal } = params;
     const source = await this.#openSource(params);
+    const { runInContext = callNow } = source;
     let exportSignal = signal;
     if (source.signal !== undefined) {
       exportSignal =
@@ -563,18 +590,24 @@ export class QueryExporter {
     try {
       exportSignal?.throwIfAborted();
       const queryTimeStart = performance.now();
-      const { data } = await this.#datasource.queryOrThrow<
-        { Count?: unknown }[]
-      >(
-        compileCopyQuery(
-          mapQuery === undefined ? source.sql : mapQuery(source.sql),
-          format,
-          output,
-          selectColumns
-        ),
-        // the default timeout of the datasource is for its queries, an export
-        // can be much longer
-        { name: "sqlduck.export", signal: exportSignal, timeout: Infinity }
+      const { data } = await runInContext(
+        async () =>
+          await this.#datasource.queryOrThrow<{ Count?: unknown }[]>(
+            compileCopyQuery(
+              mapQuery === undefined ? source.sql : mapQuery(source.sql),
+              format,
+              output,
+              selectColumns
+            ),
+            {
+              name: "sqlduck.export",
+              signal: exportSignal,
+              // the default timeout of the datasource is for its queries, an
+              // export can be much longer
+              timeout: Infinity,
+              ...getPriority(params),
+            }
+          )
       );
       const queryTimeMs = elapsedMs(queryTimeStart);
       exportSignal?.throwIfAborted();
@@ -594,11 +627,7 @@ export class QueryExporter {
    */
   readonly #openSource = async (
     params: ExportQueryParams
-  ): Promise<{
-    sql: SqlTag<unknown[]>;
-    signal?: AbortSignal | undefined;
-    release: () => Promise<void>;
-  }> => {
+  ): ReturnType<ExportableQueryHandle["open"]> => {
     if (params.source === undefined) {
       return { sql: params.sql, release: () => Promise.resolve() };
     }
@@ -606,6 +635,7 @@ export class QueryExporter {
       return await params.source[EXPORTABLE_QUERY].open({
         signal: params.signal,
         timeout: params.timeout,
+        priority: params.priority,
       });
     }
     const { source, materialization, signal } = params;
@@ -661,7 +691,7 @@ export class QueryExporter {
    */
   readonly #ensureExtension = async (
     extension: "excel" | "azure" | "httpfs",
-    signal: AbortSignal | undefined
+    { signal, ...params }: ExportQueryParams
   ): Promise<void> => {
     if (this.#ensuredExtensions.has(extension)) {
       return;
@@ -671,7 +701,12 @@ export class QueryExporter {
       await this.#datasource.queryOrThrow(
         { text, values: [] },
         // may download it: only bounded by the signal
-        { name: "sqlduck.export.extension", signal, timeout: Infinity }
+        {
+          name: "sqlduck.export.extension",
+          signal,
+          timeout: Infinity,
+          ...getPriority(params),
+        }
       );
     }
     this.#ensuredExtensions.add(extension);
