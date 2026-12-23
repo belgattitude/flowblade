@@ -1,5 +1,12 @@
 # @flowblade/sqlduck
 
+## 0.63.1
+
+### Patch Changes
+
+- Updated dependencies [[`568cd27`](https://github.com/belgattitude/flowblade/commit/568cd273891443efa1631267a3751d00ac5fa87c)]:
+  - @flowblade/source-duckdb@0.45.0
+
 ## 0.63.0
 
 ### Minor Changes
