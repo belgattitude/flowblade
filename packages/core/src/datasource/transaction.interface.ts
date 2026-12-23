@@ -46,15 +46,16 @@ export type TransactionOptions = {
    * is called again: keep its side effects in the transaction.
    *
    * Up to 4 attempts by default, with an exponential backoff and jitter:
-   * 0-250ms, 0-500ms then 0-1s.
+   * 0-250ms, 0-500ms then 0-1s. `true` enables it with the options of the
+   * datasource, or the default ones. `false` never retries, even with a default.
    *
    * @example
    * ```typescript
-   * { retry: {} } // the default options
+   * { retry: true } // the default options
    * { retry: { maxAttempts: 5, baseDelayMs: 500 } }
    * ```
    */
-  retry?: DatasourceRetryOptions;
+  retry?: boolean | DatasourceRetryOptions;
   /**
    * What to do when a query failed in the transaction but the callback
    * handled the error (ie: `tx.query()` never throws) and returned:
@@ -94,9 +95,9 @@ export type TransactionRetryOptions = DatasourceRetryOptions;
 export type TransactionDefaultOptions = {
   /**
    * Default `retry` options, the fields of the `retry` option passed per
-   * transaction win (ie: `{ maxAttempts: 1 }` disables the default retries).
+   * transaction win, `false` disables the retries for this transaction.
    */
-  retry?: DatasourceRetryOptions;
+  retry?: boolean | DatasourceRetryOptions;
 };
 
 /**
