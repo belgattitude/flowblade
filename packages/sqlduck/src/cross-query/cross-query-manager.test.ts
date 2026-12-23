@@ -924,6 +924,168 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       }
     );
 
+    describe("like with a single connection", () => {
+      /** Everything visible of the cache, and the connection of each query. */
+      const runScenario = async (cross: CrossQuery, ds: DuckdbDatasource) => {
+        const tableNames: string[] = [];
+        const connections: unknown[] = [];
+        const trace: unknown[] = [];
+        let isDown = false;
+        const datasource = createSourceDatasource(async function* users() {
+          if (isDown) {
+            throw new Error("pg is down");
+          }
+          yield* [
+            { id: 1, name: "a" },
+            { id: 2, name: "b" },
+          ];
+        });
+        const run = async (namespace = "pg", ttl = 60_000) => {
+          let table = "";
+          const { data, error, meta } = await cross.query(
+            cross.queryBuilder
+              .with({ users: usersSource(datasource, { namespace, ttl }) })
+              .sql(({ ref, tables }) => {
+                table = tables.users.getFullName();
+                return sql<{
+                  connection: number;
+                  ids: string[];
+                }>`SELECT current_connection_id()::INTEGER AS connection, list(name ORDER BY id) AS ids FROM ${ref.users}`;
+              })
+          );
+          if (error !== undefined) {
+            return error.code;
+          }
+          if (!tableNames.includes(table)) {
+            tableNames.push(table);
+          }
+          connections.push(data[0]?.connection);
+          const [span] = meta.getSpansByType("materialization");
+          return {
+            ids: data[0]?.ids,
+            table: tableNames.indexOf(table),
+            // waiting for the load or coming just after it: a matter of time
+            origin:
+              span?.origin === "cache-shared" ? "cache-hit" : span?.origin,
+          };
+        };
+        const record = (step: string, results: unknown[]) => {
+          trace.push({
+            step,
+            results,
+            loads: datasource.stream.mock.calls.length,
+            cached: cross.cache.entries().map(({ namespace, inUse }) => {
+              return { namespace, inUse };
+            }),
+          });
+        };
+        record("loaded, then read", [await run(), await run(), await run()]);
+        const together = await Promise.all([run("b"), run("b"), run("b")]);
+        record(
+          "loaded once for the calls at the same time",
+          // any of them loads it
+          together.map((result) => JSON.stringify(result)).toSorted()
+        );
+        cross.cache.invalidate({ namespace: "pg" });
+        record("invalidated", [await run(), await run()]);
+        const expiring = await run("short", 1);
+        await sleep(10);
+        record("expired", [expiring, await run("short", 1)]);
+        await sleep(10);
+        cross.cache.prune();
+        isDown = true;
+        record("not cached when it fails", [await run("down")]);
+        isDown = false;
+        record("loaded after a failure", [
+          await run("down"),
+          await run("down"),
+        ]);
+        const { data } = await ds.transactionOrThrow(async () => await run());
+        record("not used in a transaction", [data]);
+        await cross.cache.clear();
+        record("cleared", [await run(), await run()]);
+        return { trace, connections };
+      };
+
+      it.for(
+        [1, 3].flatMap((max) =>
+          (["memory", "file"] as const).map(
+            (storage) => [max, storage] as const
+          )
+        )
+      )(
+        "has the same cache for %s connections (%s)",
+        async ([maxConnections, storage], { conn, directory, setup }) => {
+          const getParams = (name: string) =>
+            storage === "file"
+              ? { storage: { file: path.join(directory, `${name}.db`) } }
+              : {};
+          const singleDs = new DuckdbDatasource({ connection: conn });
+          const singleCross = new CrossQuery({
+            duckdb: singleDs,
+            ...getParams("single"),
+          });
+          const single = await runScenario(singleCross, singleDs);
+          await singleCross.close();
+          const { ds, cross, expectClean } = setup(
+            { maxConnections },
+            getParams("managed")
+          );
+          const managed = await runScenario(cross, ds);
+
+          expect(managed.trace).toStrictEqual(single.trace);
+          // each query has read the tables from its own connection
+          expect(new Set(single.connections).size).toBe(1);
+          expect(managed.connections).toHaveLength(single.connections.length);
+          expect(new Set(managed.connections).size).toBe(
+            managed.connections.length
+          );
+
+          await expectClean();
+        }
+      );
+
+      it("reads the same table from several connections at the same time", async ({
+        setup,
+      }) => {
+        const { manager, cross, expectClean } = setup({ maxConnections: 3 });
+        const datasource = createSourceDatasource();
+        await cross.queryOrThrow(statementOf(cross, cached(datasource)));
+        const allStarted = Promise.withResolvers<undefined>();
+        let started = 0;
+        const read = async () =>
+          await cross.withTables(
+            { sources: { users: cached(datasource) } },
+            async ({ dsDuck, ref, tables }) => {
+              started++;
+              if (started === 3) {
+                allStarted.resolve(undefined);
+              }
+              await allStarted.promise;
+
+              expect(manager.getStats().active).toBe(3);
+              expect(cross.cache.entries()).toMatchObject([{ inUse: 3 }]);
+
+              const { data } = await dsDuck.queryOneOrThrow(
+                sql<{
+                  connection: number;
+                  rows: number;
+                }>`SELECT current_connection_id()::INTEGER AS connection, count(*)::INTEGER AS rows FROM ${ref.users}`
+              );
+              return { ...data, table: tables.users.getFullName() };
+            }
+          );
+        const results = await Promise.all([read(), read(), read()]);
+
+        expect(results.map(({ rows }) => rows)).toStrictEqual([2, 2, 2]);
+        expect(new Set(results.map(({ table }) => table)).size).toBe(1);
+        expect(new Set(results.map((r) => r.connection)).size).toBe(3);
+        expect(datasource.stream).toHaveBeenCalledOnce();
+
+        await expectClean();
+      });
+    });
+
     it("shares the loads in progress", async ({ setup }) => {
       const { manager, cross, expectClean } = setup(
         { maxConnections: 3 },
