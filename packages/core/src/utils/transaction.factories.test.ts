@@ -995,9 +995,65 @@ describe(runTransaction, () => {
         // the deprecated option still wins per call
         count({ maxRetries: 0 }, { maxAttempts: 5, ...fast }),
         count({ maxAttempts: 2 }, { maxRetries: 5, delayMs: 0 }),
+        // `delayMs` is ignored, not the options replacing it
+        count({ baseDelayMs: 0, delayMs: 0 }),
+        count({ maxDelayMs: 0, delayMs: 0 }),
+        count({ shouldRetry: () => true, delayMs: 0 }),
       ]);
 
-      expect(counts).toStrictEqual([1, 4, 4, 2, 1, 3, 1, 2]);
+      expect(counts).toStrictEqual([1, 4, 4, 2, 1, 3, 1, 2, 4, 4, 4]);
+    });
+
+    describe("when the rollback fails", () => {
+      const runAll = async (
+        fn: (tx: FakeTx, controller: AbortController) => Promise<unknown>
+      ) => {
+        const { driver, run } = createDriver({
+          rollback: () => Promise.reject(new Error("connection lost")),
+        });
+        const controller = new AbortController();
+        const result = await run((tx) => fn(tx, controller), {
+          signal: controller.signal,
+          retry: { maxAttempts: 2, baseDelayMs: 0, shouldRetry: () => true },
+        });
+        return [result.error?.code, driver.begin.mock.calls.length];
+      };
+
+      it("should not retry what the callback ended", async () => {
+        const outcomes = await Promise.all([
+          runAll(async () => {
+            throw new Error("out of stock");
+          }),
+          runAll(async () => {
+            throw new QErrors.DomainRollback("out of stock");
+          }),
+          // decided after a failed query
+          runAll(async (tx) => {
+            tx.failedQuery("INSERT 1", new Error("query error"));
+            throw new QErrors.DomainRollback("out of stock");
+          }),
+          runAll(async (tx, controller) => {
+            tx.failedQuery("INSERT 1", new Error("query error"));
+            controller.abort();
+            throw new Error("aborted");
+          }),
+        ]);
+
+        expect(outcomes).toStrictEqual(
+          Array.from({ length: 4 }, () => ["TRANSACTION_FAILED", 1])
+        );
+      });
+
+      it("should retry a failed query with shouldRetry", async () => {
+        // ie: the connection is lost, the rollback fails too
+        const outcome = await runAll(async (tx) => {
+          const queryError = new Error("connection lost");
+          tx.failedQuery("INSERT 1", queryError);
+          throw queryError;
+        });
+
+        expect(outcome).toStrictEqual(["TRANSACTION_FAILED", 2]);
+      });
     });
 
     it("should let the new delay options win over a default delayMs", async () => {
