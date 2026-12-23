@@ -1,5 +1,26 @@
 # @flowblade/source-duckdb
 
+## 0.41.0
+
+### Minor Changes
+
+- [#1641](https://github.com/belgattitude/flowblade/pull/1641) [`c14adc2`](https://github.com/belgattitude/flowblade/commit/c14adc2fc07249e3e8f68939c34358c4f6ad753f) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: `maxQueueSize` option of `DuckdbConnectionManager`, the maximum number of calls waiting for a connection
+  
+  ```typescript
+  const manager = new DuckdbConnectionManager({
+    instance,
+    maxConnections: 2,
+    maxQueueSize: 100, // 2 running, 100 waiting, the next one is refused
+  });
+  
+  const { data, error } = await ds.query(query);
+  if (error?.cause instanceof DuckdbQueueFullError) {
+    return new Response("Too busy", { status: 503 });
+  }
+  ```
+  
+  Without it, nothing changes: the queue has no limit (`Infinity`). A refused call fails right away with a `DuckdbQueueFullError` as `cause`, rather than after `acquireTimeoutMs`, and never runs later.
+
 ## 0.40.0
 
 ### Minor Changes
