@@ -12,11 +12,20 @@ const INTERRUPT_INTERVAL_MS = 10;
  *
  * @internal
  */
-export const interruptQuery = (connection: DuckDBConnection): (() => void) => {
-  connection.interrupt();
+export const interruptQuery = (
+  connection: DuckDBConnection,
+  /** Checked each time, nothing is sent when false. */
+  canInterrupt: () => boolean = () => true
+): (() => void) => {
+  const interrupt = () => {
+    if (canInterrupt()) {
+      connection.interrupt();
+    }
+  };
+  interrupt();
   const timer = setInterval(() => {
     try {
-      connection.interrupt();
+      interrupt();
     } catch {
       // closed meanwhile
       clearInterval(timer);

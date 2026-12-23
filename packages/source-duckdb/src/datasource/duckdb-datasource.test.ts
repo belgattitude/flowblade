@@ -1,6 +1,9 @@
 // Tests the deprecated QResult.getOrThrow(), kept until removal
 /* oxlint-disable typescript/no-deprecated */
-import { setTimeout as sleep } from "node:timers/promises";
+import {
+  setImmediate as nextTick,
+  setTimeout as sleep,
+} from "node:timers/promises";
 
 import { DuckDBTypeId } from "@duckdb/node-api";
 import { QColumnModel, type QErrorFactory, type QMeta } from "@flowblade/core";
@@ -21,6 +24,7 @@ import {
 } from "vitest";
 
 import { duckTest as it } from "../../tests/utils/duck-test.ts";
+import { DuckdbConnectionManager } from "../connection/duckdb-connection-manager.ts";
 import {
   DuckdbDatasource,
   flowbladeLogtapeDuckdbConfig,
@@ -1644,6 +1648,106 @@ describe(DuckdbDatasource, () => {
       );
 
       expect(data).toStrictEqual([{ ok: 1 }]);
+    });
+
+    describe("with another query aborted while the stream is open", () => {
+      const rowCount = 50_000;
+
+      /** Aborted once sent, before DuckDB has refused it. */
+      const abortOther = async (ds: DuckdbDatasource) => {
+        const controller = new AbortController();
+        const other = ds.query(sql`SELECT 1 AS ok`, {
+          signal: controller.signal,
+        });
+        await nextTick();
+        controller.abort(new Error("not the stream"));
+        const { error } = await other;
+        return error?.code;
+      };
+
+      const readAll = async (ds: DuckdbDatasource) => {
+        const stream = ds.stream(sql`SELECT * FROM range(${rowCount})`);
+        await stream.next();
+        const code = await abortOther(ds);
+        const rest = await Array.fromAsync(stream);
+        return { code, rows: rest.length + 1 };
+      };
+
+      it("should read all the rows", async ({ ds }) => {
+        await expect(readAll(ds)).resolves.toStrictEqual({
+          code: "ABORTED",
+          rows: rowCount,
+        });
+      });
+
+      it("should read all the rows in a withConnection() callback", async ({
+        ds,
+      }) => {
+        const manager = new DuckdbConnectionManager({
+          instance: ds.getConnection().instance,
+        });
+        const managed = new DuckdbDatasource({ connection: manager });
+
+        await expect(managed.withConnection(readAll)).resolves.toStrictEqual({
+          code: "ABORTED",
+          rows: rowCount,
+        });
+
+        await manager.close();
+      });
+
+      it("should still stop the stream with its own signal", async ({ ds }) => {
+        const controller = new AbortController();
+        const reason = new Error("the stream");
+        const stream = ds.stream(
+          sql`SELECT count(*) FROM range(100000000000) t1`,
+          { signal: controller.signal }
+        );
+        const reading = stream.next();
+        await sleep(50);
+        controller.abort(reason);
+
+        await expect(reading).rejects.toMatchObject({
+          code: "ABORTED",
+          cause: reason,
+        });
+      });
+
+      it("should interrupt the next queries once the stream has ended", async ({
+        ds,
+      }) => {
+        const slow = sql`SELECT count(*) FROM range(100000000000) t1`;
+        const numbers = sql`SELECT * FROM range(${rowCount})`;
+        // read to the end, then left before
+        await Array.fromAsync(ds.stream(numbers));
+        const afterEnd = await ds.query(slow, { timeout: 50 });
+        for await (const _row of ds.stream(numbers)) {
+          break;
+        }
+        const afterBreak = await ds.query(slow, { timeout: 50 });
+
+        expect(afterEnd.error?.code).toBe("ABORTED");
+        expect(afterBreak.error?.code).toBe("ABORTED");
+      });
+
+      it("should interrupt a query that DuckDB runs next to a result already in memory", async ({
+        ds,
+      }) => {
+        await ds.queryOrThrow(sql`CREATE TABLE in_memory (id INTEGER)`);
+        const stream = ds.stream(
+          sql`INSERT INTO in_memory SELECT * FROM range(5) RETURNING id`
+        );
+        await stream.next();
+
+        const { error } = await ds.query(
+          sql`SELECT count(*) FROM range(100000000000) t1`,
+          { timeout: 50 }
+        );
+        const rest = await Array.fromAsync(stream);
+
+        expect(error?.code).toBe("ABORTED");
+        expect(rest).toHaveLength(4);
+      });
     });
 
     it("should interrupt a chunk being fetched when aborted", async ({
