@@ -90,6 +90,9 @@ SQL to the driver message, so `error.message` looks like
 for the shared error codes, HTTP status suggestions, metadata and
 error-factory options.
 
+`meta.columnModel` describes the columns of the rows (name, type, precision) on
+Postgres, MySQL and SQL Server. See the [column model](/docs/core/column-model).
+
 ## Streaming
 
 `stream()` yields individual rows (Knex `.stream()`) rather than loading the

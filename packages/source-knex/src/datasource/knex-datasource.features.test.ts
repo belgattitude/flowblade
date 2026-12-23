@@ -12,15 +12,31 @@ const standardLevels = [
 
 describe("KnexDatasource features", () => {
   it.for([
-    ["pg", { isolationLevels: standardLevels, accessMode: true }],
-    ["mysql2", { isolationLevels: standardLevels, accessMode: true }],
+    [
+      "pg",
+      { isolationLevels: standardLevels, accessMode: true, columnModel: true },
+    ],
+    [
+      "mysql2",
+      { isolationLevels: standardLevels, accessMode: true, columnModel: true },
+    ],
     [
       "mssql",
-      { isolationLevels: [...standardLevels, "snapshot"], accessMode: false },
+      {
+        isolationLevels: [...standardLevels, "snapshot"],
+        accessMode: false,
+        columnModel: true,
+      },
     ],
-    ["better-sqlite3", { isolationLevels: [], accessMode: false }],
+    [
+      "better-sqlite3",
+      { isolationLevels: [], accessMode: false, columnModel: false },
+    ],
     // not known: only what doesn't depend on the database
-    ["redshift", { isolationLevels: [], accessMode: false }],
+    [
+      "redshift",
+      { isolationLevels: [], accessMode: false, columnModel: false },
+    ],
   ] as const)("should be the ones of %s", ([client, expected]) => {
     const ds = new KnexDatasource({ connection: knex({ client }) });
 
@@ -30,7 +46,6 @@ describe("KnexDatasource features", () => {
       savepoints: true,
       queryRetry: true,
       queryCancellation: false,
-      columnModel: false,
     });
   });
 });

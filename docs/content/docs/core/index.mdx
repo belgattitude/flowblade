@@ -48,8 +48,8 @@ Two entry points:
 
 | Adapter | Wraps | Query input | `stream()` | Transactions | Savepoints | Column model |
 | --- | --- | --- | --- | --- | --- | --- |
-| [`source-kysely`](/docs/core/adapters/kysely) | a Kysely instance | Kysely builders or raw | yes | yes, isolation level and access mode | yes | not yet |
-| [`source-knex`](/docs/core/adapters/knex) | a Knex instance | Knex builders or raw | yes | yes, isolation level and access mode | yes | not yet |
+| [`source-kysely`](/docs/core/adapters/kysely) | a Kysely instance | Kysely builders or raw | yes | yes, isolation level and access mode | yes | `meta.columnModel`, with `withColumnModel()` |
+| [`source-knex`](/docs/core/adapters/knex) | a Knex instance | Knex builders or raw | yes | yes, isolation level and access mode | yes | `meta.columnModel` |
 | [`source-duckdb`](/docs/core/adapters/duckdb) | a DuckDB connection | `sql` tag from `@flowblade/sql-tag` | yes | yes, access mode only (no isolation level) | no | `meta.columnModel` and `getColumnModel()` |
 | [`source-databricks-sql`](/docs/core/adapters/databricks-sql) | a Databricks SQL session | `sql` tag from `@flowblade/sql-tag` | yes | no (the driver has none) | no | not yet |
 

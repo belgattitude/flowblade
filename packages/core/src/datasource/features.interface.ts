@@ -37,6 +37,9 @@ export type DatasourceFeatures = {
    * only ignored: it runs to its end.
    */
   readonly queryCancellation: boolean;
-  /** `meta.columnModel`, the columns of a result. */
+  /**
+   * The results can have a column model (`meta.columnModel`). With Kysely, only
+   * when its dialect is created with `withColumnModel()`.
+   */
   readonly columnModel: boolean;
 };

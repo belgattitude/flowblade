@@ -7,7 +7,7 @@ const config = createSizeLimitConfig({
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: { compressed: "19.3 kB", uncompressed: "76 kB" },
+      limit: { compressed: "23.2 kB", uncompressed: "88 kB" },
     },
   ],
 });

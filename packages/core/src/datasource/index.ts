@@ -47,6 +47,10 @@ export {
   type SpanLogger,
   type SpanLogMethod,
 } from "../utils/datasource.helpers";
+export {
+  createDriverColumnModel,
+  type DriverColumns,
+} from "../cm/driver/create-driver-column-model";
 export { assertNumericDelay } from "../utils/assert-numeric-delay";
 export {
   getSqlTransactionFeatures,

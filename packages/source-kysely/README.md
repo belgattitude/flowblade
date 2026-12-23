@@ -542,6 +542,27 @@ const db = new Kysely<DB>({
 
 > **Note**: For performance you can avoid connection roundtrips by setting `validateConnections` to `false` and `resetConnectionsOnRelease` to `false`.
 
+### withColumnModel
+
+Wrap the pool of `pg` or `mysql2` to get the columns of the results (name, type, precision...) in `meta.columnModel`. It is already done by `createKyselyMssqlDialect()`. See the [column model](https://flowblade.pages.dev/docs/core/column-model#kysely-withcolumnmodel).
+
+```typescript
+import { KyselyDatasource, withColumnModel } from "@flowblade/source-kysely";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+
+const db = new Kysely<DB>({
+  dialect: new PostgresDialect({
+    pool: withColumnModel(new Pool({ connectionString })),
+  }),
+});
+const { meta } = await new KyselyDatasource({ connection: db }).query(
+  db.selectFrom("product").select("price")
+);
+meta.columnModel?.getColumn("price")?.type;
+// { kind: "decimal", precision: 10, scale: 2 }
+```
+
 ### TediousConnUtils
 
 #### fromJdbcDsn

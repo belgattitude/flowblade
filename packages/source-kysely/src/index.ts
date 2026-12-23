@@ -14,6 +14,7 @@ export type {
   KyselyMssqlPoolOptions,
 } from "./utils/create-kysely-mssql-dialect.ts";
 export { createKyselyMssqlDialect } from "./utils/create-kysely-mssql-dialect.ts";
+export { withColumnModel } from "./utils/with-column-model.ts";
 export { TediousConnUtils } from "./utils/tedious-conn-utils.ts";
 
 // Export from @flowblade/core

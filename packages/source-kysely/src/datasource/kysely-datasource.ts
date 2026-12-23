@@ -21,6 +21,7 @@ import {
   type SavepointOrThrowOptions,
   type TransactionSavepointInterface,
   type DatasourceFeatures,
+  type QColumnModel,
 } from "@flowblade/core";
 import {
   assertValidDefaultTimeouts,
@@ -44,6 +45,7 @@ import {
   toOneRowQResult,
   type TransactionBeginContext,
   getSqlTransactionFeatures,
+  createDriverColumnModel,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type {
@@ -59,6 +61,10 @@ import type {
 } from "kysely";
 
 import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
+import {
+  captureColumns,
+  type ColumnsCapture,
+} from "../internal/capture-columns.ts";
 import { getKyselyDatabase } from "../internal/get-kysely-database.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
@@ -171,6 +177,14 @@ type Params<TDatabase> = {
 
 export type KyselyQueryOptions = QueryOptions & {
   /**
+   * Whether the result metadata contains a `QColumnModel` (`meta.columnModel`), on
+   * Postgres, MySQL and SQL Server. It needs `withColumnModel()`.
+   *
+   * Defaults to the datasource `defaultOptions.query.includeColumns`, then to
+   * `true`.
+   */
+  includeColumns?: boolean;
+  /**
    * What happens to an in-flight query when its `signal` is aborted.
    *
    * - `'ignore query'` (Kysely default): stop waiting for the results, the query
@@ -204,7 +218,10 @@ export type KyselyDatasourceDefaultOptions = DatasourceDefaultOptions & {
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`), and by
    * `stream()` unless `stream` overrides it.
    */
-  query?: Pick<KyselyQueryOptions, "inflightQueryAbortStrategy" | "retry">;
+  query?: Pick<
+    KyselyQueryOptions,
+    "includeColumns" | "inflightQueryAbortStrategy" | "retry"
+  >;
   /**
    * Default options of `stream()`. The `inflightQueryAbortStrategy` defaults
    * to the `query` one.
@@ -358,7 +375,8 @@ export class KyselyDatasource<in out TDatabase>
       // connection, and the dialects with a single one can't do it (ie: PGlite)
       queryCancellation:
         database !== undefined && adapter.supportsMultipleConnections !== false,
-      columnModel: false,
+      // with `withColumnModel()`
+      columnModel: database !== undefined && database !== "sqlite",
     };
   }
 
@@ -525,10 +543,14 @@ export class KyselyDatasource<in out TDatabase>
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
 
+      const isIncluded =
+        options?.includeColumns ?? this.defaultOptions.query?.includeColumns;
+      const capture: ColumnsCapture | undefined =
+        isIncluded === false ? undefined : {};
       const r = await raceAbort(
         this.executeQuery(
           compiled,
-          { tracked, timer },
+          { tracked, timer, capture },
           {
             signal,
             inflightQueryAbortStrategy:
@@ -539,6 +561,7 @@ export class KyselyDatasource<in out TDatabase>
         signal
       );
       const { numAffectedRows, ...result } = r;
+      const columnModel = this.createColumnModel(capture, result.rows);
       timer.stop();
       span.affectedRows = parseBigIntToSafeInt(numAffectedRows) ?? 0;
 
@@ -550,7 +573,11 @@ export class KyselyDatasource<in out TDatabase>
 
       return createQResultSuccess(
         result.rows as TData,
-        new QMeta({ name, spans: span })
+        new QMeta({
+          name,
+          spans: span,
+          ...(columnModel === undefined ? {} : { columnModel }),
+        })
       );
     } catch (error) {
       timer?.fail();
@@ -589,6 +616,30 @@ export class KyselyDatasource<in out TDatabase>
   };
 
   /**
+   * The columns of a result. The query has succeeded: it can't fail anymore.
+   */
+  private readonly createColumnModel = (
+    capture: ColumnsCapture | undefined,
+    rows: readonly unknown[]
+  ): QColumnModel | undefined => {
+    if (capture?.source === undefined) {
+      return undefined;
+    }
+    try {
+      return createDriverColumnModel({
+        source: capture.source,
+        rows,
+        isTransformed: this.db.getExecutor().plugins.length > 0,
+      });
+    } catch (error) {
+      this.logger.warn("The column model can't be created: {errorMessage}", {
+        errorMessage: getErrorMessage(error),
+      });
+      return undefined;
+    }
+  };
+
+  /**
    * Kysely refuses to run a query with a signal when the dialect doesn't
    * support the abort strategy: run it with 'ignore query' instead.
    */
@@ -597,17 +648,19 @@ export class KyselyDatasource<in out TDatabase>
     context: {
       tracked: TrackedConnection | undefined;
       timer: ReturnType<typeof createQueryTimer>;
+      capture: ColumnsCapture | undefined;
     },
     options: Pick<KyselyQueryOptions, "signal" | "inflightQueryAbortStrategy">
   ): Promise<QueryResult<unknown>> => {
-    const { tracked, timer } = context;
+    const { tracked, timer, capture } = context;
     const { signal, inflightQueryAbortStrategy: strategy } = options;
     // one per run: it tells when this run gets its connection
-    const execute = async (runOptions: typeof options) =>
-      await this.getExecutor(tracked, timer.start).executeQuery(
-        compiled,
-        runOptions
-      );
+    const execute = async (runOptions: typeof options) => {
+      const executor = this.getExecutor(tracked, timer.start);
+      return await (
+        capture === undefined ? executor : captureColumns(executor, capture)
+      ).executeQuery(compiled, runOptions);
+    };
     // the adapter is shared by the transactions of a Kysely instance
     const { adapter } = this.db.getExecutor();
     if (strategy !== undefined && isRefusedStrategy(adapter, strategy)) {
