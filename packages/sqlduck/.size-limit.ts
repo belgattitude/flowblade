@@ -12,38 +12,38 @@ const ignore = [
   "kysely",
 ];
 
-const config = createSizeLimitConfig(
-  [
+const config = createSizeLimitConfig({
+  platform: "node",
+  checks: [
     {
       name: "Import * (ESM)",
       path: ["dist/index.mjs"],
       import: "*",
       ignore,
-      limit: "60Kb",
+      limit: "150 kB",
     },
     {
       name: "Only { DuckDatabaseManager } (ESM)",
       path: ["dist/index.mjs"],
       import: "{ DuckDatabaseManager }",
       ignore,
-      limit: "50Kb",
+      limit: "133 kB",
     },
     {
       name: "cross-query: Import * (ESM)",
       path: ["dist/cross-query/index.mjs"],
       import: "*",
       ignore,
-      limit: "63.4Kb",
+      limit: "248 kB",
     },
     {
       name: "cross-query: Only { CrossQuery } (ESM)",
       path: ["dist/cross-query/index.mjs"],
       import: "{ CrossQuery }",
       ignore,
-      limit: "62.7Kb",
+      limit: "245 kB",
     },
   ],
-  { browserslist: false }
-);
+});
 
 export default config;

@@ -18,7 +18,7 @@ export {
 } from "./escheck/create-escheck-config.ts";
 export {
   createSizeLimitConfig,
-  type CreateSizeLimitConfigOptions,
+  type CreateSizeLimitConfigParams,
 } from "./size-limit/create-size-limit-config.ts";
 export {
   dxBaseCacheDirEnv,
