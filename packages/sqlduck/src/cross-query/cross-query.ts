@@ -1332,7 +1332,13 @@ export class CrossQuery implements DatasourceInterface {
     const start = Date.now();
     const attaching = this.#target === undefined;
     this.#target ??= this.#startAttaching(storage.file);
-    const target = await raceAbort(this.#target, signal);
+    const attached = this.#target;
+    // a transaction can't be committed when it fails
+    const target = await withConnectionLock(
+      this.#dsDuck.getConnection(),
+      async () => await raceAbort(attached, signal),
+      { signal }
+    );
     return attaching ? { target, attachMs: Date.now() - start } : { target };
   };
 
@@ -1851,25 +1857,27 @@ export class CrossQuery implements DatasourceInterface {
     if (this.#scratch === undefined || databaseName === undefined) {
       return await this.#loadOn(connection, item, signal);
     }
-    const start = Date.now();
-    // given up when aborted: it's removed once attached, see `#dropTable`
-    await raceAbort(
-      this.#scratch.attach(
-        databaseName,
-        connection.instance,
-        item.cache?.isDedupe === false ? item.cache.key : undefined
-      ),
-      signal
-    );
-    item.attachMs = Date.now() - start;
+    const scratch = this.#scratch;
     // On its own connection: a transaction (also a `BEGIN` query, unknown here)
-    // only writes to one database. The load still holds the connection of the
-    // run: a transaction ends after it, is stopped by its failure, and stays
-    // active while the rows come.
+    // only writes to one database. The attach and the load still hold the
+    // connection of the run: a transaction ends after them, can't be committed
+    // when they fail, and stays active while the rows come.
     return await withConnectionLock(
       connection,
-      async (lockSignal) =>
-        await withNewConnection(connection.instance, async (conn) => {
+      async (lockSignal) => {
+        const loadSignal = combineSignals(signal, lockSignal) ?? signal;
+        const start = Date.now();
+        // given up when aborted: it's removed once attached, see `#dropTable`
+        await raceAbort(
+          scratch.attach(
+            databaseName,
+            connection.instance,
+            item.cache?.isDedupe === false ? item.cache.key : undefined
+          ),
+          loadSignal
+        );
+        item.attachMs = Date.now() - start;
+        return await withNewConnection(connection.instance, async (conn) => {
           // only the `idleTimeoutMs` of the transaction applies
           const loading = new DuckdbDatasource({
             connection: conn,
@@ -1878,10 +1886,11 @@ export class CrossQuery implements DatasourceInterface {
           return await this.#loadOn(
             loading.getConnection(),
             item,
-            combineSignals(signal, lockSignal) ?? signal,
+            loadSignal,
             getConnectionLifecycle(connection).markActive
           );
-        }),
+        });
+      },
       { signal }
     );
   };

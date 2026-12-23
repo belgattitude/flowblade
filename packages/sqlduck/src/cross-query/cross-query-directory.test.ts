@@ -485,6 +485,36 @@ describe("CrossQuery with a storage directory", () => {
     }
   );
 
+  it.each(["directory", "file"] as const)(
+    "doesn't commit a transaction whose storage can't be attached (%s)",
+    async (storage) => {
+      // not a directory, nor a DuckDB database
+      const target = path.join(root, "invalid");
+      await writeFile(target, "invalid".repeat(1000));
+      const instance = await DuckDBInstance.create();
+      const conn = await instance.connect();
+      await conn.run("CREATE TABLE totals AS SELECT 1 AS total");
+      const ds = new DuckdbDatasource({ connection: conn });
+      const cross = new CrossQuery({
+        duckdb: ds,
+        storage:
+          storage === "directory" ? { directory: target } : { file: target },
+      });
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`DELETE FROM totals`);
+        await cross.query(createStatement(cross));
+      });
+
+      expect(error?.message).toContain("can't be committed");
+      await expect(
+        ds.queryOrThrow(sql`SELECT total FROM totals`)
+      ).resolves.toMatchObject({ data: [{ total: 1 }] });
+
+      conn.closeSync();
+      instance.closeSync();
+    }
+  );
+
   it("stops the loads of an aborted transaction", async ({ conn }) => {
     const ds = new DuckdbDatasource({ connection: conn });
     const cross = createCross(ds);

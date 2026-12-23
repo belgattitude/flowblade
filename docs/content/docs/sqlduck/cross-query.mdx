@@ -297,7 +297,7 @@ With `directory`, each table is loaded in its own DuckDB database, removed as so
 - On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash.
 - On Windows, or when the filesystem refuses to delete a file in use, it's deleted once nothing reads it, at the latest by `close()`. A crash, or a process that ends without `close()`, can leave `crossquery_…` files: delete them when no process uses the directory.
 - In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
-- In a transaction, the sources are loaded outside of it: it can still write to another database. A source that fails prevents its commit, as with the other storages.
+- In a transaction, the sources are loaded outside of it: it can still write to another database. A source that fails, or a database that can't be created, prevents its commit.
 - It works with a DuckDB instance opened in read-only mode.
 - DuckDB also writes to disk when a query needs more than its `memory_limit`, in its own [`temp_directory`](https://duckdb.org/docs/stable/configuration/overview).
 
