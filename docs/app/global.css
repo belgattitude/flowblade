@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
+@import "../components/cross-query/cross-query.css";
 
 /* Flowblade: neutral greys and one accent (an electric cyan, the edge of the blade).
    Inspired by the quiet, drafting-plate look of reylo.dev. */

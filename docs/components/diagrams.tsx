@@ -204,24 +204,6 @@ function Arrow({
   );
 }
 
-function Step({ x, y, n }: { x: number; y: number; n: number }) {
-  return (
-    <g>
-      <circle cx={x} cy={y} r={10} fill={C.accent} />
-      <text
-        x={x}
-        y={y + 4}
-        textAnchor="middle"
-        fontSize={11}
-        fontWeight={700}
-        fill="var(--color-fd-primary-foreground)"
-      >
-        {n}
-      </text>
-    </g>
-  );
-}
-
 /** SQLDuck overview: what goes in, what comes out, and the tool for each. */
 export function SqlduckOverview() {
   return (
@@ -287,46 +269,6 @@ export function ExportFlow() {
       <Arrow d="M457 174 C 500 174, 500 48, 538 48" accent />
       <Arrow d="M457 174 C 500 174, 500 124, 538 124" accent />
       <Arrow d="M457 174 C 500 174, 500 200, 538 200" accent />
-    </Frame>
-  );
-}
-
-/** CrossQuery: the lifecycle of one call. */
-export function CrossQueryFlow() {
-  return (
-    <Frame
-      viewBox="0 0 800 420"
-      label="CrossQuery runs the queries of Postgres (user), SQL Server (customer) and Databricks (stats) and streams the rows into temporary DuckDB tables. One DuckDB query joins them, the result is returned and the temporary tables are dropped."
-      caption="One call to cross.query(): the sources are streamed in, DuckDB does the join, and the temporary tables are dropped."
-    >
-      <Group x={230} y={14} w={400} h={372} label="DUCKDB (memory or file)" />
-
-      <Node x={10} y={40} w={170} h={64} title="Postgres" sub={["user", "SELECT id, name ..."]} />
-      <Node x={255} y={40} w={150} h={64} title="temp table" sub="user" mono accent />
-      <Arrow d="M180 72 H253" accent label="streamed" lx={216} ly={64} />
-      <Arrow d="M405 72 C 430 72, 430 172, 448 172" accent />
-
-      <Node x={10} y={140} w={170} h={64} title="SQL Server" sub={["customer", "SELECT id, user_id ..."]} />
-      <Node x={255} y={140} w={150} h={64} title="temp table" sub="customer" mono accent />
-      <Arrow d="M180 172 H253" accent label="streamed" lx={216} ly={164} />
-      <Arrow d="M405 172 H448" accent />
-
-      <Node x={10} y={240} w={170} h={64} title="Databricks" sub={["orders_stats", "SELECT customer_id, total ..."]} />
-      <Node x={255} y={240} w={150} h={64} title="temp table" sub="stats" mono accent />
-      <Arrow d="M180 272 H253" accent label="streamed" lx={216} ly={264} />
-      <Arrow d="M405 272 C 430 272, 430 194, 448 194" accent />
-
-      <Node x={450} y={130} w={165} h={104} title="one SQL query" sub={["FROM user u", "JOIN customer c ...", "JOIN stats s ..."]} mono accent />
-      <Node x={255} y={328} w={360} h={44} title="DROP the temp tables" sub="always, whatever the outcome" dashed />
-      <Arrow d="M532 234 V326" />
-
-      <Node x={672} y={140} w={118} h={84} title="QResult" sub={["data, error, meta", "one span per step"]} />
-      <Arrow d="M615 182 H670" accent />
-
-      <Step x={22} y={398} n={1} />
-      <text x={38} y={402} fontSize={11} fill={C.muted}>sources load in parallel (concurrency)</text>
-      <Step x={400} y={398} n={2} />
-      <text x={416} y={402} fontSize={11} fill={C.muted}>spans: attach, materialization, sql, cleanup</text>
     </Frame>
   );
 }
