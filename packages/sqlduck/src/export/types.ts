@@ -6,7 +6,8 @@ import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
 import type { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
-import type { LoadStrategy } from "../loader/types.ts";
+import type { LoadMode, LoadStrategy } from "../loader/types.ts";
+import type { Table } from "../objects/table.ts";
 import type { ExportableQuery } from "./exportable-query.ts";
 
 /**
@@ -228,13 +229,12 @@ export type ExportCrossQuerySource = {
   materialization?: never;
 };
 
-/** Parameters shared by every persistence strategy of a `QueryExporter`. */
-export type ExportQueryParams = (
+/** What to export and how to run it, shared by all the `QueryExporter` methods. */
+export type ExportSourceParams = (
   | ExportSqlSource
   | ExportKyselySource
   | ExportCrossQuerySource
 ) & {
-  format: ExportFormat;
   /**
    * Rewrite the query in SQL before it is exported, typically by wrapping it
    * to filter, order or add computed columns. Runs inside DuckDB: no row goes
@@ -305,6 +305,41 @@ export type ExportQueryParams = (
    * Defaults to the `priority` of the datasource.
    */
   priority?: DuckdbPriority;
+};
+
+/** Parameters shared by the methods writing a file format. */
+export type ExportQueryParams = ExportSourceParams & {
+  format: ExportFormat;
+};
+
+export type ToTableParams = ExportSourceParams & {
+  /**
+   * Table to write, in the current database and schema unless it has its own:
+   * an attached database, in memory or in a file. The schema must exist.
+   *
+   * @example
+   * ```typescript
+   * // after ATTACH '/data/reporting.duckdb' AS reporting
+   * const table = new Table({ name: "totals", database: "reporting" });
+   * ```
+   */
+  table: Table;
+  /**
+   * What happens when the table exists, the names are the ones of the
+   * `DuckTableLoader`:
+   *
+   * - `create`: it fails, nothing is written
+   * - `createOrReplace`: it's replaced once the query is complete, without its
+   *   constraints and indexes. A failure keeps the previous table
+   * - `createIfNotExists`: the rows are added
+   * - `append`: the rows are added, it fails when the table doesn't exist
+   *
+   * The rows are added by column name, whatever their order: a missing column
+   * gets its default value, an unknown one fails.
+   *
+   * @default "create"
+   */
+  mode?: LoadMode;
 };
 
 export type ToFileParams = ExportQueryParams & {
@@ -441,6 +476,16 @@ export type ExportedFile = {
   /** File size in bytes. */
   sizeBytes: number;
   /** Number of exported rows. */
+  rowCount: number;
+  /** Total export time in milliseconds. */
+  timeMs: number;
+};
+
+/** Description of the rows written by `QueryExporter.toTable()`. */
+export type ExportedTable = {
+  /** The table, as given. */
+  table: Table;
+  /** Number of rows written, without the ones the table already had. */
   rowCount: number;
   /** Total export time in milliseconds. */
   timeMs: number;

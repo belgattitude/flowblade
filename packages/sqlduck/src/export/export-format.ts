@@ -142,13 +142,26 @@ const compileSelectColumns = (
   return `SELECT ${projection.join(", ")} FROM (${queryText}) AS export_source`;
 };
 
+/**
+ * Compile the query to export, with its selected columns.
+ *
+ * @throws {Error} when `selectColumns` is empty, or has an empty name
+ */
+export const compileExportedQuery = (
+  query: SqlTag<unknown[]>,
+  selectColumns: ExportColumnSelection | undefined
+): { text: string; values: unknown[] } => {
+  const { sql, values } = query.compile({ dialect: "duckdb" });
+  return { text: compileSelectColumns(sql, selectColumns), values };
+};
+
 export const compileCopyQuery = (
   query: SqlTag<unknown[]>,
   format: ExportFormat,
   outputPath: string,
   selectColumns?: ExportColumnSelection
 ): { text: string; values: unknown[] } => {
-  const { sql, values } = query.compile({ dialect: "duckdb" });
+  const { text, values } = compileExportedQuery(query, selectColumns);
   const bind = (value: unknown): string => {
     values.push(value);
     return `$${values.length}`;
@@ -158,7 +171,7 @@ export const compileCopyQuery = (
     .filter(({ value }) => value !== undefined)
     .map(({ name, value }) => `${name} ${bind(value)}`);
   return {
-    text: `COPY (${compileSelectColumns(sql, selectColumns)}) TO ${bind(outputPath)} (FORMAT ${copyFormat}${
+    text: `COPY (${text}) TO ${bind(outputPath)} (FORMAT ${copyFormat}${
       options.length > 0 ? `, ${options.join(", ")}` : ""
     })`,
     values,

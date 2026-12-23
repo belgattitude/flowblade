@@ -80,13 +80,14 @@ The loading strategy (DuckDB appender by default, row appender, prepared inserts
 
 ### Export a query
 
-`QueryExporter` exports a parameterized SQL-tag query to CSV, Parquet or Excel (XLSX) with DuckDB's `COPY`, so rows never go through JavaScript. It has one method per persistence strategy:
+`QueryExporter` exports a parameterized SQL-tag query to CSV, Parquet or Excel (XLSX) with DuckDB's `COPY`, or to a DuckDB table, so rows never go through JavaScript. It has one method per persistence strategy:
 
 | Method | Persistence | Returns |
 | --- | --- | --- |
 | `toFile()` | A local file you choose and own | The file description (`path`, `sizeBytes`, `rowCount`, `timeMs`...) |
 | `toObjectStorage()` | An object in Azure Blob Storage, S3, GCS or R2 | The object description (`url`, `rowCount`, `timeMs`...) |
 | `toResponse()` | A temporary file, removed once the response is sent or cancelled | A web `Response` streaming the download |
+| `toTable()` | A DuckDB table, of the current database or an attached one | The table description (`table`, `rowCount`, `timeMs`) |
 
 ```typescript
 import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
@@ -191,9 +192,28 @@ const exporter = new QueryExporter({
 
 A compressed CSV is sent as a compressed file (`application/gzip` or `application/zstd`, `export.csv.gz`), without `Content-Encoding`.
 
+#### Export to a table
+
+`toTable` writes the result of a query into a DuckDB table, of the current database or an attached one. The columns have the types of the query. A failed or aborted export writes nothing.
+
+```typescript
+import { Table } from "@flowblade/sqlduck";
+
+const exported = await exporter.toTable({
+  sql: sql`SELECT user_id, sum(amount) AS total FROM sales GROUP BY user_id`,
+  table: new Table({ name: "totals" }),
+  // create (default, fails when it exists), createOrReplace, createIfNotExists or append
+  mode: "createOrReplace",
+});
+
+console.log(exported.rowCount, exported.timeMs);
+```
+
+With `createIfNotExists` and `append`, the rows are added to an existing table by column name.
+
 #### Export a Kysely query
 
-The exports run on DuckDB, but the rows can come from another database (mssql, postgres...) through a Kysely query. Give it as `source` instead of `sql`: its rows are streamed into a temporary DuckDB table, exported, then the table is dropped whatever the outcome. It works with `toFile`, `toObjectStorage` and `toResponse`.
+The exports run on DuckDB, but the rows can come from another database (mssql, postgres...) through a Kysely query. Give it as `source` instead of `sql`: its rows are streamed into a temporary DuckDB table, exported, then the table is dropped whatever the outcome. It works with every method.
 
 ```typescript
 import { KyselyQueryWithZodSchema } from "@flowblade/sqlduck/kysely";

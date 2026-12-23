@@ -11,10 +11,12 @@ export type {
   ExportCrossQuerySource,
   ExportedFile,
   ExportedObject,
+  ExportedTable,
   ExportFormat,
   ExportKyselySource,
   ExportQueryMapper,
   ExportQueryParams,
+  ExportSourceParams,
   ExportSqlSource,
   ParquetExportFormat,
   QueryExporterDefaultOptions,
@@ -22,4 +24,5 @@ export type {
   ToFileParams,
   ToObjectStorageParams,
   ToResponseParams,
+  ToTableParams,
 } from "./types.ts";

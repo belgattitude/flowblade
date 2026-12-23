@@ -23,6 +23,7 @@ import { createTestTempDir } from "#tests/utils/get-test-temp-dir.ts";
 import { CrossQuery, kyselySource } from "../../../src/cross-query/index.ts";
 import { QueryExporter } from "../../../src/export/query-exporter.ts";
 import { KyselyQueryWithZodSchema } from "../../../src/integrations/kysely/index.ts";
+import { Table } from "../../../src/objects/table.ts";
 
 export type CancelE2eDb = { stock: { id: number } };
 
@@ -324,6 +325,47 @@ export const defineCancelE2e = ({
 
       await manager.close();
     });
+  });
+
+  it("exports to a table, that a blocked source leaves untouched", async () => {
+    const datasource = new DuckdbDatasource({ connection: duckConn });
+    const cross = new CrossQuery({ duckdb: datasource });
+    const exporter = new QueryExporter({ datasource });
+    const params = {
+      source: cross.queryBuilder
+        .with({ stock: stockSource(ds) })
+        .sql(({ ref }) => sql`SELECT id * 10 AS tenfold FROM ${ref.stock}`),
+      table: new Table({ name: "exported_stock" }),
+      mode: "createOrReplace",
+    } as const;
+
+    await expect(exporter.toTable(params)).resolves.toMatchObject({
+      rowCount: 2,
+    });
+
+    await withBlockedTable(async () => {
+      const exporting = exporter
+        .toTable({ ...params, timeout: 1000 })
+        .catch((error: unknown) => error);
+      await waitForBlocked(1);
+
+      await expect(exporting).resolves.toMatchObject({
+        cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+      });
+
+      // cancelled on the server
+      await waitForBlocked(0);
+    });
+
+    await expect(
+      datasource.queryOrThrow(sql`FROM exported_stock ORDER BY tenfold`)
+    ).resolves.toMatchObject({ data: [{ tenfold: 10 }, { tenfold: 20 }] });
+
+    await datasource.queryOrThrow(sql`DROP TABLE exported_stock`);
+    await vi.waitFor(async () => {
+      await expect(countDuckdbTables()).resolves.toBe(0);
+    });
+    await cross.close();
   });
 
   it("ends an export in time, whatever holds the DuckDB connection", async () => {
