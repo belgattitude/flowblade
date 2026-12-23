@@ -1,5 +1,17 @@
 # @flowblade/core
 
+## 0.19.0
+
+### Minor Changes
+
+- [#1662](https://github.com/belgattitude/flowblade/pull/1662) [`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5) Thanks [@belgattitude](https://github.com/belgattitude)! - Timeouts that contradict each other throw a `RangeError`, instead of being silently ignored
+  
+  - `retry`: a `baseDelayMs` longer than the `maxDelayMs` set with it, or than its default
+  - `cross.stream()`: an `idleTimeoutMs` longer than the one of the DuckDB connection, which would close the stream first
+  - `toResponse()`: an `idleTimeoutMs` longer than the `maxStreamTimeMs` set with it
+  
+  New `getIdleTimeoutMs()` method of `DuckdbDatasource`, and `idleTimeoutMs` property of `DuckdbConnectionManager`.
+
 ## 0.18.0
 
 ### Minor Changes
