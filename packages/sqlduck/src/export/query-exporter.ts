@@ -618,10 +618,15 @@ export class QueryExporter {
     const materializedTable = createMaterializedTable(materialization ?? {});
     const tableName = materializedTable.getFullName();
     const release = async (): Promise<void> => {
-      await waitForDrop(
-        dropTableQuietly(this.#datasource, materializedTable),
-        signal
-      );
+      const drop = (async () => {
+        await dropTableQuietly(this.#datasource, materializedTable);
+      })();
+      if (!(await waitForDrop(drop, signal))) {
+        this.#logger.warn(
+          "The temporary table '{table}' of an aborted export isn't dropped yet, it's done when the connection is free",
+          { table: tableName }
+        );
+      }
     };
     try {
       const loaded = await loadKyselyQueryIntoTable({

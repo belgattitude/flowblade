@@ -22,6 +22,7 @@ import { createDuckTest } from "#tests/utils/duck-test.ts";
 import { CrossQuery } from "../cross-query/cross-query.ts";
 import { KyselyQueryWithZodSchema } from "../integrations/kysely/kysely-query-with-zod-schema.ts";
 import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { EXPORTABLE_QUERY, isExportableQuery } from "./exportable-query.ts";
 import { QueryExporter } from "./query-exporter.ts";
 
@@ -665,6 +666,7 @@ describe("QueryExporter", () => {
       directory,
     }) => {
       const datasource = new DuckdbDatasource({ connection: conn });
+      const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
       const exporter = new QueryExporter({ datasource });
       const begun = Promise.withResolvers<undefined>();
       const gate = Promise.withResolvers<undefined>();
@@ -690,6 +692,13 @@ describe("QueryExporter", () => {
           .catch((error: unknown) => error),
         setTimeout(4000, "waiting"),
       ]);
+
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("isn't dropped yet"),
+        { table: expect.any(String) }
+      );
+
+      warn.mockRestore();
       gate.resolve(undefined);
       await transaction;
 
