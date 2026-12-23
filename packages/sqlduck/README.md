@@ -5,6 +5,7 @@
 - 🛡️ DuckDB table creation from Zod schemas.
 - 🧩 Easily ingest data from generators or async iterables.
 - 🔀 Query several databases together with DuckDB (`CrossQuery`).
+- 🤖 Skills for coding agents, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
 
 ## Quick start
 
