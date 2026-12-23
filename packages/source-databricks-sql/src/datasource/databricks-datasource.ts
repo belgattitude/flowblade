@@ -10,6 +10,7 @@ import {
   type QueryOrThrowOptions,
   type QueryQError,
   type QueryStreamOptions,
+  type DatasourceFeatures,
 } from "@flowblade/core";
 import {
   assertValidDefaultTimeouts,
@@ -143,6 +144,16 @@ export type DatabricksDatasourceParams = {
   defaultOptions?: DatabricksDatasourceDefaultOptions;
 };
 
+const databricksFeatures: DatasourceFeatures = {
+  transactions: false,
+  savepoints: false,
+  isolationLevels: [],
+  accessMode: false,
+  queryRetry: false,
+  queryCancellation: true,
+  columnModel: false,
+};
+
 /**
  * Datasource for Databricks SQL (`@databricks/sql`): run statements on a
  * SQL warehouse or a cluster and get a `QResult` (rows, error, metadata)
@@ -189,6 +200,18 @@ export class DatabricksDatasource implements DatasourceInterface {
       logParams: params.logParams ?? true,
     });
     this.defaultOptions = params.defaultOptions ?? {};
+  }
+
+  /**
+   * What the datasource supports.
+   *
+   * @example
+   * ```typescript
+   * ds.features.transactions; // false
+   * ```
+   */
+  get features(): DatasourceFeatures {
+    return databricksFeatures;
   }
 
   /**

@@ -67,7 +67,8 @@ union. Checking `error.code` narrows transaction-specific fields; only
 | `TRANSACTION_CONFLICT` | A concurrent transaction conflict occurred; it may be retried. |
 | `ABORTED` | The transaction signal was aborted; the transaction is not committed. |
 
-Options are database-dependent:
+Options are database-dependent, [`ds.features`](/docs/core/adapters#check-it-in-the-code)
+tells which ones are supported:
 
 - `isolationLevel` and `accessMode` request a database transaction mode.
 - `signal` aborts the transaction and prevents a commit. The callback has

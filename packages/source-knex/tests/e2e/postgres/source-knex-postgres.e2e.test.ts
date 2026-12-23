@@ -144,6 +144,40 @@ describe("Postgres e2e", () => {
       await expect(getQuantity(1)).resolves.toBe(8);
     });
 
+    it("should support what its features declare, and nothing else", async () => {
+      const levels = [
+        "read uncommitted",
+        "read committed",
+        "repeatable read",
+        "serializable",
+        "snapshot",
+      ] as const;
+      const accepted: string[] = [];
+      for (const isolationLevel of levels) {
+        const { error } = await ds.transaction(
+          (tx) => tx.queryOrThrow(tx.queryBuilder.raw("SELECT 1 AS n")),
+          { isolationLevel }
+        );
+        if (error === undefined) {
+          accepted.push(isolationLevel);
+        }
+      }
+      let isWriteRefused: boolean | undefined;
+      await ds.transaction(
+        async (tx) => {
+          const { error } = await tx.query(
+            tx.queryBuilder("stock").update({ quantity: 0 })
+          );
+          isWriteRefused = error !== undefined;
+          tx.rollback();
+        },
+        { accessMode: "read only" }
+      );
+
+      expect(accepted).toStrictEqual(ds.features.isolationLevels);
+      expect(isWriteRefused).toBe(ds.features.accessMode);
+    });
+
     it("should retry a query chosen as the deadlock victim", async () => {
       // one statement updating the row 1, then 2
       const updateBoth = ds.queryBuilder.raw(`DO $$ BEGIN

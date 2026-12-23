@@ -533,6 +533,31 @@ describe("DuckdbDatasource transactions", () => {
     });
   });
 
+  describe("features", () => {
+    it("should be the ones of DuckDB, without nested transactions", async ({
+      ds,
+    }) => {
+      const { data: txFeatures } = await ds.transactionOrThrow((tx) =>
+        Promise.resolve(tx.features)
+      );
+
+      expect(ds.features).toStrictEqual({
+        transactions: true,
+        savepoints: false,
+        isolationLevels: [],
+        accessMode: true,
+        queryRetry: true,
+        queryCancellation: true,
+        columnModel: true,
+      });
+      expect(txFeatures).toStrictEqual({
+        ...ds.features,
+        transactions: false,
+        queryRetry: false,
+      });
+    });
+  });
+
   describe("in the transaction callback", () => {
     it("should run the queries of the datasource in the transaction", async ({
       ds,
