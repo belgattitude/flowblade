@@ -56,7 +56,7 @@ const steps = [
   },
 ] as const;
 
-type Step = {
+export type Step = {
   label: string;
   seconds: number;
   title: string;
@@ -65,7 +65,7 @@ type Step = {
 };
 
 /** Second at which each step starts. */
-const startsOf = (items: readonly { seconds: number }[]) =>
+export const startsOf = (items: readonly { seconds: number }[]) =>
   items.map((_, i) => items.slice(0, i).reduce((sum, { seconds }) => sum + seconds, 0));
 
 const queryStarts = startsOf(steps);
@@ -197,14 +197,16 @@ export const [, sqlAt = 0, cleanupAt = 0, readAt = 0] = startsOf(metaSteps);
 
 export type View = "overview" | "technical" | "export" | "cache" | "meta";
 
-const story = (items: Step[], starts = startsOf(items)) => ({
+export const story = (items: Step[], starts = startsOf(items)) => ({
   steps: items,
   starts,
   duration: items.reduce((sum, { seconds }) => sum + seconds, 0),
 });
 
+export type Story = ReturnType<typeof story>;
+
 /** The views with the same `starts` tell the same story, on the same clock. */
-export const stories: Record<View, ReturnType<typeof story>> = {
+export const stories: Record<View, Story> = {
   overview: story(steps.map((step) => ({ ...step, ...step.overview })), queryStarts),
   technical: story(steps.map((step) => ({ ...step, ...step.technical })), queryStarts),
   export: story(exportSteps),
