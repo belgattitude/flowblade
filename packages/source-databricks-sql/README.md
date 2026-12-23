@@ -65,6 +65,7 @@ Values interpolated in the `sql` tag are sent as positional parameters (`?`), ne
 ## Options
 
 - `signal`: an `AbortSignal` cancelling the statement on Databricks, the result is `ABORTED` with the reason as `cause`.
+- `timeout` (milliseconds): cancels the statement like a `signal`, both can be combined. Set defaults with `defaultOptions.query` and `defaultOptions.stream`.
 - `queryTimeout` (seconds, clusters only) and `queryTags`: forwarded to the statement. Set defaults with `defaultOptions.query`.
 - `logParams: false` keeps the values out of the logs. Logs go through [logtape](https://logtape.org) (category `["flowblade", "databricks"]`).
 

@@ -26,9 +26,10 @@ import {
   type TransactionScopeInterface,
 } from "@flowblade/core";
 import {
-  combineSignals,
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSpanLogger,
   createSqlSpan,
   createStreamError,
@@ -57,6 +58,7 @@ import {
 } from "../internal/connection-lock.ts";
 import { getResultColumnModel } from "../internal/get-result-columns.ts";
 import { isDuckdbTransactionConflict } from "../internal/is-duckdb-transaction-conflict.ts";
+import { runOnConnection } from "../internal/run-on-connection.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
 
 export type DuckdbDatasourceParams = {
@@ -220,6 +222,7 @@ export class DuckdbDatasource
   protected transactionContext: DuckdbTransactionContext | undefined;
 
   constructor(params: DuckdbDatasourceParams) {
+    assertValidDefaultTimeouts(params.defaultOptions);
     this.db = params.connection;
     this.logger = params.logger ?? duckdbDefaultLogtapeLogger;
     this.logParams = params.logParams ?? true;
@@ -315,25 +318,25 @@ export class DuckdbDatasource
     { txContext, lock }: LockState
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = this.getSignal(options?.signal, txContext);
+    let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
-    // Interrupts the query running on the connection when aborted
-    const onAbort = () => {
-      this.db.interrupt();
-    };
     let releaseLock: ReleaseLock | undefined;
     try {
+      signal = this.getSignal(
+        options,
+        txContext,
+        this.defaultOptions.query?.timeout
+      );
       this.logger.debug(
         'Executing query "{queryName}"',
         this.spanLogger.props(name, span, "query")
       );
       signal?.throwIfAborted();
       txContext?.assertActive();
-      // Waits for a running transaction, before listening to the abort:
-      // the interrupt would hit the transaction query
+      // Waits for a running transaction
       const lockWaitStart = Date.now();
       const waitsForLock = lock?.isSharedBusy() === true;
       releaseLock = await lock?.acquireShared(signal);
@@ -345,8 +348,7 @@ export class DuckdbDatasource
           { ...this.spanLogger.props(name, span, "query"), lockWaitMs }
         );
       }
-      signal?.addEventListener("abort", onAbort, { once: true });
-      const rows = await this.db.runAndReadAll(sql, params as DuckDBValue[]);
+      const rows = await this.readAll(sql, params, signal);
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
       span.affectedRows = rows.currentRowCount;
@@ -384,7 +386,6 @@ export class DuckdbDatasource
         meta: new QMeta({ name, spans: span }),
       });
     } finally {
-      signal?.removeEventListener("abort", onAbort);
       releaseLock?.();
     }
   };
@@ -582,15 +583,15 @@ export class DuckdbDatasource
     const name = options?.name ?? "anonymous";
     // resolved once: the transaction the query runs in, and the lock to take
     const { txContext, lock } = this.resolveLockState();
-    const signal = this.getSignal(options?.signal, txContext);
+    const signal = this.getSignal(
+      options,
+      txContext,
+      this.defaultOptions.stream?.timeout
+    );
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     // reset once the lock is acquired: the span times the query only
     let start = Date.now();
-    // Interrupts the chunk being fetched when aborted
-    const onAbort = () => {
-      this.db.interrupt();
-    };
 
     this.logger.debug(
       'Streaming query "{queryName}"',
@@ -617,15 +618,23 @@ export class DuckdbDatasource
           { ...this.spanLogger.props(name, span, "stream"), lockWaitMs }
         );
       }
-      signal?.addEventListener("abort", onAbort, { once: true });
-      result = await this.db.stream(sql, params as DuckDBValue[]);
-      for await (const rows of result.yieldRowObjectJson()) {
-        // Also stops between chunks, when the interrupt didn't hit a fetch
-        signal?.throwIfAborted();
-        for (const row of rows) {
+      result = await runOnConnection(
+        this.db,
+        signal,
+        async () => await this.db.stream(sql, params as DuckDBValue[])
+      );
+      const chunks = result.yieldRowObjectJson();
+      const fetchChunk = async () => await chunks.next();
+      let chunk = await runOnConnection(this.db, signal, fetchChunk);
+      while (chunk.done !== true) {
+        for (const row of chunk.value) {
+          // The rows already fetched aren't delivered after an abort
+          signal?.throwIfAborted();
           rowCount++;
           yield row as TData[number];
         }
+        // oxlint-disable-next-line no-await-in-loop -- read in order
+        chunk = await runOnConnection(this.db, signal, fetchChunk);
       }
       // An interrupted stream can end without error, never report it as complete
       signal?.throwIfAborted();
@@ -648,7 +657,6 @@ export class DuckdbDatasource
       // always report an aborted stream with the abort reason as cause
       throw createStreamError(error, message, signal);
     } finally {
-      signal?.removeEventListener("abort", onAbort);
       // Since DuckDB 2.0, a stream not read to the end (break / return / failure)
       // blocks the connection until closed.
       try {
@@ -728,8 +736,7 @@ export class DuckdbDatasource
    * ```
    *
    * @throws {QErrors.QueryFailed} when the query can't be prepared
-   * @throws {QErrors.Aborted} when an aborted `signal` is observed; in-flight
-   *   DuckDB operations are not interrupted by the signal
+   * @throws {QErrors.Aborted} when aborted with `signal`
    */
   getColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
@@ -751,6 +758,25 @@ export class DuckdbDatasource
     return await (lockState.txContext?.trackQuery(described) ?? described);
   };
 
+  /** Run a statement and read its rows, interrupted when `signal` aborts. */
+  private readonly readAll = async (
+    sql: string,
+    params: unknown[],
+    signal: AbortSignal | undefined
+  ) =>
+    await runOnConnection(
+      this.db,
+      signal,
+      async () => await this.db.runAndReadAll(sql, params as DuckDBValue[])
+    );
+
+  /** Run a statement of a transaction (ie: COMMIT), never interrupted. */
+  private readonly runStatement = async (sql: string): Promise<void> => {
+    await runOnConnection(this.db, undefined, async () => {
+      await this.db.run(sql);
+    });
+  };
+
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:
@@ -759,24 +785,35 @@ export class DuckdbDatasource
     { txContext, lock }: ReturnType<typeof this.resolveLockState>
   ): Promise<QColumnModel> => {
     const { sql, values: params } = compileQuery(rawQuery);
-    const signal = this.getSignal(options?.signal, txContext);
+    const signal = this.getSignal(options, txContext);
     let releaseLock: ReleaseLock | undefined;
     try {
       signal?.throwIfAborted();
       txContext?.assertActive();
       releaseLock = await lock?.acquireShared(signal);
-      const prepared = await this.db.prepare(sql);
+      const prepared = await runOnConnection(
+        this.db,
+        signal,
+        async () => await this.db.prepare(sql)
+      );
       try {
         const { names, types, described } = await this.readColumns(
           prepared,
           sql,
-          params
+          params,
+          signal
         );
         signal?.throwIfAborted();
         const nullable =
           options?.includeNullable !== false &&
           prepared.statementType === StatementType.SELECT
-            ? await this.describeNullable(sql, params, types.length, described)
+            ? await this.describeNullable(
+                sql,
+                params,
+                types.length,
+                signal,
+                described
+              )
             : undefined;
         // Never return the model of an aborted call
         signal?.throwIfAborted();
@@ -809,7 +846,8 @@ export class DuckdbDatasource
   private readonly readColumns = async (
     prepared: DuckDBPreparedStatement,
     sql: string,
-    params: unknown[]
+    params: unknown[],
+    signal: AbortSignal | undefined
   ): Promise<{
     names: string[];
     types: DuckDBType[];
@@ -831,14 +869,16 @@ export class DuckdbDatasource
     // A newline before the closing parenthesis: the query may end with a line
     // comment. A terminator (and what follows it) can't be in a subquery.
     const inner = stripStatementEnd(sql);
-    const result = await this.db.runAndReadAll(
+    const result = await this.readAll(
       `SELECT * FROM (${inner}\n) LIMIT 0`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const types = result.columnTypes();
-    const describedResult = await this.db.runAndReadAll(
+    const describedResult = await this.readAll(
       `DESCRIBE ${sql}`,
-      params as DuckDBValue[]
+      params,
+      signal
     );
     const described = describedResult.getRowObjectsJson();
     if (described.length !== types.length) {
@@ -864,15 +904,13 @@ export class DuckdbDatasource
     sql: string,
     params: unknown[],
     columnCount: number,
+    signal: AbortSignal | undefined,
     described?: Record<string, unknown>[]
   ): Promise<(boolean | undefined)[] | undefined> => {
     let rows = described;
     if (rows === undefined) {
       try {
-        const result = await this.db.runAndReadAll(
-          `DESCRIBE ${sql}`,
-          params as DuckDBValue[]
-        );
+        const result = await this.readAll(`DESCRIBE ${sql}`, params, signal);
         rows = result.getRowObjectsJson();
       } catch {
         return undefined;
@@ -1017,7 +1055,7 @@ export class DuckdbDatasource
         }
         const releaseLock = await lock.acquireExclusive(options?.signal);
         try {
-          await this.db.run(
+          await this.runStatement(
             accessMode === "read only"
               ? "BEGIN TRANSACTION READ ONLY"
               : "BEGIN TRANSACTION"
@@ -1048,13 +1086,13 @@ export class DuckdbDatasource
       fn: ({ tx, hold }) => runWithHold(hold, () => fn(tx)),
       commit: async ({ hold, releaseLock }) => {
         // On failure, runTransaction() rolls back and releases the lock
-        await this.db.run("COMMIT");
+        await this.runStatement("COMMIT");
         hold.released = true;
         releaseLock();
       },
       rollback: async ({ hold, releaseLock }) => {
         try {
-          await this.db.run("ROLLBACK");
+          await this.runStatement("ROLLBACK");
         } finally {
           hold.released = true;
           releaseLock();
@@ -1119,12 +1157,19 @@ export class DuckdbDatasource
     true;
 
   /**
-   * Combine the query signal with the transaction one, if any.
+   * Combine the query signal and timeout with the transaction signal, if any.
+   * @throws {RangeError} when the timeout is invalid
    */
   private readonly getSignal = (
-    signal: AbortSignal | undefined,
-    txContext: DuckdbTransactionContext | undefined
-  ): AbortSignal | undefined => combineSignals(signal, txContext?.signal);
+    options: Pick<QueryOptions, "signal" | "timeout"> | undefined,
+    txContext: DuckdbTransactionContext | undefined,
+    defaultTimeout?: number
+  ): AbortSignal | undefined =>
+    createQuerySignal({
+      options,
+      defaultTimeout,
+      transactionSignal: txContext?.signal,
+    });
 
   /**
    * Resolve in one pass the connection lock state of a query (the lock

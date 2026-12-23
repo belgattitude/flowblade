@@ -495,7 +495,9 @@ export class QueryExporter {
           output,
           selectColumns
         ),
-        { name: "sqlduck.export", signal: exportSignal }
+        // the default timeout of the datasource is for its queries, an export
+        // can be much longer
+        { name: "sqlduck.export", signal: exportSignal, timeout: Infinity }
       );
       const queryTimeMs = elapsedMs(queryTimeStart);
       exportSignal?.throwIfAborted();
@@ -580,7 +582,8 @@ export class QueryExporter {
     for (const text of [`INSTALL ${extension}`, `LOAD ${extension}`]) {
       await this.#datasource.queryOrThrow(
         { text, values: [] },
-        { name: "sqlduck.export.extension", signal }
+        // may download it: only bounded by the signal
+        { name: "sqlduck.export.extension", signal, timeout: Infinity }
       );
     }
     this.#ensuredExtensions.add(extension);

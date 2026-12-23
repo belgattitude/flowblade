@@ -1,8 +1,35 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { Kysely, SqliteDialect } from "kysely";
+import type { SqliteDatabase } from "kysely";
 import { describe, expect, it, vi } from "vitest";
 
 import type { KyselyDatasourceDefaultOptions } from "../index.ts";
 import { QErrors } from "../index.ts";
 import { KyselyDatasource } from "./kysely-datasource.ts";
+
+/** Returns one row for all the queries. SQLite can't cancel a query. */
+const createFakeSqlite = (): SqliteDatabase => {
+  return {
+    prepare: () => {
+      return {
+        reader: true,
+        all: () => [{ id: 1 }],
+        run: () => {
+          return { changes: 0, lastInsertRowid: 0 };
+        },
+        iterate: () => [{ id: 1 }].values(),
+      };
+    },
+    close: () => undefined,
+  };
+};
+
+/** Runs the queries whatever its connection provider is. */
+const createExecutor = <T extends object>(methods: T) => {
+  const executor = { ...methods, withConnectionProvider: () => executor };
+  return executor as T & { withConnectionProvider: () => T };
+};
 
 const createStreamDatasource = (
   stream: () => AsyncGenerator<{ id: number }>,
@@ -45,12 +72,7 @@ const createStreamDatasource = (
   });
 
   // @ts-expect-error - access private to mock
-  ds.db = {
-    executeQuery: vi.fn<() => void>(),
-    getExecutor: () => {
-      return { stream: executorStream };
-    },
-  };
+  ds.db = { getExecutor: () => createExecutor({ stream: executorStream }) };
 
   return {
     logger,
@@ -88,8 +110,12 @@ const createQueryDatasource = (
   const executeQueryMock = vi
     .fn<() => Promise<{ rows: unknown[] }>>()
     .mockImplementation(executeQuery);
+  const executor = createExecutor({
+    adapter: {},
+    executeQuery: executeQueryMock,
+  });
   // @ts-expect-error - access private to mock
-  ds.db = { executeQuery: executeQueryMock };
+  ds.db = { getExecutor: () => executor };
 
   return {
     ds,
@@ -186,7 +212,7 @@ describe(KyselyDatasource, () => {
         ds.queryOrThrow(query, { signal: controller.signal })
       ).rejects.toThrow(
         expect.objectContaining({
-          message: "Query aborted: driver aborted",
+          message: "Query aborted: timed out",
           code: "ABORTED",
           statusCode: 504,
           cause: reason,
@@ -516,6 +542,221 @@ describe(KyselyDatasource, () => {
     });
   });
 
+  describe("timeout", () => {
+    const createSlowDatasource = (
+      defaultOptions?: ConstructorParameters<
+        typeof KyselyDatasource
+      >[0]["defaultOptions"]
+    ) => {
+      const fake = createQueryDatasource(
+        () => Promise.resolve({ rows: [] }),
+        defaultOptions === undefined ? {} : { defaultOptions }
+      );
+      // like Kysely: rejects with the abort reason
+      fake.executeQuery.mockImplementation(async (...args: unknown[]) => {
+        const { signal } = args[1] as { signal?: AbortSignal };
+        await sleep(200, undefined, signal === undefined ? {} : { signal });
+        return { rows: [] };
+      });
+      return fake;
+    };
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("should abort after the timeout of the query or the default one", async () => {
+      const { ds, query } = createSlowDatasource();
+      const withDefault = createSlowDatasource({ query: { timeout: 10 } });
+
+      const byOption = await ds.query(query, { timeout: 10 });
+      const byDefault = await withDefault.ds.query(withDefault.query);
+
+      expect(byOption.error).toMatchObject(timeoutError);
+      expect(byDefault.error).toMatchObject(timeoutError);
+    });
+
+    it("should not run the query when already aborted", async () => {
+      const { ds, query, executeQuery } = createSlowDatasource();
+
+      const { error } = await ds.query(query, { signal: AbortSignal.abort() });
+
+      expect(error?.code).toBe("ABORTED");
+      expect(executeQuery).not.toHaveBeenCalled();
+    });
+
+    it("should run the query when the dialect can't cancel it", async () => {
+      const warn = vi.fn<(message: string) => void>();
+      const sqlite = new Kysely<{ brand: { id: number } }>({
+        dialect: new SqliteDialect({ database: createFakeSqlite() }),
+      });
+      const ds = new KyselyDatasource({
+        connection: sqlite,
+        defaultOptions: {
+          query: {
+            timeout: 5000,
+            inflightQueryAbortStrategy: "cancel query",
+          },
+        },
+        logger: {
+          debug: vi.fn<() => void>(),
+          info: vi.fn<() => void>(),
+          error: vi.fn<() => void>(),
+          warn,
+        } as never,
+      });
+      const query = ds.queryBuilder.selectFrom("brand").select("id");
+
+      const { data, error } = await ds.query(query);
+      const second = await ds.query(query);
+
+      expect(error).toBeUndefined();
+      expect(data).toStrictEqual([{ id: 1 }]);
+      expect(second.data).toStrictEqual([{ id: 1 }]);
+      // only warns once
+      expect(warn).toHaveBeenCalledOnce();
+    });
+
+    it("should not run a query aborted while it waits for a connection", async () => {
+      const prepared: string[] = [];
+      const sqlite = createFakeSqlite();
+      const db = new Kysely<{ brand: { id: number } }>({
+        // has a single connection
+        dialect: new SqliteDialect({
+          database: {
+            ...sqlite,
+            prepare: (text) => {
+              prepared.push(text);
+              return sqlite.prepare(text);
+            },
+          },
+        }),
+      });
+      const ds = new KyselyDatasource({ connection: db });
+      const started = Promise.withResolvers<undefined>();
+      const release = Promise.withResolvers<undefined>();
+      const holding = ds.transaction(async () => {
+        started.resolve(undefined);
+        await release.promise;
+      });
+      await started.promise;
+      const insert = db.insertInto("brand").values({ id: 1 });
+      const stream = ds.stream(db.selectFrom("brand").selectAll(), {
+        timeout: 10,
+      });
+      const [query, streamed] = await Promise.all([
+        ds.query(insert, { timeout: 10 }),
+        Promise.allSettled([stream.next()]),
+      ]);
+      release.resolve(undefined);
+      await holding;
+      const next = await ds.query(db.deleteFrom("brand"));
+
+      expect(query.error).toMatchObject(timeoutError);
+      expect(streamed).toMatchObject([
+        { status: "rejected", reason: timeoutError },
+      ]);
+      expect(next.error).toBeUndefined();
+      expect(prepared).toStrictEqual([
+        "begin",
+        "commit",
+        'delete from "brand"',
+      ]);
+    });
+
+    it("should prefer the timeout of the query, Infinity disables the default", async () => {
+      const { ds, query } = createSlowDatasource({ query: { timeout: 10 } });
+
+      const { error } = await ds.query(query, { timeout: Infinity });
+
+      expect(error).toBeUndefined();
+    });
+
+    it("should still abort with the custom signal", async () => {
+      const { ds, query } = createSlowDatasource({
+        query: { timeout: 60_000 },
+      });
+      const reason = new Error("client left");
+
+      const { error } = await ds.query(query, {
+        signal: AbortSignal.abort(reason),
+      });
+
+      expect(error?.code).toBe("ABORTED");
+    });
+
+    it("should return an error for an invalid timeout, and throw for a default", async () => {
+      const { ds, query } = createSlowDatasource();
+
+      const { error } = await ds.query(query, { timeout: Number.NaN });
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(() => createSlowDatasource({ stream: { timeout: -1 } })).toThrow(
+        /Invalid timeout '-1'/
+      );
+    });
+  });
+
+  describe("stream timeout", () => {
+    const createStalledDatasource = (
+      defaultOptions?: ConstructorParameters<
+        typeof KyselyDatasource
+      >[0]["defaultOptions"]
+    ) => {
+      const stalled = Promise.withResolvers<undefined>();
+      const ds = new KyselyDatasource({
+        connection: {} as never,
+        ...(defaultOptions === undefined ? {} : { defaultOptions }),
+      });
+      // ignores the signal, like a query waiting for its turn in a transaction
+      // @ts-expect-error - access private to mock
+      ds.db = {
+        getExecutor: () =>
+          createExecutor({
+            async *stream() {
+              yield { rows: [{ id: 1 }] };
+              await stalled.promise;
+              yield { rows: [{ id: 2 }] };
+            },
+          }),
+      };
+      const query = {
+        compile: () => {
+          return { sql: "SELECT 1", parameters: [] };
+        },
+        stream: vi.fn<() => never>(),
+      } as never;
+      return { ds, query, end: () => stalled.resolve(undefined) };
+    };
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("should stop waiting for a stalled read, by option or by default", async () => {
+      const byOption = createStalledDatasource();
+      const byDefault = createStalledDatasource({ stream: { timeout: 100 } });
+
+      await expect(
+        Array.fromAsync(byOption.ds.stream(byOption.query, { timeout: 100 }))
+      ).rejects.toMatchObject(timeoutError);
+      await expect(
+        Array.fromAsync(byDefault.ds.stream(byDefault.query))
+      ).rejects.toMatchObject(timeoutError);
+    });
+
+    it("should not use the default timeout of the queries", async () => {
+      const { ds, query, end } = createStalledDatasource({
+        query: { timeout: 1 },
+      });
+      const rows = Array.fromAsync(ds.stream(query));
+      await sleep(30);
+      end();
+
+      await expect(rows).resolves.toStrictEqual([{ id: 1 }, { id: 2 }]);
+    });
+  });
+
   describe("inflightQueryAbortStrategy", () => {
     it("should use the datasource strategy for all query methods", async () => {
       const { ds, query, executeQuery } = createQueryDatasource(
@@ -643,16 +884,16 @@ describe(KyselyDatasource, () => {
       });
       // @ts-expect-error - access private to mock
       ds.db = {
-        executeQuery: vi
-          .fn<() => Promise<{ rows: unknown[] }>>()
-          .mockResolvedValue({ rows: [{ v: secret }] }),
-        getExecutor: () => {
-          return {
+        getExecutor: () =>
+          createExecutor({
+            adapter: {},
+            executeQuery: vi
+              .fn<() => Promise<{ rows: unknown[] }>>()
+              .mockResolvedValue({ rows: [{ v: secret }] }),
             async *stream() {
               yield { rows: [{ v: secret }] };
             },
-          };
-        },
+          }),
       };
 
       const { meta } = await ds.queryOrThrow(query as never);
@@ -781,6 +1022,48 @@ describe(KyselyDatasource, () => {
           cause: expect.objectContaining({ name: "AbortError" }),
         })
       );
+    });
+
+    it("should not wait for a close that never ends once aborted", async () => {
+      const controller = new AbortController();
+      async function* rows() {
+        try {
+          yield { id: 1 };
+          yield { id: 2 };
+        } finally {
+          // the database doesn't answer anymore
+          await Promise.withResolvers<never>().promise;
+        }
+      }
+      const paused = createStreamDatasource(rows, controller.signal);
+      const left = createStreamDatasource(rows, controller.signal);
+      const reason = new Error("client left");
+      const read: unknown[] = [];
+
+      const reading = (async () => {
+        for await (const row of paused.stream) {
+          read.push(row);
+          controller.abort(reason);
+        }
+      })();
+      const leaving = (async () => {
+        for await (const row of left.stream) {
+          read.push(row);
+          break;
+        }
+      })();
+
+      await expect(
+        Promise.race([
+          Promise.allSettled([reading, leaving]),
+          sleep(1000, "stuck"),
+        ])
+      ).resolves.toMatchObject([
+        { status: "rejected", reason: { code: "ABORTED", cause: reason } },
+        // it had what it needed
+        { status: "fulfilled" },
+      ]);
+      expect(read).toStrictEqual([{ id: 1 }, { id: 1 }]);
     });
   });
 });

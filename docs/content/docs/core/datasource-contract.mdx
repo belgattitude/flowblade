@@ -56,13 +56,41 @@ observable behaviour is the same:
 | Adapter | What an abort does |
 | --- | --- |
 | Kysely | Stops waiting. Optionally asks the database to cancel the query or kill the session (`inflightQueryAbortStrategy`) when the dialect supports it. |
-| Knex | Stops waiting: Knex cannot cancel a running query, it keeps running on the database until it settles. |
-| DuckDB | Calls `connection.interrupt()`: it interrupts whatever runs on that connection. |
+| Knex | Stops waiting. A running query is only cancelled by its `timeout` (Postgres, MySQL): with a `signal`, it keeps running on the database until it settles. |
+| DuckDB | Interrupts the query. The other queries of the connection aren't affected. |
 | Databricks SQL | Cancels the statement on Databricks. |
 
 ```typescript
-const result = await ds.query(query, { signal: AbortSignal.timeout(5_000) });
+const result = await ds.query(query, { signal: request.signal });
 if (result.error?.code === "ABORTED") {
-  // result.error.cause is the signal reason (a TimeoutError here)
+  // result.error.cause is the signal reason
 }
 ```
+
+### Timeout
+
+`timeout` (milliseconds) aborts a query or a stream like
+`AbortSignal.timeout()` would: the error is `ABORTED`, with a `TimeoutError` as
+`cause`. It can be combined with a `signal`, the first one to abort wins. Set a
+default for the whole datasource with `defaultOptions`:
+
+```typescript
+const ds = new KyselyDatasource({
+  connection: db,
+  defaultOptions: {
+    query: { timeout: 30_000 }, // query(), queryOrThrow(), queryOne(), queryOneOrThrow()
+    stream: { timeout: 300_000 }, // stream()
+  },
+});
+
+await ds.query(query, { timeout: 5_000, signal: request.signal });
+await ds.query(slowQuery, { timeout: Infinity }); // no timeout
+```
+
+- It covers the whole call, including the wait for a connection or a lock: a
+  query aborted while it waits is never run. For a stream, it also includes the time you take to consume the rows, that's why the
+  `query` default isn't used.
+- Like any abort, it depends on the adapter whether the query is stopped on the
+  database, see the table above.
+- Transactions don't have a `timeout`, use their `signal`. The `query` default
+  applies to each query of a transaction.

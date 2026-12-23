@@ -9,6 +9,8 @@ import {
   type DatabaseConnection,
   type Driver,
   Kysely,
+  MysqlDialect,
+  type MysqlPoolConnection,
   type QueryResult,
   sql,
   SqliteAdapter,
@@ -61,6 +63,8 @@ const createDatasource = (
      * Awaited when acquiring a connection, ie: an exhausted pool
      */
     acquire?: () => Promise<void>;
+    /** Awaited before the rows of a stream. */
+    beforeRows?: () => Promise<void>;
     defaultOptions?: KyselyDatasourceDefaultOptions;
   } = {}
 ) => {
@@ -87,6 +91,7 @@ const createDatasource = (
       async *streamQuery<R>(query: CompiledQuery) {
         const where = inTransaction.has(connection) ? "in" : "outside";
         calls.push(`stream ${where} transaction: ${query.sql}`);
+        await params.beforeRows?.();
         yield { rows: [{ id: 1, name: "p1" }] } as QueryResult<R>;
       },
     };
@@ -163,6 +168,109 @@ const insertProduct = (tx: KyselyTransactionDatasource<Database>, id: number) =>
   tx.queryBuilder.insertInto("product").values({ id, name: `p${id}` });
 
 describe("KyselyDatasource transactions", () => {
+  describe("aborted query", () => {
+    const timeoutError = expect.objectContaining({ name: "TimeoutError" });
+
+    it.each(["query", "stream"] as const)(
+      "should wait for the end of the %s before ending the transaction",
+      async (method) => {
+        const gate = Promise.withResolvers<undefined>();
+        const steps: string[] = [];
+        const slow = async () => {
+          await gate.promise;
+          steps.push("query ended");
+        };
+        const { ds, calls } = createDatasource({
+          handler: async () => {
+            await slow();
+            return { rows: [] };
+          },
+          beforeRows: slow,
+        });
+        let cause: unknown;
+
+        const pending = ds.transaction(async (tx) => {
+          const query = tx.queryBuilder.selectFrom("product").select("id");
+          try {
+            await (method === "query"
+              ? tx.queryOrThrow(query, { timeout: 10 })
+              : Array.fromAsync(tx.stream(query, { timeout: 10 })));
+          } catch (error) {
+            ({ cause } = error as Error);
+            throw error;
+          } finally {
+            steps.push("callback ended");
+          }
+        });
+        await vi.waitFor(() => {
+          expect(steps).toStrictEqual(["callback ended"]);
+        });
+        // time for the rollback to be sent, if it didn't wait
+        await sleep(20);
+        const callsWhileRunning = [...calls];
+        gate.resolve(undefined);
+        const { error } = await pending;
+
+        expect(cause).toStrictEqual(timeoutError);
+        expect(callsWhileRunning).not.toContain("rollback");
+        expect(steps).toStrictEqual(["callback ended", "query ended"]);
+        expect(calls.at(-1)).toBe("rollback");
+        expect(error?.code).toBe("ROLLED_BACK");
+      }
+    );
+
+    // the transaction has a single connection, busy with the query to cancel
+    it("should end the transaction when MySQL can't cancel the query", async () => {
+      const sent: string[] = [];
+      const release = vi.fn<() => void>();
+      /* oxlint-disable promise/prefer-await-to-callbacks -- the mysql2 API */
+      const db = new Kysely<Database>({
+        dialect: new MysqlDialect({
+          pool: {
+            getConnection: (callback) => {
+              callback(null, {
+                threadId: 1,
+                config: undefined,
+                query: (
+                  query: string,
+                  _parameters: readonly unknown[],
+                  done: (error: unknown, rows: unknown[]) => void
+                ) => {
+                  sent.push(query);
+                  setTimeout(done, query === "SLOW" ? 50 : 0, null, []);
+                },
+                release,
+              } as unknown as MysqlPoolConnection);
+            },
+            end: (callback) => {
+              callback(null);
+            },
+          },
+        }),
+      });
+      /* oxlint-enable promise/prefer-await-to-callbacks */
+      const { logger } = createDatasource();
+      const ds = new KyselyDatasource({
+        connection: db,
+        logger: logger as never,
+        defaultOptions: {
+          query: { inflightQueryAbortStrategy: "cancel query" },
+        },
+      });
+
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`SLOW`, { timeout: 10 });
+      });
+
+      expect(error?.code).toBe("ROLLED_BACK");
+      expect(sent).toStrictEqual(["begin", "SLOW", "rollback"]);
+      expect(release).toHaveBeenCalledOnce();
+      expect(logger.warn).toHaveBeenCalledWith(
+        expect.stringContaining("can't be cancelled")
+      );
+    });
+  });
+
   describe("transaction", () => {
     it("should classify a domain rollback and preserve its details", async () => {
       const { ds, calls } = createDatasource();
@@ -616,6 +724,43 @@ describe("KyselyDatasource transactions", () => {
         "The transaction has ended, run its queries in the callback and await them"
       );
       expect(calls).toStrictEqual(["begin", "commit"]);
+    });
+
+    // Kysely ignores the signal of a query waiting for the previous one
+    it("should abort a query waiting for its turn, without running it", async () => {
+      const running = Promise.withResolvers<undefined>();
+      const { ds, calls } = createDatasource({
+        handler: async () => {
+          await running.promise;
+          return { rows: [] };
+        },
+      });
+      const timeoutError = {
+        code: "ABORTED",
+        cause: expect.objectContaining({ name: "TimeoutError" }) as unknown,
+      };
+      const errors: unknown[] = [];
+      await ds.transaction(async (tx) => {
+        const first = tx.query(insertProduct(tx, 1));
+        const select = tx.queryBuilder.selectFrom("product").selectAll();
+        const [query, stream] = await Promise.all([
+          tx.query(insertProduct(tx, 2), { timeout: 10 }),
+          Array.fromAsync(tx.stream(select, { timeout: 10 })).catch(
+            (error: unknown) => error
+          ),
+        ]);
+        // both are aborted while the first one still runs
+        running.resolve(undefined);
+        await first;
+        errors.push(query.error, stream);
+      });
+
+      expect(errors).toMatchObject([timeoutError, timeoutError]);
+      expect(calls).toStrictEqual([
+        "begin",
+        'insert into "product" ("id", "name") values (?, ?)',
+        "rollback",
+      ]);
     });
 
     it("should wait for the queries not awaited by the callback", async () => {

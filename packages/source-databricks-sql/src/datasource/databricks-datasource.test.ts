@@ -182,6 +182,58 @@ describe("DatabricksDatasource", () => {
         expect(error?.code).toBe("ABORTED");
       });
 
+      it("should not wait for the submission after a timeout, and cancel the statement", async () => {
+        const { ds, executeStatement, operation } = createDs();
+        const submitted = Promise.withResolvers<typeof operation>();
+        executeStatement.mockReturnValue(submitted.promise);
+
+        const { error } = await ds.query(sql`SELECT 1`, { timeout: 10 });
+        const read = async () =>
+          await Array.fromAsync(ds.stream(sql`SELECT 1`, { timeout: 10 }));
+
+        expect(error?.code).toBe("ABORTED");
+        await expect(read()).rejects.toMatchObject({ code: "ABORTED" });
+        expect(operation.cancel).not.toHaveBeenCalled();
+
+        submitted.resolve(operation);
+
+        await expect.poll(() => operation.close.mock.calls.length).toBe(2);
+        expect(operation.cancel).toHaveBeenCalledTimes(2);
+      });
+
+      it("should not wait for the cleanup after a timeout", async () => {
+        const fetchError = new Error("fetch failed");
+        const createStuck = () => {
+          const { ds, operation } = createDs(createFakeOperation({ rows }));
+          // the driver never answers
+          operation.close.mockReturnValue(
+            Promise.withResolvers<never>().promise
+          );
+          return { ds, operation };
+        };
+        const failed = createStuck();
+        failed.operation.fetchAll.mockRejectedValue(fetchError);
+        const stopped = createStuck();
+        const read: unknown[] = [];
+
+        const { error } = await failed.ds.query(sql`SELECT 1`, { timeout: 20 });
+        for await (const row of stopped.ds.stream(sql`SELECT 1`, {
+          timeout: 20,
+        })) {
+          read.push(row);
+          break;
+        }
+
+        // failed before the timeout: it's still the reason
+        expect(error).toMatchObject({
+          code: "QUERY_FAILED",
+          cause: fetchError,
+        });
+        expect(read).toHaveLength(1);
+        expect(failed.operation.close).toHaveBeenCalledOnce();
+        expect(stopped.operation.close).toHaveBeenCalledOnce();
+      });
+
       it("should return ABORTED without running when already aborted", async () => {
         const { ds, executeStatement } = createDs();
         const reason = new Error("stop");
@@ -220,6 +272,29 @@ describe("DatabricksDatasource", () => {
         expect(operation.close).toHaveBeenCalledOnce();
       });
 
+      it.each([
+        ["of the query", { timeout: 20 }, undefined],
+        ["by default", undefined, { query: { timeout: 20 } }],
+      ])(
+        "should cancel the statement after the timeout %s",
+        async (_name, options, defaultOptions) => {
+          // the driver never answers
+          const fetchGate = Promise.withResolvers<undefined>().promise;
+          const operation = createFakeOperation({ rows, fetchGate });
+          const ds = new DatabricksDatasource({
+            connection: createFakeSession(operation).session,
+            ...(defaultOptions === undefined ? {} : { defaultOptions }),
+          });
+
+          const { error } = await ds.query(sql`SELECT 1`, options);
+
+          expect(error?.code).toBe("ABORTED");
+          expect(error?.cause).toMatchObject({ name: "TimeoutError" });
+          expect(operation.cancel).toHaveBeenCalledOnce();
+          expect(operation.close).toHaveBeenCalledOnce();
+        }
+      );
+
       it("should report ABORTED, not the driver error, when the cancellation fails the fetch", async () => {
         let open!: () => void;
         const fetchGate = new Promise<void>((resolve) => {
@@ -242,6 +317,53 @@ describe("DatabricksDatasource", () => {
 
         expect(error?.code).toBe("ABORTED");
       });
+    });
+  });
+
+  describe("stream timeout", () => {
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it.each([
+      ["of the stream", { timeout: 20 }, undefined],
+      ["by default", undefined, { stream: { timeout: 20 } }],
+    ])(
+      "should stop waiting for a stalled fetch after the timeout %s",
+      async (_name, options, defaultOptions) => {
+        const operation = createFakeOperation({
+          rows,
+          fetchGate: Promise.withResolvers<undefined>().promise,
+        });
+        const ds = new DatabricksDatasource({
+          connection: createFakeSession(operation).session,
+          ...(defaultOptions === undefined ? {} : { defaultOptions }),
+        });
+
+        await expect(
+          Array.fromAsync(ds.stream(sql`SELECT 1`, options))
+        ).rejects.toMatchObject(timeoutError);
+        expect(operation.cancel).toHaveBeenCalledOnce();
+        expect(operation.close).toHaveBeenCalledOnce();
+      }
+    );
+
+    it("should not use the default timeout of the queries", async () => {
+      const gate = Promise.withResolvers<undefined>();
+      const ds = new DatabricksDatasource({
+        connection: createFakeSession(
+          createFakeOperation({ rows, fetchGate: gate.promise })
+        ).session,
+        defaultOptions: { query: { timeout: 1 } },
+      });
+      setTimeout(() => {
+        gate.resolve(undefined);
+      }, 30);
+
+      await expect(
+        Array.fromAsync(ds.stream(sql`SELECT 1`))
+      ).resolves.toStrictEqual(rows);
     });
   });
 

@@ -18,7 +18,7 @@ const config = createSizeLimitConfig(
       name: "Import * from '@flowblade/core/datasource' (ESM)",
       path: ["dist/datasource.js"],
       import: "*",
-      limit: "7.4 kB",
+      limit: "7.6 kB",
     },
   ],
   { browserslist: true }

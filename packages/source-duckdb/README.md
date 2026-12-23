@@ -129,7 +129,7 @@ try {
 }
 ```
 
-The error factories can also be set once for the whole datasource with `defaultOptions`, keyed by method name (the options passed per query win):
+The error factories and the `timeout` can also be set once for the whole datasource with `defaultOptions`, keyed by method name (the options passed per query win):
 
 ```typescript
 import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
@@ -137,6 +137,8 @@ import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
 const ds = new DuckdbDatasource({
   connection: duckdb,
   defaultOptions: {
+    // Abort the queries after 30 seconds, `{ timeout }` per query wins
+    query: { timeout: 30_000 },
     // Used by queryOneOrThrow() only, queryOne() never throws
     queryOneOrThrow: {
       // onError: ({ error }) => ..., for query failures
@@ -396,7 +398,7 @@ const result = await ds.query(rawSql, {
 // In both cases the error cause is the abort reason (ie: AbortError, TimeoutError)
 ```
 
-> **Note**: the interrupt applies to the connection, so it stops whatever runs on the datasource connection at that time.
+> **Note**: only the aborted query is interrupted, not the other queries sent with a datasource on the same connection. A query run directly on the connection (`getConnection()`) can still be interrupted: run it with `runOnConnection(connection, signal, () => connection.run(...))`.
 
 ### Logging
 

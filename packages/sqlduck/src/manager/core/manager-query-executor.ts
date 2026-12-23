@@ -3,7 +3,7 @@ import type {
   DuckDBMaterializedResult,
   DuckDBValue,
 } from "@duckdb/node-api";
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
 import type { Logger } from "@logtape/logtape";
 
 import { getErrorMessage } from "../../utils/get-error-message.ts";
@@ -39,13 +39,19 @@ export class ManagerQueryExecutor {
      * Values of the `$1`, `$2`... parameters. Unlike `rawSql` they are never
      * logged: bind sensitive values instead of inlining them.
      */
-    values?: DuckDBValue[]
+    values?: DuckDBValue[],
+    signal?: AbortSignal
   ): Promise<TRow[]> => {
     const fnName = `${this.#className}.${name}`;
     const startTime = Date.now();
     try {
-      const result = await withConnectionLock(this.#conn, () =>
-        this.#conn.runAndReadAll(rawSql, values)
+      const result = await withConnectionLock(
+        this.#conn,
+        () =>
+          runOnConnection(this.#conn, signal, () =>
+            this.#conn.runAndReadAll(rawSql, values)
+          ),
+        signal === undefined ? {} : { signal }
       );
       const timeMs = Date.now() - startTime;
       const data = result.getRowObjectsJS();

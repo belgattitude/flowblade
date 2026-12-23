@@ -21,9 +21,10 @@ import {
   type TransactionSavepointInterface,
 } from "@flowblade/core";
 import {
-  combineSignals,
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -41,16 +42,29 @@ import {
 import type { Logger } from "@logtape/logtape";
 import type {
   Compilable,
+  CompiledQuery,
   ControlledTransaction,
   InferResult,
   InflightQueryAbortStrategy,
   Kysely,
+  QueryExecutor,
+  QueryResult,
   RawBuilder,
 } from "kysely";
 
+import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
 import { isKyselyStreamable } from "../internal/is-kysely-streamable.ts";
 import { isKyselyTransactionAlreadyRolledBack } from "../internal/is-kysely-transaction-already-rolled-back.ts";
+import {
+  addRefusedStrategy,
+  isRefusedStrategy,
+  isUnsupportedAbortStrategyError,
+} from "../internal/is-unsupported-abort-strategy-error.ts";
 import { parseBigIntToSafeInt } from "../internal/parse-bigint-to-safeint.ts";
+import {
+  trackConnection,
+  type TrackedConnection,
+} from "../internal/track-connection.ts";
 import { kyselyDefaultLogtapeLogger } from "../logger/kysely-default-logtape-logger.ts";
 
 type Params<TDatabase> = {
@@ -95,6 +109,7 @@ type Params<TDatabase> = {
    * Default options, keyed by method name, the options passed per query win:
    * - `query`: options of `query()`, also used by the methods running it
    *   (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`),
+   * - `stream`: options of `stream()` (`timeout`),
    * - `queryOrThrow` / `queryOneOrThrow`: error factories, used by the named
    *   method only,
    * - `transaction`: options of `transaction()` and `transactionOrThrow()`
@@ -107,6 +122,8 @@ type Params<TDatabase> = {
    *
    * defaultOptions: {
    *   query: {
+   *     // Abort the queries after 30 seconds
+   *     timeout: 30_000,
    *     // Cancel aborted queries on the database (Kysely default: 'ignore query')
    *     inflightQueryAbortStrategy: "cancel query",
    *   },
@@ -150,7 +167,8 @@ export type KyselyQueryOptions = QueryOptions & {
    *   keeps running on the database and the connection is released once it settles.
    * - `'cancel query'`: cancel the query on the database (ie: mssql, postgres, mysql).
    *   Falls back to `'ignore query'` with a warning when the dialect can't.
-   * - `'kill session'`: kill the database session running the query.
+   * - `'kill session'`: kill the database session running the query, with the
+   *   same fallback.
    *
    * Defaults to the datasource `defaultOptions.query.inflightQueryAbortStrategy`.
    */
@@ -260,6 +278,7 @@ export class KyselyDatasource<in out TDatabase>
       params.isTransactionConflict ?? isDriverTransactionConflict;
     // oxlint-disable-next-line typescript/no-deprecated -- still supported as an alias
     const { defaultOptions = {}, inflightQueryAbortStrategy } = params;
+    assertValidDefaultTimeouts(defaultOptions);
     this.defaultOptions = {
       ...defaultOptions,
       query: {
@@ -350,11 +369,13 @@ export class KyselyDatasource<in out TDatabase>
     options?: KyselyQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = this.getSignal(options?.signal);
     const start = Date.now();
+    let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
+    const tracked = this.trackTransactionConnection();
 
     try {
+      signal = this.getSignal(options, this.defaultOptions.query?.timeout);
       const compiled = query.compile(this.db);
       span = createSqlSpan({
         sql: compiled.sql,
@@ -366,13 +387,17 @@ export class KyselyDatasource<in out TDatabase>
         this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
+      signal?.throwIfAborted();
 
-      const r = await this.db.executeQuery(compiled, {
-        signal,
-        inflightQueryAbortStrategy:
-          options?.inflightQueryAbortStrategy ??
-          this.defaultOptions.query?.inflightQueryAbortStrategy,
-      });
+      const r = await raceAbort(
+        this.executeQuery(compiled, this.getExecutor(tracked), {
+          signal,
+          inflightQueryAbortStrategy:
+            options?.inflightQueryAbortStrategy ??
+            this.defaultOptions.query?.inflightQueryAbortStrategy,
+        }),
+        signal
+      );
       const { numAffectedRows, ...result } = r;
       span.timeMs = Date.now() - start;
       span.affectedRows = parseBigIntToSafeInt(numAffectedRows) ?? 0;
@@ -402,6 +427,7 @@ export class KyselyDatasource<in out TDatabase>
         this.transactionContext?.addSpan(span);
       }
       this.transactionContext?.onQueryFailed(error);
+      this.trackAbandoned(tracked, signal);
 
       return createQueryFailure({
         error,
@@ -412,6 +438,68 @@ export class KyselyDatasource<in out TDatabase>
           ...(span === undefined ? {} : { spans: span }),
         }),
       });
+    }
+  };
+
+  /**
+   * Kysely refuses to run a query with a signal when the dialect doesn't
+   * support the abort strategy: run it with 'ignore query' instead.
+   */
+  private readonly executeQuery = async (
+    compiled: CompiledQuery,
+    executor: Pick<QueryExecutor, "executeQuery">,
+    options: Pick<KyselyQueryOptions, "signal" | "inflightQueryAbortStrategy">
+  ): Promise<QueryResult<unknown>> => {
+    const { signal, inflightQueryAbortStrategy: strategy } = options;
+    // the adapter is shared by the transactions of a Kysely instance
+    const { adapter } = this.db.getExecutor();
+    if (strategy !== undefined && isRefusedStrategy(adapter, strategy)) {
+      return await executor.executeQuery(compiled, { signal });
+    }
+    try {
+      return await executor.executeQuery(compiled, options);
+    } catch (error) {
+      if (strategy === undefined || !isUnsupportedAbortStrategyError(error)) {
+        throw error;
+      }
+      // thrown before running the query, only warn once
+      addRefusedStrategy(adapter, strategy);
+      this.logger.warn(
+        "The queries can't be cancelled on the database: {errorMessage}",
+        { errorMessage: getErrorMessage(error) }
+      );
+      return await executor.executeQuery(compiled, { signal });
+    }
+  };
+
+  private readonly getExecutor = (
+    tracked: TrackedConnection | undefined
+  ): QueryExecutor => tracked?.executor ?? this.db.getExecutor();
+
+  private readonly trackTransactionConnection = ():
+    | TrackedConnection
+    | undefined =>
+    this.transactionContext === undefined
+      ? undefined
+      : trackConnection(this.db.getExecutor(), {
+          onCancelRefused: () => {
+            this.logger.warn(
+              "An aborted query can't be cancelled on the database, its transaction waits for the end of it: the dialect has no control connection"
+            );
+          },
+        });
+
+  /**
+   * An aborted query isn't waited for, but might still run: the transaction
+   * can't end before it gives its connection back.
+   */
+  private readonly trackAbandoned = (
+    tracked: TrackedConnection | undefined,
+    signal: AbortSignal | undefined
+  ): void => {
+    const released = tracked?.getReleased();
+    if (signal?.aborted === true && released !== undefined) {
+      void this.transactionContext?.trackQuery(released);
     }
   };
 
@@ -626,7 +714,7 @@ export class KyselyDatasource<in out TDatabase>
       throw new Error("Query is not streamable, be sure to check usage");
     }
     const { chunkSize } = options ?? {};
-    const signal = this.getSignal(options?.signal);
+    const signal = this.getSignal(options, this.defaultOptions.stream?.timeout);
     const name = options?.name ?? "anonymous";
 
     const compiled = query.compile(this.db);
@@ -645,16 +733,18 @@ export class KyselyDatasource<in out TDatabase>
 
     let rowCount = 0;
     let failed = false;
+    const tracked = this.trackTransactionConnection();
 
     try {
       this.transactionContext?.assertActive();
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
-      const results = this.db
-        .getExecutor()
-        .stream(compiled, chunkSize ?? 100, { signal });
-      for await (const { rows } of results) {
+      const executor = this.getExecutor(tracked);
+      const results = executor.stream(compiled, chunkSize ?? 100, { signal });
+      for await (const { rows } of iterateUntilAborted(results, signal)) {
         for (const row of rows as TData[0][]) {
+          // The rows already fetched aren't delivered after an abort
+          signal?.throwIfAborted();
           rowCount++;
           yield row;
         }
@@ -674,6 +764,7 @@ export class KyselyDatasource<in out TDatabase>
         }
       );
       this.transactionContext?.onQueryFailed(error);
+      this.trackAbandoned(tracked, signal);
 
       throw createStreamError(error, message, signal);
     } finally {
@@ -883,12 +974,18 @@ export class KyselyDatasource<in out TDatabase>
   };
 
   /**
-   * Combine the query signal with the transaction one, if any.
+   * Combine the query signal and timeout with the transaction signal, if any.
+   * @throws {RangeError} when the timeout is invalid
    */
   private readonly getSignal = (
-    signal: AbortSignal | undefined
+    options: Pick<QueryOptions, "signal" | "timeout"> | undefined,
+    defaultTimeout: number | undefined
   ): AbortSignal | undefined =>
-    combineSignals(signal, this.transactionContext?.signal);
+    createQuerySignal({
+      options,
+      defaultTimeout,
+      transactionSignal: this.transactionContext?.signal,
+    });
 }
 
 /**

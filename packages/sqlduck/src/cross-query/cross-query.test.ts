@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
@@ -19,6 +20,7 @@ import { createDuckTest } from "#tests/utils/duck-test.ts";
 import { QueryExporter } from "../export/query-exporter.ts";
 import { DuckMemory } from "../helpers/duck-memory.ts";
 import { NativeChunkAppenderStrategy } from "../loader/strategies/native-chunk-appender/native-chunk-appender-strategy.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { getStatementInternals } from "./cross-query-statement.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
@@ -272,6 +274,324 @@ describe("CrossQuery", () => {
       "sql",
       "cross-query:cleanup",
     ]);
+  });
+
+  describe("timeout", () => {
+    const slowOrders = (delayMs: number) =>
+      createDatasources({
+        orders: async function* orders() {
+          yield { user_id: 1, total: 10 };
+          await sleep(delayMs);
+          yield { user_id: 1, total: 5 };
+        },
+      });
+    const timeoutError = {
+      code: "ABORTED",
+      cause: expect.objectContaining({ name: "TimeoutError" }),
+    };
+
+    it("covers the sources, and drops the tables", async ({ conn }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const withDefault = new CrossQuery({
+        duckdb: conn,
+        defaultOptions: { query: { timeout: 20 }, stream: { timeout: 20 } },
+      });
+
+      const byOption = await cross.query(joinStatement(cross, slowOrders(60)), {
+        timeout: 20,
+        signal: new AbortController().signal,
+      });
+      const byDefault = await withDefault.query(
+        joinStatement(withDefault, slowOrders(60))
+      );
+
+      expect(byOption.error).toMatchObject(timeoutError);
+      expect(byDefault.error).toMatchObject(timeoutError);
+      await expect(
+        Array.fromAsync(
+          withDefault.stream(joinStatement(withDefault, slowOrders(60)))
+        )
+      ).rejects.toMatchObject(timeoutError);
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+    });
+
+    it("prefers the timeout of the call", async ({ conn }) => {
+      const cross = new CrossQuery({
+        duckdb: conn,
+        defaultOptions: { query: { timeout: 20 } },
+      });
+
+      const { error } = await cross.query(
+        joinStatement(cross, slowOrders(60)),
+        { timeout: Infinity }
+      );
+
+      expect(error).toBeUndefined();
+    });
+
+    it("replaces the default timeouts of the datasources", async ({ conn }) => {
+      const cross = new CrossQuery({
+        duckdb: new DuckdbDatasource({
+          connection: conn,
+          defaultOptions: { query: { timeout: 1 }, stream: { timeout: 1 } },
+        }),
+      });
+      const slow = cross.queryBuilder
+        .with(createSources(createDatasources()))
+        .sql(
+          () =>
+            sql<{
+              n: number;
+            }>`SELECT count(*) AS n FROM range(50000000) t(i) WHERE i % 7 = 3`
+        );
+
+      const { error } = await cross.query(slow, { timeout: Infinity });
+      const streamed = await Array.fromAsync(
+        cross.stream(slow, { timeout: Infinity })
+      );
+      const byDatasource = await cross.query(slow);
+
+      expect(error).toBeUndefined();
+      expect(streamed).toHaveLength(1);
+      expect(byDatasource.error?.code).toBe("ABORTED");
+    });
+
+    it("returns ABORTED when a source is aborted by its default timeout", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const reason = new DOMException("timeout", "TimeoutError");
+      const statement = joinStatement(
+        cross,
+        createDatasources({
+          // oxlint-disable-next-line require-yield -- fails first
+          orders: async function* orders() {
+            throw new QErrors.Aborted("timeout", { cause: reason });
+          },
+        })
+      );
+
+      const { error } = await cross.query(statement);
+
+      expect(error?.code).toBe("ABORTED");
+      expect(error?.cause).toBe(reason);
+      await expect(
+        Array.fromAsync(cross.stream(statement))
+      ).rejects.toMatchObject({ code: "ABORTED", cause: reason });
+    });
+
+    it.each([false, true])(
+      "doesn't wait long to drop the tables (dedupe: %s)",
+      async (dedupeConcurrentLoads) => {
+        const instance = await DuckDBInstance.create();
+        const conn = await instance.connect();
+        const cross = new CrossQuery({ duckdb: conn, dedupeConcurrentLoads });
+        const held = Promise.withResolvers<undefined>();
+        const controller = new AbortController();
+        const other = new DuckdbDatasource({ connection: conn });
+        let transaction: Promise<unknown> | undefined;
+        const statement = cross.queryBuilder
+          .with(createSources(createDatasources()))
+          .sql(() => {
+            // takes the connection once the sources are loaded
+            transaction = other.transaction(async () => {
+              await held.promise;
+            });
+            setTimeout(() => {
+              controller.abort(new Error("stop"));
+            }, 20);
+            return sql`SELECT 1 AS one`;
+          });
+        // not the lock of the connection: its queries are run right away
+        const pending = cross.query(statement, { signal: controller.signal });
+
+        const first = await Promise.race([pending, sleep(3500, "stuck")]);
+        held.resolve(undefined);
+        await transaction;
+        const { error, meta } = await pending;
+
+        expect(first).not.toBe("stuck");
+        expect(error?.code).toBe("ABORTED");
+        // not dropped yet: not counted
+        expect(meta.getSpansByType("cross-query:cleanup")).toStrictEqual([
+          expect.objectContaining({ affectedRows: 0 }),
+        ]);
+
+        await expect
+          .poll(async () => await countMaterializedTables(conn))
+          .toBe(0);
+
+        conn.closeSync();
+        instance.closeSync();
+      }
+    );
+
+    it("waits for the tables of an aborted call to close, but not for long", async ({
+      conn,
+    }) => {
+      const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
+      const cross = new CrossQuery({ duckdb: conn });
+      const held = Promise.withResolvers<undefined>();
+      const controller = new AbortController();
+      let transaction: Promise<unknown> | undefined;
+      const statement = cross.queryBuilder
+        .with(createSources(createDatasources()))
+        .sql(() => {
+          transaction = new DuckdbDatasource({ connection: conn }).transaction(
+            async () => {
+              await held.promise;
+            }
+          );
+          controller.abort(new Error("stop"));
+          return sql`SELECT 1 AS one`;
+        });
+      await cross.query(statement, { signal: controller.signal });
+
+      await expect(
+        Promise.race([cross.close(), sleep(3500, "stuck")])
+      ).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        expect.stringContaining("still to drop"),
+        { count: 2 }
+      );
+
+      const closing = cross.close();
+
+      await expect(Promise.race([closing, sleep(50, "waiting")])).resolves.toBe(
+        "waiting"
+      );
+
+      held.resolve(undefined);
+      await closing;
+
+      await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+      await transaction;
+      warn.mockRestore();
+    });
+
+    it("doesn't wait for a transaction to attach the file of the storage", async ({
+      conn,
+    }) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-query-"));
+      const cross = new CrossQuery({
+        duckdb: conn,
+        storage: { file: path.join(directory, "storage.db") },
+      });
+      const begun = Promise.withResolvers<undefined>();
+      const gate = Promise.withResolvers<undefined>();
+      const transaction = new DuckdbDatasource({
+        connection: conn,
+      }).transaction(async () => {
+        begun.resolve(undefined);
+        await gate.promise;
+      });
+      await begun.promise;
+      const statement = joinStatement(cross, createDatasources());
+
+      const outcome = await Promise.race([
+        cross.query(statement, { timeout: 20 }),
+        sleep(4000, "waiting"),
+      ]);
+      gate.resolve(undefined);
+      await transaction;
+
+      expect(outcome).toMatchObject({ error: { code: "ABORTED" } });
+
+      // attached meanwhile
+      const { error, meta } = await cross.query(statement);
+
+      expect(error).toBeUndefined();
+      expect(meta.getSpans().map(({ type }) => type)).not.toContain(
+        "cross-query:attach"
+      );
+
+      await cross.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+
+    it("doesn't wait for a transaction to drop the tables once expired", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const gate = Promise.withResolvers<undefined>();
+      const transactions: Promise<unknown>[] = [];
+      const runAndReadAll = conn.runAndReadAll.bind(conn);
+      const spy = vi
+        .spyOn(conn, "runAndReadAll")
+        .mockImplementation(async (query, ...args) => {
+          if (query.includes("GROUP BY")) {
+            // the next one on the connection, before the drop of the tables
+            transactions.push(
+              new DuckdbDatasource({ connection: conn }).transaction(
+                async () => {
+                  await gate.promise;
+                }
+              )
+            );
+          }
+          return await runAndReadAll(query, ...args);
+        });
+
+      const outcome = await Promise.race([
+        cross.query(joinStatement(cross, createDatasources()), {
+          timeout: 1500,
+        }),
+        sleep(4000, "waiting"),
+      ]);
+      gate.resolve(undefined);
+      await Promise.all(transactions);
+      spy.mockRestore();
+
+      expect(transactions).toHaveLength(1);
+      expect(outcome).toMatchObject({ error: undefined });
+
+      // dropped after the transaction
+      await expect.poll(() => countMaterializedTables(conn)).toBe(0);
+    });
+
+    it("doesn't wait for a transaction holding the connection", async ({
+      conn,
+    }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const statement = joinStatement(cross, createDatasources());
+      const held = Promise.withResolvers<undefined>();
+      const transaction = new DuckdbDatasource({
+        connection: conn,
+      }).transaction(async () => {
+        await held.promise;
+      });
+      const start = Date.now();
+
+      const { error } = await cross.query(statement, { timeout: 20 });
+      const waitedMs = Date.now() - start;
+      held.resolve(undefined);
+      await transaction;
+
+      expect(error).toMatchObject(timeoutError);
+      expect(waitedMs).toBeLessThan(3000);
+      await expect
+        .poll(async () => await countMaterializedTables(conn))
+        .toBe(0);
+    });
+
+    it("refuses an invalid timeout", async ({ conn }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+
+      const { error } = await cross.query(
+        joinStatement(cross, createDatasources()),
+        { timeout: -1 }
+      );
+
+      expect(error?.code).toBe("QUERY_FAILED");
+      expect(
+        () =>
+          new CrossQuery({
+            duckdb: conn,
+            defaultOptions: { query: { timeout: -1 } },
+          })
+      ).toThrow(/Invalid timeout '-1'/);
+    });
   });
 
   describe("abort", () => {

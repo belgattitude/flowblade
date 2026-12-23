@@ -1,4 +1,4 @@
-import { describe, expect, inject, it } from "vitest";
+import { afterAll, describe, expect, inject, it } from "vitest";
 
 import type { KnexTransactionDatasource } from "../../../src/index.ts";
 import { defineSharedE2e, type Stock } from "../shared/define-shared-e2e.ts";
@@ -10,7 +10,10 @@ const ds = createMssqlDatasource(info);
 describe("MSSQL e2e", () => {
   defineSharedE2e({
     ds,
-    singleConnectionDs: createMssqlDatasource(info, { poolMax: 1 }),
+    singleConnectionDs: createMssqlDatasource(info, {
+      poolMax: 1,
+      acquireConnectionTimeout: 2000,
+    }),
     rawWriteAffectedRows: 0,
     sleepSql: (seconds) =>
       `WAITFOR DELAY '00:00:${String(seconds).padStart(2, "0")}'`,
@@ -40,6 +43,61 @@ describe("MSSQL e2e", () => {
 
     await expect(getLevel("read uncommitted")).resolves.toBe(1);
     await expect(getLevel("serializable")).resolves.toBe(4);
+  });
+
+  describe("streams ended before their request", () => {
+    const single = createMssqlDatasource(info, {
+      poolMax: 1,
+      acquireConnectionTimeout: 5000,
+    });
+    const slow = "select 1 as id; waitfor delay '00:00:20'";
+    const many =
+      "select top 2000000 a.object_id as id from sys.all_objects a cross join sys.all_objects b cross join sys.all_objects c";
+    const next = single.queryBuilder.raw("select @@trancount as trancount");
+
+    const readOne = async (rows: AsyncIterable<unknown>): Promise<void> => {
+      for await (const _row of rows) {
+        break;
+      }
+    };
+
+    afterAll(async () => {
+      await single.getConnection().destroy();
+    });
+
+    it("should give the connection back once the request is cancelled", async () => {
+      const aborted = Array.fromAsync(
+        single.stream(single.queryBuilder.raw(slow), { timeout: 200 })
+      );
+
+      await expect(aborted).rejects.toMatchObject({ code: "ABORTED" });
+
+      const afterTimeout = await single.query(next, { timeout: 4000 });
+
+      await readOne(single.stream(single.queryBuilder.raw(many)));
+      const afterBreak = await single.query(next, { timeout: 4000 });
+
+      expect(afterTimeout.data).toStrictEqual([{ trancount: 0 }]);
+      expect(afterBreak.data).toStrictEqual([{ trancount: 0 }]);
+    });
+
+    it("should keep the connection of a transaction usable", async () => {
+      const left = await single.transaction(async (tx) => {
+        await readOne(tx.stream(single.queryBuilder.raw(many)));
+        const { data } = await tx.queryOrThrow(next, { timeout: 4000 });
+        return data;
+      });
+      const timedOut = await single.transaction(async (tx) => {
+        await Array.fromAsync(
+          tx.stream(single.queryBuilder.raw(slow), { timeout: 200 })
+        );
+      });
+      const afterwards = await single.query(next, { timeout: 4000 });
+
+      expect(left.data).toStrictEqual([{ trancount: 1 }]);
+      expect(timedOut.error?.cause).toMatchObject({ code: "ABORTED" });
+      expect(afterwards.data).toStrictEqual([{ trancount: 0 }]);
+    });
   });
 
   describe("conflicts", () => {

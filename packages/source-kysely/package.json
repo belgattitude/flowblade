@@ -98,7 +98,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "kysely": "^0.28.10 || ^0.29.0",
+    "kysely": "^0.29.7",
     "tarn": "^3.0.2",
     "tedious": "^19.2.0 || ^20.0.0"
   },

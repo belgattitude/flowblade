@@ -12,8 +12,10 @@ import {
   type QueryStreamOptions,
 } from "@flowblade/core";
 import {
+  assertValidDefaultTimeouts,
   createQResultSuccess,
   createQueryFailure,
+  createQuerySignal,
   createSpanLogger,
   createSqlSpan,
   createStreamError,
@@ -25,6 +27,7 @@ import {
 import type { SqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 
+import { iterateUntilAborted, raceAbort } from "../internal/abortable.ts";
 import { getDatabricksErrorMessage } from "../internal/get-databricks-error-message.ts";
 import { databricksDefaultLogtapeLogger } from "../logger/databricks-default-logtape-logger.ts";
 
@@ -56,7 +59,8 @@ const compileQuery = (
  */
 export type DatabricksQueryOptions = QueryOptions & {
   /**
-   * Number of seconds after which the statement times out on the server.
+   * Number of seconds after which the statement times out on the server,
+   * `timeout` (milliseconds) cancels it from the client.
    * Only effective on compute clusters, for a SQL warehouse set the
    * `STATEMENT_TIMEOUT` configuration instead.
    */
@@ -86,7 +90,8 @@ export type DatabricksDatasourceDefaultOptions = Omit<
   /**
    * Default options of `query()`, also used by the methods running it
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`) and by
-   * `stream()`, the options passed per query win.
+   * `stream()`, except the `timeout` (see `stream`). The options passed per
+   * query win.
    */
   query?: Pick<DatabricksQueryOptions, "queryTimeout" | "queryTags">;
 };
@@ -175,6 +180,7 @@ export class DatabricksDatasource implements DatasourceInterface {
   private readonly defaultOptions: DatabricksDatasourceDefaultOptions;
 
   constructor(params: DatabricksDatasourceParams) {
+    assertValidDefaultTimeouts(params.defaultOptions);
     this.session = params.connection;
     this.logger = params.logger ?? databricksDefaultLogtapeLogger;
     this.spanLogger = createSpanLogger({
@@ -243,7 +249,7 @@ export class DatabricksDatasource implements DatasourceInterface {
     options?: DatabricksQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const signal = options?.signal;
+    let signal: AbortSignal | undefined;
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();
@@ -253,22 +259,27 @@ export class DatabricksDatasource implements DatasourceInterface {
       void this.cancel(operation);
     };
     try {
+      signal = createQuerySignal({
+        options,
+        defaultTimeout: this.defaultOptions.query?.timeout,
+      });
       this.logger.debug(
         'Executing query "{queryName}"',
         this.spanLogger.props(name, span, "query")
       );
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
-      operation = await this.session.executeStatement(
+      operation = await this.submit(
         sql,
-        this.getStatementOptions(params, options)
+        this.getStatementOptions(params, options),
+        signal
       );
       // The abort happened while submitting: nothing could be cancelled yet
       signal?.throwIfAborted();
-      const rows = (await operation.fetchAll()) as TData;
+      const rows = (await raceAbort(operation.fetchAll(), signal)) as TData;
       // Released before the last abort check: an abort during the cleanup
       // must not return the rows as complete
-      await this.close(operation);
+      await raceAbort(this.close(operation), signal);
       operation = undefined;
       // Never return the results of an aborted query as complete
       signal?.throwIfAborted();
@@ -297,7 +308,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       });
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      await this.close(operation);
+      await this.release(operation, signal);
     }
   };
 
@@ -430,7 +441,10 @@ export class DatabricksDatasource implements DatasourceInterface {
     options?: DatabricksQueryStreamOptions
   ): AsyncIterableIterator<TData[number]> {
     const name = options?.name ?? "anonymous";
-    const signal = options?.signal;
+    const signal = createQuerySignal({
+      options,
+      defaultTimeout: this.defaultOptions.stream?.timeout,
+    });
     const { sql, values: params } = compileQuery(rawQuery);
     const span = createSqlSpan({ sql, params });
     const start = Date.now();
@@ -449,22 +463,23 @@ export class DatabricksDatasource implements DatasourceInterface {
     try {
       signal?.throwIfAborted();
       signal?.addEventListener("abort", onAbort, { once: true });
-      operation = await this.session.executeStatement(
+      operation = await this.submit(
         sql,
-        this.getStatementOptions(params, options)
+        this.getStatementOptions(params, options),
+        signal
       );
       signal?.throwIfAborted();
       const rows = operation.iterateRows(
         options?.chunkSize === undefined ? {} : { maxRows: options.chunkSize }
       );
-      for await (const row of rows) {
+      for await (const row of iterateUntilAborted(rows, signal)) {
         // Also stops between rows, when the cancellation didn't hit a fetch
         signal?.throwIfAborted();
         rowCount++;
         yield row as TData[number];
       }
       // Released before the last abort check, see query()
-      await this.close(operation);
+      await raceAbort(this.close(operation), signal);
       operation = undefined;
       // A cancelled stream can end without error, never report it as complete
       signal?.throwIfAborted();
@@ -484,7 +499,7 @@ export class DatabricksDatasource implements DatasourceInterface {
       throw createStreamError(error, message, signal);
     } finally {
       signal?.removeEventListener("abort", onAbort);
-      await this.close(operation);
+      await this.release(operation, signal);
       // Runs on completion, on early exit (break / return) and on failure,
       // the failure being already logged as an error above.
       if (!failed) {
@@ -519,6 +534,43 @@ export class DatabricksDatasource implements DatasourceInterface {
   };
 
   /**
+   * Submit a statement. The driver can't abort the submission: when `signal`
+   * aborts, stop waiting and cancel the statement once it's there.
+   *
+   * @throws {unknown} the error of the driver, or the abort reason
+   */
+  private readonly submit = async (
+    sql: string,
+    statementOptions: ReturnType<typeof this.getStatementOptions>,
+    signal: AbortSignal | undefined
+  ): Promise<DatabricksOperation> => {
+    const submitted = this.session.executeStatement(sql, statementOptions);
+    try {
+      return await raceAbort(submitted, signal);
+    } catch (error) {
+      if (signal?.aborted === true) {
+        void this.discard(submitted);
+      }
+      throw error;
+    }
+  };
+
+  /** Cancel and release a statement nobody waits for anymore. */
+  private readonly discard = async (
+    submitted: Promise<DatabricksOperation>
+  ): Promise<void> => {
+    try {
+      const operation = await submitted;
+      await this.cancel(operation);
+      await this.close(operation);
+    } catch (error) {
+      this.logger.debug("Aborted statement failed: {errorMessage}", {
+        errorMessage: getDatabricksErrorMessage(error),
+      });
+    }
+  };
+
+  /**
    * Cancel a running statement, the failure to do so (ie: already finished)
    * is only logged: the abort is reported through the signal.
    */
@@ -531,6 +583,21 @@ export class DatabricksDatasource implements DatasourceInterface {
       this.logger.debug("Could not cancel the statement: {errorMessage}", {
         errorMessage: getDatabricksErrorMessage(error),
       });
+    }
+  };
+
+  /**
+   * Release the statement at the end of a call, never throws. It goes on in the
+   * background once `signal` aborts: the driver might not answer.
+   */
+  private readonly release = async (
+    operation: DatabricksOperation | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<void> => {
+    try {
+      await raceAbort(this.close(operation), signal);
+    } catch {
+      // aborted, the outcome of the call is already known
     }
   };
 

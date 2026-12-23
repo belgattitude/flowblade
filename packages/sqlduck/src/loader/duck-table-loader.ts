@@ -20,6 +20,7 @@ import { createTableFromZod } from "../table/create-table-from-zod.ts";
 import { getTableCreateFromZod } from "../table/get-table-create-from-zod.ts";
 import type { TableCreateOptions } from "../table/get-table-create-from-zod.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
+import { raceAbort } from "../utils/race-abort.ts";
 import { rowsToConvertedColumnsChunks } from "../utils/rows-to-converted-columns-chunks.ts";
 import type { TableSchemaZod } from "../validation/zod/index.ts";
 import { createProgressReporter } from "./progress/progress-reporter.ts";
@@ -142,9 +143,19 @@ export class DuckTableLoader {
   ): Promise<LoadResult> => {
     // Before the lock: invalid options aren't a failed query of a transaction
     this.#assertValidParams(params);
-    return await withConnectionLock(this.#conn, () => this.#load(params), {
-      signal: params.signal,
-    });
+    const { signal } = params;
+    try {
+      return await withConnectionLock(this.#conn, () => this.#load(params), {
+        signal,
+      });
+    } catch (error) {
+      // ie: interrupted while creating the table
+      if (signal?.aborted === true) {
+        // oxlint-disable-next-line typescript/only-throw-error -- the abort reason, like signal.throwIfAborted()
+        throw signal.reason;
+      }
+      throw error;
+    }
   };
 
   readonly #resolveCheckpoint = (
@@ -199,7 +210,7 @@ export class DuckTableLoader {
 
     // A file database is checkpointed by default (the data is written to the
     // file), an in-memory one only when asked (it compresses the table)
-    const database = await resolveTableDatabase(conn, table);
+    const database = await resolveTableDatabase(conn, table, signal);
     const checkpointOnComplete =
       !inTransaction && (checkpoint?.onComplete ?? database.isFile);
 
@@ -208,7 +219,7 @@ export class DuckTableLoader {
     const { columnTypes } = getTableCreateFromZod({ table, schema });
     const columnNames = [...columnTypes.keys()] as string[];
     if (mode === "append" || mode === "createIfNotExists") {
-      const existingColumns = await getExistingColumnNames(conn, table);
+      const existingColumns = await getExistingColumnNames(conn, table, signal);
       if (existingColumns === undefined) {
         if (mode === "append") {
           throw new Error(
@@ -228,6 +239,7 @@ export class DuckTableLoader {
         schema,
         table,
         options: { create: modeToCreateOption[mode] },
+        signal,
       });
       createTableDDL = created.ddl;
     }
@@ -274,6 +286,7 @@ export class DuckTableLoader {
         columnNames,
         columnTypes: [...columnTypes.values()],
         logger: this.#logger,
+        signal,
       });
 
       progressReporter.start();
@@ -295,7 +308,12 @@ export class DuckTableLoader {
           checkpointEveryRows !== undefined &&
           crossedEveryRows(checkpointEveryRows, previousRows, totalRows)
         ) {
-          await this.#tryCheckpoint(database.name, tableFullName, "while");
+          await this.#tryCheckpoint(
+            database.name,
+            tableFullName,
+            "while",
+            signal
+          );
         }
       }
 
@@ -306,7 +324,12 @@ export class DuckTableLoader {
       session = undefined;
 
       if (checkpointOnComplete) {
-        await this.#tryCheckpoint(database.name, tableFullName, "after");
+        await this.#tryCheckpoint(
+          database.name,
+          tableFullName,
+          "after",
+          signal
+        );
       }
 
       // Progress always ends with the total. The rows are committed: a
@@ -345,20 +368,15 @@ export class DuckTableLoader {
         mode,
       };
     } catch (error) {
-      // A failing abort must not hide the original error
-      try {
-        await session?.abort();
-      } catch (abortError) {
-        this.#logger.warning(
-          "Failed to close the {strategy} session of table '{table}' - {errorMessage}",
-          {
-            strategy: strategy.name,
-            table: tableFullName,
-            errorMessage: getErrorMessage(abortError),
-          }
+      if (session !== undefined) {
+        await this.#abortSession(
+          session,
+          { strategy: strategy.name, table: tableFullName },
+          signal
         );
       }
-      if (signal?.aborted === true && error === signal.reason) {
+      // ie: the interrupted query, or the source aborted with the same signal
+      if (signal?.aborted === true) {
         this.#logger.warning(
           "Aborted loading data into table '{table}' after {totalRows} rows",
           {
@@ -367,7 +385,7 @@ export class DuckTableLoader {
           }
         );
         // Not wrapped so callers can check for an AbortError
-        throw error;
+        throw signal.reason;
       }
       const errorMessage = getErrorMessage(error);
       this.#logger.error(
@@ -390,15 +408,48 @@ export class DuckTableLoader {
   };
 
   /**
+   * Close the session of a failed load, a failure is logged: it must not hide
+   * the original error.
+   *
+   * It waits for the query running on the connection, but not the caller of an
+   * aborted load. The next queries of the connection run after it.
+   */
+  readonly #abortSession = async (
+    session: LoadStrategySession,
+    names: { strategy: string; table: string },
+    signal: AbortSignal | undefined
+  ): Promise<void> => {
+    const closing = (async () => {
+      try {
+        await session.abort();
+      } catch (error) {
+        this.#logger.warning(
+          "Failed to close the {strategy} session of table '{table}' - {errorMessage}",
+          { ...names, errorMessage: getErrorMessage(error) }
+        );
+      }
+    })();
+    try {
+      await raceAbort(closing, signal);
+    } catch {
+      // aborted, the session is closed later
+    }
+  };
+
+  /**
    * Checkpoint the database, a failure is logged: the rows are loaded anyway.
+   * Same once `signal` aborts.
    */
   readonly #tryCheckpoint = async (
     database: string,
     tableFullName: string,
-    phase: "while" | "after"
+    phase: "while" | "after",
+    signal: AbortSignal | undefined
   ): Promise<void> => {
     try {
-      await new DuckDatabaseManager(this.#conn).checkpoint(database);
+      await new DuckDatabaseManager(this.#conn).checkpoint(database, {
+        signal,
+      });
     } catch (error) {
       this.#logger.warning(
         "Failed to checkpoint database '{database}' {phase} loading data into table '{table}' - {errorMessage}",

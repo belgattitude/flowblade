@@ -1,3 +1,7 @@
+import type {
+  DatasourceDefaultOptions,
+  QueryOptions,
+} from "../datasource/datasource.interface";
 import { QAbortedError } from "../errors/q-aborted-error";
 import { QQueryFailedError } from "../errors/q-query-failed-error";
 import type { QMeta, QMetaSqlSpan } from "../meta/q-meta";
@@ -58,6 +62,82 @@ export const combineSignals = (
     return signal ?? transactionSignal;
   }
   return AbortSignal.any([signal, transactionSignal]);
+};
+
+/** Longest delay of a timer, a longer one would fire immediately. */
+const maxTimeoutMs = 2_147_483_647;
+
+/**
+ * Check a `timeout` option.
+ *
+ * @throws {RangeError} when it isn't an integer between 0 and 2147483647 (24 days), or `Infinity`
+ */
+const assertValidTimeout = (timeout: number | undefined): void => {
+  if (
+    timeout !== undefined &&
+    timeout !== Infinity &&
+    !(Number.isInteger(timeout) && timeout >= 0 && timeout <= maxTimeoutMs)
+  ) {
+    throw new RangeError(
+      `Invalid timeout '${String(timeout)}', expected a number of milliseconds (an integer between 0 and ${maxTimeoutMs}) or Infinity`
+    );
+  }
+};
+
+/**
+ * Check the default timeouts of a datasource, to fail early in its
+ * constructor.
+ *
+ * @throws {RangeError} when `query.timeout` or `stream.timeout` is invalid
+ *
+ * @example
+ * ```typescript
+ * constructor(params: Params) {
+ *   assertValidDefaultTimeouts(params.defaultOptions);
+ * }
+ * ```
+ */
+export const assertValidDefaultTimeouts = (
+  defaultOptions: Pick<DatasourceDefaultOptions, "query" | "stream"> | undefined
+): void => {
+  assertValidTimeout(defaultOptions?.query?.timeout);
+  assertValidTimeout(defaultOptions?.stream?.timeout);
+};
+
+/**
+ * Create the signal of a query from its `signal` and `timeout` options, the
+ * default timeout of the datasource and the signal of the transaction, if any.
+ * The first one to abort gives the reason, a `TimeoutError` for the timeout.
+ *
+ * The timeout starts when it's called. Its timer doesn't keep the process
+ * alive: a script with nothing else pending can exit before it fires.
+ *
+ * @throws {RangeError} when the timeout is invalid: call it in the `try` of a `query()`, which never throws
+ *
+ * @example
+ * ```typescript
+ * const signal = createQuerySignal({
+ *   options,
+ *   defaultTimeout: this.defaultOptions.query?.timeout,
+ *   transactionSignal: this.transactionContext?.signal,
+ * });
+ * ```
+ */
+export const createQuerySignal = ({
+  options,
+  defaultTimeout,
+  transactionSignal,
+}: {
+  options: Pick<QueryOptions, "signal" | "timeout"> | undefined;
+  defaultTimeout: number | undefined;
+  transactionSignal?: AbortSignal | undefined;
+}): AbortSignal | undefined => {
+  const timeout = options?.timeout ?? defaultTimeout;
+  assertValidTimeout(timeout);
+  const signal = combineSignals(options?.signal, transactionSignal);
+  return timeout === undefined || timeout === Infinity
+    ? signal
+    : combineSignals(signal, AbortSignal.timeout(timeout));
 };
 
 /**

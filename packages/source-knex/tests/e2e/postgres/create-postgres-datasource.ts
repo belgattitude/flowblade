@@ -25,12 +25,13 @@ export const getPostgresConnectionInfo = (
 
 export const createPostgresDatasource = (
   info: PostgresConnectionInfo,
-  options?: { poolMax?: number }
+  options?: { poolMax?: number; acquireConnectionTimeout?: number }
 ) =>
   new KnexDatasource({
     connection: knex({
       client: "pg",
       connection: info.connectionString,
       pool: { min: 0, max: options?.poolMax ?? 6 },
+      acquireConnectionTimeout: options?.acquireConnectionTimeout ?? 60_000,
     }),
   });
