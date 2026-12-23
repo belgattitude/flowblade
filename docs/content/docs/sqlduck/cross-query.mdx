@@ -339,6 +339,7 @@ await Promise.all([cross.query(statement), cross.query(statement)]);
 - Aborting one call only stops it from waiting, the load is aborted when its last call gives up. When the load fails, every waiting call gets the error.
 - Don't change the materialized tables in `withTables()`: another call may be reading the same one.
 - Loads aren't shared inside a DuckDB transaction, or when a parameter can't be compared (a custom class instance).
+- Loads are only shared between sources with the same `timeout` and the same `inflightQueryAbortStrategy`.
 - The same query under two aliases of one call is loaded once only if both load at the same time (`concurrency` of 2 or more).
 
 ## Caching the materialized tables

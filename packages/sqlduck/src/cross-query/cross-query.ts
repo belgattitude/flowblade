@@ -118,15 +118,18 @@ type MaterializeOptions = {
 const ABORTED_CLEANUP_MS = 1000;
 
 /**
- * The timeout of the load of an item: the ones with different timeouts aren't
- * shared, the calls waiting for a load get its failure.
+ * How the load of an item ends: only the ones with the same timeout and the
+ * same abort strategy are shared. The calls waiting for a load get its failure,
+ * and the last one to give up aborts it, with the strategy of the first one.
  */
-const getLoadTimeout = ({ source, hasTimeout }: Item): string | number => {
-  const { timeout } = source.streamOptions ?? {};
-  if (typeof timeout === "number") {
-    return timeout;
-  }
-  return hasTimeout ? "call" : "default";
+const getLoadPolicy = ({ source, hasTimeout }: Item): string => {
+  const { timeout, inflightQueryAbortStrategy: strategy } =
+    source.streamOptions ?? {};
+  const fallback = hasTimeout ? "call" : "default";
+  return [
+    typeof timeout === "number" ? timeout : fallback,
+    typeof strategy === "string" ? strategy : "default",
+  ].join(":");
 };
 
 /**
@@ -1418,7 +1421,7 @@ export class CrossQuery implements DatasourceInterface {
     }
     const { entry, hit } = await this.#getRegistry(cache).acquire({
       key: cache.key,
-      loadKey: `${cache.key}:${getLoadTimeout(item)}`,
+      loadKey: `${cache.key}:${getLoadPolicy(item)}`,
       options: cache.options,
       maxAgeMs: cache.maxAgeMs,
       signal,
