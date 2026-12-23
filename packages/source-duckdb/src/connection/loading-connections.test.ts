@@ -1,7 +1,7 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
-import { it as base, describe, expect } from "vitest";
+import { it as base, describe, expect, vi } from "vitest";
 
 import {
   DuckdbConnectionManager,
@@ -133,7 +133,9 @@ describe("loading connections of a DuckdbConnectionManager", () => {
       release();
     };
     const calls = [load("low"), query(), load("high")];
-    await sleep(10);
+    await vi.waitFor(() => {
+      expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 2 });
+    });
     querying.release();
     await Promise.all(calls);
 
@@ -188,7 +190,7 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     async ([kind, expected], { createManager }) => {
       const manager = createManager({
         maxConnections: 1,
-        acquireTimeoutMs: kind === "timeout" ? 20 : 5000,
+        acquireTimeoutMs: kind === "timeout" ? 200 : 5000,
       });
       const querying = await manager.acquire();
       const { connection, takeTurn, release } = await acquireLoading(manager);
@@ -239,11 +241,11 @@ describe("loading connections of a DuckdbConnectionManager", () => {
   it("aren't idle while they wait for their turn", async ({
     createManager,
   }) => {
-    const manager = createManager({ maxConnections: 1, idleTimeoutMs: 40 });
+    const manager = createManager({ maxConnections: 1, idleTimeoutMs: 200 });
     const ds = new DuckdbDatasource({ connection: manager });
     // running, not idle
     const querying = ds.query(sql`SELECT count(*) FROM range(3000000000)`, {
-      timeout: 150,
+      timeout: 500,
     });
     await sleep(5);
     const loading = await acquireLoading(manager);

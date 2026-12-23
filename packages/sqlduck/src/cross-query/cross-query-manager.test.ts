@@ -469,9 +469,13 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
     );
 
     it("reports the wait in the meta", async ({ conn, setup }) => {
-      const { cross, holdAll } = setup({ maxConnections: 1 });
+      const { manager, cross, holdAll } = setup({ maxConnections: 1 });
       const release = await holdAll();
       const query = cross.query(statementOf(cross));
+      // once its sources are loaded
+      await vi.waitFor(() => {
+        expect(manager.getStats().waiting).toBe(1);
+      });
       await sleep(30);
       release();
       const { meta } = await query;
@@ -485,7 +489,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       ]);
       expect(
         meta.getSpansByType("cross-query:acquire")[1]?.timeMs
-      ).toBeGreaterThanOrEqual(20);
+      ).toBeGreaterThanOrEqual(25);
 
       // nothing to wait for
       const single = new CrossQuery({ duckdb: conn });
@@ -531,7 +535,8 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       });
       const release = await holdAll();
       const { error, meta } = await cross.query(statementOf(cross), {
-        timeout: 30,
+        // enough to load the source
+        timeout: 400,
       });
 
       expect(error).toMatchObject({
@@ -691,10 +696,10 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
     it("with sources slower than acquireTimeoutMs", async ({ setup }) => {
       const { cross, expectClean } = setup({
         maxConnections: 1,
-        acquireTimeoutMs: 100,
+        acquireTimeoutMs: 500,
       });
       const datasource = createSourceDatasource(async function* users() {
-        await sleep(150);
+        await sleep(600);
         yield { id: 1, name: "a" };
       });
       const results = await Promise.all(
