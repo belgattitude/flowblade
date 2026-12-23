@@ -66,6 +66,10 @@ export type CrossQueryStreamOptions = QueryStreamOptions & {
    * released and the next read throws a `QErrors.Aborted`, with a
    * `TimeoutError` as `cause`. `Infinity` disables this safety net.
    *
+   * The `idleTimeoutMs` of the connection (10 minutes by default) still applies:
+   * raise it as well for a longer time, on the `DuckdbDatasource` or the
+   * `DuckdbConnectionManager`.
+   *
    * @example
    * ```typescript
    * // each row can take up to 5 minutes to process

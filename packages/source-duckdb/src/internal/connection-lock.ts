@@ -599,7 +599,7 @@ const neverAborted = new AbortController().signal;
  * - Beginning a transaction on the same connection in `fn` fails, it would
  *   wait for `fn` forever.
  * - The connection isn't locked forever: when `fn` runs nothing with
- *   `runOnConnection()` or a datasource for `idleTimeoutMs` (2 hours by
+ *   `runOnConnection()` or a datasource for `idleTimeoutMs` (10 minutes by
  *   default, see `DuckdbDatasource`), its `signal` aborts and the lock is
  *   released.
  *

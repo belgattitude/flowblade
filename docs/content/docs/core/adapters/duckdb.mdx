@@ -109,7 +109,7 @@ Nothing can block the connection forever:
 | Option | Default | Description |
 | --- | --- | --- |
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for the connection. It fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running |
-| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time to keep the connection without running a query or reading a row. It's then `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause` |
+| `idleTimeoutMs` | `600_000` (10 minutes) | Maximum time to keep the connection without running a query or reading a row. It's then `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause` |
 
 ```typescript
 const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 }); // 10 seconds
@@ -173,7 +173,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | `maxQueueSize` | `Infinity` | Maximum number of calls waiting for a connection, see [Full queue](#full-queue) |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
-| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
+| `idleTimeoutMs` | `600_000` (10 minutes) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
 | `closeGracePeriodMs` | `5_000` (5 seconds) | Time given to the running queries by `close()` |
 | `onConnect` | | Set up each connection, ie: `USE`. Runs for every query |
 
@@ -220,8 +220,8 @@ if (error?.cause instanceof DuckdbQueueFullError) {
 - A refused call never runs later, whatever its priority. With `0`, a call is
   refused as soon as all the connections are in use.
 - To choose a limit, watch `manager.getStats().waiting`.
-- The `CrossQuery` calls loading their sources count as waiting: they need a
-  connection for their query next.
+- The `CrossQuery` calls loading their sources (`getStats().loading`) also count in
+  the limit: they need a connection for their query next.
 - The `retry` of a write conflict waits in the queue again. If it's refused, the
   conflict is the `cause` of the `DuckdbQueueFullError`.
 

@@ -2,6 +2,14 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## Unreleased
+
+### `idleTimeoutMs` is 10 minutes by default
+
+It was 2 hours. A connection kept for 10 minutes without running a query or reading a row is now given back, and its stream, transaction or callback fails with `ABORTED` and a `DuckdbIdleTimeoutError` as `cause`. A running query is never stopped, however long it takes.
+
+**Migrate**: nothing to do, unless your code can wait this long between two queries or two rows. Then raise `idleTimeoutMs` in the constructor of the `DuckdbDatasource` or of the `DuckdbConnectionManager`.
+
 ## 0.42.0
 
 ### New `retry` options

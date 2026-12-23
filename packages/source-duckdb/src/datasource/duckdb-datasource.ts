@@ -141,7 +141,7 @@ export type DuckdbDatasourceParams = {
    *
    * It never stops a running query, however long it takes, and a connection that
    * nothing uses stays available.
-   * @default 7_200_000 (2 hours)
+   * @default 600_000 (10 minutes)
    */
   idleTimeoutMs?: number;
   /**
