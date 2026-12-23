@@ -1,5 +1,12 @@
 # @flowblade/source-knex
 
+## 1.4.1
+
+### Patch Changes
+
+- Updated dependencies [[`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5)]:
+  - @flowblade/core@0.19.0
+
 ## 1.4.0
 
 ### Minor Changes

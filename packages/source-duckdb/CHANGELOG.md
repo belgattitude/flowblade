@@ -1,5 +1,37 @@
 # @flowblade/source-duckdb
 
+## 0.44.0
+
+### Minor Changes
+
+- [#1662](https://github.com/belgattitude/flowblade/pull/1662) [`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5) Thanks [@belgattitude](https://github.com/belgattitude)! - Timeouts that contradict each other throw a `RangeError`, instead of being silently ignored
+  
+  - `retry`: a `baseDelayMs` longer than the `maxDelayMs` set with it, or than its default
+  - `cross.stream()`: an `idleTimeoutMs` longer than the one of the DuckDB connection, which would close the stream first
+  - `toResponse()`: an `idleTimeoutMs` longer than the `maxStreamTimeMs` set with it
+  
+  New `getIdleTimeoutMs()` method of `DuckdbDatasource`, and `idleTimeoutMs` property of `DuckdbConnectionManager`.
+
+- [#1662](https://github.com/belgattitude/flowblade/pull/1662) [`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5) Thanks [@belgattitude](https://github.com/belgattitude)! - `CrossQuery` calls don't wait for each other's sources any more ([#1658](https://github.com/belgattitude/flowblade/issues/1658))
+  
+  With a `DuckdbConnectionManager`, a call now takes one of the `maxConnections` once its sources are loaded, for its DuckDB query. 16 calls with 200 ms sources and `maxConnections: 2` take 226 ms instead of 1,658 ms.
+  
+  - New `maxLoadingConnections` option of the manager, `16` by default or `maxConnections` when it's higher: the number of calls loading their sources at the same time. It limits the queries sent to the other databases, and the memory of the loaded tables.
+  - `manager.getStats()` also returns `loading` and `maxLoadingConnections`.
+  - The meta has two `cross-query:acquire` spans: before the loads, then before the DuckDB query.
+
+- [#1662](https://github.com/belgattitude/flowblade/pull/1662) [`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5) Thanks [@belgattitude](https://github.com/belgattitude)! - The `idleTimeoutMs` of `DuckdbDatasource` and `DuckdbConnectionManager` is now 10 minutes by default, instead of 2 hours
+  
+  It never stops a running query. A load whose source sends no row for this time fails: raise `idleTimeoutMs` if your source queries are longer.
+
+### Patch Changes
+
+- [#1661](https://github.com/belgattitude/flowblade/pull/1661) [`7cbf8d6`](https://github.com/belgattitude/flowblade/commit/7cbf8d6adfb98aea0d15fbfcd6b985101398ef93) Thanks [@belgattitude](https://github.com/belgattitude)! - fix(source-duckdb): aborting a query doesn't stop a stream open on the same connection any more ([#1659](https://github.com/belgattitude/flowblade/issues/1659))
+  
+  DuckDB refuses a query while a stream is open on its connection (`Resource In Use Error`). When this query was aborted at the same time, the stream failed with `INTERRUPT Error: Interrupted!` at its next read.
+- Updated dependencies [[`62f8846`](https://github.com/belgattitude/flowblade/commit/62f88464b364ac39d0dc09a3fdaf337a0325a2c5)]:
+  - @flowblade/core@0.19.0
+
 ## 0.43.0
 
 ### Minor Changes
