@@ -4,14 +4,17 @@ import type * as z from "zod";
 
 import type { testFullSupportedColumnsZodSchema } from "#tests/data/test-full-supported-columns-zod-schema.ts";
 
-import { createDuckKysekyQueryBuilder } from "./create-duck-kysely-query-builder.ts";
+import {
+  createDuckKysekyQueryBuilder,
+  createDuckKyselyQueryBuilder,
+} from "./create-duck-kysely-query-builder.ts";
 
-describe(createDuckKysekyQueryBuilder, () => {
+describe(createDuckKyselyQueryBuilder, () => {
   it("should compile and type a query with the read only schema", async () => {
     type Database = {
       full_schema: z.output<typeof testFullSupportedColumnsZodSchema>;
     };
-    const eb = createDuckKysekyQueryBuilder<Database>({
+    const eb = createDuckKyselyQueryBuilder<Database>({
       schema: "read_only_schema",
     });
     const createdAt = new Date("2024-01-01T00:00:00.000Z");
@@ -114,5 +117,10 @@ describe(createDuckKysekyQueryBuilder, () => {
       is_active: boolean | null;
       alt_uuid_v7: string;
     }>();
+  });
+
+  it("should still export the previous name", () => {
+    // oxlint-disable-next-line typescript/no-deprecated -- the name with a typo still works
+    expect(createDuckKysekyQueryBuilder).toBe(createDuckKyselyQueryBuilder);
   });
 });

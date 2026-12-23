@@ -430,7 +430,6 @@ export class QueryExporter {
    * @example
    * ```typescript
    * // node:http, Express...
-   * import { Readable } from "node:stream";
    * import { pipeline } from "node:stream/promises";
    *
    * app.get("/users.xlsx", async (req, res) => {
@@ -440,7 +439,7 @@ export class QueryExporter {
    *     filename: "users.xlsx",
    *   });
    *   res.writeHead(response.status, Object.fromEntries(response.headers));
-   *   await pipeline(Readable.fromWeb(response.body), res);
+   *   await pipeline(response.body!, res);
    * });
    * ```
    */

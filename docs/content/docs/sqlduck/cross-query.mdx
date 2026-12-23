@@ -115,7 +115,7 @@ await exporter.toResponse({
 });
 ```
 
-- The `sql` function receives `{ ref, tables }` for the materialized tables: `ref` embeds them in the `sql` tag, `tables` gives `Table` objects (`getFullName()`, `databaseName`...). The keys come from the keys of `sources`: a typo is a compile error. The aliases must be valid DuckDB identifiers (letters, digits and underscores).
+- The `sql` function receives `{ ref, tables }` for the materialized tables: `ref` embeds them in the `sql` tag, `tables` gives `Table` objects (`getFullName()`, `databaseName`...). The keys are the ones given to `with()`: a typo is a compile error. The aliases must be valid DuckDB identifiers (letters, digits and underscores).
 - The rows type comes from `sql<Row>`.
 - `.cache({ ttl })` returns a copy of the builder or statement with the `ttl` of its runs, see [Choosing the ttl](#choosing-the-ttl).
 - `statement.compile()` returns the compiled source queries (SQL, parameters, cache key). The DuckDB query itself can't be compiled in advance: the names of the temporary tables are generated when it runs.
@@ -185,7 +185,7 @@ const users = kyselySource(dsPg, {
 
 - The `query` callback receives the `queryBuilder` of the datasource. A query can't be built for one database and run on another one (for instance Postgres SQL sent to MSSQL).
 - The rows type is inferred from the query and checked against the zod schema: a wrong column type, a missing column or an unknown table is a compile error.
-- The zod schema creates the DuckDB table and validates and converts the values (see the [column types](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/duckdb_zod_schema_types.md)).
+- The zod schema creates the DuckDB table and converts the values to the [column types](/docs/sqlduck/schema-types). Its other checks, such as `z.email()`, don't run.
 - The rows are read with `datasource.stream()`, so the logging and the error mapping of the datasource apply.
 
 You can use any datasource exposing `queryBuilder` and `stream()` (`DatasourceInterface` from `@flowblade/core`).
@@ -195,7 +195,7 @@ You can use any datasource exposing `queryBuilder` and `stream()` (`DatasourceIn
 Sources are independent: the same datasource can be used several times.
 
 ```typescript
-sources: {
+const builder = cross.queryBuilder.with({
   recentCustomers: kyselySource(dsMssql, {
     query: (qb) =>
       qb.selectFrom("customer").select(["id", "user_id"]).where("created_at", ">", since),
@@ -205,7 +205,7 @@ sources: {
     query: (qb) => qb.selectFrom("customer_address").select(["customer_id", "city", "country"]),
     schema: z.strictObject({ customer_id: z.int32(), city: z.string(), country: z.string() }),
   }),
-}
+});
 ```
 
 ## Databricks sources: `databricksSource`
@@ -317,7 +317,7 @@ const cross = new CrossQuery({
 - `concurrency` overlaps the **fetching** of the sources (a slow postgres and a slow mssql at the same time). The writes into DuckDB share one connection. The first source failing aborts the loads in progress and the ones not started.
 - The default (`1`) is the safe choice. Raise it when the sources are slow to answer.
 
-See the [loader documentation](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for the strategies.
+See [Load strategies](/docs/sqlduck/strategies).
 
 ## Deduplicating concurrent loads
 

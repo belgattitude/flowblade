@@ -20,7 +20,7 @@ DuckDB can only join, aggregate or export the data it can read. `DuckTableLoader
 
 In the first two, you don't call the loader: you give the query and its schema, and the table is dropped afterwards, unless `CrossQuery` [caches](/docs/sqlduck/cross-query#caching-the-materialized-tables) it. Both accept another [load strategy](/docs/sqlduck/strategies), ie: a faster one.
 
-Use the loader directly when the table must stay, or for a source that isn't Kysely: load a Databricks query, then [join it by name](/docs/sqlduck/cross-query#sources-that-arent-kysely) in a `CrossQuery`. A query that already runs on DuckDB doesn't need it: `QueryExporter` exports it without loading anything.
+Use the loader directly when the table must stay, or when the rows don't come from a Kysely or Databricks query, ie: an API. A `CrossQuery` can then [join your table](/docs/sqlduck/cross-query#other-sources). A query that already runs on DuckDB doesn't need it: `QueryExporter` exports it without loading anything.
 
 ## Quick start
 
@@ -123,34 +123,13 @@ await exporter.toFile({
 
 - `z.number()` creates a `BIGINT` column, and the load fails on `2.5`. Use `z.float64()`, or `z.number().multipleOf(0.01)` for an exact [`DECIMAL`](/docs/sqlduck/schema-types).
 - Prefer SQL for the joins and aggregations, and the generator for what needs JavaScript: it runs once per row.
-- To add rows to an existing table, use `mode: "append"`. To also update the ones already loaded, use the [`PreparedInsertStrategy`](/docs/sqlduck/strategies#preparedinsertstrategy) with a primary key.
+- To add rows to an existing table, use [`mode: "append"`](/docs/sqlduck/load-options#modes). To also update the ones already loaded, use the [`PreparedInsertStrategy`](/docs/sqlduck/strategies#preparedinsertstrategy) with a primary key.
 
-## Strategies
+## Go further
+
+- [Load options](/docs/sqlduck/load-options): add rows to a table, follow the progress,
+  cancel a load.
+- [Load strategies](/docs/sqlduck/strategies): load faster, find the row that fails, or
+  update the existing rows.
 
 <StrategyCards />
-
-`ChunkAppenderStrategy` is the default: it writes column chunks with DuckDB's appender. Set it explicitly to tune chunk size or flush frequency, or pick another strategy:
-
-```typescript
-import {
-  ChunkAppenderStrategy,
-  DuckTableLoader,
-} from "@flowblade/sqlduck/loader";
-
-const loader = new DuckTableLoader({
-  conn,
-  strategy: new ChunkAppenderStrategy({
-    chunkSize: 2048,
-    flushEveryRows: 204_800,
-  }),
-});
-```
-
-`chunkSize` is between 1 and 2048 rows. `flushEveryRows` controls when the appender flushes buffered rows into the table; it is not a database checkpoint. If the load runs in a transaction, other connections cannot see the flushed rows until the transaction commits.
-
-The [load strategies](/docs/sqlduck/strategies) page compares them with benchmarks: `NativeChunkAppenderStrategy` (experimental) is the fastest, `RowAppenderStrategy` finds the failing row and column, and `PreparedInsertStrategy` handles primary-key conflicts.
-
-To scope DuckDB settings to a load, wrap it in
-[`withSessionSettings`](/docs/sqlduck/managers#settings-manager).
-
-See the [loader guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/loader.md) for load modes, checkpoints, progress reporting and cancellation.

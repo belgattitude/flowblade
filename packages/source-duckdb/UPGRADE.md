@@ -2,13 +2,15 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.42.0
 
 ### New `retry` options
 
 `maxAttempts`, `baseDelayMs`, `maxDelayMs` and `shouldRetry` replace `maxRetries` and `delayMs`, which still work but are deprecated. The default delay between two attempts changes. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-retry-options).
 
 `acquireTimeoutMs`, `idleTimeoutMs`, `closeGracePeriodMs` and `gracePeriodMs` must be numbers: a string such as `"30"` was accepted, it now throws a `RangeError`.
+
+## 0.40.0
 
 ### Error codes
 
@@ -20,9 +22,17 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 | `acquireTimeoutMs` | `30_000` (30 seconds) | `QUERY_FAILED`, or `TRANSACTION_FAILED` for a transaction, with a `DuckdbAcquireTimeoutError` as `cause`: the connection is still used by a transaction, a stream or `withConnectionLock()`. With a single connection, a running query is always waited for; a `DuckdbConnectionManager` always fails after this time |
 | `idleTimeoutMs` | `7_200_000` (2 hours) | `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause`: a stream, a transaction or `withConnectionLock()` kept the connection without using it |
 
+## 0.39.0
+
+### `@flowblade/sql-tag` doesn't use `sql-template-tag` any more
+
+Queries written with the `sql` tag don't change, and a plain `{ text, values }` object is still accepted. Upgrade the Flowblade packages together, and check the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#070) if your code serializes a query, changes its `values` or mixes it with `sql-template-tag`.
+
+## 0.35.0
+
 ### More specific error types
 
-> **Note**: no runtime behavior changes. The datasource methods expose more specific result error types; see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#unreleased) for the full examples and type definitions.
+> **Note**: no runtime behavior changes. The datasource methods expose more specific result error types; see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#0100) for the full examples and type definitions.
 
 `query()` now returns `QueryQError`, `queryOne()` returns `QueryOneQError`, and `transaction()` returns `TransactionQError`. This improves narrowing for `ABORTED`, `TOO_MANY_RESULTS`, and `DOMAIN_ROLLBACK` when checking `error.code`. The broad `QError` type and runtime error behavior are unchanged. `AbortedQError.cause` is the signal's reason and remains `unknown`, since an `AbortSignal` can be aborted with any JavaScript value.
 
@@ -41,10 +51,6 @@ if (result.error?.code === "DOMAIN_ROLLBACK") {
 ```
 
 Most application code requires no changes because the result type is inferred. Update explicit result annotations and any custom datasource implementations to use `QueryQError`, `QueryOneQError`, and `TransactionQError`. Expected business rejections should throw `QErrors.DomainRollback`; see the core guide for subclassing and `instanceof` handling.
-
-### `@flowblade/sql-tag` doesn't use `sql-template-tag` any more
-
-Queries written with the `sql` tag don't change, and a plain `{ text, values }` object is still accepted. Upgrade the Flowblade packages together, and check the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#unreleased) if your code serializes a query, changes its `values` or mixes it with `sql-template-tag`.
 
 ## 0.34.0
 

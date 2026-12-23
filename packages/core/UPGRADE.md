@@ -4,6 +4,19 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `precision` and `scale` of a decimal column are optional
+
+A Postgres `numeric` without a size has none. The `precision` and `scale` of a `decimal` column type are now `number | undefined`: check them before you use them.
+
+```typescript
+const type = meta.columnModel?.getColumn("price")?.type;
+if (type?.kind === "decimal") {
+  format(value, { digits: type.scale ?? 2 });
+}
+```
+
+## 0.17.0
+
 ### New `retry` options
 
 The `retry` option of the transactions, and now of the queries, has new fields. The previous ones still work, but are deprecated.
@@ -20,7 +33,7 @@ The `retry` option of the transactions, and now of the queries, has new fields. 
 - `TransactionRetryOptions` is replaced by `DatasourceRetryOptions`, and its `maxRetries` is now optional.
 - The message of the log of a retry is now `Transaction "{transactionName}" failed, retry {retry} in {delayMs}ms: {errorMessage}`.
 
-> **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
+## 0.16.0
 
 ### New `QUERY_CONFLICT` error code
 
@@ -48,6 +61,10 @@ if (error?.code === "QUERY_FAILED" || error?.code === "QUERY_CONFLICT") {
   reportFailure(error);
 }
 ```
+
+## 0.10.0
+
+> **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
 
 ### Transaction domain rollbacks and narrowed transaction errors
 

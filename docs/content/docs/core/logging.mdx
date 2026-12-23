@@ -1,0 +1,70 @@
+---
+title: "Logging"
+description: "See the queries of a datasource in your logs with LogTape, and keep the sensitive values out of them."
+---
+
+The datasources log their queries with [LogTape](https://logtape.org). Nothing is
+written until your application configures it.
+
+## Show the logs
+
+```bash
+npm install @logtape/logtape
+```
+
+```typescript
+import { configure, getConsoleSink } from "@logtape/logtape";
+
+await configure({
+  sinks: { console: getConsoleSink() },
+  loggers: [
+    { category: ["flowblade"], lowestLevel: "info", sinks: ["console"] },
+  ],
+});
+```
+
+Call `configure()` once, when the application starts.
+
+## Choose what you see
+
+Each package has its own category. Each one exports it too, ie:
+`flowbladeLogtapeKyselyConfig.categories`.
+
+| Package | Category | Export |
+| --- | --- | --- |
+| `source-kysely` | `["flowblade", "kysely"]` | `flowbladeLogtapeKyselyConfig` |
+| `source-knex` | `["flowblade", "knex"]` | `flowbladeLogtapeKnexConfig` |
+| `source-duckdb` | `["flowblade", "duckdb"]` | `flowbladeLogtapeDuckdbConfig` |
+| `source-databricks-sql` | `["flowblade", "databricks"]` | `flowbladeLogtapeDatabricksConfig` |
+| `sqlduck` | `["flowblade", "sqlduck"]` | `flowbladeLogtapeSqlduckConfig` |
+
+| Level | A datasource logs |
+| --- | --- |
+| `debug` | A query that starts, a `queryOne()` without row |
+| `info` | A query that succeeded, with its time |
+| `warning` | A `queryOne()` with several rows, a retry |
+| `error` | A query that failed |
+
+## Hide the values
+
+The logs hold the SQL and its parameters. Leave the parameters out when they can be
+sensitive:
+
+```typescript
+const ds = new KyselyDatasource({ connection: db, logParams: false });
+```
+
+They stay available in the [metadata](/docs/core/metadata) of the result.
+
+## Use your own logger
+
+Every datasource takes a `logger` option, a LogTape logger:
+
+```typescript
+import { getLogger } from "@logtape/logtape";
+
+const ds = new KyselyDatasource({
+  connection: db,
+  logger: getLogger(["my-app", "database"]),
+});
+```

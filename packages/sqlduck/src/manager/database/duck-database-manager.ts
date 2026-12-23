@@ -69,10 +69,10 @@ export class DuckDatabaseManager {
    * @example
    * ```typescript
    * const dbManager = new DuckDatabaseManager(conn);
-   * const database = dbManager.attach({
+   * const database = await dbManager.attach({
    *   type: 'memory', // can be 'filesystem'...
    *   alias: 'mydb',
-   *   options: { COMPRESS: 'true' }
+   *   options: { compress: true },
    * });
    *
    * console.log(database.alias); // 'mydb'
@@ -136,15 +136,15 @@ export class DuckDatabaseManager {
    * @example
    * ```typescript
    * const dbManager = new DuckDatabaseManager(conn);
-   * const database = dbManager.attachOrReplace({
+   * const database = await dbManager.attachOrReplace({
    *   type: 'memory', // can be 'filesystem'...
    *   alias: 'mydb',
-   *   options: { COMPRESS: 'true' },
+   *   options: { compress: true },
    * }, {
    *   // as tested on duckdb 1.5.5, the attach or replace might not work
    *   // and complain about already attached database. Set this to true
    *   // to implement a detach / attach if the attachOrReplace fails
-   *   runDetachIfAttachOrReplaceFailWithAlreadyAttached?: boolean;
+   *   runDetachIfAttachOrReplaceFailWithAlreadyAttached: true,
    * });
    *
    * console.log(database.alias); // 'mydb'

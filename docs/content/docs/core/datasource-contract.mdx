@@ -25,9 +25,8 @@ constrained by a unique key, add a database-side bound such as `LIMIT 2` (or
 
 `stream()` yields individual rows instead of collecting the whole result in
 application memory. It is an async iterator: failures are thrown during
-iteration (`QErrors.QueryFailed`, `QErrors.QueryConflict` or
-`QErrors.Aborted`), and leaving the loop
-early releases the underlying resources. Whether rows are really streamed (and
+iteration (`QErrors.QueryFailed`, `QErrors.QueryConflict` or `QErrors.Aborted`),
+and leaving the loop early releases the connection. Whether rows are really streamed (and
 memory bounded) depends on the driver: see the warning in the
 [Knex adapter](/docs/core/adapters/knex#streaming) for `better-sqlite3`.
 
@@ -38,9 +37,8 @@ for await (const row of ds.stream(query, { name: "streamPeople", chunkSize: 500 
 }
 ```
 
-`chunkSize` is a hint: adapters honor it when the driver can (Databricks, some
-Kysely dialects) and ignore it otherwise (DuckDB uses its own 2048 rows
-chunks).
+`chunkSize` is a hint, used when the driver can: Databricks, some Kysely dialects and
+some Knex clients. DuckDB always reads chunks of 2048 rows.
 
 ## Cancellation
 
@@ -87,7 +85,7 @@ const ds = new KyselyDatasource({
 });
 
 await ds.query(query, { timeout: 5_000, signal: request.signal }); // 5 seconds
-await ds.query(slowQuery, { timeout: Infinity }); // no timeout
+await ds.query(query, { timeout: Infinity }); // no timeout
 ```
 
 - It includes the wait for a connection: a query that times out while it waits is

@@ -6,6 +6,7 @@ import {
   createTarnPoolOptions,
   type TarnPoolOptions,
 } from "./create-tarn-pool-options.ts";
+import { withColumnModel } from "./with-column-model.ts";
 
 export type KyselyMssqlPoolOptions = {
   /**
@@ -104,6 +105,6 @@ export const createKyselyMssqlDialect = (
     },
     validateConnections,
     resetConnectionsOnRelease,
-    tedious,
+    tedious: withColumnModel(tedious),
   });
 };

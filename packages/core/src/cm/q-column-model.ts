@@ -82,7 +82,7 @@ export type QReadonlyColumn = QDeepReadonly<QColumn>;
  */
 export type QColumnTypeShorthand = Exclude<
   QColumnKind,
-  "array" | "decimal" | "enum" | "map" | "object" | "union"
+  "array" | "enum" | "map" | "object" | "union"
 >;
 
 /** A column definition accepted by `QColumnModel.from()`. */

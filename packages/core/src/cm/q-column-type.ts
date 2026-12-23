@@ -87,8 +87,10 @@ export type QColumnType =
    */
   | {
       kind: "decimal";
-      precision: number;
-      scale: number;
+      /** Unset when the database has no limit (ie: a Postgres `numeric`). */
+      precision?: number;
+      /** Unset when the database has no limit (ie: a Postgres `numeric`). */
+      scale?: number;
       as?: QDecimalRepresentation;
     }
   | {

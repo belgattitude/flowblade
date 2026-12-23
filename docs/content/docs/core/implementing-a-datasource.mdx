@@ -5,26 +5,20 @@ description: "The helpers of @flowblade/core/datasource to build your own dataso
 
 <ImplementSplit />
 
-`@flowblade/core/datasource` exports helpers for datasource implementations:
-`createQResultSuccess()`, `createQResultError()`, `createSqlSpan()`,
-`toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`,
-`runTransaction()` and `runSavepoint()`, plus the abort and error helpers
-(`createQuerySignal()`, `combineSignals()`, `assertValidDefaultTimeouts()`,
-`createQueryFailure()`, `createStreamError()`,
-`createSpanLogger()`, `createSavepointName()`,
-`isDriverTransactionConflict()`).
-
-A datasource implements `DatasourceInterface`. What you write, and what core
-already does for you:
+A datasource implements `DatasourceInterface`. You write what is specific to your
+driver, and `@flowblade/core/datasource` has the helpers for the rest:
 
 | You write (driver specific) | Core provides |
 | --- | --- |
 | Compile the query and call the driver. | Result and error factories: `createQResultSuccess()`, `createQResultError()`. |
-| Time the call and describe it. | `createSqlSpan()`, `QMeta`, the span logger. |
-| Pass the abort signal to the driver. | `createQuerySignal()`: combines the `signal`, the `timeout` (or its default) and the transaction signal. |
-| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`. |
+| Describe the query and its time. | `createSqlSpan()`, `QMeta`, `createQueryTimer()`: the time of the query, without the wait for a connection. |
+| Log it. | `createSpanLogger()`. |
+| Pass the abort signal to the driver. | `createQuerySignal()`: combines the `signal`, the `timeout` (or its default) and the transaction signal. `combineSignals()` for other signals. |
+| Check the options. | `assertValidDefaultTimeouts()`, `assertNumericDelay()`. |
+| Map the driver error and the abort reason. | `createQueryFailure()`, `createStreamError()`, `getErrorMessage()`. |
+| Run a query again after a conflict. | `runQueryWithRetry()`, `isDriverTransactionConflict()` for Postgres, SQL Server and MySQL. |
 | `queryOne()`, `queryOneOrThrow()`, `queryOrThrow()`. | `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`, the `QErrors` classes. |
-| Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. |
+| Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. `settleAfterAbort()`: stop waiting for a work that ignores its signal. |
 | Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. |
 | Optionally describe the result columns. | `QColumnModel` and `QMeta.columnModel`. |
 
@@ -50,12 +44,10 @@ try {
 
 Keep the behaviour of the existing adapters so that applications can switch
 between them: `query()` never throws, the `OrThrow` variants throw `QErrors`,
-`stream()` throws `QueryFailed` or `Aborted`, and a transaction callback
-receives a datasource whose queries are tracked by the transaction.
+`stream()` throws `QueryFailed`, `QueryConflict` or `Aborted`, and a transaction
+callback receives a datasource whose queries are tracked by the transaction.
 
-See the adapter guides for concrete implementations and adapter-specific
-behavior: [Kysely](/docs/core/adapters/kysely), [Knex](/docs/core/adapters/knex) and
-[DuckDB](/docs/core/adapters/duckdb). The
-[core package README](https://github.com/belgattitude/flowblade/blob/main/packages/core/README.md)
-and [API reference](https://github.com/belgattitude/flowblade/tree/main/packages/core/docs/api)
-provide further details.
+The code of the adapters is the best example: start with
+[`source-knex`](https://github.com/belgattitude/flowblade/tree/main/packages/source-knex/src).
+The [README of core](https://github.com/belgattitude/flowblade/blob/main/packages/core/README.md)
+has more details.

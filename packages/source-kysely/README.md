@@ -356,7 +356,7 @@ const { data } = await ds.transactionOrThrow(async (tx) => {
 });
 ```
 
-Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://belgattitude.github.io/flowblade/docs/core#domain-rollbacks) for an example.
+Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://flowblade.pages.dev/docs/core/transactions#domain-rollbacks) for an example.
 
 On SQL Server, a trigger or other database logic can roll back the transaction before Flowblade starts its cleanup. If the cleanup rollback then returns driver error `3903` (no corresponding active transaction), Flowblade treats that rollback as already complete and preserves the original callback error, including `QErrors.DomainRollback`. Other rollback errors are still reported as `TRANSACTION_FAILED`.
 
@@ -541,6 +541,27 @@ const db = new Kysely<DB>({
 ```
 
 > **Note**: For performance you can avoid connection roundtrips by setting `validateConnections` to `false` and `resetConnectionsOnRelease` to `false`.
+
+### withColumnModel
+
+Wrap the pool of `pg` or `mysql2` to get the columns of the results (name, type, precision...) in `meta.columnModel`. It is already done by `createKyselyMssqlDialect()`. See the [column model](https://flowblade.pages.dev/docs/core/column-model#kysely-withcolumnmodel).
+
+```typescript
+import { KyselyDatasource, withColumnModel } from "@flowblade/source-kysely";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+
+const db = new Kysely<DB>({
+  dialect: new PostgresDialect({
+    pool: withColumnModel(new Pool({ connectionString })),
+  }),
+});
+const { meta } = await new KyselyDatasource({ connection: db }).query(
+  db.selectFrom("product").select("price")
+);
+meta.columnModel?.getColumn("price")?.type;
+// { kind: "decimal", precision: 10, scale: 2 }
+```
 
 ### TediousConnUtils
 

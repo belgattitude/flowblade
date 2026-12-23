@@ -1,6 +1,6 @@
 /**
- * Compare the DuckTableLoader recommendations of docs/loader.md
- * ("Tuning by storage profile") with the defaults and with common mistakes,
+ * Compare the DuckTableLoader recommendations ("Large loads" of
+ * https://flowblade.pages.dev/docs/sqlduck/load-options) with the defaults and with common mistakes,
  * for each storage profile: memory, local disk and slow disk.
  *
  * The slow disk profile needs a directory on a slow storage (ie: an NFS

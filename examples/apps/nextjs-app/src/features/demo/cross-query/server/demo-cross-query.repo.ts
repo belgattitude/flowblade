@@ -37,7 +37,7 @@ export interface ProductRow {
  * tables are materialized in temporary DuckDB tables, then a single DuckDB
  * query (recursive CTE, which postgres is not asked to run) combines them.
  *
- * @see https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/docs/cross-query.md
+ * @see https://flowblade.pages.dev/docs/sqlduck/cross-query
  */
 export class DemoCrossQueryRepo {
   readonly #dsPg: KyselyDatasource<Database>;

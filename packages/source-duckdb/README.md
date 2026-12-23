@@ -330,7 +330,7 @@ if (error) {
 }
 ```
 
-Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://belgattitude.github.io/flowblade/docs/core#domain-rollbacks) for an example.
+Throw `QErrors.DomainRollback` from the transaction callback for an expected domain rejection that should roll back. `transaction()` reports `DOMAIN_ROLLBACK` with serializable `reason` and `details`; `transactionOrThrow()` rethrows the error instance for `instanceof` handling. See the [core transaction guide](https://flowblade.pages.dev/docs/core/transactions#domain-rollbacks) for an example.
 
 After a failed statement, DuckDB leaves the transaction available for an explicit rollback. Flowblade can therefore roll it back normally and preserve the callback or domain rollback error; no special handling like SQL Server error `3903` is needed.
 
@@ -407,7 +407,7 @@ By default, 2 connections are used at the same time. A running query keeps one o
 
 `TEMP` tables, `USE` and variables are lost after each query: use `ds.withConnection()` to run several queries on the same connection, or with sqlduck.
 
-See the [documentation](https://belgattitude.github.io/flowblade/docs/core/adapters/duckdb) for the options, the priorities, the write conflicts and the shutdown.
+See the [documentation](https://flowblade.pages.dev/docs/core/adapters/duckdb) for the options, the priorities, the write conflicts and the shutdown.
 
 ### Aborting queries
 

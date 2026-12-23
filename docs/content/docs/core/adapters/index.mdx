@@ -27,9 +27,7 @@ works and which transaction features exist. Everything after the call (the
 | Abort with `AbortSignal` | stop waiting, optional cancel | stop waiting | interrupts the query | cancels the statement |
 | [Transactions](/docs/core/transactions) | yes | yes | yes | no |
 | [Retries](/docs/core/retries) after a conflict | yes | yes | yes | no, [its driver retries the requests](/docs/core/adapters/databricks-sql#retries) |
-| Isolation level | yes | yes | no | n/a |
-| Savepoints | yes | yes | no | n/a |
-| [Column model](/docs/core/column-model) | not yet | not yet | yes | not yet |
+| [Column model](/docs/core/column-model) | yes, [with `withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) | yes | yes | not yet |
 | Value binding | driver | driver | `sql` tag (bound) | `sql` tag (bound) |
 
 ## Check it in the code
@@ -48,7 +46,7 @@ ds.features;
 //   accessMode: false,
 //   queryRetry: true,
 //   queryCancellation: true,
-//   columnModel: false,
+//   columnModel: true,
 // }
 ```
 
@@ -60,7 +58,7 @@ ds.features;
 | `accessMode` | The `accessMode` option of a transaction is applied. It is ignored on SQL Server and SQLite. |
 | `queryRetry` | The queries have a [`retry`](/docs/core/retries) option. |
 | `queryCancellation` | A `signal` can stop the query on the database. With Kysely, set `inflightQueryAbortStrategy: "cancel query"`. |
-| `columnModel` | The results have a [column model](/docs/core/column-model). |
+| `columnModel` | The results can have a [column model](/docs/core/column-model). With Kysely, its dialect must be created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel), which `ds.features` can't check. |
 
 `DatasourceInterface` has no transactions, as some datasources can't have them. Use
 `supportsTransactions()` in a code that accepts any datasource:

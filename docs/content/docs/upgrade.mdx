@@ -1,0 +1,21 @@
+---
+title: Upgrade guides
+description: The breaking changes of each Flowblade package, and how to migrate.
+---
+
+Each package has its own version. Its upgrade guide lists the breaking changes, version
+by version, with the code to change.
+
+| Package | Breaking changes | All the changes |
+| --- | --- | --- |
+| `@flowblade/core` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/core/CHANGELOG.md) |
+| `@flowblade/source-kysely` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/source-kysely/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/source-kysely/CHANGELOG.md) |
+| `@flowblade/source-knex` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/source-knex/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/source-knex/CHANGELOG.md) |
+| `@flowblade/source-duckdb` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/source-duckdb/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/source-duckdb/CHANGELOG.md) |
+| `@flowblade/source-databricks-sql` | See `sql-tag` | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/source-databricks-sql/CHANGELOG.md) |
+| `@flowblade/sql-tag` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/CHANGELOG.md) |
+| `@flowblade/sql-tag-format` | See `sql-tag` | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag-format/CHANGELOG.md) |
+| `@flowblade/sqlduck` | [Upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/UPGRADE.md) | [Changelog](https://github.com/belgattitude/flowblade/blob/main/packages/sqlduck/CHANGELOG.md) |
+
+Upgrade all the Flowblade packages at the same time: they share `@flowblade/core` and
+`@flowblade/sql-tag`.

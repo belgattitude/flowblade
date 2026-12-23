@@ -225,8 +225,8 @@ export default function HomePage() {
           What the layer adds
         </h2>
         <p className="mx-auto mb-10 max-w-xl text-center text-fd-muted-foreground">
-          No ORM, no query builder, no connection pool. Only what drivers each
-          do differently, defined once in <code>@flowblade/core</code>.
+          No ORM, no query builder. Only what drivers each do differently,
+          defined once in <code>@flowblade/core</code>.
         </p>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {features.map((f) => (

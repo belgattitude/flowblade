@@ -10,7 +10,7 @@ import {
 import * as tarn from "tarn";
 import * as tedious from "tedious";
 
-import { KyselyDatasource } from "../../../src";
+import { KyselyDatasource, withColumnModel } from "../../../src";
 
 /**
  * Serializable connection info, shared from the global setup to the
@@ -58,7 +58,7 @@ export const createMssqlDatasource = <TDatabase = unknown>(
         acquireTimeoutMillis: acquireTimeoutMs,
       },
     },
-    tedious: {
+    tedious: withColumnModel({
       ...tedious,
       connectionFactory: () =>
         new tedious.Connection({
@@ -77,7 +77,7 @@ export const createMssqlDatasource = <TDatabase = unknown>(
           },
           server: info.host,
         }),
-    },
+    }),
   };
 
   class MssqlExtendedDriver extends MssqlDriver {}

@@ -21,6 +21,7 @@ import {
   type TransactionSavepointInterface,
   type TransactionScopeInterface,
   type DatasourceFeatures,
+  type QColumnModel,
 } from "@flowblade/core";
 import {
   assertValidDefaultRetry,
@@ -45,11 +46,16 @@ import {
   toOneRowQResult,
   type TransactionBeginContext,
   getSqlTransactionFeatures,
+  createDriverColumnModel,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
 import { bindSqlServerStream } from "../internal/bind-sql-server-stream.ts";
+import {
+  getKnexColumns,
+  type SentKnexQuery,
+} from "../internal/get-knex-columns.ts";
 import { getKnexDatabase } from "../internal/get-knex-database.ts";
 import { getSafeKnexErrorMessage } from "../internal/get-safe-knex-error-message.ts";
 import {
@@ -123,7 +129,17 @@ type Params = {
 /**
  * Options of `query()`, and of the methods running it.
  */
-export type KnexQueryOptions = QueryOptions & RetryableQueryOptions;
+export type KnexQueryOptions = QueryOptions &
+  RetryableQueryOptions & {
+    /**
+     * Whether the result metadata contains a `QColumnModel` (`meta.columnModel`), on
+     * Postgres, MySQL and SQL Server.
+     *
+     * Defaults to the datasource `defaultOptions.query.includeColumns`, then to
+     * `true`.
+     */
+    includeColumns?: boolean;
+  };
 
 /**
  * Datasource default options of the `KnexDatasource`: the core defaults plus
@@ -134,7 +150,7 @@ export type KnexDatasourceDefaultOptions = DatasourceDefaultOptions & {
    * Default options of `query()`, also used by the methods running it
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`).
    */
-  query?: Pick<KnexQueryOptions, "retry">;
+  query?: Pick<KnexQueryOptions, "includeColumns" | "retry">;
 };
 
 /**
@@ -366,15 +382,16 @@ export class KnexDatasource
    * ```
    */
   get features(): DatasourceFeatures {
+    const database = getKnexDatabase(this.getDialect());
     const isTransactionDatasource = isTransaction(this.db);
     return {
-      ...getSqlTransactionFeatures(getKnexDatabase(this.getDialect())),
+      ...getSqlTransactionFeatures(database),
       transactions: !isTransactionDatasource,
       savepoints: true,
       queryRetry: !isTransactionDatasource,
       // only after its `timeout`, not with a `signal`
       queryCancellation: false,
-      columnModel: false,
+      columnModel: database !== undefined && database !== "sqlite",
     };
   }
 
@@ -450,7 +467,12 @@ export class KnexDatasource
     options: KnexQueryOptions | undefined
   ): AsyncQResult<TData, QueryQError> => {
     const timeout = options?.timeout ?? this.defaultOptions.query?.timeout;
-    const queryOptions = { name: options?.name, timeout };
+    const queryOptions = {
+      name: options?.name,
+      timeout,
+      includeColumns:
+        options?.includeColumns ?? this.defaultOptions.query?.includeColumns,
+    };
     const getSignal = () => this.getSignal(options, timeout);
     const retry = options?.retry;
     const defaultRetry = this.defaultOptions.query?.retry;
@@ -504,7 +526,11 @@ export class KnexDatasource
     TData extends unknown[],
   >(
     query: TQuery,
-    options: { name: string | undefined; timeout: number | undefined },
+    options: {
+      name: string | undefined;
+      timeout: number | undefined;
+      includeColumns: boolean | undefined;
+    },
     context: RunQueryContext
   ): AsyncQResult<TData, QueryQError> => {
     const { getSignal, retries = 0, onFailure } = context;
@@ -529,11 +555,15 @@ export class KnexDatasource
       );
       this.transactionContext?.assertActive();
 
+      let compiled: SentKnexQuery | undefined;
       const response: unknown = await raceAbort(
         this.prepare(query, {
           signal,
           timeout: options.timeout,
           onConnection: timer.start,
+          onCompiled: (sent) => {
+            compiled = sent;
+          },
         }),
         signal,
         this.transactionContext?.pending,
@@ -547,6 +577,10 @@ export class KnexDatasource
           : normalizeKnexBuilderResponse(response, method);
       timer.stop();
       span.affectedRows = affectedRows;
+      const columnModel =
+        options.includeColumns === false
+          ? undefined
+          : this.createColumnModel(compiled, rows);
 
       this.logger.info(
         'Query "{queryName}" executed in {timeMs}ms, affected {affectedRows} row(s)',
@@ -556,7 +590,11 @@ export class KnexDatasource
 
       return createQResultSuccess(
         rows as TData,
-        new QMeta({ name, spans: span })
+        new QMeta({
+          name,
+          spans: span,
+          ...(columnModel === undefined ? {} : { columnModel }),
+        })
       );
     } catch (error) {
       timer?.fail();
@@ -998,9 +1036,11 @@ export class KnexDatasource
       timeout?: number | undefined;
       /** The query has its connection, and runs now. */
       onConnection: () => void;
+      /** Knex sends this object, and adds the response of the driver to it. */
+      onCompiled?: (compiled: SentKnexQuery) => void;
     }
   ): TQuery => {
-    const { signal, timeout = Infinity, onConnection } = params;
+    const { signal, timeout = Infinity, onConnection, onCompiled } = params;
     const bound = this.bind(query);
     const endMs = performance.now() + timeout;
     const local = Object.create(bound) as TQuery;
@@ -1022,9 +1062,43 @@ export class KnexDatasource
         compiled.timeout = timeoutMs;
         compiled.cancelOnTimeout = mode === "cancel";
       }
+      onCompiled?.(compiled);
       return compiled;
     };
     return local;
+  };
+
+  /**
+   * The columns of a result. The query has succeeded: it can't fail anymore.
+   */
+  private readonly createColumnModel = (
+    compiled: SentKnexQuery | undefined,
+    rows: readonly unknown[]
+  ): QColumnModel | undefined => {
+    try {
+      const source = getKnexColumns(
+        getKnexDatabase(this.getDialect()),
+        compiled?.response
+      );
+      const { config } = this.db.client as { config: Knex.Config };
+      if (
+        source === undefined ||
+        // a write: Knex also selects its number of rows (@@rowcount)
+        (source.database === "mssql" && rows.length === 0)
+      ) {
+        return undefined;
+      }
+      return createDriverColumnModel({
+        source,
+        rows,
+        isTransformed: config.postProcessResponse !== undefined,
+      });
+    } catch (error) {
+      this.logger.warn("The column model can't be created: {errorMessage}", {
+        errorMessage: this.getErrorMessage(error),
+      });
+      return undefined;
+    }
   };
 
   /**

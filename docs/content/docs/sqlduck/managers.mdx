@@ -136,11 +136,11 @@ const result = await settings.withSessionSettings(
 - A session override set on the connection *before* the call, outside of
   `withSessionSettings`, is reset by the restore.
 
-See the loader guide for the settings that matter for large loads.
+See [Large loads](/docs/sqlduck/load-options#large-loads) for the settings that matter.
 
 ## Secrets manager
 
-`DuckSecretsManager` creates the DuckDB secrets that give access to object storage (Azure, S3, GCS, R2) or HTTP endpoints. 
+`DuckSecretsManager` creates the DuckDB secrets that give access to object storage (Azure, S3, GCS, R2) or HTTP endpoints.
 
 ```typescript
 import { DuckSecretsManager } from "@flowblade/sqlduck";
@@ -150,7 +150,7 @@ const secrets = new DuckSecretsManager(conn);
 await secrets.create({
   name: "exports_azure",
   type: "azure",
-  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING,
+  connectionString: process.env.AZURE_STORAGE_CONNECTION_STRING!,
   scope: "az://exports/",
 });
 

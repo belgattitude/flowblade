@@ -1,6 +1,6 @@
 ---
 title: "Column model"
-description: "Describe the columns of a query (name, type, nullability, representation, presentation) with QColumnModel, from DuckDB or by hand."
+description: "Describe the columns of a query (name, type, nullability, representation, presentation) with QColumnModel, from the result of a query or by hand."
 ---
 
 A `QColumnModel` is an immutable, ordered description of the columns of a query. It is defined in `@flowblade/core`, is independent of any driver, and is meant to be consumed by renderers (a data grid, a schema validator, an OpenAPI document...).
@@ -15,7 +15,7 @@ It holds three kinds of information per column (`QColumn`):
 
 ## Quick start: query, then build grid columns
 
-For a buffered DuckDB query, start with `meta.columnModel`. It describes the columns of the rows you just received, including when the result is empty:
+For a buffered query, start with `meta.columnModel`. It describes the columns of the rows you just received, including when the result is empty:
 
 ```typescript
 import { sql } from "@flowblade/sql-tag";
@@ -63,11 +63,20 @@ const model = QColumnModel.from([
 
 ## Choose how to get a model
 
+| Datasource | Database | `meta.columnModel` | `getColumnModel()` |
+| --- | --- | --- | --- |
+| DuckDB | DuckDB | yes | yes |
+| Knex | Postgres (`pg`), MySQL and MariaDB (`mysql2`) | yes | no |
+| Knex | SQL Server | yes, but not for an empty result | no |
+| Kysely | Postgres, MySQL and MariaDB, SQL Server | [with `withColumnModel()`](#kysely-withcolumnmodel) | no |
+| Kysely, Knex | SQLite and the others | no | no |
+| Databricks SQL | Databricks | not yet | no |
+
 Use the model on the result when you are already fetching rows. Use `getColumnModel()` when you need the query's columns before (or without) fetching rows.
 
 ### From a query result
 
-`query()`, `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` attach a `QColumnModel` to successful buffered DuckDB results by default, including empty results. It is built from the executed result's names and types, without an extra `DESCRIBE`; its `nullable` values are therefore unknown. Set `includeColumns: false` per query or in `defaultOptions.query` to omit the model. Failed `query()` results have no result model, while the `OrThrow` methods throw instead of returning a failed result.
+`query()`, `queryOrThrow()`, `queryOne()` and `queryOneOrThrow()` attach a `QColumnModel` to successful buffered results by default, including empty results. It is built from the names and types sent with the result, without another query; its `nullable` values are therefore unknown, except on [SQL Server](#nullability). Set `includeColumns: false` per query or in `defaultOptions.query` to omit the model. Failed `query()` results have no result model, while the `OrThrow` methods throw instead of returning a failed result.
 
 When `queryOneOrThrow()` returns a `defaultValue` because no row matched, its metadata has no `columnModel`: the query's model would not necessarily describe the fallback value.
 
@@ -84,6 +93,35 @@ if (result.error) {
 ```
 
 Streaming queries do not return `QMeta`, and transaction metadata records execution spans only; neither implies one model for all streamed or transactional statements.
+
+### Kysely: `withColumnModel()`
+
+The dialects of Kysely don't keep what the driver tells about the columns. Wrap the pool that you give to the dialect with `withColumnModel()`:
+
+```typescript
+import { KyselyDatasource, withColumnModel } from "@flowblade/source-kysely";
+import { Kysely, PostgresDialect } from "kysely";
+import { Pool } from "pg";
+
+const db = new Kysely<DB>({
+  dialect: new PostgresDialect({
+    pool: withColumnModel(new Pool({ connectionString })),
+  }),
+});
+const ds = new KyselyDatasource({ connection: db });
+
+const { meta } = await ds.query(db.selectFrom("product").select(["id", "price"]));
+meta.columnModel?.getColumn("price")?.type;
+// { kind: "decimal", precision: 10, scale: 2 }
+```
+
+| Database | How |
+| --- | --- |
+| Postgres | `new PostgresDialect({ pool: withColumnModel(pool) })` |
+| MySQL, MariaDB | `new MysqlDialect({ pool: withColumnModel(pool) })` |
+| SQL Server | Nothing to do with `createKyselyMssqlDialect()`. Otherwise `new MssqlDialect({ tedious: withColumnModel(tedious), ... })` |
+
+A Kysely plugin can rename the columns (ie: `CamelCasePlugin`): the model has the names of the rows. When there are no rows, the new names can't be known: there is no model. It is the same with the `postProcessResponse` option of Knex.
 
 ### Before loading rows: `getColumnModel()`
 
@@ -117,7 +155,7 @@ A bound parameter used as a column (`SELECT ${42} AS id`) has no type before it 
 
 ### Nullability
 
-`nullable` has three states: `true`, `false`, or `undefined` (unknown). Hand-authored models can use `false` when it is known. A model from a buffered query has unknown nullability. `getColumnModel()` can report `true`, but deliberately does not assert `false`: a view can hide an outer join that makes a column nullable. For `SELECT`, Flowblade passes bound values to the extra `DESCRIBE` statement.
+`nullable` has three states: `true`, `false`, or `undefined` (unknown). Hand-authored models can use `false` when it is known. A model from a buffered query has unknown nullability, except on SQL Server: it tells `true` for the columns that can be null, also after an outer join. `getColumnModel()` can report `true`, but deliberately does not assert `false`: a view can hide an outer join that makes a column nullable. For `SELECT`, Flowblade passes bound values to the extra `DESCRIBE` statement.
 
 ```typescript
 // product.id is NOT NULL, product.note isn't
@@ -138,7 +176,7 @@ namesOnly.getColumn("id")?.nullable; // undefined
 When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, `RIGHT`, `FULL` and `ASOF LEFT/RIGHT/FULL` outer joins, and marks every result column `true` when one is detected. Comments and quoted text are ignored, but this is not a full SQL parser, and a view can hide an outer join.
 </Callout>
 
-`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null. :::
+`nullable` is `undefined` when `includeNullable: false`, for a statement that isn't a `SELECT` (ie: `INSERT ... RETURNING`), or when `DESCRIBE` fails or returns a different number of columns. Unknown nullability must not be treated as non-null.
 
 ## Column types
 
@@ -150,7 +188,7 @@ When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, 
 | `number` | `integer?`, `nonFinite?` | TINYINT..INTEGER, UTINYINT..UINTEGER, FLOAT, DOUBLE |
 | `boolean` |  | BOOLEAN |
 | `bigint` | `as?` | BIGINT, UBIGINT, HUGEINT, UHUGEINT, BIGNUM |
-| `decimal` | `precision`, `scale`, `as?` | DECIMAL |
+| `decimal` | `precision?`, `scale?`, `as?` | DECIMAL |
 | `date` | `as?`, `format?` | DATE |
 | `time` | `timezone?`, `as?`, `format?` | TIME, TIME_NS, TIMETZ |
 | `datetime` | `timezone?`, `as?`, `format?` | TIMESTAMP (all precisions), TIMESTAMPTZ |
@@ -168,6 +206,32 @@ When `DESCRIBE` succeeds, Flowblade uses a SQL-text heuristic to detect `LEFT`, 
 `nonFinite: "string"` is set on FLOAT and DOUBLE: NaN and the infinities can't be JSON numbers, DuckDB delivers them as the strings `"NaN"`, `"Infinity"` and `"-Infinity"`.
 
 Because those values can be either numbers or strings, `getColumnJsType({ kind: "number", nonFinite: "string" })` returns `"unknown"` rather than claiming one JavaScript type.
+
+### Postgres, MySQL and SQL Server
+
+The model describes the values as your driver delivers them, so `as` depends on the database:
+
+| Kind | Postgres (`pg`) | MySQL, MariaDB (`mysql2`) | SQL Server (`tedious`) |
+| --- | --- | --- | --- |
+| `string` | text, varchar, char, money, inet, xml, bit | varchar, char, text, enum, set | varchar, nvarchar, char, nchar, text, xml |
+| `number` | int2, int4, float4, float8 | tinyint, smallint, mediumint, int, year, float, double | tinyint, smallint, int, real, float |
+| `boolean` | bool | never: it is a tinyint | bit |
+| `bigint` | int8, as a string | bigint, **as a number** | bigint, as a string |
+| `decimal` | numeric, as a string | decimal, as a string | decimal, numeric, money, **as a number** |
+| `date`, `datetime` | date, timestamp, timestamptz, as a `Date` | date, datetime, timestamp, as a `Date` | date, datetime, datetime2, datetimeoffset, as a `Date` |
+| `time` | time, timetz, as a string | time, as a string | time, **as a `Date`** in 1970 |
+| `uuid` | uuid | uuid (MariaDB only) | uniqueidentifier |
+| `binary` | bytea, as bytes | binary, varbinary, blob, bit, as bytes | binary, varbinary, image, as bytes |
+| `json` | json, jsonb, parsed | json, parsed | never: it is a string |
+| `interval` | interval | | |
+| `array` | the arrays of these types | | |
+| `unknown` | enums, extensions, ranges | geometry | sql_variant, hierarchyid, geography |
+
+When you change how the driver delivers the values (ie: `pg.types.setTypeParser()`, or `dateStrings` of `mysql2`), `as` follows the values of the rows. Without rows, or when they are all null, it is the default of the driver.
+
+`source.sqlType` has the name of the type in the database (ie: `numeric(10,2)`, `nvarchar(20)`). `maxLength` is set on Postgres and SQL Server.
+
+### Nested types
 
 Nested DuckDB types are mapped recursively (continuing with `ds` from the discovery example):
 

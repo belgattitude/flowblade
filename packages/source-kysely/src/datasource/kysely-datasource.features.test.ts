@@ -27,6 +27,7 @@ describe("KyselyDatasource features", () => {
         isolationLevels: standardLevels,
         accessMode: true,
         queryCancellation: true,
+        columnModel: true,
       },
     },
     {
@@ -36,6 +37,7 @@ describe("KyselyDatasource features", () => {
         isolationLevels: standardLevels,
         accessMode: true,
         queryCancellation: true,
+        columnModel: true,
       },
     },
     {
@@ -47,6 +49,7 @@ describe("KyselyDatasource features", () => {
         isolationLevels: [...standardLevels, "snapshot"],
         accessMode: false,
         queryCancellation: true,
+        columnModel: true,
       },
     },
     {
@@ -56,6 +59,7 @@ describe("KyselyDatasource features", () => {
         isolationLevels: [],
         accessMode: false,
         queryCancellation: false,
+        columnModel: false,
       },
     },
   ])("should be the ones of $name", ({ dialect, expected }) => {
@@ -66,7 +70,6 @@ describe("KyselyDatasource features", () => {
       transactions: true,
       savepoints: true,
       queryRetry: true,
-      columnModel: false,
     });
   });
 });
