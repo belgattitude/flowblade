@@ -18,6 +18,7 @@
 .fb-cq-mssql { --hue: var(--fb-cq-mssql); }
 .fb-cq-databricks { --hue: var(--fb-cq-databricks); }
 .fb-cq-accent { --hue: var(--fb-accent); }
+.fb-cq-muted { --hue: var(--color-fd-muted-foreground); }
 
 /* Controls */
 .fb-cq-bar {
@@ -27,6 +28,12 @@
   justify-content: space-between;
   gap: 4px 12px;
   padding: 6px 8px;
+}
+.fb-cq-only {
+  padding: 5px 10px;
+  color: var(--color-fd-foreground);
+  font-size: 13px;
+  font-weight: 500;
 }
 .fb-cq-group {
   display: flex;
@@ -351,6 +358,88 @@
   }
   .fb-cq-duckdb {
     grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  }
+}
+
+/* Meta and logs */
+.fb-cq-meta {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+.fb-cq-spans {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+.fb-cq-span {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  align-items: center;
+  color: var(--color-fd-foreground);
+}
+.fb-cq-span small {
+  margin-left: 8px;
+  color: var(--color-fd-muted-foreground);
+  font-size: inherit;
+}
+.fb-cq-track {
+  grid-column: 1 / -1;
+  height: 10px;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--color-fd-border) 45%, transparent);
+}
+.fb-cq-track > span {
+  display: block;
+  width: var(--width);
+  min-width: 4px;
+  height: 100%;
+  margin-left: var(--left);
+  border-radius: 2px;
+  background: var(--hue);
+  transform-origin: left;
+  animation: fb-cq-progress var(--length) linear var(--at) backwards;
+}
+.fb-cq-log {
+  display: grid;
+  grid-template-columns: 8px 3.2em 4.2em minmax(0, 1fr);
+  gap: 0 10px;
+  align-items: baseline;
+  padding: 2px 0;
+  color: var(--color-fd-foreground);
+  overflow-wrap: anywhere;
+}
+.fb-cq-log > :nth-child(-n + 3) {
+  color: var(--color-fd-muted-foreground);
+}
+@container fb-cq (max-width: 39.99rem) {
+  .fb-cq-log {
+    grid-template-columns: 8px 3.2em minmax(0, 1fr);
+  }
+  .fb-cq-log > :last-child {
+    grid-column: 2 / -1;
+  }
+}
+@container fb-cq (min-width: 40rem) {
+  .fb-cq-meta {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+  }
+  .fb-cq-meta > :last-child {
+    grid-column: 1 / -1;
+  }
+  .fb-cq-span {
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 3.4em;
+  }
+  .fb-cq-span small {
+    display: block;
+    margin-left: 0;
+  }
+  .fb-cq-track {
+    grid-area: 1 / 2;
+  }
+  .fb-cq-time {
+    text-align: right;
   }
 }
 

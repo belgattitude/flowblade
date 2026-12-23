@@ -124,11 +124,15 @@ const cacheSteps: Step[] = [
     label: "First call",
     seconds: 6,
     title: "The first call loads the tables",
-    text: "A source with a cache option keeps its table in DuckDB after the call. Each source has its own ttl.",
+    text: "A source with a cache option keeps its table in DuckDB after the call. Each source has its own ttl and tags.",
     code: `kyselySource(dsPg, {
   query,
   schema,
-  cache: { namespace: "pg-main", ttl: "1d" },
+  cache: {
+    namespace: "pg-main",
+    ttl: "1d",
+    tags: ["people"],
+  },
 });`,
   },
   {
@@ -140,26 +144,58 @@ const cacheSteps: Step[] = [
   },
   {
     label: "Expiry",
-    seconds: 3.4,
-    title: "One table expires",
-    text: "After its ttl, a table is no longer reused. If you know that the data changed before that, invalidate the table yourself.",
-    code: `cross.cache.invalidate({
-  namespace: "databricks-main",
-});`,
+    seconds: 7.8,
+    title: "After its ttl, a table is loaded again",
+    text: "Only the Databricks table has expired. The next call replaces it with fresh rows, and still reuses the two others.",
+    code: "await cross.query(report);",
   },
   {
-    label: "Refresh",
-    seconds: 5.8,
-    title: "Only that one is loaded again",
-    text: "The next call replaces the expired table with fresh rows. The two others are still valid: Postgres and SQL Server aren't queried.",
-    code: "await cross.query(report);",
+    label: "Tags",
+    seconds: 7.8,
+    title: "A tag drops the tables that changed",
+    text: "Users and customers share the tag people: one call invalidates both, across two databases, without waiting for their ttl. The next query loads them again.",
+    code: `cross.cache.invalidate({
+  tags: ["people"],
+});
+
+await cross.query(report);`,
+  },
+];
+
+/** What `meta.getSpans()` and the logs of a real call tell, in milliseconds. */
+const metaSteps: Step[] = [
+  {
+    label: "Sources",
+    seconds: 5.4,
+    title: "Every source leaves a trace",
+    text: "Each table has its span: where it comes from, its rows and its time. Users were in the cache, the two others are loaded at the same time.",
+  },
+  {
+    label: "Query",
+    seconds: 3.2,
+    title: "Then your DuckDB query",
+    text: "The sql span has the SQL that ran, its parameters and its rows. The name you give to the query is the one in the logs.",
+  },
+  {
+    label: "Cleanup",
+    seconds: 3,
+    title: "The cleanup is reported too",
+    text: "Two temporary tables are dropped, the cached one stays. If a call fails, its meta has the steps done before the failure.",
+  },
+  {
+    label: "Read it",
+    seconds: 4.4,
+    title: "The meta comes with the result",
+    text: "Read it in your code, without parsing logs. The total adds the time of each span: it's more than the 49 ms elapsed when the sources load together.",
   },
 ];
 
 export const [, csvAt = 0, parquetAt = 0, excelAt = 0] = startsOf(exportSteps);
-export const [, reuseAt = 0, expiryAt = 0, refreshAt = 0] = startsOf(cacheSteps);
+export const [, reuseAt = 0, expiryAt = 0, tagsAt = 0] = startsOf(cacheSteps);
 
-export type View = "overview" | "technical" | "export" | "cache";
+export const [, sqlAt = 0, cleanupAt = 0, readAt = 0] = startsOf(metaSteps);
+
+export type View = "overview" | "technical" | "export" | "cache" | "meta";
 
 const story = (items: Step[], starts = startsOf(items)) => ({
   steps: items,
@@ -173,6 +209,7 @@ export const stories: Record<View, ReturnType<typeof story>> = {
   technical: story(steps.map((step) => ({ ...step, ...step.technical })), queryStarts),
   export: story(exportSteps),
   cache: story(cacheSteps),
+  meta: story(metaSteps),
 };
 
 export type Source = {

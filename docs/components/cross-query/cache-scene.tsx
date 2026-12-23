@@ -10,49 +10,80 @@ import {
   SourceTable,
   SourceWire,
 } from "./scene";
-import {
-  at,
-  expiryAt,
-  refreshAt,
-  results,
-  reuseAt,
-  sources,
-  type Source,
-} from "./story";
+import { at, expiryAt, results, reuseAt, sources, tagsAt } from "./story";
 
-const firstShift = -2.6;
-const refreshShift = refreshAt - 3.1;
-const card = { x: 134, y: 412, w: 292, h: 106 };
-const ttls = ["1d", "1h", "5m"] as const;
-/** The source whose table expires. */
-const expired = 2;
+const card = { x: 134, y: 412, w: 292, h: 150 };
+/** The first row of the story reaches DuckDB at this second. */
+const firstRowAt = sources[0].rows[0]?.at ?? 0;
+/** From the start of a load to its first row. */
+const loadSeconds = 1.6;
 
-const lastRow = (index: 0 | 1 | 2, shift: number) =>
-  (sources[index].rows.at(-1)?.at ?? 0) + shift;
-
-/** An order was added meanwhile. */
-const freshRows: Source["rows"] = sources[expired].rows.map((row) =>
-  row.user === "Grace" ? { ...row, cells: [row.cells[0], "340"] } : row
-);
-
-/** `start`: DuckDB receives the call. `end`: it has the result. */
-const calls = [
-  { name: "1st call", text: "3 loaded", start: 0.2, end: 4.5, leave: reuseAt },
-  { name: "2nd call", text: "3 reused", start: reuseAt + 0.3, end: reuseAt + 1.9, leave: expiryAt },
-  { name: "3rd call", text: "1 loaded, 2 reused", start: refreshAt + 0.2, end: refreshAt + 4.2 },
+/** `loads`: seconds at which the table is loaded, `drops`: at which it is dropped. */
+const tables: {
+  ttl: string;
+  tag: string;
+  loads: number[];
+  drops: number[];
+  reads: number[];
+  expiresAt?: number;
+}[] = [
+  {
+    ttl: "1d",
+    tag: "people",
+    loads: [0.4, tagsAt + 2.9],
+    drops: [tagsAt + 1.1],
+    reads: [reuseAt + 0.8, expiryAt + 5.6],
+  },
+  {
+    ttl: "1h",
+    tag: "people",
+    loads: [0.4, tagsAt + 2.9],
+    drops: [tagsAt + 1.1],
+    reads: [reuseAt + 0.8, expiryAt + 5.6],
+  },
+  {
+    ttl: "5m",
+    tag: "orders",
+    loads: [0.4, expiryAt + 2.2],
+    drops: [expiryAt + 2.1],
+    reads: [reuseAt + 0.8, tagsAt + 5.6],
+    expiresAt: expiryAt + 0.4,
+  },
 ];
 
-/** The tables stay in DuckDB from a call to the next one, until they expire. */
+/** `start`: DuckDB receives the call. `end`: it has the result. */
+const calls: { name: string; text: string; start: number; end: number; leave?: number }[] = [
+  { name: "1st call", text: "3 loaded", start: 0.1, end: 4.5, leave: reuseAt },
+  { name: "2nd call", text: "3 reused", start: reuseAt + 0.3, end: reuseAt + 1.9, leave: expiryAt },
+  {
+    name: "3rd call",
+    text: "1 loaded, 2 reused",
+    start: expiryAt + 1.7,
+    end: expiryAt + 6.2,
+    leave: tagsAt,
+  },
+  { name: "4th call", text: "2 loaded, 1 reused", start: tagsAt + 2.4, end: tagsAt + 6.2 },
+];
+const invalidateAt = tagsAt + 0.3;
+
+/** What your app does, in order. */
+const lines = [
+  ...calls.map(({ name, text, end }) => ({ name, text, at: end + 0.8 })),
+  { name: "invalidate", text: "tag people", at: invalidateAt },
+].toSorted((a, b) => a.at - b.at);
+
+/** The tables stay in DuckDB from a call to the next one, until they expire or are invalidated. */
 export function CacheScene() {
   return (
     <Canvas
-      height={528}
-      label="The first call loads three tables, kept in DuckDB. The second one reuses them without a query to the databases. The Databricks table expires: the third call loads only this one again."
+      top={-16}
+      height={590}
+      label="The first call loads three tables, kept in DuckDB. The second one reuses them without a query to the databases. The Databricks table expires: the third call loads only this one again. Then the tag people is invalidated: the tables of Postgres and SQL Server are dropped, and loaded again by the fourth call."
     >
       <path className="fb-cq-wire" d={`M${exit[0]} ${card.y}V${exit[1]}`} />
-      {calls.map(({ name, start }) => (
+      {[...calls.map(({ start }) => start), invalidateAt].map((start) => (
         <path
-          key={name}
+          key={start}
           className="fb-cq-pulse fb-cq-accent"
           d={`M${exit[0]} ${card.y}V${origin[1]}`}
           pathLength={100}
@@ -61,56 +92,61 @@ export function CacheScene() {
       ))}
       <Platform />
       {backToFront.map((i) => (
-        <SourceWire key={i} index={i} calls={i === expired ? [0.6, refreshAt + 0.7] : [0.6]} />
+        <SourceWire key={i} index={i} calls={tables[i]?.loads ?? []} />
       ))}
       {backToFront.map((i) => (
         <Database
           key={i}
           x={places[i].x}
           source={sources[i]}
-          loads={[
-            { from: 1.1, to: lastRow(i, firstShift) },
-            ...(i === expired
-              ? [{ from: refreshAt + 1.2, to: lastRow(i, refreshShift) }]
-              : []),
-          ]}
-        >
-          ttl: {ttls[i]}
-        </Database>
+          loads={(tables[i]?.loads ?? []).map((start) => ({
+            from: start + 0.5,
+            to: start + loadSeconds + (sources[i].rows.at(-1)?.at ?? 0) - firstRowAt,
+          }))}
+          lines={[`ttl: ${tables[i]?.ttl}`, `tag: ${tables[i]?.tag}`]}
+        />
       ))}
 
-      {backToFront.map((i) => {
-        const table = (
-          <SourceTable
-            index={i}
-            headerAt={0.7 + i * 0.12}
-            shift={firstShift}
-            matches={() =>
-              i === expired ? [reuseAt + 0.8] : [reuseAt + 0.8, refreshAt + 3.4]
-            }
-          />
-        );
-        return i === expired ? (
-          <g key={i} className={sources[i].hue}>
-            <g className="fb-cq-drop" style={at(refreshAt + 0.5)}>
-              <g className="fb-cq-expire" style={at(expiryAt + 0.6)}>
-                {table}
+      {backToFront.map((i) => (
+        <g key={i} className={sources[i].hue}>
+          {tables[i]?.loads.map((start, load) => {
+            const { drops, reads, expiresAt } = tables[i] ?? { drops: [], reads: [] };
+            const dropAt = drops[load];
+            const isFresh = i === 2 && load === 1;
+            const table = (
+              <SourceTable
+                index={i}
+                headerAt={start + 0.4}
+                shift={start + loadSeconds - firstRowAt}
+                // an order was added meanwhile
+                rows={
+                  isFresh
+                    ? sources[i].rows.map((row) =>
+                        row.user === "Grace" ? { ...row, cells: [row.cells[0], "340"] } : row
+                      )
+                    : sources[i].rows
+                }
+                matches={() =>
+                  reads.filter((read) => read > start && read < (dropAt ?? Infinity))
+                }
+              />
+            );
+            return dropAt === undefined ? (
+              <g key={start}>{table}</g>
+            ) : (
+              <g key={start} className="fb-cq-drop" style={at(dropAt)}>
+                {expiresAt === undefined ? (
+                  table
+                ) : (
+                  <g className="fb-cq-expire" style={at(expiresAt)}>
+                    {table}
+                  </g>
+                )}
               </g>
-            </g>
-            <SourceTable
-              index={i}
-              headerAt={refreshAt + 1.3}
-              shift={refreshShift}
-              rows={freshRows}
-              matches={() => []}
-            />
-          </g>
-        ) : (
-          <g key={i} className={sources[i].hue}>
-            {table}
-          </g>
-        );
-      })}
+            );
+          })}
+        </g>
+      ))}
 
       <g className="fb-cq-accent">
         {calls.map(({ name, end, leave }, call) => {
@@ -119,7 +155,7 @@ export function CacheScene() {
               headerAt={end - 0.2}
               rows={results.map((row, i) => ({
                 ...row,
-                total: call === 2 && row.user === "Grace" ? "340" : row.total,
+                total: call >= 2 && row.user === "Grace" ? "340" : row.total,
                 at: end + i * 0.2,
               }))}
             />
@@ -145,12 +181,12 @@ export function CacheScene() {
         <text className="fb-cq-table" x={card.x + 16} y={card.y + 24}>
           your app
         </text>
-        {calls.map(({ name, text, end }, i) => (
-          <g key={name} className="fb-cq-in" style={at(end + 0.8)}>
+        {lines.map(({ name, text, at: shownAt }, i) => (
+          <g key={name} className="fb-cq-in" style={at(shownAt)}>
             <text className="fb-cq-code" x={card.x + 16} y={card.y + 48 + i * 21}>
               {name}
             </text>
-            <text className="fb-cq-code fb-cq-strong" x={card.x + 104} y={card.y + 48 + i * 21}>
+            <text className="fb-cq-code fb-cq-strong" x={card.x + 112} y={card.y + 48 + i * 21}>
               {text}
             </text>
           </g>

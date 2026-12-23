@@ -12,7 +12,7 @@ parameters, and how long it took.
 const { data, error, meta } = await ds.query(query, { name: "listProducts" });
 
 meta.name; // "listProducts"
-meta.getTotalTimeMs(); // 12, without the wait for a connection
+meta.getTotalTimeMs(); // 12, the sum of the spans
 meta.getSpans(); // every step, in order
 meta.columnModel?.ids(); // ["id", "name"]
 ```
@@ -20,7 +20,8 @@ meta.columnModel?.ids(); // ["id", "name"]
 ## Spans
 
 A span is one step. A query has one `sql` span, a transaction has its own span and
-the ones of its queries.
+the ones of its queries. A query that fails before it starts, ie: with an invalid
+`timeout`, may have none.
 
 | Span | What it tells |
 | --- | --- |
@@ -37,8 +38,9 @@ const [span] = meta.getSpansByType("sql");
 console.log(span?.sql, span?.params, span?.affectedRows);
 ```
 
-- `acquireTimeMs` is the time spent waiting for a connection. It is `undefined` when
-  the adapter can't measure it (Databricks SQL): the wait is then part of `timeMs`.
+- `acquireTimeMs` is the time spent waiting for a connection. It isn't part of `timeMs`,
+  nor of `getTotalTimeMs()`. It is `undefined` when the adapter can't measure it
+  (Databricks SQL): both then include the wait.
 - `retries` is the number of [retries](/docs/core/retries), only set when there were any.
 - The parameters are always in the metadata, even when the
   [logs](/docs/core/logging) leave them out. Be careful before sending it to a client.
@@ -52,7 +54,7 @@ It is a [`QColumnModel`](/docs/core/column-model), so you can `pick()`, `omit()`
 | Adapter | `meta.columnModel` |
 | --- | --- |
 | DuckDB | yes |
-| Knex | Postgres, MySQL and SQL Server |
+| Knex | Postgres, MySQL and SQL Server (not for an empty result) |
 | Kysely | the same databases, once the dialect is created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) |
 | Databricks SQL | not yet |
 

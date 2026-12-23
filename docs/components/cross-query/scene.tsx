@@ -129,21 +129,30 @@ export function Database({
   x,
   source,
   loads,
-  children = source.table,
+  lines = [source.table],
 }: {
   x: number;
   source: Source;
   loads: { from: number; to: number }[];
-  children?: ReactNode;
+  /** Written under the name of the database, the last one just above it. */
+  lines?: string[];
 }) {
   return (
     <g className={source.hue}>
-      <text className="fb-cq-name" x={x} y={18} textAnchor="middle">
+      <text className="fb-cq-name" x={x} y={34 - lines.length * 16} textAnchor="middle">
         {source.database}
       </text>
-      <text className="fb-cq-table" x={x} y={34} textAnchor="middle">
-        {children}
-      </text>
+      {lines.map((line, i) => (
+        <text
+          key={line}
+          className="fb-cq-table"
+          x={x}
+          y={34 - (lines.length - 1 - i) * 16}
+          textAnchor="middle"
+        >
+          {line}
+        </text>
+      ))}
       {discs.map((disc) => {
         const y = databaseTop + disc * 17;
         return (
@@ -196,10 +205,12 @@ const lineCenter = (slot: { x: number; y: number }, line: number) =>
 
 /** The drawing area, with the ground under DuckDB. */
 export function Canvas({
+  top = 0,
   height,
   label,
   children,
 }: {
+  top?: number;
   height: number;
   label: string;
   children: ReactNode;
@@ -207,7 +218,7 @@ export function Canvas({
   const id = useId();
   return (
     <svg
-      viewBox={`40 0 480 ${height}`}
+      viewBox={`40 ${top} 480 ${height}`}
       role="img"
       aria-label={label}
       className="fb-cq-scene mx-auto block h-auto w-full max-w-[540px]"

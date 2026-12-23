@@ -11,6 +11,7 @@ import {
 
 import { CacheScene } from "./cache-scene";
 import { ExportScene } from "./export-scene";
+import { Meta } from "./meta";
 import { Scene } from "./scene";
 import { at, stories, type View } from "./story";
 import { Technical } from "./technical";
@@ -20,6 +21,7 @@ const views: [View, string, () => ReactNode][] = [
   ["technical", "Technical", Technical],
   ["export", "Export", ExportScene],
   ["cache", "Caching", CacheScene],
+  ["meta", "Meta & logs", Meta],
 ];
 const speeds = [0.5, 1, 2, 4];
 
@@ -67,13 +69,14 @@ const icons = {
  * (cross-query.css), all on the same clock: the player starts them when they are
  * visible, moves them to a step and changes their speed. When the user prefers
  * reduced motion, nothing moves: each step shows its end.
+ * `only`: the view to show, without the tabs.
  */
-export function CrossQueryPlayer() {
+export function CrossQueryPlayer({ only }: { only?: View }) {
   const rootRef = useRef<HTMLElement>(null);
   // kept: getAnimations() doesn't return the finished ones
   const animationsRef = useRef<CSSAnimation[]>([]);
   const isNewStoryRef = useRef(false);
-  const [view, setView] = useState<View>("overview");
+  const [view, setView] = useState<View>(only ?? "overview");
   const [step, setStep] = useState(0);
   const [speed, setSpeed] = useState(1);
   const [isPlaying, setIsPlaying] = useState(true);
@@ -152,7 +155,8 @@ export function CrossQueryPlayer() {
     }
     const observer = new IntersectionObserver(
       ([entry]) => setIsVisible(entry?.isIntersecting === true),
-      { threshold: 0.35 }
+      // it crosses the middle of the screen: also works when it is taller than it
+      { rootMargin: "-35% 0px" }
     );
     observer.observe(root);
     return () => observer.disconnect();
@@ -189,13 +193,17 @@ export function CrossQueryPlayer() {
       <span className="fb-tick-bl" />
       <span className="fb-tick-br" />
       <div className="fb-plate-bar fb-cq-bar">
-        <div role="group" aria-label="View" className="fb-cq-group">
-          {views.map(([name, label]) => (
-            <Toggle key={name} isOn={view === name} onClick={() => show(name)}>
-              {label}
-            </Toggle>
-          ))}
-        </div>
+        {only === undefined ? (
+          <div role="group" aria-label="View" className="fb-cq-group">
+            {views.map(([name, label]) => (
+              <Toggle key={name} isOn={view === name} onClick={() => show(name)}>
+                {label}
+              </Toggle>
+            ))}
+          </div>
+        ) : (
+          <p className="fb-cq-only">{views.find(([name]) => name === only)?.[1]}</p>
+        )}
         <div role="group" aria-label="Playback speed" className="fb-cq-group fb-cq-motion">
           {speeds.map((value) => (
             <Toggle key={value} isOn={speed === value} onClick={() => setSpeed(value)}>
@@ -205,7 +213,7 @@ export function CrossQueryPlayer() {
         </div>
       </div>
 
-      <div className={`fb-cq-stage ${view === "technical" ? "" : "fb-cq-stage-scene"}`}>
+      <div className={`fb-cq-stage ${view === "technical" || view === "meta" ? "" : "fb-cq-stage-scene"}`}>
         {/* all of them take the same place: the height doesn't change */}
         <div className="fb-cq-texts">
           {steps.map((item, i) => (
