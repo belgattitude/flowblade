@@ -19,7 +19,7 @@ export type ExponentialBackoffOptions = {
   /**
    * Maximum delay in milliseconds (before jitter).
    *
-   * @default 1000
+   * @default 1000 (1 second)
    */
   maxDelayMs?: number;
   /**

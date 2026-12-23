@@ -18,9 +18,12 @@ describe(getSafeKnexErrorMessage, () => {
     expect(getSafeKnexErrorMessage(error)).toBe("Query failed");
   });
 
-  it("should hide the messages of an array of errors", () => {
-    expect(getSafeKnexErrorMessage([new Error("secret")])).toBe("Query failed");
-  });
+  it.each([[[new Error("secret")]], [[]], [[null]]])(
+    "should hide the messages of an array of errors (%j)",
+    (errors) => {
+      expect(getSafeKnexErrorMessage(errors)).toBe("Query failed");
+    }
+  );
 
   it("should keep the message of other errors (abort reason, usage)", () => {
     expect(getSafeKnexErrorMessage(new Error("stop"))).toBe("stop");

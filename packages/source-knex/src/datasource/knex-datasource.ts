@@ -25,6 +25,7 @@ import {
   createQResultSuccess,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createSqlSpan,
@@ -74,7 +75,8 @@ type Params = {
   /**
    * Whether a driver error is a conflict with a concurrent transaction
    * (serialization failure, deadlock): reported as a "TRANSACTION_CONFLICT"
-   * error by `transaction()`, retried with its `retry` option.
+   * error by `transaction()`, retried with its `retry` option, and as a
+   * "QUERY_CONFLICT" by the queries run outside of a transaction.
    *
    * Defaults to recognize the Postgres ("40001", "40P01"), SQL Server (1205,
    * 3960) and MySQL (1213) errors.
@@ -98,7 +100,7 @@ type Params = {
    *
    * defaultOptions: {
    *   // Also used by queryOrThrow(), queryOne() and queryOneOrThrow()
-   *   query: { timeout: 30_000 },
+   *   query: { timeout: 30_000 }, // 30 seconds
    *   transaction: {
    *     retry: {
    *       maxRetries: 3,
@@ -301,8 +303,20 @@ export class KnexDatasource
       source: "knex",
       logParams: this.logParams,
     });
-    this.isTransactionConflict =
-      params.isTransactionConflict ?? isDriverTransactionConflict;
+    const { isTransactionConflict = isDriverTransactionConflict } = params;
+    this.isTransactionConflict = (error) => {
+      try {
+        return isTransactionConflict(error);
+      } catch (predicateError) {
+        // query() and transaction() never throw
+        this.logger.warn(
+          "isTransactionConflict failed, the error isn't seen as a conflict: {errorMessage}",
+          // often the driver error itself, thrown again
+          { errorMessage: this.getErrorMessage(predicateError) }
+        );
+        return false;
+      }
+    };
     this.defaultOptions = params.defaultOptions ?? {};
   }
 
@@ -320,6 +334,8 @@ export class KnexDatasource
    * It never throws: when the query fails, `error` holds a QError (message,
    * `code` "QUERY_FAILED" and the driver error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
+   * A deadlock or a serialization failure outside of a transaction has the `code`
+   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again.
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * Accepts a Knex query builder or a `knex.raw()` query. The rows are
@@ -372,15 +388,16 @@ export class KnexDatasource
     options?: QueryOptions
   ): AsyncQResult<TData, QueryQError> => {
     const name = options?.name ?? "anonymous";
-    const start = Date.now();
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
+    let timer: ReturnType<typeof createQueryTimer> | undefined;
 
     try {
       signal = this.getSignal(options, this.defaultOptions.query?.timeout);
       const { sql, bindings, method } = query.toSQL() as CompiledKnexQuery;
       // QMeta takes its own frozen copy of the params
       span = createSqlSpan({ sql, params: bindings });
+      timer = createQueryTimer(span);
 
       this.logger.debug(
         'Executing query "{queryName}"',
@@ -392,6 +409,7 @@ export class KnexDatasource
         this.prepare(query, {
           signal,
           timeout: options?.timeout ?? this.defaultOptions.query?.timeout,
+          onConnection: timer.start,
         }),
         signal,
         this.transactionContext?.pending,
@@ -403,7 +421,7 @@ export class KnexDatasource
         method === "raw"
           ? normalizeKnexRawResponse(response, this.getDialect())
           : normalizeKnexBuilderResponse(response, method);
-      span.timeMs = Date.now() - start;
+      timer.stop();
       span.affectedRows = affectedRows;
 
       this.logger.info(
@@ -417,9 +435,7 @@ export class KnexDatasource
         new QMeta({ name, spans: span })
       );
     } catch (error) {
-      if (span !== undefined) {
-        span.timeMs = Date.now() - start;
-      }
+      timer?.fail();
 
       const message = this.getErrorMessage(error);
 
@@ -440,6 +456,8 @@ export class KnexDatasource
           name,
           ...(span === undefined ? {} : { spans: span }),
         }),
+        isConflict:
+          signal?.aborted !== true && this.isQueryConflict(error, query),
       });
     }
   };
@@ -573,7 +591,7 @@ export class KnexDatasource
     const { sql, bindings } = query.toSQL() as CompiledKnexQuery;
     // QMeta takes its own frozen copy of the params
     const span = createSqlSpan({ sql, params: bindings });
-    const start = Date.now();
+    const timer = createQueryTimer(span);
 
     this.logger.debug(
       'Streaming query "{queryName}"',
@@ -591,7 +609,10 @@ export class KnexDatasource
     try {
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
-      const prepared = this.prepare(query, { signal });
+      const prepared = this.prepare(query, {
+        signal,
+        onConnection: timer.start,
+      });
       const bound =
         this.getDialect() === "mssql"
           ? bindSqlServerStream(prepared)
@@ -635,7 +656,7 @@ export class KnexDatasource
       }
     } catch (error) {
       failed = true;
-      span.timeMs = Date.now() - start;
+      timer.fail();
       span.affectedRows = rowCount;
 
       const message = this.getErrorMessage(error);
@@ -649,7 +670,12 @@ export class KnexDatasource
       );
       this.transactionContext?.addSpan(span);
       this.transactionContext?.onQueryFailed(error);
-      throw createStreamError(error, message, signal);
+      throw createStreamError(
+        error,
+        message,
+        signal,
+        signal?.aborted !== true && this.isQueryConflict(error, query)
+      );
     } finally {
       // leaving the loop early or failing: release the connection
       if (closeStream !== undefined) {
@@ -657,7 +683,7 @@ export class KnexDatasource
         await closeStream();
       }
       if (!failed) {
-        span.timeMs = Date.now() - start;
+        timer.stop();
         span.affectedRows = rowCount;
         this.logger.info(
           'Streaming query "{queryName}" executed in {timeMs}ms, streamed {affectedRows} row(s)',
@@ -819,18 +845,21 @@ export class KnexDatasource
    */
   private readonly prepare = <TQuery extends KnexQuery>(
     query: TQuery,
-    params: { signal: AbortSignal | undefined; timeout?: number | undefined }
-  ): TQuery => {
-    const { signal, timeout = Infinity } = params;
-    const bound = this.bind(query);
-    if (signal === undefined) {
-      return bound;
+    params: {
+      signal: AbortSignal | undefined;
+      timeout?: number | undefined;
+      /** The query has its connection, and runs now. */
+      onConnection: () => void;
     }
+  ): TQuery => {
+    const { signal, timeout = Infinity, onConnection } = params;
+    const bound = this.bind(query);
     const endMs = performance.now() + timeout;
     const local = Object.create(bound) as TQuery;
     // called by Knex once it has the connection
     local.toSQL = (...args: Parameters<TQuery["toSQL"]>) => {
-      signal.throwIfAborted();
+      signal?.throwIfAborted();
+      onConnection();
       const compiled = bound.toSQL.apply(local, args) as Knex.Sql &
         KnexTimeoutOptions;
       const timeoutMs =
@@ -867,6 +896,21 @@ export class KnexDatasource
 
   private readonly getDialect = (): string | undefined =>
     (this.db.client as { dialect?: string }).dialect;
+
+  /**
+   * Whether running the query again is enough: in a transaction (of the
+   * datasource, given as its connection, or set on the query with
+   * `transacting()`), the whole transaction must run again.
+   */
+  private readonly isQueryConflict = (
+    error: unknown,
+    query: KnexQuery
+  ): boolean =>
+    this.transactionContext === undefined &&
+    this.db.isTransaction !== true &&
+    (query as { client?: { transacting?: boolean } }).client?.transacting !==
+      true &&
+    this.isTransactionConflict(error);
 
   /**
    * Combine the query signal and timeout with the transaction signal, if any.

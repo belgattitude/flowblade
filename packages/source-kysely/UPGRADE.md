@@ -14,6 +14,10 @@ pnpm add kysely@^0.29.7
 
 Kysely 0.29 has its own breaking changes, see the [Kysely releases](https://github.com/kysely-org/kysely/releases).
 
+### `QUERY_CONFLICT` error code
+
+A deadlock or a serialization failure outside of a transaction is now a `QUERY_CONFLICT` instead of a `QUERY_FAILED`. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-query_conflict-error-code) for what to change.
+
 ### More specific error types
 
 > **Note**: no runtime behavior changes. The datasource methods expose more specific result error types; see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#unreleased) for the full examples and type definitions.

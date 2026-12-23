@@ -3,7 +3,9 @@ import type {
   DuckDBType,
   DuckDBValue,
 } from "@duckdb/node-api";
+import { combineSignals, settleAfterAbort } from "@flowblade/core/datasource";
 import {
+  getConnectionLifecycle,
   isInConnectionTransaction,
   withConnectionLock,
 } from "@flowblade/source-duckdb";
@@ -40,6 +42,50 @@ import {
   getExistingColumnNames,
 } from "./utils/get-existing-column-names.ts";
 import { resolveTableDatabase } from "./utils/resolve-table-database.ts";
+
+/**
+ * Time for a source or an `onProgress` to end once aborted. Less than the one of
+ * `withConnectionLock()`: the session is closed while it holds the connection.
+ */
+const LOAD_SETTLE_MS = 500;
+
+/**
+ * Iterate over the chunks, without waiting forever for an aborted source that
+ * doesn't end.
+ *
+ * @yields Each chunk
+ * @throws {unknown} the error of the source, or the abort reason
+ */
+async function* iterateUntilAborted<T>(
+  chunks: AsyncIterator<T>,
+  signal: AbortSignal | undefined
+): AsyncGenerator<T, void, undefined> {
+  let isReading = false;
+  try {
+    for (;;) {
+      isReading = true;
+      // oxlint-disable-next-line no-await-in-loop -- read in order
+      const next = await settleAfterAbort(
+        chunks.next(),
+        signal,
+        LOAD_SETTLE_MS
+      );
+      isReading = false;
+      if (next.done === true) {
+        return;
+      }
+      yield next.value;
+    }
+  } finally {
+    const closed = chunks.return?.();
+    if (isReading) {
+      // waits for the read, which might never end
+      void closed?.catch(() => undefined);
+    } else {
+      await closed;
+    }
+  }
+}
 
 export type DuckTableLoaderParams = {
   conn: DuckDBConnection;
@@ -99,7 +145,7 @@ const modeToCreateOption = {
  *   mode: 'createOrReplace',
  *   checkpoint: { everyRows: 1_000_000 },
  *   progress: {
- *     intervalMs: 1000, // the default, or everyRows: 100_000
+ *     intervalMs: 1000, // 1 second (the default), or everyRows: 100_000
  *     onProgress: ({ totalRows, intervalMs, rowsPerSecond }) => {
  *       // totalRows: rows loaded so far
  *       // intervalMs: time since the previous call
@@ -137,25 +183,42 @@ export class DuckTableLoader {
    * @throws {Error} when `checkpoint.everyRows`, `progress.everyRows`, `progress.intervalMs` or `strategy.chunkSize` is invalid
    * @throws {Error} when the table database isn't attached, the existing table columns don't match the schema, or mode is 'append' and the table doesn't exist
    * @throws {unknown} the abort reason of `signal`, when aborted
+   * @throws {DuckdbIdleTimeoutError} when no row comes for the `idleTimeoutMs` of the connection (2 hours by default)
    */
   load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
   ): Promise<LoadResult> => {
     // Before the lock: invalid options aren't a failed query of a transaction
     this.#assertValidParams(params);
-    const { signal } = params;
+    // also aborted when the DuckdbConnectionManager closes the connection
+    const signal = combineSignals(
+      params.signal,
+      getConnectionLifecycle(this.#conn).closeSignal
+    );
+    let loadSignal = signal;
+    let loaded: { result: LoadResult; reportEnd: () => Promise<void> };
     try {
-      return await withConnectionLock(this.#conn, () => this.#load(params), {
-        signal,
-      });
+      loaded = await withConnectionLock(
+        this.#conn,
+        async (lockSignal) => {
+          // also aborted when the rows stop coming: the lock is then released
+          loadSignal = combineSignals(signal, lockSignal);
+          return await this.#load({ ...params, signal: loadSignal });
+        },
+        { signal }
+      );
     } catch (error) {
       // ie: interrupted while creating the table
-      if (signal?.aborted === true) {
+      if (loadSignal?.aborted === true) {
         // oxlint-disable-next-line typescript/only-throw-error -- the abort reason, like signal.throwIfAborted()
-        throw signal.reason;
+        throw loadSignal.reason;
       }
       throw error;
     }
+    // The rows are committed: neither a slow callback nor an abort can fail the
+    // load anymore, or hold the connection
+    await loaded.reportEnd();
+    return loaded.result;
   };
 
   readonly #resolveCheckpoint = (
@@ -191,7 +254,11 @@ export class DuckTableLoader {
    */
   readonly #load = async <TSchema extends TableSchemaZod>(
     params: LoadParams<TSchema>
-  ): Promise<LoadResult> => {
+  ): Promise<{
+    result: LoadResult;
+    /** Report the total to `onProgress`, never throws. */
+    reportEnd: () => Promise<void>;
+  }> => {
     const { table, schema, rows, mode = "create", progress, signal } = params;
     const strategy = this.#strategy;
     const conn = this.#conn;
@@ -274,6 +341,8 @@ export class DuckTableLoader {
       converters,
       signal,
       yieldRequest: progressReporter.yieldRequest,
+      // a slow source fills a chunk before anything runs on the connection
+      onAsyncRow: getConnectionLifecycle(conn).markActive,
     });
 
     let totalRows = 0;
@@ -290,7 +359,7 @@ export class DuckTableLoader {
       });
 
       progressReporter.start();
-      for await (const dataChunk of columnStream) {
+      for await (const dataChunk of iterateUntilAborted(columnStream, signal)) {
         const columns = dataChunk as DuckDBValue[][];
 
         const appended = session.appendChunk(columns);
@@ -301,7 +370,11 @@ export class DuckTableLoader {
         totalRows += columns[0]?.length ?? 0;
 
         if (progressReporter.isDue(previousRows, totalRows)) {
-          await progressReporter.report(totalRows);
+          await settleAfterAbort(
+            progressReporter.report(totalRows),
+            signal,
+            LOAD_SETTLE_MS
+          );
         }
 
         if (
@@ -332,24 +405,6 @@ export class DuckTableLoader {
         );
       }
 
-      // Progress always ends with the total. The rows are committed: a
-      // failing callback is logged, it must not report a failed load (a
-      // retry would load the rows twice).
-      if (progressReporter.hasUnreportedRows(totalRows)) {
-        try {
-          await progressReporter.report(totalRows);
-        } catch (error) {
-          this.#logger.warning(
-            "onProgress failed after loading {totalRows} rows into table '{table}' - {errorMessage}",
-            {
-              table: tableFullName,
-              totalRows,
-              errorMessage: getErrorMessage(error),
-            }
-          );
-        }
-      }
-
       const timeMs = Math.round(performance.now() - timeStart);
       this.#logger.info(
         "Loaded {totalRows} rows into table '{table}' in {timeMs}ms",
@@ -361,11 +416,35 @@ export class DuckTableLoader {
       );
 
       return {
-        timeMs,
-        totalRows,
-        createTableDDL,
-        strategy: strategy.name,
-        mode,
+        result: {
+          timeMs,
+          totalRows,
+          createTableDDL,
+          strategy: strategy.name,
+          mode,
+        },
+        // Progress always ends with the total. The rows are committed: a
+        // failing callback is logged, it must not report a failed load (a
+        // retry would load the rows twice).
+        reportEnd: async () => {
+          if (!progressReporter.hasUnreportedRows(totalRows)) {
+            return;
+          }
+          try {
+            await progressReporter.report(totalRows);
+          } catch (error) {
+            this.#logger.warning(
+              "onProgress failed after loading {totalRows} rows into table '{table}' - {errorMessage}",
+              {
+                table: tableFullName,
+                totalRows,
+                errorMessage: getErrorMessage(error),
+              }
+            );
+          } finally {
+            progressReporter.stop();
+          }
+        },
       };
     } catch (error) {
       if (session !== undefined) {

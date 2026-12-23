@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdir, rm } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -665,12 +666,16 @@ describe("DuckTableLoader options", () => {
     const running = new AbortController();
     const ended = Promise.withResolvers<undefined>();
     const runAndReadAll = conn.runAndReadAll.bind(conn);
+    // another caller, not the load
+    const outside = AsyncLocalStorage.snapshot();
     // Sent while the load reads the database: served before the creation
     const spy = vi
       .spyOn(conn, "runAndReadAll")
       .mockImplementationOnce(async (...args) => {
-        const long = runOnConnection(conn, running.signal, () =>
-          conn.run("SELECT count(*) FROM range(100000000000)")
+        const long = outside(() =>
+          runOnConnection(conn, running.signal, () =>
+            conn.run("SELECT count(*) FROM range(100000000000)")
+          )
         );
         long.catch(() => ended.resolve(undefined));
         return await runAndReadAll(...args);

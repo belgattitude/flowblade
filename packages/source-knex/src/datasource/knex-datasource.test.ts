@@ -204,6 +204,11 @@ describe("KnexDatasource", () => {
       };
 
       expect(query.error).toMatchObject(aborted);
+      // it only waited
+      expect(query.meta.getLatestSpan()).toMatchObject({
+        timeMs: 0,
+        acquireTimeMs: expect.any(Number) as unknown,
+      });
       expect(raw.error).toMatchObject(aborted);
       expect(streamed).toMatchObject([{ status: "rejected", reason: aborted }]);
       expect(data).toHaveLength(3);
@@ -477,6 +482,7 @@ describe("KnexDatasource", () => {
     describe("when false", () => {
       const secret = "secret-value-123";
       let logs: string[];
+      let logger: Logger;
       let safeDs: KnexDatasource;
 
       beforeEach(async () => {
@@ -484,15 +490,16 @@ describe("KnexDatasource", () => {
         const log = (...args: unknown[]) => {
           logs.push(JSON.stringify(args));
         };
+        logger = {
+          debug: log,
+          info: log,
+          warn: log,
+          error: log,
+        } as unknown as Logger;
         safeDs = new KnexDatasource({
           connection: db,
           logParams: false,
-          logger: {
-            debug: log,
-            info: log,
-            warn: log,
-            error: log,
-          } as unknown as Logger,
+          logger,
         });
         await db("brand").insert({ id: 50, name: secret });
       });
@@ -510,6 +517,24 @@ describe("KnexDatasource", () => {
           secret
         );
         expect(meta.getSpansByType("sql")[0]?.params).toContain(secret);
+      });
+
+      it("should keep bound values out of the logs of a failed isTransactionConflict", async () => {
+        const badDs = new KnexDatasource({
+          connection: db,
+          logParams: false,
+          logger,
+          isTransactionConflict: (error) => {
+            throw error;
+          },
+        });
+        const { error } = await badDs.query(
+          badDs.queryBuilder("brand").insert({ id: 50, name: secret })
+        );
+
+        expect(error?.code).toBe("QUERY_FAILED");
+        expect(logs.join("\n")).toContain("isTransactionConflict failed");
+        expect(logs.join("\n")).not.toContain(secret);
       });
 
       it("should keep bound values out of the transaction logs", async () => {

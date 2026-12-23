@@ -138,7 +138,7 @@ const ds = new DuckdbDatasource({
   connection: duckdb,
   defaultOptions: {
     // Abort the queries after 30 seconds, `{ timeout }` per query wins
-    query: { timeout: 30_000 },
+    query: { timeout: 30_000 }, // 30 seconds
     // Used by queryOneOrThrow() only, queryOne() never throws
     queryOneOrThrow: {
       // onError: ({ error }) => ..., for query failures
@@ -191,7 +191,7 @@ Rows are streamed chunk by chunk from DuckDB, converted like `query()` results:
 const stream = ds.stream(rawSql, {
   name: "getProducts",
   // Optional abort signal, see "Aborting queries"
-  signal: AbortSignal.timeout(30_000),
+  signal: AbortSignal.timeout(30_000), // 30 seconds
 });
 
 for await (const row of stream) {
@@ -228,6 +228,7 @@ const { data, error } = await ds.query(query);
 if (error) {
   switch (error.code) {
     case "QUERY_FAILED": // the DuckDB error is the cause
+    case "QUERY_CONFLICT": // concurrent write to the same rows, can be run again
     case "ABORTED": // aborted with the signal, the abort reason is the cause
     case "TOO_MANY_RESULTS": // queryOne() got more than one row
     case "MAP_FAILED": // the result.map() transform threw
@@ -240,6 +241,7 @@ The throwing methods (`queryOrThrow()`, `queryOneOrThrow()` and `stream()`) thro
 | Error | When | `statusCode` |
 | --- | --- | --- |
 | `QErrors.QueryFailed` | the query failed, message prefixed with `"Query failed: "`, the DuckDB error as `cause` | 500 |
+| `QErrors.QueryConflict` | another connection wrote the same rows, the query can run again | 409 |
 | `QErrors.Aborted` | the query was aborted, message prefixed with `"Query aborted: "`, the abort reason as `cause` | 504 on timeout, 499 otherwise |
 | `QErrors.NoResult` | `queryOneOrThrow()` got no row | 404 |
 | `QErrors.TooManyResults` | `queryOne()` / `queryOneOrThrow()` got more than one row (with `rowCount`) | 500 |
@@ -252,7 +254,7 @@ import { isErrorWithErrorStatusCode } from "@httpx/exception";
 
 try {
   const { data } = await ds.queryOrThrow(query, {
-    signal: AbortSignal.timeout(5_000),
+    signal: AbortSignal.timeout(5_000), // 5 seconds
   });
 } catch (e) {
   if (e instanceof QErrors.Aborted) {
@@ -272,7 +274,7 @@ To throw your own errors, the throwing methods accept error factories, per call 
 | `queryOrThrow()` | `onError` | `defaultOptions.queryOrThrow` |
 | `queryOneOrThrow()` | `onError`, `onNoResult`, `onTooManyResults` | `defaultOptions.queryOneOrThrow` |
 
-`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"` or `"ABORTED"`), the row count errors have their own factories.
+`onError({ error, qError, meta })` handles query failures (`qError.code`: `"QUERY_FAILED"`, `"QUERY_CONFLICT"` or `"ABORTED"`), the row count errors have their own factories.
 
 ```typescript
 import { HttpGatewayTimeout, HttpInternalServerError } from "@httpx/exception";
@@ -356,7 +358,7 @@ const ds = new DuckdbDatasource({
         // 0-100ms, 0-200ms then 0-400ms
         delayMs: createExponentialBackoff({
           initialDelayMs: 100,
-          maxDelayMs: 2000,
+          maxDelayMs: 2000, // 2 seconds
           jitter: "full",
         }),
       },
@@ -385,13 +387,44 @@ await withConnectionLock(conn, async () => {
 
 > **Note**: DuckDB aborts the transaction on any failed query (and would silently roll back on commit): after a failed `tx.query()` (it never throws), the transaction is rolled back with a `TRANSACTION_FAILED` error. Prefer the throwing methods in the callback. DuckDB has no isolation levels (snapshot isolation) nor nested transactions.
 
+### Several connections: `DuckdbConnectionManager`
+
+DuckDB runs one query at a time per connection: a slow query blocks the others. A `DuckdbConnectionManager` gives each query, stream and transaction its own connection:
+
+```typescript
+import { DuckDBInstance } from "@duckdb/node-api";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+} from "@flowblade/source-duckdb";
+
+// The database: a file, or ":memory:". Create it once per process
+const instance = await DuckDBInstance.create("/data/app.duckdb");
+
+const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+const ds = new DuckdbDatasource({ connection: manager });
+
+await ds.query(urgentQuery, { priority: "high" }); // "low", "normal" or "high"
+await ds.query(updateStock, { retry: { maxRetries: 3 } }); // on a write conflict
+
+// Lets the running queries finish for 5 seconds, then aborts them
+await manager.close();
+instance.closeSync();
+```
+
+By default, 2 connections are used at the same time. A running query keeps one of the 4 threads of the Node.js pool busy: set a larger `UV_THREADPOOL_SIZE` before using 4 connections or more.
+
+`TEMP` tables, `USE` and variables are lost after each query: use `ds.withConnection()` to run several queries on the same connection, or with sqlduck.
+
+See the [documentation](https://belgattitude.github.io/flowblade/docs/core/adapters/duckdb) for the options, the priorities, the write conflicts and the shutdown.
+
 ### Aborting queries
 
 All the query methods and `stream()` accept an [AbortSignal](https://developer.mozilla.org/en-US/docs/Web/API/AbortSignal), the running query is interrupted with [`connection.interrupt()`](https://github.com/duckdb/duckdb-node-neo):
 
 ```typescript
 const result = await ds.query(rawSql, {
-  signal: AbortSignal.timeout(5_000),
+  signal: AbortSignal.timeout(5_000), // 5 seconds
 });
 // An aborted query returns an error result with code "ABORTED", the throwing
 // methods and streams throw a QErrors.Aborted (504 on timeout, 499 otherwise).

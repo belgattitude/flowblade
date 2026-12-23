@@ -37,7 +37,7 @@ const { data: orderId, error } = await ds.transaction(
     name: "placeOrder",
     isolationLevel: "serializable",
     retry: { maxRetries: 3 },
-    signal: AbortSignal.timeout(10_000),
+    signal: AbortSignal.timeout(10_000), // 10 seconds
   }
 );
 ```
@@ -70,7 +70,10 @@ union. Checking `error.code` narrows transaction-specific fields; only
 Options are database-dependent:
 
 - `isolationLevel` and `accessMode` request a database transaction mode.
-- `signal` aborts the transaction and prevents a commit.
+- `signal` aborts the transaction and prevents a commit. The callback has
+  1 second to end. The transaction is then rolled back even if it goes on, once
+  the queries still running on the database have ended, to give the connection
+  back.
 - `retry: { maxRetries }` retries recognized transaction conflicts; retries
   are disabled unless configured. The callback runs again, so do not put
   non-transactional side effects (such as sending email) inside it.

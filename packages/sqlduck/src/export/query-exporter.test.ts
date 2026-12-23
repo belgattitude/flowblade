@@ -12,7 +12,11 @@ import { setTimeout } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+  sql,
+} from "@flowblade/source-duckdb";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 
@@ -1086,6 +1090,37 @@ describe("QueryExporter", () => {
       await expect(readdir(directory)).resolves.toHaveLength(1);
 
       await reader?.cancel();
+      await expectEmptyDirectory(directory);
+    });
+
+    it("gives the connection back to its manager while the response is read", async ({
+      conn,
+      directory,
+    }) => {
+      const manager = new DuckdbConnectionManager({
+        instance: conn.instance,
+        maxConnections: 1,
+        acquireTimeoutMs: 500,
+      });
+      const datasource = new DuckdbDatasource({ connection: manager });
+      const exporter = new QueryExporter({
+        datasource,
+        defaultOptions: { toResponse: { directory } },
+      });
+      const response = await exporter.toResponse({
+        sql: sql`SELECT range AS id FROM range(100000)`,
+        format: { type: "csv", header: false },
+      });
+
+      await expect(
+        datasource.query(sql`SELECT 1 AS one`)
+      ).resolves.toMatchObject({ data: [{ one: 1 }] });
+
+      // not needed anymore to read the file
+      await manager.close();
+
+      await expect(response.text()).resolves.toMatch(/99999\n$/);
+
       await expectEmptyDirectory(directory);
     });
 

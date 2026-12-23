@@ -33,14 +33,14 @@ const config = createSizeLimitConfig(
       path: ["dist/cross-query/index.mjs"],
       import: "*",
       ignore,
-      limit: "60Kb",
+      limit: "62.9Kb",
     },
     {
       name: "cross-query: Only { CrossQuery } (ESM)",
       path: ["dist/cross-query/index.mjs"],
       import: "{ CrossQuery }",
       ignore,
-      limit: "60Kb",
+      limit: "62.3Kb",
     },
   ],
   { browserslist: false }

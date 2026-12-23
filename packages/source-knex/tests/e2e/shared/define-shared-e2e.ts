@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { QErrors } from "@flowblade/core";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 
@@ -207,6 +209,36 @@ export const defineSharedE2e = ({
         code: "QUERY_FAILED",
         cause: expect.objectContaining({ name: "KnexTimeoutError" }) as unknown,
       });
+    });
+
+    it("should report the wait for a connection in the meta", async () => {
+      const { data, meta } = await whileBusy(async () => {
+        const waiting = single.query(stock(single).select("id"));
+        await sleep(200);
+        return { waiting };
+      }).then(({ waiting }) => waiting);
+      const [span] = meta.getSpansByType("sql");
+
+      expect(data).toBeDefined();
+      expect(span?.acquireTimeMs).toBeGreaterThanOrEqual(190);
+      expect(span?.timeMs).toBeLessThan(190);
+    });
+
+    it("should give the connection back when an aborted transaction never ends", async () => {
+      const { error } = await single.transaction(
+        async (tx) => {
+          await tx.queryOrThrow(
+            stock(tx).insert({ id: 9, name: "z", quantity: 1 })
+          );
+          await Promise.withResolvers<never>().promise;
+        },
+        { signal: AbortSignal.timeout(100) }
+      );
+      const next = await single.query(stock(single).select("id"));
+
+      expect(error).toMatchObject(timeoutError);
+      // rolled back
+      expect(next.data).toHaveLength(3);
     });
 
     it("should give the connection back when a running query times out", async () => {

@@ -25,7 +25,8 @@ constrained by a unique key, add a database-side bound such as `LIMIT 2` (or
 
 `stream()` yields individual rows instead of collecting the whole result in
 application memory. It is an async iterator: failures are thrown during
-iteration (`QErrors.QueryFailed` or `QErrors.Aborted`), and leaving the loop
+iteration (`QErrors.QueryFailed`, `QErrors.QueryConflict` or
+`QErrors.Aborted`), and leaving the loop
 early releases the underlying resources. Whether rows are really streamed (and
 memory bounded) depends on the driver: see the warning in the
 [Knex adapter](/docs/core/adapters/knex#streaming) for `better-sqlite3`.
@@ -78,19 +79,20 @@ default for the whole datasource with `defaultOptions`:
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
-    query: { timeout: 30_000 }, // query(), queryOrThrow(), queryOne(), queryOneOrThrow()
-    stream: { timeout: 300_000 }, // stream()
+    // 30 seconds, for query(), queryOrThrow(), queryOne(), queryOneOrThrow()
+    query: { timeout: 30_000 },
+    // 5 minutes, for stream()
+    stream: { timeout: 300_000 },
   },
 });
 
-await ds.query(query, { timeout: 5_000, signal: request.signal });
+await ds.query(query, { timeout: 5_000, signal: request.signal }); // 5 seconds
 await ds.query(slowQuery, { timeout: Infinity }); // no timeout
 ```
 
-- It covers the whole call, including the wait for a connection or a lock: a
-  query aborted while it waits is never run. For a stream, it also includes the time you take to consume the rows, that's why the
-  `query` default isn't used.
-- Like any abort, it depends on the adapter whether the query is stopped on the
-  database, see the table above.
+- It includes the wait for a connection: a query that times out while it waits is
+  never run. For a stream, it also includes the time you take to read the rows:
+  that's why streams have their own default.
+- Not all the adapters stop the query on the database, see the table above.
 - Transactions don't have a `timeout`, use their `signal`. The `query` default
   applies to each query of a transaction.

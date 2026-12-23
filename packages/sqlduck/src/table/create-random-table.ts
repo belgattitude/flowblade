@@ -7,6 +7,8 @@ type Params = {
   prefix?: string;
   schema?: string;
   database?: string;
+  /** Quote the names that need it. */
+  quoted?: boolean;
 };
 
 /**
@@ -15,7 +17,7 @@ type Params = {
  * @throws {Error} when `prefix` isn't a valid DuckDB identifier (only alphanumeric characters and underscores allowed)
  */
 export const createRandomTable = (params?: Params): Table => {
-  const { schema, database, prefix = "" } = params ?? {};
+  const { schema, database, prefix = "", quoted = false } = params ?? {};
   if (prefix !== "" && !isDuckdbValidIdentifier(prefix)) {
     throw new Error(
       "Invalid table prefix. Only alphanumeric characters and underscores are allowed."
@@ -30,5 +32,6 @@ export const createRandomTable = (params?: Params): Table => {
     name: tableName,
     schema,
     database,
+    quoted,
   });
 };

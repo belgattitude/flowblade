@@ -1,7 +1,20 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import type { TransactionBeginContext } from "@flowblade/core/datasource";
+import {
+  settleAfterAbort,
+  type TransactionBeginContext,
+} from "@flowblade/core/datasource";
+
+import { DuckdbAcquireTimeoutError } from "../connection/duckdb-timeout-errors.ts";
+import {
+  Activity,
+  getConnectionActivity,
+  getConnectionLimits,
+  MAX_TIMER_MS,
+  waitWhileRunning,
+  watchIdle,
+} from "./connection-limits.ts";
 
 /**
  * Context of a transaction datasource: the transaction signal and the
@@ -30,7 +43,9 @@ export type ReleaseLock = () => void;
  * - exclusive: transactions, wait for the running queries and streams and
  *   hold the connection until released.
  *
- * Waiting with an aborted `signal` rejects with the abort reason.
+ * Waiting with an aborted `signal` rejects with the abort reason. Without
+ * `signal`, the wait still ends after a timeout: the holder might be waiting
+ * for the waiter.
  *
  * @internal
  */
@@ -38,7 +53,23 @@ export class SharedExclusiveLock {
   #shared = 0;
   #exclusive = false;
   readonly #queue: Waiter[] = [];
+  readonly #getTimeoutMs: () => number;
+  readonly #isRunning: () => boolean;
 
+  constructor(params?: {
+    /** Maximum wait in milliseconds, no limit by default. */
+    getTimeoutMs?: () => number;
+    /** Something is running: the timeout starts again rather than end. */
+    isRunning?: () => boolean;
+  }) {
+    this.#getTimeoutMs = params?.getTimeoutMs ?? (() => Infinity);
+    this.#isRunning = params?.isRunning ?? (() => false);
+  }
+
+  /**
+   * @throws {DuckdbAcquireTimeoutError} when it waits for longer than the timeout
+   * @throws {unknown} the abort reason when `signal` aborts meanwhile
+   */
   acquireShared = (signal?: AbortSignal): Promise<ReleaseLock> =>
     this.#acquire(false, signal);
 
@@ -48,8 +79,14 @@ export class SharedExclusiveLock {
   isSharedBusy = (): boolean =>
     this.#queue.length > 0 || !this.#canGrant(false);
 
-  acquireExclusive = (signal?: AbortSignal): Promise<ReleaseLock> =>
-    this.#acquire(true, signal);
+  /**
+   * @throws {DuckdbAcquireTimeoutError} when it waits for longer than the timeout
+   * @throws {unknown} the abort reason when `signal` aborts meanwhile
+   */
+  acquireExclusive = (
+    signal?: AbortSignal,
+    timeoutMs?: number
+  ): Promise<ReleaseLock> => this.#acquire(true, signal, timeoutMs);
 
   #canGrant(exclusive: boolean): boolean {
     return !this.#exclusive && (!exclusive || this.#shared === 0);
@@ -87,7 +124,8 @@ export class SharedExclusiveLock {
 
   async #acquire(
     exclusive: boolean,
-    signal: AbortSignal | undefined
+    signal: AbortSignal | undefined,
+    timeoutMs = this.#getTimeoutMs()
   ): Promise<ReleaseLock> {
     signal?.throwIfAborted();
     // FIFO: never pass a waiter, an exclusive one would starve
@@ -98,12 +136,10 @@ export class SharedExclusiveLock {
     const waiter: Waiter = {
       exclusive,
       grant: () => {
-        // oxlint-disable-next-line no-use-before-define -- mutual reference, only called later
-        signal?.removeEventListener("abort", onAbort);
         resolve(this.#take(exclusive));
       },
     };
-    const onAbort = () => {
+    const giveUp = (reason: unknown) => {
       const idx = this.#queue.indexOf(waiter);
       if (idx !== -1) {
         this.#queue.splice(idx, 1);
@@ -111,11 +147,39 @@ export class SharedExclusiveLock {
         this.#drain();
       }
       // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-      reject(signal?.reason);
+      reject(reason);
+    };
+    const onAbort = () => {
+      giveUp(signal?.reason);
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const startTimer = () => {
+      timer = setTimeout(
+        () => {
+          if (this.#isRunning()) {
+            startTimer();
+            return;
+          }
+          giveUp(
+            new DuckdbAcquireTimeoutError(
+              `The DuckDB connection is still in use after ${timeoutMs}ms, by a transaction, a stream or withConnectionLock()`
+            )
+          );
+        },
+        Math.min(timeoutMs, MAX_TIMER_MS)
+      );
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     this.#queue.push(waiter);
-    return await promise;
+    if (timeoutMs !== Infinity) {
+      startTimer();
+    }
+    try {
+      return await promise;
+    } finally {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", onAbort);
+    }
   }
 }
 
@@ -132,10 +196,42 @@ export type ConnectionHold = {
    * and still running then wait for the lock like any other.
    */
   released: boolean;
+  /**
+   * The callback still runs. Released meanwhile (its transaction is aborted),
+   * its context keeps the transaction, which refuses the queries.
+   */
+  running?: boolean;
   readonly transaction?: DuckdbTransactionContext;
+  /** What the holder runs, the others can use the connection as well. */
+  readonly activity?: Activity;
+  /** Aborted when the holder has to stop. */
+  readonly signal?: AbortSignal;
 };
 
 const holdStorage = new AsyncLocalStorage<readonly ConnectionHold[]>();
+
+const isHeld = (hold: { released: boolean; running?: boolean }): boolean =>
+  !hold.released || hold.running === true;
+
+/**
+ * Add a hold to the ones of the async context. Without the released ones: a
+ * callback can start the next one (ie: a polling loop), forever.
+ *
+ * @internal
+ */
+export const addHold = <
+  T extends {
+    released: boolean;
+    running?: boolean;
+    abandoned?: AbortSignal | undefined;
+  },
+>(
+  holds: readonly T[] | undefined,
+  hold: T
+): readonly T[] => [
+  ...(holds ?? []).filter((h) => isHeld(h) || h.abandoned !== undefined),
+  hold,
+];
 
 /**
  * Return the hold of the lock by the current async context, if any.
@@ -147,7 +243,7 @@ export const getContextHold = (
 ): ConnectionHold | undefined =>
   holdStorage
     .getStore()
-    ?.findLast((hold) => hold.lock === lock && !hold.released);
+    ?.findLast((hold) => hold.lock === lock && isHeld(hold));
 
 /**
  * Run `fn` in an async context holding the lock.
@@ -155,7 +251,260 @@ export const getContextHold = (
  * @internal
  */
 export const runWithHold = <T>(hold: ConnectionHold, fn: () => T): T =>
-  holdStorage.run([...(holdStorage.getStore() ?? []), hold], fn);
+  holdStorage.run(addHold(holdStorage.getStore(), hold), fn);
+
+/**
+ * The connection of a provider held by an async context (a transaction or
+ * `withConnection()` callback): the queries of the datasources using this
+ * provider run on it rather than waiting for another one, maybe forever.
+ *
+ * @internal
+ */
+export type ProviderHold = {
+  readonly provider: object;
+  readonly connection: DuckDBConnection;
+  /** Set when the connection is given back. */
+  released: boolean;
+  /** The callback of the transaction still runs, see `ConnectionHold`. */
+  running?: boolean;
+  /**
+   * What aborted a `withConnection()` whose callback still runs: its connection
+   * is given back, and it doesn't get another one.
+   */
+  abandoned?: AbortSignal | undefined;
+};
+
+const providerHoldStorage = new AsyncLocalStorage<readonly ProviderHold[]>();
+
+/**
+ * Return the connection of the provider held by the current async context.
+ *
+ * @internal
+ */
+export const getHeldConnection = (
+  provider: object
+): DuckDBConnection | undefined =>
+  providerHoldStorage
+    .getStore()
+    ?.findLast((hold) => hold.provider === provider && isHeld(hold))
+    ?.connection;
+
+/**
+ * Return the provider of a connection held by the current async context.
+ *
+ * @internal
+ */
+export const getHeldProvider = (
+  connection: DuckDBConnection
+): object | undefined =>
+  providerHoldStorage
+    .getStore()
+    ?.findLast((hold) => hold.connection === connection && isHeld(hold))
+    ?.provider;
+
+/**
+ * Return the aborted signal when the current async context is a callback that
+ * goes on after the end of its `withConnection()`.
+ *
+ * @internal
+ */
+export const getAbandonedSignal = (provider: object): AbortSignal | undefined =>
+  getHeldConnection(provider) === undefined
+    ? providerHoldStorage
+        .getStore()
+        ?.findLast(
+          (hold) => hold.provider === provider && hold.abandoned !== undefined
+        )?.abandoned
+    : undefined;
+
+/**
+ * Run `fn` in an async context holding a connection of the provider.
+ *
+ * @internal
+ */
+export const runWithProviderHold = <T>(hold: ProviderHold, fn: () => T): T =>
+  providerHoldStorage.run(addHold(providerHoldStorage.getStore(), hold), fn);
+
+const leaseSignals = new WeakMap<DuckDBConnection, AbortSignal>();
+
+/**
+ * Remember the signal of a leased connection, for all the datasources using
+ * this connection.
+ *
+ * @internal
+ */
+export const setLeaseSignal = (
+  connection: DuckDBConnection,
+  signal: AbortSignal | undefined
+): void => {
+  if (signal === undefined) {
+    // a provider can give the same connection again
+    leaseSignals.delete(connection);
+  } else {
+    leaseSignals.set(connection, signal);
+  }
+};
+
+/**
+ * The signal aborted when the provider of the connection needs it back.
+ *
+ * @internal
+ */
+export const getLeaseSignal = (
+  connection: DuckDBConnection
+): AbortSignal | undefined => leaseSignals.get(connection);
+
+const connectionWork = new WeakMap<DuckDBConnection, Set<Promise<unknown>>>();
+
+const streamSignals = new WeakMap<DuckDBConnection, AbortSignal>();
+
+/** The signals of the connections given back, already aborted. */
+const endedSignals = new WeakMap<DuckDBConnection, AbortSignal>();
+
+/**
+ * The signal closing the streams of a connection at the end of its scope.
+ *
+ * @internal
+ */
+export const getStreamSignal = (
+  connection: DuckDBConnection
+): AbortSignal | undefined => streamSignals.get(connection);
+
+/**
+ * Remember what must end before the connection of a `withConnection()` or
+ * transaction callback is given back, ie: a query waiting for a retry doesn't
+ * hold it.
+ *
+ * @internal
+ */
+export const trackConnectionWork = <T>(
+  connection: DuckDBConnection,
+  work: Promise<T>
+): Promise<T> => {
+  const pending = connectionWork.get(connection);
+  if (pending !== undefined) {
+    pending.add(work);
+    void (async () => {
+      await Promise.allSettled([work]);
+      pending.delete(work);
+    })();
+  }
+  return work;
+};
+
+/**
+ * The use of a connection of a provider by a `withConnection()` or transaction
+ * callback.
+ *
+ * @internal
+ */
+export type ConnectionScope = {
+  /**
+   * The callback has ended: close the streams left open, and wait for the rest
+   * of the work on the connection. Not for the one that is stuck.
+   *
+   * @returns Whether all the work has ended.
+   */
+  end: (reason: Error) => Promise<boolean>;
+  /** The connection is given back, a provider can give the same one again. */
+  clear: () => void;
+};
+
+/**
+ * @internal
+ */
+export const startConnectionScope = (
+  connection: DuckDBConnection
+): ConnectionScope => {
+  const ended = new AbortController();
+  const pending = new Set<Promise<unknown>>();
+  streamSignals.set(connection, ended.signal);
+  connectionWork.set(connection, pending);
+  endedSignals.delete(connection);
+  return {
+    end: async (reason) => {
+      ended.abort(reason);
+      const activity = getConnectionActivity(connection);
+      while (pending.size > 0) {
+        // oxlint-disable-next-line no-await-in-loop -- more can start meanwhile
+        if (!(await waitWhileRunning(activity, Promise.allSettled(pending)))) {
+          return false;
+        }
+      }
+      return true;
+    },
+    clear: () => {
+      streamSignals.delete(connection);
+      connectionWork.delete(connection);
+      endedSignals.set(connection, ended.signal);
+    },
+  };
+};
+
+/**
+ * When a connection is given back, for the libraries keeping something on it
+ * between two queries (ie: temporary tables). Nothing happens on a connection
+ * that isn't provided by a `DuckdbConnectionManager`: its signals are undefined.
+ */
+export type DuckdbConnectionLifecycle = {
+  /**
+   * Aborted when the manager closes, just before it closes the connection:
+   * the queries of the datasources on it are refused.
+   */
+  readonly closeSignal: AbortSignal | undefined;
+  /**
+   * Aborted when the `withConnection()` callback ends, or after the commit or
+   * the rollback of a transaction. Stays aborted once the connection is given
+   * back.
+   */
+  readonly endSignal: AbortSignal | undefined;
+  /**
+   * The end of `withConnection()`, or of the transaction, waits for this
+   * promise, which must settle once `endSignal` or `closeSignal` aborts. It
+   * waits for up to 5 seconds when nothing runs on the connection.
+   */
+  readonly track: <T>(work: Promise<T>) => Promise<T>;
+  /**
+   * The connection is still used although nothing runs on it, ie: receiving
+   * rows to insert. It isn't given back after `idleTimeoutMs`. Get it in the
+   * callback of `withConnectionLock()` when there is one.
+   */
+  readonly markActive: () => void;
+};
+
+/**
+ * @example
+ * ```typescript
+ * import {
+ *   getConnectionLifecycle,
+ *   runOnConnection,
+ * } from "@flowblade/source-duckdb";
+ *
+ * const connection = ds.getConnection();
+ * const { endSignal, track } = getConnectionLifecycle(connection);
+ * const cleanup = () =>
+ *   runOnConnection(connection, undefined, () =>
+ *     connection.run("DROP TABLE IF EXISTS staging")
+ *   );
+ * endSignal?.addEventListener("abort", () => track(cleanup()), { once: true });
+ * ```
+ */
+export const getConnectionLifecycle = (
+  connection: DuckDBConnection
+): DuckdbConnectionLifecycle => {
+  const activity = getConnectionActivity(connection);
+  // oxlint-disable-next-line no-use-before-define -- only called later
+  const hold = getContextHold(getConnectionLock(connection));
+  return {
+    closeSignal: getLeaseSignal(connection),
+    endSignal: getStreamSignal(connection) ?? endedSignals.get(connection),
+    track: (work) => trackConnectionWork(connection, work),
+    markActive: () => {
+      activity.markUsed();
+      hold?.activity?.markUsed();
+    },
+  };
+};
 
 const connectionLocks = new WeakMap<DuckDBConnection, SharedExclusiveLock>();
 
@@ -169,11 +518,29 @@ export const getConnectionLock = (
 ): SharedExclusiveLock => {
   let lock = connectionLocks.get(connection);
   if (lock === undefined) {
-    lock = new SharedExclusiveLock();
+    lock = new SharedExclusiveLock({
+      getTimeoutMs: () => getConnectionLimits(connection).acquireTimeoutMs,
+      isRunning: getConnectionActivity(connection).isRunning,
+    });
     connectionLocks.set(connection, lock);
   }
   return lock;
 };
+
+/** Whether a transaction accepts queries, also true without transaction. */
+const isActive = (
+  transaction: DuckdbTransactionContext | undefined
+): boolean => {
+  try {
+    transaction?.assertActive();
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/** For the transactions without signal. */
+const neverAborted = new AbortController().signal;
 
 /**
  * Run `fn` holding the lock of a DuckDB connection, for code using the
@@ -187,10 +554,16 @@ export const getConnectionLock = (
  *   `fn` runs in the transaction: an error thrown by `fn` prevents the commit.
  * - Beginning a transaction on the same connection in `fn` fails, it would
  *   wait for `fn` forever.
+ * - The connection isn't locked forever: when `fn` runs nothing with
+ *   `runOnConnection()` or a datasource for `idleTimeoutMs` (2 hours by
+ *   default, see `DuckdbDatasource`), its `signal` aborts and the lock is
+ *   released.
  *
  * @throws {unknown} the error of `fn`, rethrown as is (in a transaction it also fails the transaction)
  * @throws {unknown} the abort reason when `options.signal` aborts while waiting for the lock
- * @throws {Error} when called in a transaction callback that has already ended
+ * @throws {DuckdbAcquireTimeoutError} when the connection is still in use after `acquireTimeoutMs` (30 seconds by default), and isn't running a query
+ * @throws {DuckdbIdleTimeoutError} when `fn` runs nothing on the connection for `idleTimeoutMs`
+ * @throws {Error} when called in a transaction callback that has already ended, unless `options.afterTransaction` is set
  *
  * @example
  * ```typescript
@@ -205,27 +578,39 @@ export const getConnectionLock = (
  */
 export const withConnectionLock = async <T>(
   connection: DuckDBConnection,
-  fn: () => Promise<T>,
+  /** Its `signal` aborts when it has to stop, ie: the transaction is aborted. */
+  fn: (signal: AbortSignal) => Promise<T>,
   options?: {
     /**
      * Stop waiting for the lock, rejects with the abort reason.
      */
     signal?: AbortSignal;
+    /**
+     * When the callback of the transaction has already ended (ie: called by
+     * something it didn't await), run `fn` after the commit or the rollback
+     * rather than fail. For a cleanup.
+     * @default false
+     */
+    afterTransaction?: boolean;
   }
 ): Promise<T> => {
   const lock = getConnectionLock(connection);
   const hold = getContextHold(lock);
-  if (hold !== undefined) {
+  const isAfterTransaction =
+    options?.afterTransaction === true && !isActive(hold?.transaction);
+  if (hold !== undefined && !isAfterTransaction) {
     const { transaction } = hold;
     if (transaction === undefined) {
-      return await fn();
+      return await fn(hold.signal ?? neverAborted);
     }
     transaction.assertActive();
+    const { signal = neverAborted } = transaction;
     // tracked: the transaction never ends before it, even when not awaited
     return await transaction.trackQuery(
       (async () => {
         try {
-          return await fn();
+          // the end of the transaction waits for it
+          return await settleAfterAbort(fn(signal), signal);
         } catch (error) {
           transaction.onQueryFailed(error);
           throw error;
@@ -234,10 +619,28 @@ export const withConnectionLock = async <T>(
     );
   }
   const release = await lock.acquireShared(options?.signal);
-  const newHold: ConnectionHold = { lock, released: false };
+  const idle = new AbortController();
+  const activity = new Activity();
+  const newHold: ConnectionHold = {
+    lock,
+    released: false,
+    activity,
+    signal: idle.signal,
+  };
+  const stopWatching = watchIdle({
+    activity,
+    idleTimeoutMs: getConnectionLimits(connection).idleTimeoutMs,
+    onIdle: (error) => {
+      idle.abort(error);
+    },
+  });
   try {
-    return await runWithHold(newHold, fn);
+    return await settleAfterAbort(
+      runWithHold(newHold, () => fn(idle.signal)),
+      idle.signal
+    );
   } finally {
+    stopWatching();
     newHold.released = true;
     release();
   }

@@ -87,16 +87,16 @@ res.writeHead(response.status, Object.fromEntries(response.headers));
 await pipeline(Readable.fromWeb(response.body), res);
 ```
 
-The query is exported to a temporary file first, so a failing query rejects before any byte is sent, and the DuckDB connection is free while the client downloads. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. As a safety net, a response whose body is left unread for `idleTimeoutMs`, before its first read or between two reads, fails and its temporary file is removed as well. So does a body not fully read within `maxStreamTimeMs`. The temporary tables of a `source` are dropped before the response is returned: a slow client only holds the file. When the `signal` or the `timeout` aborts while something else uses the DuckDB connection, the export waits for it for 1 second at most: the table is dropped later, with a warning in the logs.
+The query is exported to a temporary file first, so a failing query rejects before any byte is sent, and the DuckDB connection is free while the client downloads. The temporary file is removed when the body has been fully read, is cancelled (the client disconnects), is aborted through `signal` or fails. The file is also removed when the client stops reading for `idleTimeoutMs`, or takes more than `maxStreamTimeMs` in total: the response then fails. The tables of a `source` are dropped before the response is returned. When the `signal` or the `timeout` aborts while something else uses the DuckDB connection, the export waits for it for 1 second at most: the table is dropped later, with a warning in the logs.
 
 | Option | Default | Description |
 | --- | --- | --- |
 | `filename` | `export.<extension>` | Download filename of the `Content-Disposition` header |
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` | | Additional response headers, ie: `Cache-Control` |
-| `idleTimeoutMs` | `60_000` | Maximum time the body can wait to be read; `Infinity` disables it |
-| `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
-| `timeout` | | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
+| `idleTimeoutMs` | `60_000` (60 seconds) | Maximum time the body can wait to be read; `Infinity` disables it |
+| `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body; `Infinity` disables it |
+| `timeout` | | Maximum time for the export query and its `source`, in milliseconds. Reading the body isn't included |
 | `signal` | | Cancels the query, then the streaming of the response, read or not |
 
 Set your own defaults for all the responses in the constructor:
@@ -107,8 +107,8 @@ const exporter = new QueryExporter({
   defaultOptions: {
     toResponse: {
       directory: "/var/tmp/exports", // must exist
-      idleTimeoutMs: 30_000,
-      maxStreamTimeMs: 10 * 60_000,
+      idleTimeoutMs: 30_000, // 30 seconds
+      maxStreamTimeMs: 10 * 60_000, // 10 minutes
     },
   },
 });

@@ -136,6 +136,46 @@ describe(SharedExclusiveLock, () => {
     shared();
   });
 
+  it("should give up after the timeout, and unblock the next waiters", async () => {
+    const lock = new SharedExclusiveLock({ getTimeoutMs: () => 20 });
+    const stuck = await lock.acquireShared();
+
+    // the shared one waits behind the exclusive one, which waits for `stuck`
+    const [exclusive, shared] = await Promise.allSettled([
+      lock.acquireExclusive(),
+      sleep(10).then(() => lock.acquireShared()),
+    ]);
+
+    expect(exclusive).toMatchObject({
+      status: "rejected",
+      reason: { name: "DuckdbAcquireTimeoutError" },
+    });
+    expect(shared.status).toBe("fulfilled");
+
+    stuck();
+  });
+
+  it("should not give up while something is running", async () => {
+    let checks = 0;
+    const lock = new SharedExclusiveLock({
+      getTimeoutMs: () => 5,
+      isRunning: () => {
+        checks++;
+        return checks < 4;
+      },
+    });
+    const release = await lock.acquireExclusive();
+
+    await expect(lock.acquireShared()).rejects.toThrow(
+      "still in use after 5ms"
+    );
+    expect(checks).toBe(4);
+
+    release();
+
+    await expect(lock.acquireShared()).resolves.toBeTypeOf("function");
+  });
+
   it("should reject an already aborted signal", async () => {
     const lock = new SharedExclusiveLock();
 

@@ -359,6 +359,7 @@ class QResultImpl<out TData, out TError extends QError | undefined> {
   /**
    * Get (unwrap) the success value or throw, depending on the error `code`:
    * - "QUERY_FAILED": a `QErrors.QueryFailed`, the driver error as cause,
+   * - "QUERY_CONFLICT": a `QErrors.QueryConflict`, the driver error as cause,
    * - "ABORTED": a `QErrors.Aborted`, the abort reason as cause,
    * - "TOO_MANY_RESULTS": the `QErrors.TooManyResults` cause itself,
    * - "MAP_FAILED": an Error with the transform error as cause.

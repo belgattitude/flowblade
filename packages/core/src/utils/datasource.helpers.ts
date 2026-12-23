@@ -3,6 +3,7 @@ import type {
   QueryOptions,
 } from "../datasource/datasource.interface";
 import { QAbortedError } from "../errors/q-aborted-error";
+import { QQueryConflictError } from "../errors/q-query-conflict-error";
 import { QQueryFailedError } from "../errors/q-query-failed-error";
 import type { QMeta, QMetaSqlSpan } from "../meta/q-meta";
 import type { QResult } from "../query-result/q-result";
@@ -141,9 +142,69 @@ export const createQuerySignal = ({
 };
 
 /**
+ * Time the wait for a connection, then the query, in the span of the query:
+ * `acquireTimeMs` and `timeMs`.
+ *
+ * @example
+ * ```typescript
+ * const timer = createQueryTimer(span);
+ * try {
+ *   const connection = await pool.acquire(signal);
+ *   timer.start();
+ *   await connection.query(sql);
+ *   timer.stop();
+ * } catch (error) {
+ *   timer.fail();
+ * }
+ * ```
+ */
+export const createQueryTimer = (
+  span: Pick<QMetaSqlSpan, "timeMs" | "acquireTimeMs">
+): {
+  /** The query has its connection, and runs now. */
+  start: () => void;
+  /** It didn't run, and waits for a connection again until `start()`. */
+  wait: () => void;
+  stop: () => void;
+  /** Without `start()`, it has only waited for a connection. */
+  fail: () => void;
+} => {
+  const calledMs = Date.now();
+  let startMs: number | undefined;
+  let isEnded = false;
+  const stop = () => {
+    isEnded = true;
+    span.timeMs = Date.now() - (startMs ?? calledMs);
+  };
+  return {
+    start: () => {
+      // aborted while it was waiting: it can still get the connection later
+      if (!isEnded) {
+        startMs = Date.now();
+        span.acquireTimeMs = startMs - calledMs;
+      }
+    },
+    wait: () => {
+      startMs = undefined;
+    },
+    stop,
+    fail: () => {
+      if (startMs === undefined) {
+        isEnded = true;
+        span.acquireTimeMs = Date.now() - calledMs;
+      } else {
+        stop();
+      }
+    },
+  };
+};
+
+/**
  * Create the failed result of `query()`: "ABORTED" with the abort reason as
  * cause when `signal` is aborted (whatever the driver threw, ie: an
- * interrupt), "QUERY_FAILED" with the driver error as cause otherwise.
+ * interrupt), "QUERY_FAILED" with the driver error as cause otherwise, or
+ * "QUERY_CONFLICT" when `isConflict` is set: a conflict with a concurrent write,
+ * outside of a transaction only (running the query again must be enough).
  *
  * @example
  * ```typescript
@@ -162,11 +223,13 @@ export const createQueryFailure = ({
   message,
   signal,
   meta,
+  isConflict = false,
 }: {
   error: unknown;
   message: string;
   signal: AbortSignal | undefined;
   meta: QMeta;
+  isConflict?: boolean;
 }): QResult<never, QueryQError> => {
   if (signal?.aborted === true) {
     const reason: unknown = signal.reason;
@@ -176,7 +239,11 @@ export const createQueryFailure = ({
     );
   }
   return createQResultError(
-    { message, code: "QUERY_FAILED", cause: error },
+    {
+      message,
+      code: isConflict ? "QUERY_CONFLICT" : "QUERY_FAILED",
+      cause: error,
+    },
     meta
   );
 };
@@ -184,7 +251,8 @@ export const createQueryFailure = ({
 /**
  * Create the error a `stream()` throws when it fails: a `QErrors.Aborted`
  * (abort reason as cause) when `signal` is aborted, a `QErrors.QueryFailed`
- * (driver error as cause) otherwise.
+ * (driver error as cause) otherwise, or a `QErrors.QueryConflict` when
+ * `isConflict` is set (see `createQueryFailure()`).
  *
  * @example
  * ```typescript
@@ -196,11 +264,16 @@ export const createQueryFailure = ({
 export const createStreamError = (
   error: unknown,
   message: string,
-  signal: AbortSignal | undefined
-): QAbortedError | QQueryFailedError =>
-  signal?.aborted === true
-    ? new QAbortedError(message, { cause: signal.reason })
+  signal: AbortSignal | undefined,
+  isConflict = false
+): QAbortedError | QQueryConflictError | QQueryFailedError => {
+  if (signal?.aborted === true) {
+    return new QAbortedError(message, { cause: signal.reason });
+  }
+  return isConflict
+    ? new QQueryConflictError(message, { cause: error })
     : new QQueryFailedError(message, { cause: error });
+};
 
 let savepointCounter = 0;
 
@@ -303,6 +376,9 @@ export const createSpanLogger = ({
           ...(logParams ? { params: span.params } : {}),
           affectedRows: span.affectedRows,
           timeMs: span.timeMs,
+          ...(span.acquireTimeMs === undefined
+            ? {}
+            : { acquireTimeMs: span.acquireTimeMs }),
         };
   return {
     props,

@@ -45,10 +45,10 @@ export type CrossQueryStreamOptions = QueryStreamOptions & {
    * @example
    * ```typescript
    * // each row can take up to 5 minutes to process
-   * cross.stream(statement, { idleTimeoutMs: 5 * 60_000 });
+   * cross.stream(statement, { idleTimeoutMs: 5 * 60_000 }); // 5 minutes
    * ```
    *
-   * @default 60_000
+   * @default 60_000 (60 seconds)
    */
   idleTimeoutMs?: number;
 };

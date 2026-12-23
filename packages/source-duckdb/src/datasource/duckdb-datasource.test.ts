@@ -31,6 +31,13 @@ import {
 import { rowsOmitProtoKey } from "../internal/rows-omit-proto-key.ts";
 
 describe(DuckdbDatasource, () => {
+  it("should not need the connection before the first query", () => {
+    // ie: a Next.js build loads the modules without opening the database
+    expect(
+      () => new DuckdbDatasource({ connection: undefined as never })
+    ).not.toThrow();
+  });
+
   describe("query", () => {
     const params = {
       min: 10,
@@ -80,6 +87,7 @@ describe(DuckdbDatasource, () => {
           return {
             ...span,
             timeMs: 0,
+            acquireTimeMs: 0,
           };
         })
       ).toMatchSnapshot();

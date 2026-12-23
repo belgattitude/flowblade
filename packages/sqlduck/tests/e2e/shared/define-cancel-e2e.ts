@@ -3,14 +3,17 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+} from "@flowblade/source-duckdb";
 import type {
   KyselyDatasource,
   KyselyDatasourceDefaultOptions,
 } from "@flowblade/source-kysely";
 import { sql } from "@flowblade/sql-tag";
 import { type RawBuilder, sql as kyselySql } from "kysely";
-import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import * as z from "zod";
 
 import { openDuckdbTestMemoryDb } from "#tests/utils/create-duckdb-test-memory-db.ts";
@@ -32,6 +35,16 @@ export type CancelE2eParams = {
   lockTable: RawBuilder<unknown>;
   /** Number of queries waiting for a lock on the server. */
   countBlocked: RawBuilder<{ count: number }>;
+};
+
+/** On the only connection of a manager. */
+const createDuck = ({ instance }: DuckDBConnection, idleTimeoutMs?: number) => {
+  const manager = new DuckdbConnectionManager({
+    instance,
+    maxConnections: 1,
+    ...(idleTimeoutMs === undefined ? {} : { idleTimeoutMs }),
+  });
+  return { manager, duck: new DuckdbDatasource({ connection: manager }) };
 };
 
 /**
@@ -107,8 +120,18 @@ export const defineCancelE2e = ({
     return reader.currentRowCount;
   };
 
-  const queryBoth = async (stock: Datasource) => {
-    const cross = new CrossQuery({ duckdb: duckConn, concurrency: 2 });
+  const queryBoth = async (
+    stock: Datasource,
+    params?: Pick<
+      ConstructorParameters<typeof CrossQuery>[0],
+      "duckdb" | "storage"
+    >
+  ) => {
+    const cross = new CrossQuery({
+      duckdb: duckConn,
+      ...params,
+      concurrency: 2,
+    });
     return await cross.query(
       cross.queryBuilder
         .with({ stock: stockSource(stock), failing: failingSource() })
@@ -154,6 +177,70 @@ export const defineCancelE2e = ({
     expect(data).toStrictEqual([{ ok: 1 }]);
 
     await own.getConnection().destroy();
+  });
+
+  describe("with the only connection of a DuckdbConnectionManager", () => {
+    it("cleans up a transaction that fails", async () => {
+      const directory = await createTestTempDir("manager-");
+      const file = path.join(directory, "cross.duckdb");
+      const { manager, duck } = createDuck(duckConn);
+      await withBlockedTable(async () => {
+        const { error } = await duck.transaction(async (tx) => {
+          const result = await queryBoth(ds, {
+            duckdb: tx.getConnection(),
+            storage: { file },
+          });
+          if (result.error !== undefined) {
+            throw new Error(result.error.message);
+          }
+        });
+
+        expect(error?.code).toBe("ROLLED_BACK");
+        expect(error?.message).toContain("other failed");
+
+        await waitForBlocked(0);
+        const { data } = await duck.queryOrThrow(
+          sql`SELECT database_name FROM duckdb_databases() WHERE path LIKE '%cross.duckdb'`
+        );
+
+        expect(data).toStrictEqual([]);
+        await expect(countDuckdbTables()).resolves.toBe(0);
+      });
+
+      await manager.close();
+      await rm(directory, { recursive: true, force: true });
+    });
+
+    it("doesn't wait forever for a source that doesn't answer", async () => {
+      const { manager, duck } = createDuck(duckConn, 1000);
+      await withBlockedTable(async () => {
+        const querying = duck.withConnection(async (held) => {
+          const cross = new CrossQuery({ duckdb: held });
+          return await cross.query(
+            cross.queryBuilder
+              .with({ stock: stockSource(ds) })
+              .sql(({ ref }) => sql`SELECT * FROM ${ref.stock}`)
+          );
+        });
+        await waitForBlocked(1);
+        const { error } = await querying;
+
+        expect(error).toMatchObject({
+          code: "ABORTED",
+          cause: { name: "DuckdbIdleTimeoutError" },
+        });
+
+        // still blocked: it can't have ended by itself
+        await waitForBlocked(0);
+        await expect(countDuckdbTables()).resolves.toBe(0);
+        // the connection is given back
+        await expect(
+          duck.queryOrThrow(sql`SELECT 1 AS one`)
+        ).resolves.toMatchObject({ data: [{ one: 1 }] });
+      });
+
+      await manager.close();
+    });
   });
 
   it("ends an export in time, whatever holds the DuckDB connection", async () => {

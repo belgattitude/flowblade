@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { QAbortedError } from "../errors/q-aborted-error";
 import { QQueryFailedError } from "../errors/q-query-failed-error";
@@ -9,6 +9,7 @@ import {
   combineSignals,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createStreamError,
@@ -101,6 +102,78 @@ const waitForAbort = async (
   });
   return signal?.reason;
 };
+
+describe(createQueryTimer, () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const createTimer = () => {
+    const span = createSqlSpan({ sql: "SELECT 1", params: [] });
+    return { span, timer: createQueryTimer(span) };
+  };
+
+  it("should count a second wait, when the query didn't run", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(10);
+    timer.start();
+    timer.wait();
+    vi.advanceTimersByTime(30);
+    timer.start();
+    vi.advanceTimersByTime(5);
+    timer.stop();
+
+    expect(span).toMatchObject({ timeMs: 5, acquireTimeMs: 40 });
+
+    const aborted = createTimer();
+    aborted.timer.start();
+    aborted.timer.wait();
+    vi.advanceTimersByTime(30);
+    aborted.timer.fail();
+
+    expect(aborted.span).toMatchObject({ timeMs: 0, acquireTimeMs: 30 });
+  });
+
+  it.for(["stop", "fail"] as const)(
+    "should separate the wait from the query on %s()",
+    (end) => {
+      const { span, timer } = createTimer();
+      vi.advanceTimersByTime(30);
+      timer.start();
+      vi.advanceTimersByTime(5);
+      timer[end]();
+
+      expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 5 });
+    }
+  );
+
+  it("should only count a wait when it fails without a connection", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(30);
+    timer.fail();
+
+    expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 0 });
+
+    // aborted, it gets the connection later
+    vi.advanceTimersByTime(100);
+    timer.start();
+
+    expect(span).toMatchObject({ acquireTimeMs: 30, timeMs: 0 });
+  });
+
+  it("should count everything as the query when the wait isn't known", () => {
+    const { span, timer } = createTimer();
+    vi.advanceTimersByTime(30);
+    timer.stop();
+
+    expect(span.timeMs).toBe(30);
+    expect(span.acquireTimeMs).toBeUndefined();
+  });
+});
 
 describe(createQuerySignal, () => {
   it("should be undefined without signal nor timeout", () => {
@@ -220,6 +293,26 @@ describe(createQueryFailure, () => {
     expect(result.meta).toBe(meta);
   });
 
+  it("should be a QUERY_CONFLICT when isConflict is set, unless aborted", () => {
+    const params = { error, message: "conflict", meta, isConflict: true };
+
+    const { error: conflict } = createQueryFailure({
+      ...params,
+      signal: undefined,
+    });
+    const { error: aborted } = createQueryFailure({
+      ...params,
+      signal: AbortSignal.abort("stop"),
+    });
+
+    expect(conflict).toStrictEqual({
+      message: "conflict",
+      code: "QUERY_CONFLICT",
+      cause: error,
+    });
+    expect(aborted?.code).toBe("ABORTED");
+  });
+
   it("should be ABORTED with the abort reason as cause, whatever the driver threw", () => {
     const controller = new AbortController();
     controller.abort("stop");
@@ -245,6 +338,10 @@ describe(createStreamError, () => {
 
     expect(failed).toBeInstanceOf(QQueryFailedError);
     expect(failed.cause).toBe(error);
+
+    const conflict = createStreamError(error, "driver", undefined, true);
+
+    expect(conflict).toMatchObject({ code: "QUERY_CONFLICT", cause: error });
 
     const controller = new AbortController();
     controller.abort("stop");

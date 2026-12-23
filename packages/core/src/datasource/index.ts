@@ -38,6 +38,7 @@ export {
   combineSignals,
   createQueryFailure,
   createQuerySignal,
+  createQueryTimer,
   createSavepointName,
   createSpanLogger,
   createStreamError,
@@ -46,7 +47,10 @@ export {
   type SpanLogger,
   type SpanLogMethod,
 } from "../utils/datasource.helpers";
+export { settleAfterAbort } from "../utils/settle-after-abort";
 export {
+  runQueryWithRetry,
+  type RunQueryWithRetryParams,
   runSavepoint,
   type RunSavepointParams,
   runTransaction,

@@ -108,8 +108,8 @@ export type QueryExporterParams = {
    *   defaultOptions: {
    *     toResponse: {
    *       directory: "/var/tmp/exports",
-   *       idleTimeoutMs: 30_000,
-   *       maxStreamTimeMs: 10 * 60_000,
+   *       idleTimeoutMs: 30_000, // 30 seconds
+   *       maxStreamTimeMs: 10 * 60_000, // 10 minutes
    *     },
    *   },
    * });
@@ -361,11 +361,11 @@ export type ToResponseParams = ExportQueryParams & {
    *   sql: sql`SELECT id, name FROM user`,
    *   format: { type: "csv" },
    *   // Slow clients may stall up to 5 minutes between two reads
-   *   idleTimeoutMs: 5 * 60_000,
+   *   idleTimeoutMs: 5 * 60_000, // 5 minutes
    * });
    * ```
    *
-   * @default 60_000
+   * @default 60_000 (60 seconds)
    */
   idleTimeoutMs?: number;
   /**

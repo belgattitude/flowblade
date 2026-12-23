@@ -1,6 +1,7 @@
 /**
  * Errors thrown by flowblade, exported as the `QErrors` namespace:
  * - `QErrors.QueryFailed`: the query failed (500),
+ * - `QErrors.QueryConflict`: a query conflicts with a concurrent write (409),
  * - `QErrors.Aborted`: the query was aborted (504 on timeout, 499 otherwise),
  * - `QErrors.NoResult`: `queryOneOrThrow()` got no row (404),
  * - `QErrors.TooManyResults`: `queryOne()` / `queryOneOrThrow()` got more than one row (500),
@@ -32,6 +33,7 @@ export {
   type QDomainRollbackOptions,
 } from "./q-domain-rollback-error";
 export { QNoResultError as NoResult } from "./q-no-result-error";
+export { QQueryConflictError as QueryConflict } from "./q-query-conflict-error";
 export { QQueryFailedError as QueryFailed } from "./q-query-failed-error";
 export { QRolledBackError as RolledBack } from "./q-rolled-back-error";
 export { QTooManyResultsError as TooManyResults } from "./q-too-many-results-error";

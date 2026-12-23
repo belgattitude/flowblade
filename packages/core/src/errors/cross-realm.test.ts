@@ -328,6 +328,12 @@ describe("Cross-realm specs", () => {
         fromCopy: (copy: Copy) => copy.QErrors.TransactionConflict,
         statusCode: 409,
       },
+      {
+        name: "QueryConflict",
+        cls: QErrors.QueryConflict,
+        fromCopy: (copy: Copy) => copy.QErrors.QueryConflict,
+        statusCode: 409,
+      },
     ] as const;
 
     it.each(transactionErrors)(

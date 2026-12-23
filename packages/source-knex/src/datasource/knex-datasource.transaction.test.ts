@@ -1,5 +1,6 @@
+import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { KnexDatasource } from "./knex-datasource.ts";
 
@@ -196,6 +197,79 @@ describe("KnexDatasource transactions", () => {
 
       expect(result.error?.code).toBe("ABORTED");
       await expect(countBrands()).resolves.toBe(0);
+    });
+
+    it("should report a conflict outside of a transaction as QUERY_CONFLICT", async () => {
+      await db("brand").insert({ id: 90, name: "dup" });
+      // a duplicate key stands for a deadlock here
+      const isTransactionConflict = (error: unknown) =>
+        (error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY";
+      const insert = (target: KnexDatasource) =>
+        target.queryBuilder("brand").insert({ id: 90, name: "x" });
+      const conflictDs = new KnexDatasource({
+        connection: db,
+        isTransactionConflict,
+      });
+      const { error } = await conflictDs.query(insert(conflictDs));
+
+      expect(error?.code).toBe("QUERY_CONFLICT");
+      await expect(
+        conflictDs.queryOrThrow(insert(conflictDs))
+      ).rejects.toBeInstanceOf(QErrors.QueryConflict);
+
+      // the connection of the caller is a transaction: it must run again
+      await db.transaction(async (trx) => {
+        const inTransaction = new KnexDatasource({
+          connection: trx,
+          isTransactionConflict,
+        });
+        const result = await inTransaction.query(insert(inTransaction));
+
+        expect(result.error?.code).toBe("QUERY_FAILED");
+      });
+
+      // so is the transaction set on the query itself
+      await db.transaction(async (trx) => {
+        const result = await conflictDs.query(
+          insert(conflictDs).transacting(trx)
+        );
+
+        expect(result.error?.code).toBe("QUERY_FAILED");
+      });
+    });
+
+    it("should survive an isTransactionConflict that throws", async () => {
+      await db("brand").insert({ id: 90, name: "dup" });
+      const isTransactionConflict = vi
+        .fn<(error: unknown) => boolean>()
+        .mockImplementation(() => {
+          throw new Error("bad predicate");
+        });
+      const badDs = new KnexDatasource({
+        connection: db,
+        isTransactionConflict,
+      });
+      const insert = badDs.queryBuilder("brand").insert({ id: 90, name: "x" });
+
+      const failed = await badDs.query(insert.clone());
+
+      expect(failed.error?.code).toBe("QUERY_FAILED");
+      expect(isTransactionConflict).toHaveBeenCalledOnce();
+
+      const { error } = await badDs.transaction((tx) =>
+        tx.queryOrThrow(tx.queryBuilder("brand").insert({ id: 90, name: "x" }))
+      );
+
+      expect(error?.code).toBe("ROLLED_BACK");
+
+      // an aborted query isn't a conflict
+      isTransactionConflict.mockClear();
+      const aborted = await badDs.query(insert.clone(), {
+        signal: AbortSignal.abort(),
+      });
+
+      expect(aborted.error?.code).toBe("ABORTED");
+      expect(isTransactionConflict).not.toHaveBeenCalled();
     });
 
     it("should report a driver conflict received after a query-level abort", async () => {

@@ -620,7 +620,9 @@ export class QueryExporter {
     const tableName = materializedTable.getFullName();
     const release = async (): Promise<void> => {
       const drop = (async () => {
-        await dropTableQuietly(this.#datasource, materializedTable);
+        await dropTableQuietly(this.#datasource, materializedTable, {
+          logger: this.#logger,
+        });
       })();
       if (!(await waitForDrop(drop, signal))) {
         this.#logger.warn(

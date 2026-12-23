@@ -3,10 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
-import type { DuckDBConnection } from "@duckdb/node-api";
+import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
-import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+  getConnectionLifecycle,
+} from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
+import type { Logger } from "@logtape/logtape";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
@@ -61,6 +66,568 @@ const countTables = async (conn: DuckDBConnection, prefix: string) => {
   );
   return Number(reader.getRowObjectsJS()[0]?.count);
 };
+
+const countAttached = async (conn: DuckDBConnection) => {
+  const reader = await conn.runAndReadAll(
+    "SELECT count(*) AS count FROM duckdb_databases() WHERE database_name LIKE 'crossquery%'"
+  );
+  return Number(reader.getRowObjectsJS()[0]?.count);
+};
+
+describe("CrossQuery on a DuckdbConnectionManager", () => {
+  const createLogger = (
+    warn: (message: string, params: unknown) => void
+  ): Logger => {
+    const ignore = () => undefined;
+    return { warn, debug: ignore, info: ignore, error: ignore } as never;
+  };
+  const statement = (
+    cross: CrossQuery,
+    source: ReturnType<typeof usersSource>
+  ) =>
+    cross.queryBuilder
+      .with({ users: source })
+      .sql(
+        ({ ref }) =>
+          sql<{ id: number }>`SELECT id FROM ${ref.users} ORDER BY id`
+      );
+
+  it("drops the cached tables at the end of withConnection()", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const source = usersSource(createDatasource(), {
+      namespace: "pg",
+      ttl: "60s",
+    });
+    const held = await ds.withConnection(async (duckdb) => {
+      const cross = new CrossQuery({ duckdb });
+      await cross.queryOrThrow(statement(cross, source));
+      return await countTables(conn, "_cache_");
+    });
+
+    expect(held).toBe(1);
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+
+    await manager.close();
+  });
+
+  it("prunes and closes a shared instance without held connection", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const cross = new CrossQuery({ duckdb: ds });
+    const load = async (ttl: number) =>
+      await ds.withConnection(
+        async () =>
+          await cross.queryOrThrow(
+            statement(
+              cross,
+              usersSource(createDatasource(), { namespace: `ttl-${ttl}`, ttl })
+            )
+          )
+      );
+    await load(1);
+    await setTimeout(5);
+    cross.cache.prune();
+
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    });
+
+    await load(60_000);
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
+    await cross.cache.clear();
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+
+    await load(60_000);
+    await cross.close();
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+
+    await manager.close();
+  });
+
+  const cached = (ds = createDatasource()) =>
+    usersSource(ds, { namespace: "pg", ttl: "60s" });
+
+  /** Ends when the `opened` gate does, whatever the signal of the stream. */
+  const createGatedDatasource = () => {
+    const started = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
+    const datasource = createDatasource(async function* gated() {
+      yield { id: 1, name: "a" };
+      started.resolve(undefined);
+      await gate.promise;
+      yield { id: 2, name: "b" };
+    });
+    return { datasource, started: started.promise, open: gate.resolve };
+  };
+
+  it("drops an expired table while all the connections are busy", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 1,
+      acquireTimeoutMs: 20,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const cross = new CrossQuery({ duckdb: ds });
+    const source = usersSource(createDatasource(), { namespace: "pg", ttl: 1 });
+    await ds.withConnection(
+      async () => await cross.queryOrThrow(statement(cross, source))
+    );
+    const busy = Promise.withResolvers<undefined>();
+    const holding = ds.withConnection(async () => {
+      await busy.promise;
+    });
+    await setTimeout(5);
+
+    expect(cross.cache.prune()).toBe(1);
+
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    });
+
+    expect(manager.getStats().active).toBe(1);
+
+    busy.resolve(undefined);
+    await holding;
+    await manager.close();
+  });
+
+  it("cleans up when closed after the manager", async ({ conn }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const inMemory = new CrossQuery({ duckdb: ds });
+    const inFile = new CrossQuery({
+      duckdb: ds,
+      storage: { file: path.join(directory, "cross.db") },
+    });
+    await ds.withConnection(async () => {
+      await inMemory.queryOrThrow(statement(inMemory, cached()));
+      await inFile.queryOrThrow(statement(inFile, cached()));
+    });
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(2);
+
+    await manager.close();
+    await inMemory.close();
+    await inFile.close();
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    await expect(countAttached(conn)).resolves.toBe(0);
+
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("logs a table that can't be dropped", async () => {
+    const instance = await DuckDBInstance.create();
+    const manager = new DuckdbConnectionManager({ instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const warn = vi.fn<(message: string, params: unknown) => void>();
+    const cross = new CrossQuery({ duckdb: ds, logger: createLogger(warn) });
+    await ds.withConnection(
+      async () => await cross.queryOrThrow(statement(cross, cached()))
+    );
+    await manager.close();
+    instance.closeSync();
+    await cross.close();
+
+    expect(warn).toHaveBeenCalledWith(
+      expect.stringContaining("Could not drop the table"),
+      {
+        table: expect.stringContaining("_cache_"),
+        errorMessage: expect.any(String),
+      }
+    );
+  });
+
+  it("drops the table of a source ending after its connection is closed", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const { datasource, started, open } = createGatedDatasource();
+    const query = ds.withConnection(async (duckdb) => {
+      const cross = new CrossQuery({ duckdb });
+      return await cross.query(statement(cross, usersSource(datasource)));
+    });
+    await started;
+    await manager.close({ gracePeriodMs: 0 });
+    open(undefined);
+    const { error } = await query;
+
+    expect(error?.code).toBe("ABORTED");
+
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+    });
+  });
+
+  it("keeps the connection of a shared load until its end", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      maxConnections: 2,
+      acquireTimeoutMs: 100,
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const cross = new CrossQuery({ duckdb: ds });
+    const { datasource, started, open } = createGatedDatasource();
+    const controller = new AbortController();
+    const run = async (signal?: AbortSignal) =>
+      await ds.withConnection(
+        async () =>
+          await cross.query(
+            statement(cross, cached(datasource)),
+            signal === undefined ? {} : { signal }
+          )
+      );
+    const first = run(controller.signal);
+    await started;
+    const second = run();
+    await vi.waitFor(() => {
+      expect(manager.getStats().active).toBe(2);
+    });
+    // `second` waits for the load of `first`
+    await setTimeout(20);
+    controller.abort();
+    const busy = Promise.withResolvers<undefined>();
+    // takes the connection of `first` as soon as it's given back
+    const third = ds.withConnection(async () => {
+      await busy.promise;
+    });
+    const thirdSettled = Promise.allSettled([third]);
+    open(undefined);
+    const [firstResult, secondResult] = await Promise.all([first, second]);
+
+    expect(firstResult.error?.code).toBe("ABORTED");
+    expect(secondResult.error).toBeUndefined();
+
+    busy.resolve(undefined);
+    await thirdSettled;
+    await cross.close();
+    await manager.close();
+  });
+
+  it("closes with the connection when its first run starts after the callback", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const late = Promise.withResolvers<{ error?: unknown }>();
+    await ds.withConnection(async (held) => {
+      const cross = new CrossQuery({ duckdb: held });
+      const { endSignal, track } = getConnectionLifecycle(held.getConnection());
+      const runLate = async () => {
+        late.resolve(await cross.query(statement(cross, cached())));
+      };
+      // the callback doesn't wait for it, the connection does
+      endSignal?.addEventListener("abort", () => {
+        void track(runLate());
+      });
+    });
+    const result = await late.promise;
+
+    expect(result.error).toBeUndefined();
+
+    await vi.waitFor(async () => {
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+    });
+
+    await manager.close();
+  });
+
+  it.for(["scratch", '"scratch-db"', '"select"'])(
+    "finds a cached table whatever the current database (%s)",
+    async (database, { conn }) => {
+      await conn.run(`ATTACH ':memory:' AS ${database}`);
+      const manager = new DuckdbConnectionManager({ instance: conn.instance });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const cross = new CrossQuery({ duckdb: ds });
+      const datasource = createDatasource();
+      await ds.withConnection(async (held) => {
+        await held.getConnection().run(`USE ${database}`);
+        await cross.queryOrThrow(statement(cross, cached(datasource)));
+      });
+      const { data } = await ds.withConnection(
+        async () =>
+          await cross.queryOrThrow(statement(cross, cached(datasource)))
+      );
+
+      expect(data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+      expect(datasource.stream).toHaveBeenCalledOnce();
+
+      await cross.close();
+
+      await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+
+      await manager.close();
+      await conn.run(`DETACH ${database}`);
+    }
+  );
+
+  it("shares its file between concurrent instances", async ({ conn }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const file = path.join(directory, "cross.db");
+    const results = await Promise.all(
+      Array.from(
+        { length: 6 },
+        async () =>
+          await ds.withConnection(async (duckdb) => {
+            const cross = new CrossQuery({ duckdb, storage: { file } });
+            return await cross.query(
+              statement(cross, usersSource(createDatasource()))
+            );
+          })
+      )
+    );
+
+    expect(results.map(({ error }) => error)).toStrictEqual(
+      results.map(() => undefined)
+    );
+    await expect(countAttached(conn)).resolves.toBe(0);
+
+    await manager.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("detaches its file at the end of withConnection()", async ({ conn }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const run = async () =>
+      await ds.withConnection(async (duckdb) => {
+        const cross = new CrossQuery({
+          duckdb,
+          storage: { file: path.join(directory, "cross.db") },
+        });
+        return await cross.query(
+          statement(cross, usersSource(createDatasource()))
+        );
+      });
+    const first = await run();
+    const second = await run();
+
+    expect(first.error).toBeUndefined();
+    expect(second.error).toBeUndefined();
+
+    await manager.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it.for(["commit", "rollback"] as const)(
+    "detaches its file at the end of a transaction (%s)",
+    async (end, { conn }) => {
+      const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+      const manager = new DuckdbConnectionManager({ instance: conn.instance });
+      const ds = new DuckdbDatasource({ connection: manager });
+      const { error } = await ds.transaction(async (tx) => {
+        const cross = new CrossQuery({
+          duckdb: tx.getConnection(),
+          storage: { file: path.join(directory, "cross.db") },
+        });
+        await cross.queryOrThrow(
+          statement(cross, usersSource(createDatasource()))
+        );
+        if (end === "rollback") {
+          tx.rollback();
+        }
+      });
+
+      expect(error?.code).toBe(end === "rollback" ? "ROLLED_BACK" : undefined);
+      await expect(countAttached(conn)).resolves.toBe(0);
+
+      await manager.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  );
+
+  it("detaches its file when first used after the end of withConnection()", async ({
+    conn,
+  }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const storage = { file: path.join(directory, "cross.db") };
+    const late = await ds.withConnection(
+      async (duckdb) => new CrossQuery({ duckdb, storage })
+    );
+    const other = new CrossQuery({ duckdb: conn, storage });
+    const source = usersSource(createDatasource());
+    await other.queryOrThrow(statement(other, source));
+    // finds the file attached by the other one
+    const { error } = await late.query(statement(late, source));
+
+    expect(error?.code).toBe("QUERY_FAILED");
+
+    await other.close();
+    await vi.waitFor(async () => {
+      await expect(countAttached(conn)).resolves.toBe(0);
+    });
+    await manager.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("drops the tables of a database whose name has to be quoted", async ({
+    conn,
+  }) => {
+    await conn.run(`ATTACH ':memory:' AS "my-db"`);
+    const manager = new DuckdbConnectionManager({
+      instance: conn.instance,
+      onConnect: async (connection) => {
+        await connection.run(`USE "my-db"`);
+      },
+    });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const cross = new CrossQuery({ duckdb: ds });
+    const datasource = createDatasource();
+    const load = async () =>
+      await ds.withConnection(
+        async () =>
+          await cross.queryOrThrow(statement(cross, cached(datasource)))
+      );
+    await load();
+    const { data } = await load();
+
+    expect(data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+    expect(datasource.stream).toHaveBeenCalledOnce();
+    await expect(countTables(conn, "_cache_")).resolves.toBe(1);
+
+    // without a connection of the manager
+    await cross.close();
+
+    await expect(countTables(conn, "_cache_")).resolves.toBe(0);
+
+    await manager.close();
+  });
+
+  it("applies the timeout while another query uses the connection", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const stop = new AbortController();
+    const outcome = await ds.withConnection(async (duckdb) => {
+      const slow = duckdb.query(
+        sql`SELECT count(*) AS n FROM range(100000000000) t(i) WHERE i % 7 = 3`,
+        { signal: stop.signal }
+      );
+      const cross = new CrossQuery({ duckdb });
+      const result = await Promise.race([
+        cross.query(statement(cross, usersSource(createDatasource())), {
+          timeout: 50,
+        }),
+        setTimeout(4000, "waiting"),
+      ]);
+      stop.abort();
+      await slow;
+      return result;
+    });
+
+    expect(outcome).toMatchObject({ error: { code: "ABORTED" } });
+
+    await manager.close();
+  });
+
+  it.for(["a manager", "a connection"] as const)(
+    "drops the tables of a call not awaited by the transaction, on %s",
+    async (type, { conn }) => {
+      const connection =
+        type === "a manager"
+          ? new DuckdbConnectionManager({ instance: conn.instance })
+          : conn;
+      const ds = new DuckdbDatasource({ connection });
+      const warn = vi.fn<(message: string, params: unknown) => void>();
+      const loaded = Promise.withResolvers<undefined>();
+      const calls: Promise<unknown>[] = [];
+      const { error } = await ds.transaction(async (tx) => {
+        const cross = new CrossQuery({
+          duckdb: tx.getConnection(),
+          logger: createLogger(warn),
+        });
+        calls.push(
+          cross.query(
+            cross.queryBuilder
+              .with({ users: usersSource(createDatasource()) })
+              .sql(({ ref }) => {
+                loaded.resolve(undefined);
+                return sql`SELECT * FROM ${ref.users}`;
+              })
+          )
+        );
+        await loaded.promise;
+      });
+      await Promise.all(calls);
+
+      expect(error).toBeUndefined();
+      expect(warn).not.toHaveBeenCalled();
+      await expect(countTables(conn, "_mat_")).resolves.toBe(0);
+
+      if (connection instanceof DuckdbConnectionManager) {
+        await connection.close();
+      }
+    }
+  );
+
+  it("keeps its file for the others after a rolled back transaction", async ({
+    conn,
+  }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const file = path.join(directory, "cross.db");
+    const ds = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossQuery({ duckdb: ds, storage: { file } });
+    const run = async () =>
+      await cross.query(statement(cross, usersSource(createDatasource())));
+    await ds.transaction(async (tx) => {
+      await run();
+      tx.rollback();
+    });
+    const { error } = await run();
+
+    expect(error).toBeUndefined();
+
+    await cross.close();
+
+    await expect(countAttached(conn)).resolves.toBe(0);
+
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  it("closes after its file was detached by someone else", async ({ conn }) => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "crossquery-"));
+    const cross = new CrossQuery({
+      duckdb: conn,
+      storage: { file: path.join(directory, "cross.db") },
+    });
+    const run = async () =>
+      await cross.query(statement(cross, usersSource(createDatasource())));
+    await run();
+    const reader = await conn.runAndReadAll(
+      "SELECT database_name AS name FROM duckdb_databases() WHERE database_name LIKE 'crossquery%'"
+    );
+    const [attached] = reader.getRowObjectsJson() as { name: string }[];
+    await conn.run(`DETACH ${attached?.name}`);
+    await cross.close();
+    const { error } = await run();
+
+    expect(error).toBeUndefined();
+
+    await cross.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+});
 
 describe("CrossQuery cache", () => {
   const run = async (

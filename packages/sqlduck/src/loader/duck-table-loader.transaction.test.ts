@@ -4,8 +4,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
-import { describe, expect } from "vitest";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+  sql,
+} from "@flowblade/source-duckdb";
+import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 
 import { createDuckTest } from "#tests/utils/duck-test.ts";
@@ -31,6 +35,174 @@ const countRows = async (conn: DuckDBConnection, table: string) => {
   );
   return reader.getRowObjectsJS()[0]?.count;
 };
+
+describe("DuckTableLoader with a DuckdbConnectionManager", () => {
+  it("should stop reading the source when the manager closes", async ({
+    conn,
+  }) => {
+    const manager = new DuckdbConnectionManager({ instance: conn.instance });
+    const ds = new DuckdbDatasource({ connection: manager });
+    const reading = Promise.withResolvers<undefined>();
+    let isSourceClosed = false;
+    async function* endlessRows() {
+      try {
+        for (let id = 0; ; id++) {
+          yield { id };
+          reading.resolve(undefined);
+          await sleep(1);
+        }
+      } finally {
+        isSourceClosed = true;
+      }
+    }
+    const load = ds.withConnection(
+      async (held) =>
+        await new DuckTableLoader({ conn: held.getConnection() }).load({
+          table: new Table("manager_closed"),
+          schema,
+          rows: endlessRows(),
+        })
+    );
+    const settled = Promise.allSettled([load]);
+    await reading.promise;
+    await manager.close({ gracePeriodMs: 0 });
+
+    await expect(settled).resolves.toMatchObject([
+      {
+        status: "rejected",
+        reason: expect.objectContaining({ name: "DuckdbManagerClosedError" }),
+      },
+    ]);
+
+    expect(isSourceClosed).toBe(true);
+  });
+});
+
+describe("DuckTableLoader when its rows stop coming", () => {
+  it("should reject and give the connection back", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 100 });
+    async function* stalledRows() {
+      yield { id: 1 };
+      await Promise.withResolvers<never>().promise;
+    }
+    const load = new DuckTableLoader({ conn }).load({
+      table: new Table("load_stalled"),
+      schema,
+      rows: stalledRows(),
+    });
+
+    await expect(load).rejects.toMatchObject({
+      name: "DuckdbIdleTimeoutError",
+    });
+    // needs the connection for itself
+    await expect(ds.transaction(async () => "done")).resolves.toMatchObject({
+      data: "done",
+    });
+  });
+
+  it.for([
+    ["the idle timeout", "the source"],
+    ["the signal", "the source"],
+    ["the idle timeout", "onProgress"],
+    ["the signal", "onProgress"],
+  ] as const)(
+    "should close the appender after %s, even when %s never ends",
+    async ([abortedBy, stuck], { conn }) => {
+      const byIdle = abortedBy === "the idle timeout";
+      const never = () => Promise.withResolvers<never>().promise;
+      const ds = new DuckdbDatasource({
+        connection: conn,
+        idleTimeoutMs: byIdle ? 50 : 60_000,
+      });
+      const events: string[] = [];
+      const createAppender = conn.createAppender.bind(conn);
+      const spy = vi
+        .spyOn(conn, "createAppender")
+        .mockImplementation(async (...args) => {
+          const appender = await createAppender(...args);
+          const closeSync = appender.closeSync.bind(appender);
+          appender.closeSync = () => {
+            events.push("appender closed");
+            closeSync();
+          };
+          return appender;
+        });
+      async function* stalledRows() {
+        yield { id: 1 };
+        await never();
+      }
+      const load = new DuckTableLoader({ conn }).load({
+        table: new Table(
+          `stalled_${byIdle ? "idle" : "signal"}_${stuck === "onProgress" ? "progress" : "source"}`
+        ),
+        schema,
+        ...(stuck === "onProgress"
+          ? {
+              rows: Array.from({ length: 5000 }, (_, id) => {
+                return { id };
+              }),
+              progress: { everyRows: 1000, onProgress: never },
+            }
+          : { rows: stalledRows() }),
+        ...(byIdle ? {} : { signal: AbortSignal.timeout(50) }),
+      });
+      const settled = Promise.allSettled([load]);
+      await sleep(10);
+      // waits for the lock of the load
+      await ds.transaction(async () => {
+        events.push("transaction");
+      });
+      spy.mockRestore();
+
+      await expect(settled).resolves.toMatchObject([
+        {
+          status: "rejected",
+          reason: {
+            name: byIdle ? "DuckdbIdleTimeoutError" : "TimeoutError",
+          },
+        },
+      ]);
+      // never on a connection used by someone else
+      expect(events).toStrictEqual(["appender closed", "transaction"]);
+    }
+  );
+
+  it("should not fail, nor hold the connection, for a slow final onProgress", async ({
+    conn,
+  }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 50 });
+    const reported: number[] = [];
+    const load = new DuckTableLoader({ conn }).load({
+      table: new Table("load_slow_progress"),
+      schema,
+      rows: [{ id: 1 }],
+      progress: {
+        intervalMs: 60_000,
+        onProgress: async ({ totalRows }) => {
+          // needs the connection for itself
+          await ds.transactionOrThrow(async () => "done");
+          await sleep(1200);
+          reported.push(totalRows);
+        },
+      },
+    });
+
+    await expect(load).resolves.toMatchObject({ totalRows: 1 });
+    expect(reported).toStrictEqual([1]);
+  });
+
+  it("should wait for slow rows", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 500 });
+    await new DuckTableLoader({ conn }).load({
+      table: new Table("load_slow"),
+      schema,
+      rows: slowRows(12, 80),
+    });
+    const { data } = await ds.queryOrThrow(sql`FROM load_slow`);
+
+    expect(data).toHaveLength(12);
+  });
+});
 
 describe("DuckTableLoader with DuckdbDatasource transactions", () => {
   it("should make a transaction on the same connection wait for the load", async ({

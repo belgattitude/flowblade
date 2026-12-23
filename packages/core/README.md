@@ -50,7 +50,7 @@ if (error) {
 const failureResult = new QResult<SuccessPayload, QError>({
   error: {
     message: "Error message",
-    // "QUERY_FAILED" | "ABORTED" | "TOO_MANY_RESULTS" | "MAP_FAILED"
+    // "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED" | "TOO_MANY_RESULTS" | "MAP_FAILED"
     code: "QUERY_FAILED",
   },
 });
@@ -87,6 +87,7 @@ Errors thrown by the datasources throwing methods (`queryOrThrow()`, `queryOneOr
 | Error | When | `code` | `statusCode` |
 | --- | --- | --- | --- |
 | `QErrors.QueryFailed` | the query failed, the driver error as `cause` | `QUERY_FAILED` | 500 |
+| `QErrors.QueryConflict` | a query outside of a transaction conflicts with a concurrent write (deadlock, serialization failure, DuckDB write conflict), can be run again | `QUERY_CONFLICT` | 409 |
 | `QErrors.Aborted` | the query was aborted, the abort reason as `cause` | `ABORTED` | 504 on timeout, 499 otherwise |
 | `QErrors.NoResult` | `queryOneOrThrow()` got no row | `NO_RESULT` | 404 |
 | `QErrors.TooManyResults` | more than one row, with `rowCount` | `TOO_MANY_RESULTS` | 500 |

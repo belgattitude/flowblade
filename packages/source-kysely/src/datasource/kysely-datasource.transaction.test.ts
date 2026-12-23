@@ -315,6 +315,80 @@ describe("KyselyDatasource transactions", () => {
       ).rejects.toBe(domainError);
     });
 
+    it("should survive an isTransactionConflict that throws", async () => {
+      const failure = new Error("duplicate key");
+      const { ds } = createDatasource({
+        handler: async () => {
+          throw failure;
+        },
+      });
+      const isTransactionConflict = vi
+        .fn<(error: unknown) => boolean>()
+        .mockImplementation(() => {
+          throw new Error("bad predicate");
+        });
+      const badDs = new KyselyDatasource<Database>({
+        connection: ds.getConnection(),
+        isTransactionConflict,
+      });
+      const insert = badDs.queryBuilder
+        .insertInto("product")
+        .values({ id: 1, name: "a" });
+
+      const failed = await badDs.query(insert);
+
+      expect(failed.error).toMatchObject({
+        code: "QUERY_FAILED",
+        cause: failure,
+      });
+
+      // an aborted query isn't a conflict
+      isTransactionConflict.mockClear();
+      const aborted = await badDs.query(insert, {
+        signal: AbortSignal.abort(),
+      });
+
+      expect(aborted.error?.code).toBe("ABORTED");
+      expect(isTransactionConflict).not.toHaveBeenCalled();
+    });
+
+    it("should report a conflict outside of a transaction as QUERY_CONFLICT", async () => {
+      const conflict = Object.assign(new Error("deadlock detected"), {
+        code: "40P01",
+      });
+      const { ds } = createDatasource({
+        handler: async () => {
+          throw conflict;
+        },
+      });
+      const insert = ds.queryBuilder
+        .insertInto("product")
+        .values({ id: 1, name: "a" });
+      const { error } = await ds.query(insert);
+
+      expect(error).toStrictEqual({
+        message: "deadlock detected",
+        code: "QUERY_CONFLICT",
+        cause: conflict,
+      });
+      await expect(ds.queryOrThrow(insert)).rejects.toBeInstanceOf(
+        QErrors.QueryConflict
+      );
+
+      // the connection of the caller is a transaction: it must run again
+      await ds
+        .getConnection()
+        .transaction()
+        .execute(async (trx) => {
+          const inTransaction = new KyselyDatasource<Database>({
+            connection: trx,
+          });
+          const result = await inTransaction.query(insert);
+
+          expect(result.error?.code).toBe("QUERY_FAILED");
+        });
+    });
+
     it("should retry the conflicts with defaultOptions.transaction.retry", async () => {
       const conflict = Object.assign(new Error("could not serialize access"), {
         code: "40001",

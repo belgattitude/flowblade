@@ -58,7 +58,7 @@ const result = await loader.load({
   // 👇Optional:
   mode: "createOrReplace", // Default is "create"
   progress: {
-    intervalMs: 1000, // Default, or everyRows: 100_000
+    intervalMs: 1000, // 1 second (default), or everyRows: 100_000
     onProgress: ({ intervalMs, totalRows, rowsPerSecond }) => {
       console.log(
         `Loaded ${totalRows} rows, est: ${rowsPerSecond} rows/s over ${intervalMs}ms`
@@ -168,7 +168,7 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `filename` | `export.<extension>` | Download filename of the `Content-Disposition` header |
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` |  | Additional response headers, ie: `Cache-Control` |
-| `idleTimeoutMs` | `60_000` | Maximum time the body can wait to be read; `Infinity` disables it |
+| `idleTimeoutMs` | `60_000` (60 seconds) | Maximum time the body can wait to be read; `Infinity` disables it |
 | `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body, for the clients reading very slowly without stopping; `Infinity` disables it |
 | `signal` |  | Cancels the query, then the streaming of the response, read or not |
 | `timeout` |  | Cancels the export query (loading its `source` included) after this number of milliseconds, the reading of the body isn't included |
@@ -181,8 +181,8 @@ const exporter = new QueryExporter({
   defaultOptions: {
     toResponse: {
       directory: "/var/tmp/exports", // must exist
-      idleTimeoutMs: 30_000,
-      maxStreamTimeMs: 10 * 60_000,
+      idleTimeoutMs: 30_000, // 30 seconds
+      maxStreamTimeMs: 10 * 60_000, // 10 minutes
     },
   },
 });
@@ -350,7 +350,7 @@ const salesByUser = cross.queryBuilder
 
 // 2. Run
 const result = await cross.query(salesByUser, {
-  signal: AbortSignal.timeout(30_000),
+  signal: AbortSignal.timeout(30_000), // 30 seconds
 });
 
 if (result.error) {

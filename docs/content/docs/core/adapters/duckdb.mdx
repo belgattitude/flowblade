@@ -101,7 +101,8 @@ for await (const row of rows) {
 
 Early exit is supported. DuckDB uses its own chunk size (2048 rows), so the
 generic stream `chunkSize` option is ignored. Stream failures throw
-`QErrors.QueryFailed` or `QErrors.Aborted` during iteration.
+`QErrors.QueryFailed`, `QErrors.QueryConflict` or `QErrors.Aborted` during
+iteration.
 
 ## Transactions and connection coordination
 
@@ -142,6 +143,151 @@ with datasource queries and transactions. Within a transaction callback, the
 locked code runs on the transaction connection and failures prevent commit.
 `isInConnectionTransaction(connection)` can be used to detect that context.
 
+### Limits
+
+A transaction, a stream and `withConnectionLock()` keep the connection for
+themselves until they end. None of them can block it forever:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for the connection. It fails with a `DuckdbAcquireTimeoutError` as `cause`, unless a query is still running |
+| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time to keep the connection without running a query or reading a row. It's then `ABORTED`, with a `DuckdbIdleTimeoutError` as `cause` |
+
+```typescript
+const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 }); // 10 seconds
+```
+
+`idleTimeoutMs` is for a stream that is no longer read, or a callback that never
+ends. It never stops a running query, however long it takes, and a connection that
+nothing uses stays available.
+
+The limits belong to the connection: all its datasources share them. `Infinity`
+disables a limit. With a `DuckdbConnectionManager`, set them on the manager:
+`acquireTimeoutMs` is then the maximum wait for a free connection, also when all
+of them are running a query.
+
+The callback of an aborted transaction has 1 second to end. The transaction is
+then rolled back even if the callback goes on, and its later queries fail. Same
+for a `withConnection()` that is aborted, without the rollback.
+
+## Several connections: `DuckdbConnectionManager`
+
+DuckDB runs one query at a time per connection: a slow query blocks the others.
+A `DuckdbConnectionManager` gives each query, stream and transaction its own
+connection:
+
+```typescript
+import { DuckDBInstance } from "@duckdb/node-api";
+import {
+  DuckdbConnectionManager,
+  DuckdbDatasource,
+} from "@flowblade/source-duckdb";
+
+// The database: a file, or ":memory:". Create it once per process
+const instance = await DuckDBInstance.create("/data/app.duckdb");
+
+const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+const ds = new DuckdbDatasource({ connection: manager });
+
+await Promise.all([ds.query(slowQuery), ds.query(fastQuery)]);
+```
+
+Already have a connection? Use its database with `instance: connection.instance`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `instance` | | The DuckDB database |
+| `maxConnections` | `2` | Queries running at the same time, the others wait |
+| `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
+| `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
+| `idleTimeoutMs` | `7_200_000` (2 hours) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
+| `closeGracePeriodMs` | `5_000` (5 seconds) | Time given to the running queries by `close()` |
+| `onConnect` | | Set up each connection, ie: `USE`. Runs for every query |
+
+More connections don't use more memory or threads by themselves, but the queries
+running together share the `max_memory` of the database. Lower `maxConnections`
+if you get out of memory errors.
+
+A running query keeps one of the 4 threads that Node.js uses for files, DNS
+lookups and more. Before setting `maxConnections` to 4 or more, start Node.js with
+more threads, ie: `UV_THREADPOOL_SIZE=8 node server.js`, or long queries can
+block them.
+
+### Priority
+
+`"low"`, `"normal"` (default) or `"high"`, for a datasource or a query. Several
+datasources can share the manager:
+
+```typescript
+const dashboards = new DuckdbDatasource({ connection: manager, priority: "high" });
+const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
+
+await reports.query(urgentQuery, { priority: "high" }); // the query wins
+```
+
+### Write conflicts
+
+When two connections write the same rows, DuckDB fails the second one with a
+`QUERY_CONFLICT`. Use `retry` to run it again:
+
+```typescript
+await ds.query(updateStock, { retry: { maxRetries: 3 } });
+```
+
+Set `defaultOptions.query.retry` to do it for all the queries. It waits a little
+longer before each retry, and only retries conflicts. Use it with a single
+statement per query. For a transaction, set its own `retry` option: a conflict in
+a transaction started with a `BEGIN` query is a `QUERY_FAILED`, never retried.
+
+Two upserts inserting the same new key at once can also fail with a
+`QUERY_FAILED` ("Duplicate key"): DuckDB doesn't tell it from a real duplicate, so
+it isn't retried.
+
+### Keep the same connection
+
+`TEMP` tables, `USE` and variables are lost after each query. Use
+`withConnection()` to run several queries on the same connection, or with
+sqlduck:
+
+```typescript
+const rows = await ds.withConnection(async (conn) => {
+  await conn.queryOrThrow(sql`CREATE TEMP TABLE top AS SELECT 1 AS id`);
+  const { data } = await conn.queryOrThrow(sql`SELECT * FROM top`);
+  return data;
+});
+
+await ds.withConnection(async (conn) => {
+  const cross = new CrossQuery({ duckdb: conn });
+  return await cross.queryOrThrow(statement);
+});
+```
+
+The end of the callback waits for the queries you didn't await, and closes the
+streams left open.
+
+In the callback, `ds` uses this connection too. Elsewhere, a stream keeps its
+connection until its last row: avoid running a query for each row. When streams
+use all the connections, their queries fail after `acquireTimeoutMs`.
+
+### Closing
+
+```typescript
+await cross.close(); // drops the cached tables
+await manager.close();
+instance.closeSync();
+```
+
+Close a `CrossQuery` built on `ds` before the instance. One built on the
+connection of a `withConnection()` or `transaction()` callback is closed with it.
+
+`close()` refuses new queries and lets the running ones finish for 5 seconds.
+The remaining ones are then `ABORTED`, with a `DuckdbManagerClosedError` as
+`cause`, and their transactions are rolled back. Use
+`close({ gracePeriodMs: 0 })` to abort right away.
+
+With `docker stop`, the process is killed after 10 seconds by default: keep
+`closeGracePeriodMs` below.
+
 ## Cancellation
 
 Query methods, streams and transactions accept an `AbortSignal`:
@@ -149,9 +295,12 @@ Query methods, streams and transactions accept an `AbortSignal`:
 ```typescript
 const result = await ds.query(query, {
   signal: request.signal,
-  timeout: 5_000, // milliseconds, the first one to abort wins
+  timeout: 5_000, // in ms (5 seconds), the first one to abort wins
 });
 ```
+
+The timeout includes the wait for a connection: a query that times out while it
+waits is never run. The wait is in the metadata, as `acquireTimeMs`.
 
 An aborted operation returns `ABORTED` from non-throwing methods or throws
 `QErrors.Aborted` from throwing methods and streams. Its `cause` is the abort

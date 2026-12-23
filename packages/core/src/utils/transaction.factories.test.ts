@@ -550,6 +550,79 @@ describe(runTransaction, () => {
     expect(result.meta.getSpans()[0]).toMatchObject({ status: "rolled back" });
   });
 
+  it("should roll back when aborted, even if the callback never ends", async () => {
+    const { driver, run } = createDriver();
+    const controller = new AbortController();
+    const late = Promise.withResolvers<undefined>();
+    const lateQuery = Promise.withResolvers<unknown>();
+    const result = await run(
+      async (tx) => {
+        await tx.query("INSERT 1");
+        controller.abort(new Error("timeout"));
+        await late.promise;
+        try {
+          await tx.query("INSERT 2");
+        } catch (error) {
+          lateQuery.resolve(error);
+          throw error;
+        }
+      },
+      { signal: controller.signal }
+    );
+    late.resolve(undefined);
+
+    expect(result.error?.code).toBe("ABORTED");
+    expect(result.error?.cause).toBe(controller.signal.reason);
+    // refused, and not reported as an unhandled rejection
+    await expect(lateQuery.promise).resolves.toBeInstanceOf(Error);
+    expect(driver.calls).toStrictEqual(["begin", "INSERT 1", "rollback"]);
+  });
+
+  it("should let an aborted callback end before the rollback", async () => {
+    const { driver, run } = createDriver();
+    const controller = new AbortController();
+    const result = await run(
+      async () => {
+        controller.abort();
+        await sleep(20);
+        driver.calls.push("cleaned up");
+      },
+      { signal: controller.signal }
+    );
+
+    expect(result.error?.code).toBe("ABORTED");
+    expect(driver.calls).toStrictEqual(["begin", "cleaned up", "rollback"]);
+  });
+
+  it("should report the wait for the connection apart", async () => {
+    const run = (signal?: AbortSignal) =>
+      runTransaction({
+        fn: async () => 1,
+        begin: async ({ timeAcquire }) => {
+          await timeAcquire(() => sleep(30));
+          await timeAcquire(() => sleep(signal === undefined ? 30 : 5000));
+        },
+        commit: async () => {},
+        rollback: async () => {},
+        ...(signal === undefined ? {} : { options: { signal } }),
+      });
+    const results = await Promise.all([run(), run(AbortSignal.timeout(60))]);
+    const times = results.map(({ meta, error }) => {
+      const [span] = meta.getSpansByType("transaction");
+      return {
+        code: error?.code,
+        waited: (span?.acquireTimeMs ?? 0) >= 50,
+        ran: (span?.timeMs ?? 100) > 25,
+      };
+    });
+
+    expect(times).toStrictEqual([
+      { code: undefined, waited: true, ran: false },
+      // given up while waiting
+      { code: "ABORTED", waited: true, ran: false },
+    ]);
+  });
+
   it("should use getErrorMessage for the driver errors", async () => {
     const result = await runTransaction({
       fn: async () => 1,

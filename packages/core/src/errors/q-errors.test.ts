@@ -31,10 +31,17 @@ describe("QErrors", () => {
       message: "Transaction conflict: deadlock",
       statusCode: 409,
     });
+    expect(new QErrors.QueryConflict("same row")).toMatchObject({
+      name: "QQueryConflictError",
+      code: "QUERY_CONFLICT",
+      message: "Query conflict: same row",
+      statusCode: 409,
+    });
     expect(Object.keys(QErrors).toSorted()).toStrictEqual([
       "Aborted",
       "DomainRollback",
       "NoResult",
+      "QueryConflict",
       "QueryFailed",
       "RolledBack",
       "TooManyResults",

@@ -6,6 +6,33 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 > **Note**: `DomainRollback` now accepts an options bag as its second constructor parameter. Transaction errors returned by `transaction()` are now `Error` instances. Query and transaction result types are more specific, and expected domain rollbacks have dedicated error classes.
 
+### New `QUERY_CONFLICT` error code
+
+A query run outside of a transaction that fails because of a concurrent write now has its own code: a deadlock or a serialization failure (Kysely, Knex), or two connections writing the same rows (DuckDB). It was a `QUERY_FAILED`. The query can be run again.
+
+|  | Before | After |
+| --- | --- | --- |
+| `error.code` | `"QUERY_FAILED"` | `"QUERY_CONFLICT"` |
+| Thrown by `queryOrThrow()`, `queryOneOrThrow()` and `stream()` | `QErrors.QueryFailed` | `QErrors.QueryConflict`, not an `instanceof QErrors.QueryFailed` |
+| `message` of the thrown error | `Query failed: ...` | `Query conflict: ...` |
+| `statusCode` | 500 | 409 |
+
+The driver error is still the `cause`. The other failures don't change, and a transaction still reports `TRANSACTION_CONFLICT`.
+
+**Migrate**: handle the new code where you check for `QUERY_FAILED` or `QErrors.QueryFailed`. An exhaustive `switch` over `error.code` doesn't compile until it has a case for it.
+
+```typescript
+// Before
+if (error?.code === "QUERY_FAILED") {
+  reportFailure(error);
+}
+
+// After
+if (error?.code === "QUERY_FAILED" || error?.code === "QUERY_CONFLICT") {
+  reportFailure(error);
+}
+```
+
 ### Transaction domain rollbacks and narrowed transaction errors
 
 Throw `QErrors.DomainRollback` from a transaction callback when a business rejection should roll back the transaction. `transaction()` reports `DOMAIN_ROLLBACK`; `transactionOrThrow()` rethrows that same error instance. The result type is now `TransactionQError`, a discriminated union: check `error.code` before reading domain-only fields.
