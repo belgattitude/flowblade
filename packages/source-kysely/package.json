@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-kysely",
-  "version": "1.15.0",
+  "version": "1.16.0",
   "description": "Kysely datasource",
   "keywords": [],
   "homepage": "https://belgattitude.github.io/flowblade",

@@ -1,5 +1,18 @@
 # @flowblade/source-databricks-sql
 
+## 0.5.0
+
+### Minor Changes
+
+- [#1646](https://github.com/belgattitude/flowblade/pull/1646) [`d1162c9`](https://github.com/belgattitude/flowblade/commit/d1162c9e3c30405a6aa843d53c8a4c8747a69982) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: `ds.features` tells what a datasource supports, according to its adapter and its database: transactions, savepoints, isolation levels, access mode, retry and cancellation of the queries, column model
+  
+  `supportsTransactions(ds)`, exported by `@flowblade/core`, gives access to the transactions of a generic `DatasourceInterface`.
+
+### Patch Changes
+
+- Updated dependencies [[`d1162c9`](https://github.com/belgattitude/flowblade/commit/d1162c9e3c30405a6aa843d53c8a4c8747a69982), [`d1162c9`](https://github.com/belgattitude/flowblade/commit/d1162c9e3c30405a6aa843d53c8a4c8747a69982)]:
+  - @flowblade/core@0.17.0
+
 ## 0.4.0
 
 ### Minor Changes
