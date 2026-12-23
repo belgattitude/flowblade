@@ -1527,10 +1527,12 @@ export class CrossQuery implements DatasourceInterface {
       table,
       schema: source.getSchema(),
       rows: datasource.stream(source.getQuery(), {
+        ...streamOptions,
         // instead of the default one of the datasource, not of the one of the
         // source: the first of the two to abort wins
-        ...(hasTimeout ? { timeout: Infinity } : {}),
-        ...streamOptions,
+        ...(hasTimeout && streamOptions?.timeout === undefined
+          ? { timeout: Infinity }
+          : {}),
         // the name of the query in the datasource logs
         name: alias,
         chunkSize: strategy.chunkSize,
