@@ -278,6 +278,39 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     querying.release();
   });
 
+  it("can't take their turn once released", async ({ createManager }) => {
+    const manager = createManager({ maxConnections: 1, acquireTimeoutMs: 200 });
+    const loading = await acquireLoading(manager);
+    loading.release();
+
+    await expect(loading.takeTurn(undefined)).rejects.toThrow(
+      "The connection was released"
+    );
+
+    // the same for a work that its callback doesn't wait for
+    const ds = new DuckdbDatasource({ connection: manager });
+    const ended = Promise.withResolvers<undefined>();
+    let late: Promise<void> | undefined;
+    await ds.withConnection(
+      async (held) => {
+        const { takeTurn } = getConnectionLifecycle(held.getConnection());
+        late = ended.promise.then(async () => await takeTurn?.(undefined));
+        await Promise.resolve();
+      },
+      { isLoading: true }
+    );
+    ended.resolve(undefined);
+
+    await expect(late).rejects.toThrow("The connection was released");
+
+    // the only connection is available
+    const next = await manager.acquire();
+
+    expect(manager.getStats()).toMatchObject({ active: 1, loading: 0 });
+
+    next.release();
+  });
+
   it("give their turn back when released as they get it", async ({
     createManager,
   }) => {
