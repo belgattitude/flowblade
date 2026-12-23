@@ -1754,6 +1754,22 @@ describe("CrossQuery", () => {
       ).toThrow(/duration/i);
     });
 
+    it("accepts the reserved keywords as aliases", async ({ conn }) => {
+      const cross = new CrossQuery({ duckdb: conn });
+      const { users } = createSources(createDatasources());
+
+      const { data, error } = await cross.query(
+        cross.queryBuilder.with({ order: users, LEFT: users, show: users }).sql(
+          ({ ref }) => sql<{ n: number }>`
+              SELECT count(*)::INTEGER AS n
+              FROM ${ref.order} a JOIN ${ref.LEFT} b USING (id) JOIN ${ref.show} c USING (id)`
+        )
+      );
+
+      expect(error).toBeUndefined();
+      expect(data?.[0]?.n).toBeGreaterThan(0);
+    });
+
     it("rejects invalid sources when run", async ({ conn }) => {
       const cross = new CrossQuery({ duckdb: conn });
       const { users } = createSources(createDatasources());
@@ -1812,6 +1828,13 @@ describe("CrossQuery", () => {
           storage: { database: "bad name" },
         })
     ).toThrow(/Invalid database name/);
+    expect(
+      () =>
+        new CrossQuery({
+          duckdb: conn,
+          storage: { database: "scratch", schema: "order" },
+        })
+    ).toThrow("Invalid schema name 'order', it's a reserved keyword of DuckDB");
   });
 
   describe("exports with the QueryExporter", () => {

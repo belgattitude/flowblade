@@ -10,6 +10,9 @@ describe(Table, () => {
       '"my-""db"."order".users'
     );
     expect(new Table(names).getFullName()).toBe('my-"db.order.users');
+    expect(
+      new Table({ name: "Show", schema: "row", quoted: true }).getFullName()
+    ).toBe('row."Show"');
   });
 
   it("should keep the quotes in another database or schema", () => {
