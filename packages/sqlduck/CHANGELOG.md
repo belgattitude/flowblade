@@ -1,5 +1,15 @@
 # @flowblade/sqlduck
 
+## 0.63.0
+
+### Minor Changes
+
+- [#1674](https://github.com/belgattitude/flowblade/pull/1674) [`ed664ee`](https://github.com/belgattitude/flowblade/commit/ed664eefb70ecb0f4e3f47e2f71045936f63cc13) Thanks [@belgattitude](https://github.com/belgattitude)! - `CrossQuery` cleans its `storage: { directory }` after a crash
+  
+  - Before its first load, it deletes the files that a crash left, when they are older than a minute. Change it with `cleanOlderThan`, ie: on a network drive. `cleanScratchDirectory("/data/scratch")` does the same by hand.
+  - On Windows, the files are deleted while DuckDB uses them, like on Linux and macOS: no data is left after a crash.
+  - When the filesystem refuses to delete a file in use, `close()` tries again for up to 1.5 seconds.
+
 ## 0.62.0
 
 ### Minor Changes
