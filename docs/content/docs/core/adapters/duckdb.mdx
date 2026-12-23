@@ -169,7 +169,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | --- | --- | --- |
 | `instance` | | The DuckDB database |
 | `maxConnections` | `2` | Queries running at the same time, the others wait |
-| `maxLoadingConnections` | `16` | [`CrossQuery`](/docs/sqlduck/cross-query#how-many-connections) calls loading their sources at the same time, on top of `maxConnections` |
+| `maxLoadingConnections` | `16`, or `maxConnections` when higher | [`CrossQuery`](/docs/sqlduck/cross-query#how-many-connections) calls loading their sources at the same time, on top of `maxConnections` |
 | `maxQueueSize` | `Infinity` | Maximum number of calls waiting for a connection, see [Full queue](#full-queue) |
 | `scheduling` | `"priority"` | Who goes next, `"fifo"` ignores the priorities |
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |

@@ -6,7 +6,7 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ### `CrossQuery` calls load their sources before taking a connection
 
-With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. The sources of up to 16 calls now load at the same time, instead of `maxConnections`:
+With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. The sources of up to 16 calls now load at the same time, even with a lower `maxConnections`:
 
 - The other databases can receive more queries at the same time: up to 16 × the `concurrency` of the `CrossQuery`.
 - The tables of more calls can be in memory at the same time.

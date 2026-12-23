@@ -350,7 +350,7 @@ await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 
 `maxConnections` limits the DuckDB queries running at the same time, not the sources. A call works in two steps:
 
-1. It loads its sources. Up to `maxLoadingConnections` calls do it at the same time, `16` by default.
+1. It loads its sources. Up to `maxLoadingConnections` calls do it at the same time: `16` by default, or `maxConnections` when it's higher.
 2. It waits for one of the `maxConnections`, `2` by default, then runs its DuckDB query.
 
 The time of 16 calls sent together:

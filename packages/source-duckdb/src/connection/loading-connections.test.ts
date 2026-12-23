@@ -313,6 +313,19 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     expect(manager.getStats()).toMatchObject({ active: 0, loading: 0 });
   });
 
+  it.for([
+    [{ maxConnections: 2 }, 16],
+    [{ maxConnections: 50 }, 50],
+    [{ maxConnections: 50, maxLoadingConnections: 4 }, 4],
+  ] as const)(
+    "are never fewer than maxConnections by default (%o)",
+    async ([params, expected], { createManager }) => {
+      expect(createManager(params).getStats().maxLoadingConnections).toBe(
+        expected
+      );
+    }
+  );
+
   it.for([0, -1, 1.5, Number.NaN])(
     "refuses maxLoadingConnections: %s",
     async (maxLoadingConnections, { createManager }) => {

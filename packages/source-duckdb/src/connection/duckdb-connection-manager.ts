@@ -26,6 +26,7 @@ import { DuckdbAcquireTimeoutError } from "./duckdb-timeout-errors.ts";
  * threads busy, the others are left to the rest of the process (files, dns...).
  */
 const DEFAULT_MAX_CONNECTIONS = 2;
+/** Or `maxConnections` when it's higher. */
 const DEFAULT_MAX_LOADING_CONNECTIONS = 16;
 const DEFAULT_CLOSE_GRACE_PERIOD_MS = 5000;
 /** Time for the aborted queries to end, before closing their connection. */
@@ -69,7 +70,7 @@ export type DuckdbConnectionManagerParams = {
    *
    * It limits the queries sent to the other databases (up to the `concurrency`
    * of the `CrossQuery` for each call), and the memory of the loaded tables.
-   * @default 16
+   * @default 16, or `maxConnections` when it's higher
    */
   maxLoadingConnections?: number;
   /**
@@ -238,7 +239,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     const {
       instance,
       maxConnections = DEFAULT_MAX_CONNECTIONS,
-      maxLoadingConnections = DEFAULT_MAX_LOADING_CONNECTIONS,
+      maxLoadingConnections = Math.max(
+        DEFAULT_MAX_LOADING_CONNECTIONS,
+        maxConnections
+      ),
       maxQueueSize = Infinity,
       scheduling = "priority",
       acquireTimeoutMs = DEFAULT_LIMITS.acquireTimeoutMs,
