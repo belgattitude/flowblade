@@ -1,5 +1,13 @@
 # @flowblade/source-duckdb
 
+## 0.45.0
+
+### Minor Changes
+
+- [#1680](https://github.com/belgattitude/flowblade/pull/1680) [`568cd27`](https://github.com/belgattitude/flowblade/commit/568cd273891443efa1631267a3751d00ac5fa87c) Thanks [@belgattitude](https://github.com/belgattitude)! - `await using manager = new DuckdbConnectionManager({ instance })` closes the manager at the end of the block
+  
+  The queries of the manager still running have its `closeGracePeriodMs` to end, like with `close()`, then they are aborted. With `using instance = await DuckDBInstance.create()`, and `await using cross = new CrossQuery(...)`, everything is closed in the right order, also when something throws. `cross` is closed first, and aborts its running calls right away: await them before the end of the block. Node.js 22 needs a compilation for this syntax: `close()` in a `finally` does the same.
+
 ## 0.44.0
 
 ### Minor Changes

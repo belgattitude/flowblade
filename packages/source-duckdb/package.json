@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-duckdb",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "DuckDB node datasource",
   "keywords": [],
   "homepage": "https://flowblade.pages.dev",
