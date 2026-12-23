@@ -119,8 +119,8 @@ calls again together, or with a driver:
 ```typescript
 import { withDbRetry } from "@flowblade/core";
 
-const products = await withDbRetry(
-  ({ signal }) => db.selectFrom("product").selectAll().execute({ signal }),
+const order = await withDbRetry(
+  ({ signal }) => db.transaction().execute((trx) => createOrder(trx, signal)),
   {
     maxAttempts: 5,
     signal: request.signal,
