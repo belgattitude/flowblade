@@ -5,6 +5,7 @@ import {
   QMeta,
   type QMetaSqlSpan,
   type DatasourceDefaultOptions,
+  type RetryableQueryOptions,
   type QueryOneOrThrowOptions,
   type QueryOptions,
   type QueryOrThrowOptions,
@@ -34,6 +35,8 @@ import {
   getErrorMessage,
   getOneRowOrThrow,
   isDriverTransactionConflict,
+  type QueryAttempt,
+  runQueryWithRetry,
   runSavepoint,
   runTransaction,
   type SpanLogger,
@@ -95,8 +98,8 @@ type Params<TDatabase> = {
   /**
    * Whether a driver error is a conflict with a concurrent transaction
    * (serialization failure, deadlock): reported as a "TRANSACTION_CONFLICT"
-   * error by `transaction()`, retried with its `retry` option, and as a
-   * "QUERY_CONFLICT" by the queries run outside of a transaction.
+   * error by `transaction()`, and as a "QUERY_CONFLICT" by the queries run
+   * outside of a transaction. Both are retried with the `retry` option.
    *
    * Use `transaction()` rather than a raw `BEGIN` on a `db.connection()`:
    * Kysely doesn't tell that a transaction is open, a conflict is reported as a
@@ -126,7 +129,6 @@ type Params<TDatabase> = {
    *
    * @example
    * ```typescript
-   * import { createExponentialBackoff } from "@flowblade/core";
    * import { HttpInternalServerError, HttpNotFound } from "@httpx/exception";
    *
    * defaultOptions: {
@@ -135,6 +137,8 @@ type Params<TDatabase> = {
    *     timeout: 30_000,
    *     // Cancel aborted queries on the database (Kysely default: 'ignore query')
    *     inflightQueryAbortStrategy: "cancel query",
+   *     // Run the conflicting queries again, up to 3 attempts
+   *     retry: { maxAttempts: 3 },
    *   },
    *   // Used by queryOrThrow() only, query() never throws
    *   queryOrThrow: {
@@ -153,14 +157,8 @@ type Params<TDatabase> = {
    *   },
    *   transaction: {
    *     // Retry the conflicts (serialization failure, deadlock), with an
-   *     // exponential backoff: 0-100ms, 0-200ms then 0-400ms
-   *     retry: {
-   *       maxRetries: 3,
-   *       delayMs: createExponentialBackoff({
-   *         initialDelayMs: 100,
-   *         jitter: "full",
-   *       }),
-   *     },
+   *     // exponential backoff: 0-50ms, 0-100ms, 0-200ms then 0-400ms
+   *     retry: { maxAttempts: 5, baseDelayMs: 50 },
    *   },
    * }
    * ```
@@ -182,7 +180,7 @@ export type KyselyQueryOptions = QueryOptions & {
    * Defaults to the datasource `defaultOptions.query.inflightQueryAbortStrategy`.
    */
   inflightQueryAbortStrategy?: InflightQueryAbortStrategy;
-};
+} & RetryableQueryOptions;
 
 /**
  * Options of `stream()`: the core ones plus the `inflightQueryAbortStrategy`,
@@ -203,12 +201,24 @@ export type KyselyDatasourceDefaultOptions = DatasourceDefaultOptions & {
    * (`queryOrThrow()`, `queryOne()` and `queryOneOrThrow()`), and by
    * `stream()` unless `stream` overrides it.
    */
-  query?: Pick<KyselyQueryOptions, "inflightQueryAbortStrategy">;
+  query?: Pick<KyselyQueryOptions, "inflightQueryAbortStrategy" | "retry">;
   /**
    * Default options of `stream()`. The `inflightQueryAbortStrategy` defaults
    * to the `query` one.
    */
   stream?: Pick<KyselyQueryStreamOptions, "inflightQueryAbortStrategy">;
+};
+
+/**
+ * How `runQuery()` runs one attempt of a query.
+ */
+type RunQueryContext = Partial<QueryAttempt> & {
+  /**
+   * The signal of the query, its `timeout` included.
+   *
+   * @throws {RangeError} when an option is invalid
+   */
+  getSignal: () => AbortSignal | undefined;
 };
 
 type KyselyQueryOrRawQuery<T = unknown> = Compilable<T> | RawBuilder<T>;
@@ -347,7 +357,8 @@ export class KyselyDatasource<in out TDatabase>
    * `code` "QUERY_FAILED" and the driver error as `cause`, or `code`
    * "ABORTED" and the abort reason as `cause`) and `data` is undefined.
    * A deadlock or a serialization failure outside of a transaction has the `code`
-   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again.
+   * "QUERY_CONFLICT" (the driver error as `cause`): the query can run again,
+   * see the `retry` option.
    * `meta` is always present (sql, params, timing, affected rows...).
    *
    * The result is a discriminated union: checking `error` narrows `data`,
@@ -398,7 +409,7 @@ export class KyselyDatasource<in out TDatabase>
     query: TQuery,
     options?: KyselyQueryOptions
   ): AsyncQResult<TData, QueryQError> => {
-    const result = this.runQuery<TQuery, TData>(query, options);
+    const result = this.runQueryWithRetry<TQuery, TData>(query, options);
     // in a transaction: it waits for the query, even when not awaited
     return await (this.transactionContext?.trackQuery(result) ?? result);
   };
@@ -406,13 +417,61 @@ export class KyselyDatasource<in out TDatabase>
   /**
    * Run a query, see `query()`.
    */
-  private readonly runQuery = async <
+  private readonly runQueryWithRetry = async <
     TQuery extends KyselyQueryOrRawQuery,
-    TData extends unknown[] = KyselyInferQueryOrRawQuery<TQuery>,
+    TData extends unknown[],
   >(
     query: TQuery,
-    options?: KyselyQueryOptions
+    options: KyselyQueryOptions | undefined
   ): AsyncQResult<TData, QueryQError> => {
+    const getSignal = () =>
+      this.getSignal(options, this.defaultOptions.query?.timeout);
+    const retry = options?.retry;
+    const defaultRetry = this.defaultOptions.query?.retry;
+    if (
+      this.isInTransaction() ||
+      (retry === undefined && defaultRetry === undefined)
+    ) {
+      return await this.runQuery(query, options, { getSignal });
+    }
+    try {
+      // one signal for all the attempts: the timeout isn't restarted
+      const signal = getSignal();
+      return await runQueryWithRetry({
+        run: (attempt) =>
+          this.runQuery<TQuery, TData>(query, options, {
+            ...attempt,
+            getSignal: () => signal,
+          }),
+        retry,
+        defaultRetry,
+        signal,
+        log: {
+          logger: this.logger,
+          source: "kysely",
+          queryName: options?.name ?? "anonymous",
+        },
+      });
+    } catch (error) {
+      // invalid options: reported by the query, it never throws
+      return await this.runQuery(query, options, {
+        /** @throws {RangeError} always, the query doesn't run */
+        getSignal: () => {
+          throw error;
+        },
+      });
+    }
+  };
+
+  private readonly runQuery = async <
+    TQuery extends KyselyQueryOrRawQuery,
+    TData extends unknown[],
+  >(
+    query: TQuery,
+    options: KyselyQueryOptions | undefined,
+    context: RunQueryContext
+  ): AsyncQResult<TData, QueryQError> => {
+    const { getSignal, retries = 0, onFailure } = context;
     const name = options?.name ?? "anonymous";
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
@@ -420,12 +479,15 @@ export class KyselyDatasource<in out TDatabase>
     const tracked = this.trackTransactionConnection();
 
     try {
-      signal = this.getSignal(options, this.defaultOptions.query?.timeout);
+      signal = getSignal();
       const compiled = query.compile(this.db);
       span = createSqlSpan({
         sql: compiled.sql,
         params: compiled.parameters,
       });
+      if (retries > 0) {
+        span.retries = retries;
+      }
       timer = createQueryTimer(span);
 
       this.logger.debug(
@@ -467,10 +529,18 @@ export class KyselyDatasource<in out TDatabase>
 
       const message = getErrorMessage(error);
 
-      this.logger.error('Query "{queryName}" failed: {errorMessage}', {
-        ...this.spanLogger.props(name, span, "query"),
-        errorMessage: message,
-      });
+      const logFailure = () => {
+        this.logger.error('Query "{queryName}" failed: {errorMessage}', {
+          ...this.spanLogger.props(name, span, "query"),
+          errorMessage: message,
+        });
+      };
+      if (onFailure === undefined) {
+        logFailure();
+      } else {
+        // it can be retried
+        onFailure(logFailure);
+      }
       if (span !== undefined) {
         this.transactionContext?.addSpan(span);
       }
@@ -943,7 +1013,7 @@ export class KyselyDatasource<in out TDatabase>
    *     name: 'createOrder',
    *     isolationLevel: 'serializable',
    *     // serialization failures are expected, run it again on conflict
-   *     retry: { maxRetries: 3 },
+   *     retry: { maxAttempts: 4 },
    *   }
    * );
    *
@@ -1068,14 +1138,17 @@ export class KyselyDatasource<in out TDatabase>
   };
 
   /**
-   * Whether running the query again is enough: in a transaction (of the
-   * datasource, or given as its connection), the whole transaction must run
-   * again.
+   * In a transaction, of the datasource or given as its connection.
+   */
+  private readonly isInTransaction = (): boolean =>
+    this.transactionContext !== undefined || this.db.isTransaction;
+
+  /**
+   * Whether running the query again is enough: in a transaction, the whole
+   * transaction must run again.
    */
   private readonly isQueryConflict = (error: unknown): boolean =>
-    this.transactionContext === undefined &&
-    !this.db.isTransaction &&
-    this.isTransactionConflict(error);
+    !this.isInTransaction() && this.isTransactionConflict(error);
 
   /**
    * Combine the query signal and timeout with the transaction signal, if any.

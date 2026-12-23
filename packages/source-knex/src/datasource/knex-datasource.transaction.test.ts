@@ -2,7 +2,10 @@ import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { KnexDatasource } from "./knex-datasource.ts";
+import {
+  KnexDatasource,
+  type KnexDatasourceDefaultOptions,
+} from "./knex-datasource.ts";
 
 let db: Knex;
 let ds: KnexDatasource;
@@ -235,6 +238,138 @@ describe("KnexDatasource transactions", () => {
         );
 
         expect(result.error?.code).toBe("QUERY_FAILED");
+      });
+    });
+
+    describe("retry of a query", () => {
+      const retry = { baseDelayMs: 0 };
+      // a duplicate key stands for a deadlock here
+      const isDuplicate = (error: unknown) =>
+        (error as { code?: unknown }).code === "SQLITE_CONSTRAINT_PRIMARYKEY";
+
+      /** The insert conflicts `conflicts` times. */
+      const createConflicting = async (
+        conflicts: number,
+        defaultOptions?: KnexDatasourceDefaultOptions
+      ) => {
+        await db("brand").insert({ id: 90, name: "dup" });
+        const executed: { sql: string; timeout?: number }[] = [];
+        db.on("query", (query: { sql: string; timeout?: number }) => {
+          if (query.sql.startsWith("insert")) {
+            executed.push(query);
+          }
+        });
+        const removeDuplicate = async () => {
+          await db("brand").where({ id: 90 }).delete();
+        };
+        let count = 0;
+        const conflictDs = new KnexDatasource({
+          connection: db,
+          isTransactionConflict: (error) => {
+            if (!isDuplicate(error)) {
+              return false;
+            }
+            count++;
+            if (count === conflicts) {
+              // before the retry: there's a single connection
+              void removeDuplicate();
+            }
+            return true;
+          },
+          ...(defaultOptions === undefined ? {} : { defaultOptions }),
+        });
+        const insert = conflictDs
+          .queryBuilder("brand")
+          .insert({ id: 90, name: "x" });
+        return { conflictDs, insert, executed };
+      };
+
+      it("should run the query again after a conflict", async () => {
+        const { conflictDs, insert, executed } = await createConflicting(2);
+        const { error, meta } = await conflictDs.query(insert, { retry });
+
+        expect(error).toBeUndefined();
+        expect(executed).toHaveLength(3);
+        expect(meta.getSpansByType("sql")).toMatchObject([{ retries: 2 }]);
+        await expect(countBrands()).resolves.toBe(1);
+      });
+
+      it("should use defaultOptions.query.retry, the call wins", async () => {
+        const { conflictDs, insert, executed } = await createConflicting(
+          Infinity,
+          { query: { retry: { maxAttempts: 2, ...retry } } }
+        );
+
+        await expect(conflictDs.query(insert)).resolves.toMatchObject({
+          error: { code: "QUERY_CONFLICT" },
+        });
+        expect(executed).toHaveLength(2);
+
+        await conflictDs.query(insert, { retry: { maxAttempts: 1 } });
+
+        expect(executed).toHaveLength(3);
+      });
+
+      it("should never retry in a transaction", async () => {
+        const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+        const options = { retry: { ...retry, shouldRetry } };
+        const { conflictDs, insert, executed } =
+          await createConflicting(Infinity);
+        await conflictDs.transaction((tx) => tx.queryOrThrow(insert, options));
+        await db.transaction(async (trx) => {
+          await new KnexDatasource({ connection: trx }).query(insert, options);
+          // set on the query
+          await conflictDs.query(insert.clone().transacting(trx), options);
+        });
+
+        expect(executed).toHaveLength(3);
+        expect(shouldRetry).not.toHaveBeenCalled();
+      });
+
+      it("should give what's left of the timeout to each attempt", async () => {
+        // like Postgres and MySQL: Knex cancels the query after its timeout
+        Object.assign(db.client as object, { canCancelQuery: true });
+        const random = vi.spyOn(Math, "random").mockReturnValue(0.5);
+        const { conflictDs, insert, executed } = await createConflicting(1);
+        const { error } = await conflictDs.query(insert, {
+          timeout: 5000,
+          // waits 50ms
+          retry: { baseDelayMs: 100 },
+        });
+        random.mockRestore();
+        const [first = 0, second = 0] = executed.map(({ timeout }) => timeout);
+
+        expect(error).toBeUndefined();
+        expect(first).toBeGreaterThan(4500);
+        // the timers can be 1ms early
+        expect(first - second).toBeGreaterThanOrEqual(49);
+      });
+
+      it("should cover all the attempts with the timeout", async () => {
+        const { conflictDs, insert } = await createConflicting(Infinity);
+        const { error } = await conflictDs.query(insert, {
+          timeout: 50,
+          retry: { maxAttempts: 10_000, baseDelayMs: 5, maxDelayMs: 5 },
+        });
+
+        expect(error).toMatchObject({
+          code: "ABORTED",
+          cause: expect.objectContaining({ name: "TimeoutError" }),
+        });
+      });
+
+      it("should report an invalid option without running the query", async () => {
+        const { conflictDs, insert, executed } = await createConflicting(1);
+        const { error } = await conflictDs.query(insert, {
+          retry: { baseDelayMs: -1 },
+        });
+
+        expect(error).toMatchObject({
+          code: "QUERY_FAILED",
+          message:
+            "retry.baseDelayMs must be a non-negative finite number, got -1",
+        });
+        expect(executed).toHaveLength(0);
       });
     });
 

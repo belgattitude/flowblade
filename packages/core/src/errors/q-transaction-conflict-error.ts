@@ -24,7 +24,7 @@ import { addBrand, brandKey, hasBrand } from "../utils/brand";
  *     async (tx) => {
  *       await tx.queryOrThrow(updateStock);
  *     },
- *     { isolationLevel: "serializable", retry: { maxRetries: 3 } }
+ *     { isolationLevel: "serializable", retry: { maxAttempts: 4 } }
  *   );
  * } catch (e) {
  *   if (e instanceof QErrors.TransactionConflict) {

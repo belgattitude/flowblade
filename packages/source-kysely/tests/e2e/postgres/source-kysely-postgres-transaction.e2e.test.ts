@@ -362,6 +362,36 @@ describe("Postgres e2e transactions", () => {
       await expect(getQuantity(1)).resolves.toBe(8);
     });
 
+    it("should retry a query chosen as the deadlock victim", async () => {
+      // one statement updating the row 1, then 2
+      const updateBoth = sql`DO $$ BEGIN
+        UPDATE stock SET quantity = quantity - 1 WHERE id = 1;
+        UPDATE stock SET quantity = quantity - 1 WHERE id = 2;
+      END $$`;
+      let retried: ReturnType<typeof runUpdate> | undefined;
+      const runUpdate = () =>
+        ds.query(updateBoth, { retry: { baseDelayMs: 10 } });
+      await ds.transactionOrThrow(async (tx) => {
+        // the query detects the deadlock first (after 1s by default)
+        await tx.queryOrThrow(sql`SET LOCAL deadlock_timeout = '10s'`);
+        await decrement(tx, 2);
+        retried = runUpdate();
+        // it holds the row 1, and waits for the row 2
+        await sleep(300);
+        await decrement(tx, 1);
+      });
+      const result = await retried;
+
+      expect(result?.error).toBeUndefined();
+      // 40P01 deadlock detected
+      expect(result?.meta.getSpansByType("sql")).toMatchObject([
+        { retries: 1 },
+      ]);
+      // both the transaction and the query
+      await expect(getQuantity(1)).resolves.toBe(8);
+      await expect(getQuantity(2)).resolves.toBe(8);
+    });
+
     it("should retry the deadlock victim", async () => {
       // two transactions locking the rows in opposite orders
       const lockBoth = async (tx: Tx, first: number, second: number) => {

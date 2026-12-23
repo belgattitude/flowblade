@@ -123,7 +123,7 @@ stream waits for the driver to close it. Errors are thrown during iteration.
 
 `query()` returns `QUERY_FAILED` for execution/compilation errors, `ABORTED` for
 aborted work and `QUERY_CONFLICT` for a conflict with a concurrent transaction
-(ie: a deadlock), when the query can run again. Throwing methods expose
+(ie: a deadlock): the query can run again, see [Retries](/docs/core/retries). Throwing methods expose
 `QErrors.QueryFailed`, `QErrors.Aborted`, `QErrors.QueryConflict`,
 `QErrors.NoResult` and `QErrors.TooManyResults`. Use the
 `onError`, `onNoResult` and `onTooManyResults` factories to map them to
@@ -164,7 +164,7 @@ const { data: newId } = await ds.transactionOrThrow(
   {
     name: "createPerson",
     isolationLevel: "serializable",
-    retry: { maxRetries: 3 },
+    retry: { maxAttempts: 3 },
   }
 );
 ```
@@ -172,9 +172,9 @@ const { data: newId } = await ds.transactionOrThrow(
 Transaction options include `isolationLevel`, `accessMode` (Knex `readOnly`),
 `signal`, `retry` and `onFailedQuery`. Database support varies. Conflicts such
 as serialization failures and deadlocks are recognized for Postgres, SQL Server
-and MySQL; configure `isTransactionConflict` for other drivers. Retries are
-opt-in, use exponential backoff with jitter, and call the callback again.
-Keep external side effects outside retried callbacks.
+and MySQL; configure `isTransactionConflict` for other drivers.
+[Retries](/docs/core/retries) are opt-in and call the callback again. Keep external
+side effects outside retried callbacks.
 
 A query built with the parent datasource but run with `tx.query()` runs in the
 transaction. Failed queries roll back the transaction by default, even if the
@@ -202,7 +202,7 @@ connection). Rolling back an aborted transaction therefore takes as long as its
 running query.
 
 See [core transaction semantics](/docs/core/transactions) for error states,
-retry defaults, metadata and general guidance.
+metadata and general guidance.
 
 ## Logging and lifecycle
 

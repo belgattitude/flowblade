@@ -47,8 +47,10 @@ export {
   type SpanLogger,
   type SpanLogMethod,
 } from "../utils/datasource.helpers";
+export { assertNumericDelay } from "../utils/assert-numeric-delay";
 export { settleAfterAbort } from "../utils/settle-after-abort";
 export {
+  type QueryAttempt,
   runQueryWithRetry,
   type RunQueryWithRetryParams,
   runSavepoint,

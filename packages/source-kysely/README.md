@@ -337,7 +337,7 @@ const {
   {
     name: "createOrder",
     isolationLevel: "serializable", // optional, also: accessMode, signal
-    retry: { maxRetries: 3 }, // serializable: run it again on conflict
+    retry: { maxAttempts: 3 }, // serializable: run it again on conflict
   }
 );
 if (error) {
@@ -367,34 +367,25 @@ Conflicts with a concurrent transaction (serialization failure, deadlock) are re
 ```typescript
 const { data, error } = await ds.transaction(fn, {
   isolationLevel: "serializable",
-  // waits 25-50ms, 50-100ms then 100-200ms by default (exponential backoff
-  // with jitter), or set delayMs: (retry) => ms
-  retry: { maxRetries: 3 },
+  // up to 3 attempts, after a random delay of 0-100ms then 0-200ms
+  retry: { maxAttempts: 3 },
 });
 ```
 
-The retry policy can be set for all the transactions of the datasource with `defaultOptions.transaction.retry`, the `retry` fields passed per transaction win (ie: `{ maxRetries: 0 }` disables the retries). `createExponentialBackoff()` configures the delay (`initialDelayMs`, `maxDelayMs` and `jitter`: `"equal"` by default, `"full"` or `"none"`):
+The queries have the same `retry` option, for a `QUERY_CONFLICT`. Set the defaults of the datasource with `defaultOptions`, the fields passed per call win (ie: `{ maxAttempts: 1 }` disables the retries):
 
 ```typescript
-import { createExponentialBackoff } from "@flowblade/core";
-
 const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
-    transaction: {
-      retry: {
-        maxRetries: 3,
-        // 0-100ms, 0-200ms then 0-400ms
-        delayMs: createExponentialBackoff({
-          initialDelayMs: 100,
-          maxDelayMs: 2000, // 2 seconds
-          jitter: "full",
-        }),
-      },
-    },
+    query: { retry: { maxAttempts: 3 } },
+    // 0-50ms, 0-100ms, 0-200ms then 0-400ms between the attempts
+    transaction: { retry: { maxAttempts: 5, baseDelayMs: 50 } },
   },
 });
 ```
+
+The options are `maxAttempts` (4 by default), `baseDelayMs` (100ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://belgattitude.github.io/flowblade/docs/core/retries).
 
 Postgres, SQL Server and MySQL conflicts are recognized, set the `isTransactionConflict` param for other databases.
 

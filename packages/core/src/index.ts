@@ -7,6 +7,11 @@ export type {
   QueryStreamOptions,
 } from "./datasource/datasource.interface";
 export type {
+  DatasourceRetryOptions,
+  RetryableQueryOptions,
+  RetryOptions,
+} from "./datasource/retry.interface";
+export type {
   TransactionAccessMode,
   TransactionalDatasourceInterface,
   TransactionDefaultOptions,
@@ -86,6 +91,8 @@ export type {
   TooManyResultsQError,
   TransactionQError,
 } from "./query-result/types";
+export { isTransientDbError } from "./utils/is-transient-db-error";
+export { withDbRetry, type WithDbRetryOptions } from "./utils/with-db-retry";
 export {
   type BackoffJitter,
   createExponentialBackoff,

@@ -4,6 +4,12 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### New `retry` options
+
+`maxAttempts`, `baseDelayMs`, `maxDelayMs` and `shouldRetry` replace `maxRetries` and `delayMs`, which still work but are deprecated. The default delay between two attempts changes. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-retry-options).
+
+`acquireTimeoutMs`, `idleTimeoutMs`, `closeGracePeriodMs` and `gracePeriodMs` must be numbers: a string such as `"30"` was accepted, it now throws a `RangeError`.
+
 ### Error codes
 
 - Two connections writing the same rows: the query now fails with `QUERY_CONFLICT` instead of `QUERY_FAILED`. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-query_conflict-error-code) for what to change.

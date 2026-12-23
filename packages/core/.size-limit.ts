@@ -6,7 +6,7 @@ const config = createSizeLimitConfig(
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: "6 kB",
+      limit: "7 kB",
     },
     {
       name: "Import { QResult } (ESM)",
@@ -18,7 +18,7 @@ const config = createSizeLimitConfig(
       name: "Import * from '@flowblade/core/datasource' (ESM)",
       path: ["dist/datasource.js"],
       import: "*",
-      limit: "8 kB",
+      limit: "8.6 kB",
     },
   ],
   { browserslist: true }

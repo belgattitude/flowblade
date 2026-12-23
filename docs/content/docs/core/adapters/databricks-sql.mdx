@@ -117,6 +117,33 @@ const ds = new DatabricksDatasource({
 });
 ```
 
+## Retries
+
+There is no `retry` option: the Databricks driver retries by itself what is safe to
+run again.
+
+- The statement: only when it could not be sent (connection refused, unknown host).
+- The requests that follow it, such as reading its status: also after a `429` (too
+  many requests), a server error or a network error.
+
+Set its options when you connect:
+
+```typescript
+await client.connect({
+  host,
+  path,
+  token,
+  retryMaxAttempts: 3, // the first attempt included, 5 by default
+  retryDelayMin: 1_000, // in ms (1 second), the default
+  retryDelayMax: 10_000, // in ms (10 seconds), 60 seconds by default
+  retriesTimeout: 60_000, // in ms (1 minute), 15 minutes by default
+});
+```
+
+A statement refused with a `429` is a `QUERY_FAILED`: use
+[`withDbRetry()`](/docs/core/retries#the-withdbretry-helper) with your own
+`shouldRetry` to run it again.
+
 ## Join with other databases
 
 `databricksSource` makes a Databricks query a source of [`CrossQuery`](/docs/sqlduck/cross-query#databricks-sources-databrickssource), to join it in DuckDB with Postgres, SQL Server and others.

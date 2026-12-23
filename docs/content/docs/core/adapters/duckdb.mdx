@@ -120,7 +120,7 @@ const { data: count } = await ds.transactionOrThrow(
     );
     return row.count;
   },
-  { name: "refreshProducts", retry: { maxRetries: 3 } }
+  { name: "refreshProducts", retry: { maxAttempts: 3 } }
 );
 ```
 
@@ -134,8 +134,8 @@ The adapter coordinates concurrent access to a shared connection. A
 transaction holds the connection; other datasource queries and streams using
 that connection wait until it ends, and active work completes before a
 transaction begins. DuckDB conflicts can occur across connections to the same
-database. Retries are opt-in, use exponential backoff with jitter, and rerun
-the callback. Keep external side effects outside retried callbacks.
+database. [Retries](/docs/core/retries) are opt-in and rerun the callback. Keep
+external side effects outside retried callbacks.
 
 For direct driver access, `getConnection()` is an advanced, unstable API.
 `withConnectionLock(connection, callback)` coordinates direct connection work
@@ -231,13 +231,15 @@ When two connections write the same rows, DuckDB fails the second one with a
 `QUERY_CONFLICT`. Use `retry` to run it again:
 
 ```typescript
-await ds.query(updateStock, { retry: { maxRetries: 3 } });
+await ds.query(updateStock, { retry: { maxAttempts: 3 } });
 ```
 
-Set `defaultOptions.query.retry` to do it for all the queries. It waits a little
-longer before each retry, and only retries conflicts. Use it with a single
-statement per query. For a transaction, set its own `retry` option: a conflict in
-a transaction started with a `BEGIN` query is a `QUERY_FAILED`, never retried.
+See [Retries](/docs/core/retries) for the options, and how to set them for all the
+queries. For a transaction, set its own `retry` option: a conflict in a transaction
+started with a `BEGIN` query is a `QUERY_FAILED`, not retried by default.
+
+When many calls write the same table, `maxConnections: 1` avoids the conflicts
+instead: the writes run one after the other.
 
 Two upserts inserting the same new key at once can also fail with a
 `QUERY_FAILED` ("Duplicate key"): DuckDB doesn't tell it from a real duplicate, so

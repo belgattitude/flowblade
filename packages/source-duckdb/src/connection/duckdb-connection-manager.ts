@@ -1,8 +1,8 @@
 import type { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import { assertNumericDelay } from "@flowblade/core/datasource";
 import PQueue from "p-queue";
 
 import {
-  assertDelay,
   DEFAULT_LIMITS,
   getConnectionActivity,
   MAX_TIMER_MS,
@@ -118,19 +118,6 @@ export class DuckdbManagerClosedError extends Error {
 }
 
 /**
- * Check a grace period: no `Infinity`, it could wait forever.
- *
- * @throws {RangeError} when it isn't a finite number, or is negative
- */
-const assertGracePeriod = (name: string, value: number): void => {
-  if (!Number.isFinite(value) || value < 0) {
-    throw new RangeError(
-      `${name} must be a non-negative finite number, got ${value}`
-    );
-  }
-};
-
-/**
  * Run the queries of a `DuckdbDatasource` on several connections of the same
  * database, up to `maxConnections` at a time. The others wait in a queue
  * ordered by priority.
@@ -209,9 +196,13 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
         `maxConnections must be a positive integer, got ${maxConnections}`
       );
     }
-    assertDelay("acquireTimeoutMs", acquireTimeoutMs);
-    assertDelay("idleTimeoutMs", idleTimeoutMs);
-    assertGracePeriod("closeGracePeriodMs", closeGracePeriodMs);
+    assertNumericDelay("acquireTimeoutMs", acquireTimeoutMs, "positive");
+    assertNumericDelay("idleTimeoutMs", idleTimeoutMs, "positive");
+    assertNumericDelay(
+      "closeGracePeriodMs",
+      closeGracePeriodMs,
+      "non-negative finite"
+    );
     this.#instance = instance;
     this.#maxConnections = maxConnections;
     this.#queue = new PQueue({ concurrency: maxConnections });
@@ -333,7 +324,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     gracePeriodMs?: number;
   }): Promise<void> => {
     const { gracePeriodMs = this.#closeGracePeriodMs } = options ?? {};
-    assertGracePeriod("gracePeriodMs", gracePeriodMs);
+    assertNumericDelay("gracePeriodMs", gracePeriodMs, "non-negative finite");
     this.#closing ??= this.#shutdown(gracePeriodMs);
     await this.#closing;
   };

@@ -36,7 +36,7 @@ const { data: orderId, error } = await ds.transaction(
   {
     name: "placeOrder",
     isolationLevel: "serializable",
-    retry: { maxRetries: 3 },
+    retry: { maxAttempts: 3 },
     signal: AbortSignal.timeout(10_000), // 10 seconds
   }
 );
@@ -74,18 +74,13 @@ Options are database-dependent:
   1 second to end. The transaction is then rolled back even if it goes on, once
   the queries still running on the database have ended, to give the connection
   back.
-- `retry: { maxRetries }` retries recognized transaction conflicts; retries
-  are disabled unless configured. The callback runs again, so do not put
-  non-transactional side effects (such as sending email) inside it.
-- `defaultOptions.transaction.retry` sets datasource-wide retry defaults;
-  per-transaction retry values override them.
+- `retry` runs the transaction again after a conflict, see
+  [Retries](/docs/core/retries). It is off by default. The callback runs again, so
+  do not put non-transactional side effects (such as sending email) inside it.
 - By default (`onFailedQuery: "rollback"`), a handled query error still marks
   the transaction for rollback. `onFailedQuery: "commit"` is only safe on
   databases/configurations where a failed statement does not abort the
   transaction; do not use it with Postgres. Prefer savepoints where available.
-
-Retries use exponential backoff with jitter by default. Use
-`createExponentialBackoff()` from `@flowblade/core` to customize the delay.
 
 Some adapters support savepoints through `tx.savepoint()` and
 `tx.savepointOrThrow()`. A failed savepoint can roll back its own work while

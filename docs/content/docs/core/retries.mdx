@@ -1,0 +1,129 @@
+---
+title: Retries
+description: "Run a query or a transaction again after a deadlock or a write conflict: the retry option, its defaults, and the withDbRetry helper."
+---
+
+When two calls write the same rows at the same time, the database can refuse one
+of them: a deadlock, a serialization failure, a DuckDB write conflict. It has
+rolled that write back, so running it again is safe and usually succeeds.
+
+Retries are off by default. Set the `retry` option to enable them:
+
+```typescript
+// a query
+await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+
+// a transaction: the callback is called again
+await ds.transaction(placeOrder, { retry: {} }); // the default options
+```
+
+## Options
+
+The options are the same for the queries and the transactions.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `maxAttempts` | `4` | Maximum number of attempts, the first one included. `1` never retries. |
+| `baseDelayMs` | `100` | Maximum delay before the first retry in ms, doubled for each retry. |
+| `maxDelayMs` | `5_000` (5 seconds) | Upper limit of the delay. |
+| `shouldRetry` | the conflicts | Whether to retry after an error, see [Other errors](#other-errors). |
+
+The delay is random between 0 and its maximum: 0-100ms, 0-200ms, then 0-400ms.
+This is an exponential backoff with full jitter. Without the random part, calls
+that conflict would wait the same time, and conflict again.
+
+## For all the queries
+
+Set the defaults in the constructor. The options given to a call win, field by
+field.
+
+```typescript
+const ds = new KyselyDatasource({
+  connection: db,
+  defaultOptions: {
+    query: { retry: { maxAttempts: 3 } },
+    transaction: { retry: { maxAttempts: 5, baseDelayMs: 50 } },
+  },
+});
+
+await ds.query(insertPayment, { retry: { maxAttempts: 1 } }); // never retried
+```
+
+## Support by adapter
+
+| | Kysely | Knex | DuckDB | Databricks SQL |
+| --- | --- | --- | --- | --- |
+| Queries | yes | yes | yes | [partly, by its driver](/docs/core/adapters/databricks-sql#retries) |
+| Transactions | yes | yes | yes | no transactions |
+
+## Good to know
+
+- `signal` and `timeout` cover all the attempts and the waits. The connection is
+  released during a wait.
+- The result is the one of the last attempt. `retries` in its
+  [metadata](/docs/core/metadata) tells how many retries it took.
+- In a transaction, a query is never retried alone: the whole transaction must run
+  again. Keep the side effects, such as sending an email, out of its callback.
+- Use one statement per query: the statements before the one that failed would run
+  again.
+- `stream()` is never retried.
+
+## Other errors
+
+Only the conflicts are retried by default. `shouldRetry` replaces this choice, use
+`isTransientDbError()` to keep the conflicts. It receives the error that
+`queryOrThrow()` would throw: the driver error is its `cause`.
+
+```typescript
+import { isTransientDbError } from "@flowblade/core";
+
+const ds = new KyselyDatasource({
+  connection: db,
+  defaultOptions: {
+    query: {
+      retry: {
+        // also when Postgres has too many connections: nothing has run
+        shouldRetry: (error) =>
+          isTransientDbError(error) ||
+          (error as { cause?: { code?: string } }).cause?.code === "53300",
+      },
+    },
+  },
+});
+```
+
+<Callout type="warn">
+Be careful with lost connections (`ECONNRESET`). The database may have committed
+the write just before: a retry would run it twice. Only retry them for reads, or
+for writes that can run twice.
+</Callout>
+
+An aborted call and a transaction ended by `tx.rollback()` or a
+`QErrors.DomainRollback` are never retried.
+
+## The `withDbRetry` helper
+
+`withDbRetry()` retries any function with the same options. Use it to run several
+calls again together, or with a driver:
+
+```typescript
+import { withDbRetry } from "@flowblade/core";
+
+const order = await withDbRetry(
+  () => db.transaction().execute((trx) => createOrder(trx)),
+  {
+    maxAttempts: 5,
+    signal: request.signal,
+    onRetry: ({ retry, delayMs }) => {
+      console.warn(`retry ${retry} in ${delayMs}ms`);
+    },
+  }
+);
+```
+
+- The function can throw, or return a `QResult` like `ds.query()`.
+- `signal` ends the wait, and no other attempt starts.
+- It recognizes the conflicts of the Flowblade datasources, and of the Postgres, SQL
+  Server and MySQL drivers. For DuckDB, use it with a `DuckdbDatasource`.
+- Don't use it inside a transaction, nor on a call that has its own `retry`: the
+  attempts would multiply.

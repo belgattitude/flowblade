@@ -3,6 +3,7 @@ import { stat } from "node:fs/promises";
 import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import { isTransientDbError } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
 import { it as base, describe, expect, vi } from "vitest";
 
@@ -1091,6 +1092,30 @@ describe("DuckdbConnectionManager", () => {
         await expect(
           ds.queryOneOrThrow(sql`SELECT n FROM t`)
         ).resolves.toMatchObject({ data: { n: 30 } });
+      });
+
+      it("retries with the new options, and reports it in the meta", async ({
+        createManager,
+      }) => {
+        const ds = await createTable(createManager());
+        const unlock = await lockRow(ds);
+        const shouldRetry = vi.fn<(error: unknown) => boolean>((failure) => {
+          void unlock();
+          return isTransientDbError(failure);
+        });
+
+        const { data, error, meta } = await ds.query(update, {
+          retry: { maxAttempts: 50, baseDelayMs: 5, shouldRetry },
+        });
+
+        expect(error).toBeUndefined();
+        expect(data).toHaveLength(1);
+        expect(shouldRetry.mock.calls[0]?.[0]).toBeInstanceOf(
+          QErrors.QueryConflict
+        );
+        expect(meta.getSpansByType("sql")).toMatchObject([
+          { retries: shouldRetry.mock.calls.length },
+        ]);
       });
 
       it("releases the connection while waiting", async ({ createManager }) => {

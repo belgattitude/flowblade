@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { afterAll, describe, expect, inject, it } from "vitest";
 
 import type { KnexTransactionDatasource } from "../../../src/index.ts";
@@ -175,6 +177,47 @@ describe("MSSQL e2e", () => {
         retries: 1,
       });
       await expect(getName()).resolves.toBe("transaction");
+    });
+
+    it("should retry a query chosen as the deadlock victim", async () => {
+      const rename = (tx: KnexTransactionDatasource, id: number) =>
+        tx.queryOrThrow(
+          tx
+            .queryBuilder<Stock>("stock")
+            .update({ name: "transaction" })
+            .where({ id })
+        );
+      let retried: ReturnType<typeof runUpdate> | undefined;
+      // one statement updating both rows, in the order of the primary key
+      const runUpdate = () =>
+        ds.query(
+          ds
+            .queryBuilder<Stock>("stock")
+            .update({ name: "query" })
+            .where("id", "<=", 2),
+          { retry: { baseDelayMs: 10 } }
+        );
+      await ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(
+          tx.queryBuilder.raw("SET DEADLOCK_PRIORITY HIGH")
+        );
+        await rename(tx, 2);
+        retried = runUpdate();
+        // it holds the first row, and waits for the second one
+        await sleep(300);
+        await rename(tx, 1);
+        await tx.queryOrThrow(
+          tx.queryBuilder.raw("SET DEADLOCK_PRIORITY NORMAL")
+        );
+      });
+      const result = await retried;
+
+      expect(result?.error).toBeUndefined();
+      // 1205: deadlock victim
+      expect(result?.meta.getSpansByType("sql")).toMatchObject([
+        { retries: 1 },
+      ]);
+      await expect(getName()).resolves.toBe("query");
     });
   });
 });

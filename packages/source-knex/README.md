@@ -74,13 +74,13 @@ const { data, error } = await ds.transaction(
     });
     return "done";
   },
-  { isolationLevel: "serializable", retry: { maxRetries: 3 } }
+  { isolationLevel: "serializable", retry: { maxAttempts: 3 } }
 );
 ```
 
 - Committed when the callback resolves; rolled back when it throws, when `tx.rollback()` is called, or when a query fails.
 - A query built with the parent `ds.queryBuilder` but run with `tx.query()` runs in the transaction.
-- Conflicts (Postgres `40001` / `40P01`, SQL Server 1205 / 3960, MySQL 1213) are reported as `TRANSACTION_CONFLICT` and retried with `retry`.
+- Conflicts (Postgres `40001` / `40P01`, SQL Server 1205 / 3960, MySQL 1213) are reported as `TRANSACTION_CONFLICT`, or `QUERY_CONFLICT` for a query outside of a transaction, and retried with the `retry` option of the transaction or the query.
 - Nested transactions aren't supported, use savepoints (a nested Knex transaction).
 
 ## Limitations

@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { sql } from "kysely";
 import {
   afterEach,
@@ -383,6 +385,47 @@ describe("MSSQL e2e transactions", () => {
         retries: 1,
       });
       await expect(getName()).resolves.toBe("transaction");
+    });
+
+    it("should retry a query chosen as the deadlock victim", async () => {
+      await ds.transactionOrThrow((tx) => insertLinked(tx, firstId + 1));
+      const rename = (
+        tx: KyselyTransactionDatasource<mssqlE2eDb>,
+        id: number
+      ) =>
+        tx.queryOrThrow(
+          tx.queryBuilder
+            .updateTable("TestTableLinked")
+            .set({ name: "transaction" })
+            .where("id", "=", id)
+        );
+      let retried: ReturnType<typeof runUpdate> | undefined;
+      // one statement updating both rows, in the order of the primary key
+      const runUpdate = () =>
+        ds.query(
+          ds.queryBuilder
+            .updateTable("TestTableLinked")
+            .set({ name: "query" })
+            .where("id", ">=", firstId),
+          { retry: { baseDelayMs: 10 } }
+        );
+      await ds.transactionOrThrow(async (tx) => {
+        await tx.queryOrThrow(sql`SET DEADLOCK_PRIORITY HIGH`);
+        await rename(tx, firstId + 1);
+        retried = runUpdate();
+        // it holds the first row, and waits for the second one
+        await sleep(300);
+        await rename(tx, firstId);
+        await tx.queryOrThrow(sql`SET DEADLOCK_PRIORITY NORMAL`);
+      });
+      const result = await retried;
+
+      expect(result?.error).toBeUndefined();
+      // 1205: deadlock victim
+      expect(result?.meta.getSpansByType("sql")).toMatchObject([
+        { retries: 1 },
+      ]);
+      await expect(getName()).resolves.toBe("query");
     });
   });
 });
