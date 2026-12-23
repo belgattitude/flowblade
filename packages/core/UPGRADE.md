@@ -4,6 +4,19 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `precision` and `scale` of a decimal column are optional
+
+A Postgres `numeric` without a size has none. The `precision` and `scale` of a `decimal` column type are now `number | undefined`: check them before you use them.
+
+```typescript
+const type = meta.columnModel?.getColumn("price")?.type;
+if (type?.kind === "decimal") {
+  format(value, { digits: type.scale ?? 2 });
+}
+```
+
+## 0.17.0
+
 ### New `retry` options
 
 The `retry` option of the transactions, and now of the queries, has new fields. The previous ones still work, but are deprecated.
@@ -19,17 +32,6 @@ The `retry` option of the transactions, and now of the queries, has new fields. 
 - An invalid default `retry` option now throws a `RangeError` in the constructor of the datasource. Before, each call returned an error.
 - `TransactionRetryOptions` is replaced by `DatasourceRetryOptions`, and its `maxRetries` is now optional.
 - The message of the log of a retry is now `Transaction "{transactionName}" failed, retry {retry} in {delayMs}ms: {errorMessage}`.
-
-### `precision` and `scale` of a decimal column are optional
-
-A Postgres `numeric` without a size has none. The `precision` and `scale` of a `decimal` column type are now `number | undefined`: check them before you use them.
-
-```typescript
-const type = meta.columnModel?.getColumn("price")?.type;
-if (type?.kind === "decimal") {
-  format(value, { digits: type.scale ?? 2 });
-}
-```
 
 ## 0.16.0
 

@@ -8,7 +8,8 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 The name had a typo. The previous one still works, but is deprecated. **Migrate**: use `createDuckKyselyQueryBuilder`.
 
-## 0.56.0
+## 0.59.0
+
 ### The reserved keywords follow DuckDB 2.0.1
 
 `duckReservedKeywords`, and the identifiers validated by `@flowblade/sqlduck/zod` and `@flowblade/sqlduck/valibot` (names of tables, schemas and database aliases), now match the keywords DuckDB refuses without quotes:
@@ -17,6 +18,8 @@ The name had a typo. The previous one still works, but is deprecated. **Migrate*
 - **Accepted now**: `CURRENT_CATALOG`, `CURRENT_DATE`, `CURRENT_ROLE`, `CURRENT_SCHEMA`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `CURRENT_USER`, `EXISTS`, `EXTRACT`, `GRANT`, `IF`, `LOCALTIME`, `LOCALTIMESTAMP`, `ROW`, `SESSION_USER`.
 
 **Migrate**: nothing to do, unless you use the list or the schemas for names that you quote yourself. A name like `show` is then refused: validate it with your own schema.
+
+## 0.56.0
 
 ### `QueryExporter` needs a query of the `sql` tag
 

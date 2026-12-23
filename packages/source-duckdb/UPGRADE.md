@@ -2,7 +2,7 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.42.0
 
 ### New `retry` options
 
