@@ -9,13 +9,17 @@ import {
   type ReactNode,
 } from "react";
 
+import { CacheScene } from "./cache-scene";
+import { ExportScene } from "./export-scene";
 import { Scene } from "./scene";
-import { at, duration, starts, steps, type View } from "./story";
+import { at, stories, type View } from "./story";
 import { Technical } from "./technical";
 
-const views: [View, string][] = [
-  ["overview", "Overview"],
-  ["technical", "Technical"],
+const views: [View, string, () => ReactNode][] = [
+  ["overview", "Overview", Scene],
+  ["technical", "Technical", Technical],
+  ["export", "Export", ExportScene],
+  ["cache", "Caching", CacheScene],
 ];
 const speeds = [0.5, 1, 2, 4];
 
@@ -68,6 +72,7 @@ export function CrossQueryPlayer() {
   const rootRef = useRef<HTMLElement>(null);
   // kept: getAnimations() doesn't return the finished ones
   const animationsRef = useRef<CSSAnimation[]>([]);
+  const isNewStoryRef = useRef(false);
   const [view, setView] = useState<View>("overview");
   const [step, setStep] = useState(0);
   const [speed, setSpeed] = useState(1);
@@ -80,6 +85,8 @@ export function CrossQueryPlayer() {
     () => false
   );
   const isRunning = isPlaying && isVisible && !isStill;
+  const { steps, starts, duration } = stories[view];
+  const Body = views.find(([name]) => name === view)?.[2] ?? Scene;
 
   /** The one of the root lasts from the start to the end: it's the clock. */
   const getTime = () => {
@@ -94,12 +101,17 @@ export function CrossQueryPlayer() {
     }
   };
 
-  // the animations of a new view start at 0
+  /** Where a step is shown from: just before the next one, when nothing moves. */
+  const timeOf = (index: number) =>
+    isStill ? (starts[index + 1] ?? duration) - 0.05 : (starts[index] ?? 0);
+
+  // the animations of a new view start at 0: move them to the time of the clock
   useLayoutEffect(() => {
     if (rootRef.current === null) {
       return;
     }
-    const seconds = getTime();
+    const seconds = isNewStoryRef.current ? timeOf(0) : getTime();
+    isNewStoryRef.current = false;
     animationsRef.current = [
       ...new Set([...animationsRef.current, ...findAnimations(rootRef.current)]),
     ].filter(isConnected);
@@ -110,12 +122,21 @@ export function CrossQueryPlayer() {
   }, [view, speed]);
 
   const goTo = (index: number) => {
-    const start = starts[index] ?? 0;
-    // just before the next step, when it doesn't move
-    seek(isStill ? (starts[index + 1] ?? duration) - 0.05 : start);
+    seek(timeOf(index));
     setStep(index);
     setIsEnded(false);
     setIsPlaying(true);
+  };
+
+  /** The views of a same story keep the time, the others start from the beginning. */
+  const show = (next: View) => {
+    if (stories[next].starts !== starts) {
+      isNewStoryRef.current = true;
+      setStep(0);
+      setIsEnded(false);
+      setIsPlaying(true);
+    }
+    setView(next);
   };
 
   useEffect(() => {
@@ -154,7 +175,7 @@ export function CrossQueryPlayer() {
     };
     frame = requestAnimationFrame(follow);
     return () => cancelAnimationFrame(frame);
-  }, [isRunning]);
+  }, [isRunning, starts, duration]);
 
   const action = isEnded ? "replay" : isPlaying ? "pause" : "play";
   return (
@@ -170,7 +191,7 @@ export function CrossQueryPlayer() {
       <div className="fb-plate-bar fb-cq-bar">
         <div role="group" aria-label="View" className="fb-cq-group">
           {views.map(([name, label]) => (
-            <Toggle key={name} isOn={view === name} onClick={() => setView(name)}>
+            <Toggle key={name} isOn={view === name} onClick={() => show(name)}>
               {label}
             </Toggle>
           ))}
@@ -184,17 +205,20 @@ export function CrossQueryPlayer() {
         </div>
       </div>
 
-      <div className={`fb-cq-stage fb-cq-stage-${view}`}>
+      <div className={`fb-cq-stage ${view === "technical" ? "" : "fb-cq-stage-scene"}`}>
         {/* all of them take the same place: the height doesn't change */}
         <div className="fb-cq-texts">
           {steps.map((item, i) => (
             <div key={item.label} className="fb-cq-text" data-active={step === i}>
-              <p className="fb-cq-title">{item[view].title}</p>
-              <p className="text-fd-muted-foreground">{item[view].text}</p>
+              <p className="fb-cq-title">{item.title}</p>
+              <p className="text-fd-muted-foreground">{item.text}</p>
+              {item.code === undefined ? null : (
+                <pre className="fb-code fb-cq-snippet">{item.code}</pre>
+              )}
             </div>
           ))}
         </div>
-        {view === "overview" ? <Scene /> : <Technical />}
+        <Body />
       </div>
 
       <div className="fb-cq-controls">

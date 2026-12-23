@@ -30,6 +30,7 @@
 }
 .fb-cq-group {
   display: flex;
+  flex-wrap: wrap;
   gap: 2px;
 }
 .fb-cq-toggle {
@@ -145,16 +146,26 @@
   line-height: 1.2;
   text-wrap: balance;
 }
+.fb-cq-snippet {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 4px;
+  background: var(--color-fd-background);
+  color: var(--color-fd-foreground);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 @container fb-cq (min-width: 46rem) {
   .fb-cq-stage {
     padding: 28px;
   }
-  .fb-cq-stage-overview {
+  .fb-cq-stage-scene {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.7fr);
     align-items: center;
     gap: 28px;
   }
-  .fb-cq-stage-overview .fb-cq-title {
+  .fb-cq-stage-scene .fb-cq-title {
     font-size: 28px;
   }
 }
@@ -237,6 +248,13 @@
 .fb-cq-card {
   fill: var(--color-fd-background);
   stroke: var(--color-fd-border);
+}
+.fb-cq-block {
+  fill: color-mix(in oklab, var(--hue) 14%, transparent);
+  stroke: color-mix(in oklab, var(--hue) 55%, var(--fb-plate));
+}
+.fb-cq-head {
+  fill: color-mix(in oklab, var(--hue) 40%, transparent);
 }
 .fb-cq-card-on {
   fill: color-mix(in oklab, var(--hue) 8%, transparent);
@@ -359,6 +377,9 @@
 }
 .fb-cq-technical .fb-cq-drop {
   animation-name: fb-cq-dropped;
+}
+.fb-cq-expire {
+  animation: fb-cq-dropped 0.6s ease-in var(--at) forwards;
 }
 .fb-cq-leave {
   animation: fb-cq-leave 0.6s ease-in var(--at) forwards;

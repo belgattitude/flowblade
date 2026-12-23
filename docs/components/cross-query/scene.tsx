@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, type ReactNode } from "react";
 
 import {
   at,
@@ -13,10 +13,10 @@ import {
 
 /* Isometric drawing: x goes down to the right, y down to the left, z up. */
 
-type Point = readonly [number, number];
+export type Point = readonly [number, number];
 
-const round = (value: number) => Math.round(value * 10) / 10;
-const origin: Point = [280, 152];
+export const round = (value: number) => Math.round(value * 10) / 10;
+export const origin: Point = [280, 152];
 const project = (x: number, y: number, z = 0): Point => [
   round(origin[0] + (x - y) * 0.866),
   round(origin[1] + (x + y) * 0.5 - z),
@@ -124,14 +124,25 @@ const databaseTop = 62;
 const databaseBottom = databaseTop + 46;
 const radius = { x: 36, y: 20.8 };
 
-function Database({ x, source }: { x: number; source: Source }) {
+/** `loads`: seconds between which its query runs. */
+export function Database({
+  x,
+  source,
+  loads,
+  children = source.table,
+}: {
+  x: number;
+  source: Source;
+  loads: { from: number; to: number }[];
+  children?: ReactNode;
+}) {
   return (
     <g className={source.hue}>
       <text className="fb-cq-name" x={x} y={18} textAnchor="middle">
         {source.database}
       </text>
       <text className="fb-cq-table" x={x} y={34} textAnchor="middle">
-        {source.table}
+        {children}
       </text>
       {discs.map((disc) => {
         const y = databaseTop + disc * 17;
@@ -142,18 +153,19 @@ function Database({ x, source }: { x: number; source: Source }) {
               d={`M${x - radius.x} ${y}v12a${radius.x} ${radius.y} 0 0 0 ${radius.x * 2} 0v-12z`}
             />
             <ellipse className="fb-cq-top" cx={x} cy={y} rx={radius.x} ry={radius.y} />
-            <ellipse
-              className="fb-cq-busy"
-              cx={x}
-              cy={y}
-              rx={radius.x}
-              ry={radius.y}
-              style={at(1.5 + (2 - disc) * 0.2, {
-                "--count": Math.round(
-                  ((source.rows.at(-1)?.at ?? streamAt) - 1.7) / 0.9
-                ),
-              })}
-            />
+            {loads.map(({ from, to }) => (
+              <ellipse
+                key={from}
+                className="fb-cq-busy"
+                cx={x}
+                cy={y}
+                rx={radius.x}
+                ry={radius.y}
+                style={at(from + (2 - disc) * 0.2, {
+                  "--count": Math.round((to - from - 0.2) / 0.9),
+                })}
+              />
+            ))}
           </g>
         );
       })}
@@ -162,7 +174,7 @@ function Database({ x, source }: { x: number; source: Source }) {
 }
 
 /** From a database to its table. Its rows follow the same curve, see `.fb-cq-fly-x`. */
-const wire = ([fromX, fromY]: Point, [toX, toY]: Point) => {
+export const wire = ([fromX, fromY]: Point, [toX, toY]: Point) => {
   const middle = (fromY + toY) / 2;
   return `M${fromX} ${fromY}C${fromX} ${middle} ${toX} ${middle} ${toX} ${toY}`;
 };
@@ -170,24 +182,34 @@ const wire = ([fromX, fromY]: Point, [toX, toY]: Point) => {
 const flightSeconds = 0.9;
 const card = { x: 158, y: 412, w: 244, h: 70 };
 
-const places = [
+export const places = [
   { x: 110, slot: slots.postgres },
   { x: 280, slot: slots.mssql },
   { x: 450, slot: slots.databricks },
 ] as const;
 
+/** Where the result leaves DuckDB, towards the app. */
+export const exit = project(platform, platform, -22);
+
 const lineCenter = (slot: { x: number; y: number }, line: number) =>
   project(slot.x + cell / 2, slot.y + lineY(line) + lineDepth / 2, lineHeight);
 
-/** The three databases, DuckDB and your app. */
-export function Scene() {
+/** The drawing area, with the ground under DuckDB. */
+export function Canvas({
+  height,
+  label,
+  children,
+}: {
+  height: number;
+  label: string;
+  children: ReactNode;
+}) {
   const id = useId();
-  const exit = project(platform, platform, -22);
   return (
     <svg
-      viewBox="40 0 480 490"
+      viewBox={`40 0 480 ${height}`}
       role="img"
-      aria-label="The rows of Postgres, SQL Server and Databricks stream into three temporary DuckDB tables. DuckDB joins them, returns the result to your app, then the temporary tables are dropped."
+      aria-label={label}
       className="fb-cq-scene mx-auto block h-auto w-full max-w-[540px]"
     >
       <defs>
@@ -203,7 +225,122 @@ export function Scene() {
         </mask>
       </defs>
       <rect x="40" y="90" width="480" height="370" fill={`url(#${id}grid)`} mask={`url(#${id}mask)`} />
+      {children}
+    </svg>
+  );
+}
 
+/** From DuckDB to a database. `calls`: seconds at which DuckDB asks for its rows. */
+export function SourceWire({ index, calls }: { index: 0 | 1 | 2; calls: number[] }) {
+  const { x, slot } = places[index];
+  const from: Point = [x, databaseBottom + 18];
+  const to = project(slot.x + cell / 2, slot.y + cell / 2);
+  return (
+    <g className={sources[index].hue}>
+      <path className="fb-cq-wire" d={wire(from, to)} />
+      {calls.map((seconds) => (
+        <path
+          key={seconds}
+          className="fb-cq-pulse"
+          d={wire(to, from)}
+          pathLength={100}
+          style={at(seconds)}
+        />
+      ))}
+    </g>
+  );
+}
+
+/** Back to front: a table hides the ones behind it. */
+export const backToFront = [1, 0, 2] as const;
+
+/**
+ * The table of a source, filled by the rows of its database.
+ * `shift`: seconds between the rows of the story and these ones.
+ * `matches`: seconds at which DuckDB reads a row.
+ */
+export function SourceTable({
+  index,
+  headerAt,
+  shift = 0,
+  rows = sources[index].rows,
+  matches,
+}: {
+  index: 0 | 1 | 2;
+  headerAt: number;
+  shift?: number;
+  rows?: Source["rows"];
+  matches: (row: Source["rows"][number]) => number[];
+}) {
+  const { slot, x } = places[index];
+  return (
+    <>
+      <g className="fb-cq-in" style={at(headerAt)}>
+        <g className="fb-cq-header">
+          <Line slot={[slot.x, slot.y]} line={0} text={[sources[index].ref, ""]} />
+        </g>
+      </g>
+      {rows.map((row, rowIndex) => {
+        const [toX, toY] = lineCenter(slot, rowIndex + 1);
+        const start = row.at + shift - flightSeconds;
+        return (
+          <g
+            key={row.cells.join()}
+            className="fb-cq-fly-x"
+            style={at(start, { "--dx": `${x - toX}px` })}
+          >
+            <g
+              className="fb-cq-fly-y"
+              style={at(start, { "--dy": `${databaseBottom + 18 - toY}px` })}
+            >
+              {matches(row).reduce<ReactNode>(
+                (line, seconds) => (
+                  <g className="fb-cq-match" style={at(seconds)}>
+                    {line}
+                  </g>
+                ),
+                <Line slot={[slot.x, slot.y]} line={rowIndex + 1} text={row.cells} />
+              )}
+            </g>
+          </g>
+        );
+      })}
+    </>
+  );
+}
+
+/** The result of the join, in front. `at`: second at which each line appears. */
+export function ResultTable({
+  headerAt,
+  rows,
+}: {
+  headerAt: number;
+  rows: readonly { user: string; total: string; at: number }[];
+}) {
+  const slot: Point = [slots.result.x, slots.result.y];
+  return (
+    <>
+      <g className="fb-cq-in" style={at(headerAt)}>
+        <g className="fb-cq-header">
+          <Line slot={slot} line={0} text={["result", ""]} />
+        </g>
+      </g>
+      {rows.map((row, i) => (
+        <g key={row.user} className="fb-cq-in" style={at(row.at)}>
+          <Line slot={slot} line={i + 1} text={[row.user, row.total]} />
+        </g>
+      ))}
+    </>
+  );
+}
+
+/** The three databases, DuckDB and your app. */
+export function Scene() {
+  return (
+    <Canvas
+      height={490}
+      label="The rows of Postgres, SQL Server and Databricks stream into three temporary DuckDB tables. DuckDB joins them, returns the result to your app, then the temporary tables are dropped."
+    >
       {/* the call goes up behind DuckDB, then to each database */}
       <path className="fb-cq-wire" d={`M${exit[0]} ${card.y}V${exit[1]}`} />
       <path
@@ -215,62 +352,28 @@ export function Scene() {
 
       <Platform />
 
-      {sources.map((source, i) => {
-        const { x, slot } = places[i] ?? places[0];
-        const from: Point = [x, databaseBottom + 18];
-        const to = project(slot.x + cell / 2, slot.y + cell / 2);
-        return (
-          <g key={source.table} className={source.hue}>
-            <path className="fb-cq-wire" d={wire(from, to)} />
-            <path
-              className="fb-cq-pulse"
-              d={wire(to, from)}
-              pathLength={100}
-              style={at(0.9)}
-            />
-          </g>
-        );
-      })}
-
-      {sources.map((source, i) => (
-        <Database key={source.table} x={places[i]?.x ?? 0} source={source} />
+      {backToFront.map((i) => (
+        <SourceWire key={i} index={i} calls={[0.9]} />
       ))}
 
-      {/* back to front: a table hides the ones behind it */}
-      {([1, 0, 2] as const).map((i) => {
-        const source = sources[i];
-        const { slot, x } = places[i];
-        return (
-          <g key={source.table} className={`${source.hue} fb-cq-drop`} style={at(returnAt + 0.9 + i * 0.25)}>
-            <g className="fb-cq-in" style={at(streamAt + 0.1 + i * 0.12)}>
-              <g className="fb-cq-header">
-                <Line slot={[slot.x, slot.y]} line={0} text={[source.ref, ""]} />
-              </g>
-            </g>
-            {source.rows.map((row, rowIndex) => {
-              const [toX, toY] = lineCenter(slot, rowIndex + 1);
-              return (
-                <g
-                  key={row.cells.join()}
-                  className="fb-cq-fly-x"
-                  style={at(row.at - flightSeconds, { "--dx": `${x - toX}px` })}
-                >
-                  <g
-                    className="fb-cq-fly-y"
-                    style={at(row.at - flightSeconds, {
-                      "--dy": `${databaseBottom + 18 - toY}px`,
-                    })}
-                  >
-                    <g className="fb-cq-match" style={at(joinedAt(row.user))}>
-                      <Line slot={[slot.x, slot.y]} line={rowIndex + 1} text={row.cells} />
-                    </g>
-                  </g>
-                </g>
-              );
-            })}
-          </g>
-        );
-      })}
+      {backToFront.map((i) => (
+        <Database
+          key={i}
+          x={places[i].x}
+          source={sources[i]}
+          loads={[{ from: 1.5, to: sources[i].rows.at(-1)?.at ?? streamAt }]}
+        />
+      ))}
+
+      {backToFront.map((i) => (
+        <g key={i} className={`${sources[i].hue} fb-cq-drop`} style={at(returnAt + 0.9 + i * 0.25)}>
+          <SourceTable
+            index={i}
+            headerAt={streamAt + 0.1 + i * 0.12}
+            matches={(row) => [joinedAt(row.user)]}
+          />
+        </g>
+      ))}
 
       {/* the joined rows slide to the result */}
       {sources.map((source, i) => {
@@ -304,16 +407,10 @@ export function Scene() {
         );
       })}
       <g className="fb-cq-accent fb-cq-leave" style={at(returnAt + 0.2)}>
-        <g className="fb-cq-in" style={at(joinAt + 0.2)}>
-          <g className="fb-cq-header">
-            <Line slot={[slots.result.x, slots.result.y]} line={0} text={["result", ""]} />
-          </g>
-        </g>
-        {results.map(({ user, total, at: joined }, i) => (
-          <g key={user} className="fb-cq-in" style={at(joined + 0.95)}>
-            <Line slot={[slots.result.x, slots.result.y]} line={i + 1} text={[user, total]} />
-          </g>
-        ))}
+        <ResultTable
+          headerAt={joinAt + 0.2}
+          rows={results.map((row) => ({ ...row, at: row.at + 0.95 }))}
+        />
       </g>
 
       <g className="fb-cq-accent">
@@ -352,11 +449,11 @@ export function Scene() {
           ))}
         </g>
       </g>
-    </svg>
+    </Canvas>
   );
 }
 
-function Platform() {
+export function Platform() {
   return (
     <g className="fb-cq-platform">
       <Box x={0} y={0} z={-22} w={platform} d={platform} h={22} />
