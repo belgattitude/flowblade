@@ -695,7 +695,7 @@ export function TransactionLifecycle() {
         markerEnd="url(#fb-arrow-accent)"
       />
       <text x={400} y={339} textAnchor="middle" fontSize={10.5} fill={C.accent} fontStyle="italic">
-        retry: {"{ maxRetries }"} · exponential backoff, the callback runs again
+        retry: {"{ maxAttempts }"} · exponential backoff, the callback runs again
       </text>
     </Frame>
   );

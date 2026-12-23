@@ -385,7 +385,7 @@ const ds = new KyselyDatasource({
 });
 ```
 
-The options are `maxAttempts` (4 by default), `baseDelayMs` (250ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://belgattitude.github.io/flowblade/docs/core/retries).
+The options are `maxAttempts` (4 by default), `baseDelayMs` (250ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://flowblade.pages.dev/docs/core/retries).
 
 Postgres, SQL Server and MySQL conflicts are recognized, set the `isTransactionConflict` param for other databases.
 
