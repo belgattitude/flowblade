@@ -1351,6 +1351,27 @@ describe(runQueryWithRetry, () => {
     expect(logFailure.mock.calls).toStrictEqual([[2]]);
   });
 
+  it("should not retry what canRetry refuses, whatever shouldRetry accepts", async () => {
+    const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+    const canRetry = vi.fn<(error: { code: string }) => boolean>(
+      ({ code }) => code === "QUERY_CONFLICT"
+    );
+    const run = vi
+      .fn<() => Promise<typeof conflict | typeof failed>>()
+      .mockResolvedValueOnce(conflict)
+      .mockResolvedValue(failed);
+    const result = await runQueryWithRetry({
+      run,
+      retry: { baseDelayMs: 0, shouldRetry },
+      canRetry,
+      signal: undefined,
+    });
+
+    expect(result).toBe(failed);
+    expect(run).toHaveBeenCalledTimes(2);
+    expect(shouldRetry).toHaveBeenCalledOnce();
+  });
+
   it("should not log a failure that is followed by a success", async () => {
     const logFailure = vi.fn<() => void>();
     const success = createQResultSuccess([1], new QMeta({}));

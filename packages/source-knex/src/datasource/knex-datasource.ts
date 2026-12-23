@@ -486,10 +486,11 @@ export class KnexDatasource
       // one signal for all the attempts: the timeout isn't restarted
       const signal = getSignal();
       const startMs = performance.now();
+      const snapshot = this.snapshot(query);
       return await runQueryWithRetry({
         run: (attempt) =>
           this.runQuery<TQuery, TData>(
-            query,
+            snapshot,
             {
               ...queryOptions,
               // what's left of it, Knex cancels the query at the end
@@ -993,6 +994,22 @@ export class KnexDatasource
             query
           ) as Knex.Raw);
     return local.transacting(this.db) as TQuery;
+  };
+
+  /**
+   * The query as it is now, for its retries: Knex changes a builder in place,
+   * its owner can add a `where()` during the wait. It inherits from the query:
+   * its event listeners are called, and its `timeout()` is kept.
+   */
+  private readonly snapshot = <TQuery extends KnexQuery>(
+    query: TQuery
+  ): TQuery => {
+    const state = Object.entries("clone" in query ? query.clone() : query);
+    return Object.assign(
+      Object.create(query) as TQuery,
+      // the ones of the event emitter
+      Object.fromEntries(state.filter(([key]) => !key.startsWith("_event")))
+    );
   };
 
   /**
