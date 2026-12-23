@@ -79,6 +79,9 @@ export type DuckdbConnectionManagerParams = {
    * right away with a `DuckdbQueueFullError`, whatever their priority, rather
    * than after `acquireTimeoutMs`. `0` refuses a call as soon as all the
    * connections are in use, `Infinity` never refuses.
+   *
+   * A `CrossQuery` call loading its sources has its place in this limit, as if it
+   * used a connection: it needs one of the `maxConnections` next.
    * @default Infinity
    */
   maxQueueSize?: number;
@@ -309,7 +312,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
    * datasource does it for you, prefer `ds.withConnection()`: a connection
    * not released is lost.
    *
-   * @throws {DuckdbQueueFullError} when `maxQueueSize` calls are already waiting
+   * @throws {DuckdbQueueFullError} when the queue is full, see `maxQueueSize`
    * @throws {DuckdbAcquireTimeoutError} when no connection is available within `acquireTimeoutMs`
    * @throws {RangeError} when the priority is unknown
    * @throws {Error} when the manager is closed
@@ -538,6 +541,10 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       level: number,
       turnSignal: AbortSignal | undefined
     ): Promise<void> => {
+      // nothing would give the turn back
+      if (released) {
+        throw new Error("The connection was released");
+      }
       const gone = new AbortController();
       let isWaiting = true;
       const endWait = () => {

@@ -485,8 +485,8 @@ export type DuckdbConnectionLifecycle = {
    * For a connection acquired with `isLoading`: wait for one of the
    * `maxConnections` before its first query, like any other call. Rejects with
    * the reason of the aborted `signal`, or with a `DuckdbAcquireTimeoutError`:
-   * the connection is still held, to clean up. Undefined for the other
-   * connections.
+   * the connection is still held, to clean up. Also rejects once the
+   * connection was released. Undefined for the other connections.
    */
   readonly takeTurn:
     | ((signal: AbortSignal | undefined) => Promise<void>)
