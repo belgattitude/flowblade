@@ -1352,6 +1352,34 @@ describe("CrossQuery", () => {
         await expectReleased(conn);
       });
 
+      it("fails the transaction when an error is thrown into it", async ({
+        conn,
+      }) => {
+        const ds = new DuckdbDatasource({ connection: conn });
+        await ds.queryOrThrow(sql`CREATE TABLE written (id INTEGER)`);
+        const cross = new CrossQuery({ duckdb: ds });
+        const reason = new Error("stop");
+        let thrown: unknown;
+        const { error } = await ds.transaction(async (tx) => {
+          await tx.queryOrThrow(sql`INSERT INTO written VALUES (1)`);
+          const stream = cross.stream(streamUsers(cross));
+          await stream.next();
+          try {
+            await stream.throw?.(reason);
+          } catch (error_) {
+            thrown = error_;
+          }
+        });
+
+        await expect(ds.queryOrThrow(sql`FROM written`)).resolves.toMatchObject(
+          {
+            data: [],
+          }
+        );
+        expect(error?.code).toBe("TRANSACTION_FAILED");
+        expect(thrown).toMatchObject({ code: "QUERY_FAILED", cause: reason });
+      });
+
       it("doesn't count the time to load the sources", async ({ conn }) => {
         const cross = new CrossQuery({ duckdb: conn });
         const ds = createDatasources({

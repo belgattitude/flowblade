@@ -126,11 +126,11 @@ type MaterializeOptions = {
  * shared, the calls waiting for a load get its failure.
  */
 const getLoadTimeout = ({ source, hasTimeout }: Item): string | number => {
-  if (hasTimeout) {
-    return "call";
-  }
   const { timeout } = source.streamOptions ?? {};
-  return typeof timeout === "number" ? timeout : "default";
+  if (typeof timeout === "number") {
+    return timeout;
+  }
+  return hasTimeout ? "call" : "default";
 };
 
 /**
@@ -1662,12 +1662,14 @@ export class CrossQuery implements DatasourceInterface {
       table,
       schema: source.getSchema(),
       rows: datasource.stream(source.getQuery(), {
+        // instead of the default one of the datasource, not of the one of the
+        // source: the first of the two to abort wins
+        ...(hasTimeout ? { timeout: Infinity } : {}),
         ...streamOptions,
         // the name of the query in the datasource logs
         name: alias,
         chunkSize: strategy.chunkSize,
         signal,
-        ...(hasTimeout ? { timeout: Infinity } : {}),
       }),
       mode: "create",
       checkpoint: {
