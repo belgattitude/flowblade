@@ -86,6 +86,9 @@ await ds.transaction(
 With `retry`, the callback runs again. Keep the side effects, such as sending an
 email, out of it.
 
+[`ds.features`](/docs/core/adapters#check-it-in-the-code) tells which options your database
+supports.
+
 ## When it fails
 
 | What happened | `error.code` | Thrown by `transactionOrThrow()` |

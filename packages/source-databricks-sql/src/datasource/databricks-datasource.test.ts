@@ -24,6 +24,21 @@ const rows = [
 ];
 
 describe("DatabricksDatasource", () => {
+  it("should declare its features", () => {
+    const { ds } = createDs();
+
+    expect(ds.features).toStrictEqual({
+      transactions: false,
+      savepoints: false,
+      isolationLevels: [],
+      accessMode: false,
+      queryRetry: false,
+      queryCancellation: true,
+      columnModel: false,
+    });
+    expect("transaction" in ds).toBe(false);
+  });
+
   describe("getConnection", () => {
     it("should return the session", () => {
       const { ds, session } = createDs();

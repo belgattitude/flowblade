@@ -1,15 +1,15 @@
 import { createSizeLimitConfig } from "@flowblade/dx";
 
-const config = createSizeLimitConfig(
-  [
+const config = createSizeLimitConfig({
+  platform: "neutral",
+  checks: [
     {
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: "19 kB",
+      limit: { compressed: "23.2 kB", uncompressed: "88 kB" },
     },
   ],
-  { browserslist: true }
-);
+});
 
 export default config;

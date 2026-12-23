@@ -276,16 +276,34 @@ describe("MSSQL e2e tests", () => {
       ] as const)(
         "should apply the '$strategy' inflight abort strategy on the server",
         async ({ strategy, id, insertedRows }) => {
+          const controller = new AbortController();
           // The insert only runs if the server didn't cancel the query
-          const result = await ds.query(
+          const pending = ds.query(
             sql`WAITFOR DELAY '00:00:02'; INSERT INTO TestTableLinked (id, name) VALUES (${id}, 'abort-test')`,
             {
-              signal: AbortSignal.timeout(200),
+              signal: controller.signal,
               inflightQueryAbortStrategy: strategy,
             }
           );
+          // not before the server runs it: opening a connection can be slow
+          await vi.waitFor(
+            async () => {
+              const { data } = await ds.queryOneOrThrow(
+                sql<{
+                  count: number;
+                }>`SELECT count(*) AS count FROM sys.dm_exec_requests r
+                  CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t
+                  WHERE r.session_id <> @@SPID AND t.text LIKE '%abort-test%'`
+              );
 
-          expect(result.isError()).toBe(true);
+              expect(data.count).toBe(1);
+            },
+            { timeout: 10_000, interval: 50 }
+          );
+          controller.abort();
+          const result = await pending;
+
+          expect(result.error?.code).toBe("ABORTED");
 
           // Let an ignored query complete on the server
           await sleep(3000);

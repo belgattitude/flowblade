@@ -25,7 +25,7 @@ import type {
 import { getErrorMessage as defaultGetErrorMessage } from "./datasource.helpers";
 import { findInCauses } from "./find-in-causes";
 import { settleAfterAbort } from "./settle-after-abort";
-import { resolveRetry, runWithRetry } from "./with-db-retry";
+import { isEndedOnPurpose, resolveRetry, runWithRetry } from "./with-db-retry";
 
 const withTransactionErrorMessage = <TError extends Error>(
   error: TError,
@@ -415,7 +415,9 @@ const logResult = <TData, TError extends QError>(
  */
 const runAttempt = async <TTx, TData>(
   params: RunTransactionParams<TTx, TData>,
-  retries: number
+  retries: number,
+  /** The callback ended it, and the result is another error: never retried. */
+  onEndedByCallback: () => void
 ): AsyncQResult<TData, TransactionQError> => {
   const {
     begin,
@@ -569,7 +571,15 @@ const runAttempt = async <TTx, TData>(
     if (rollbackFailure !== undefined) {
       // the database rolls back on conflict (ie: SQL Server deadlock victim),
       // the rollback then fails: report the conflict
-      return conflict("rolled back", error) ?? rollbackFailure;
+      const conflictResult = conflict("rolled back", error);
+      if (
+        isAborted() ||
+        isEndedOnPurpose(error) ||
+        tracker.getQueryError() === undefined
+      ) {
+        onEndedByCallback();
+      }
+      return conflictResult ?? rollbackFailure;
     }
     if (isAborted()) {
       return aborted("rolled back");
@@ -706,14 +716,20 @@ export const runTransaction = async <TTx, TData>(
   let result: QResult<TData, TransactionQError>;
   try {
     const resolved = resolveRetry(options?.retry, defaultRetry);
+    const shouldRetry = createShouldRetry(
+      resolved.shouldRetry,
+      "TRANSACTION_CONFLICT",
+      log?.logger
+    );
+    let isEndedByCallback = false;
     result = await runWithRetry({
-      run: (retries) => runAttempt(params, retries),
+      run: (retries) =>
+        runAttempt(params, retries, () => {
+          isEndedByCallback = true;
+        }),
       retry: resolved,
-      shouldRetry: createShouldRetry(
-        resolved.shouldRetry,
-        "TRANSACTION_CONFLICT",
-        log?.logger
-      ),
+      shouldRetry: (error, failed) =>
+        !isEndedByCallback && shouldRetry(error, failed),
       signal: options?.signal,
       onRetry: ({ retry, delayMs }, failed) => {
         if (failed?.error === undefined) {

@@ -8,6 +8,10 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 `maxAttempts`, `baseDelayMs`, `maxDelayMs` and `shouldRetry` replace `maxRetries` and `delayMs`, which still work but are deprecated. The default delay between two attempts changes. See the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#new-retry-options).
 
+### Column model of the results
+
+`meta.columnModel` is now set on SQL Server with `createKyselyMssqlDialect()`, and on Postgres and MySQL when you wrap the pool with `withColumnModel()`. It is part of `JSON.stringify(meta)`: set `includeColumns: false` in `defaultOptions.query` to keep the previous output. See [the documentation](https://flowblade.pages.dev/docs/core/column-model#kysely-withcolumnmodel).
+
 ## 1.15.0
 
 ### Kysely 0.28 is no longer supported

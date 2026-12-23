@@ -34,10 +34,12 @@ export type TransactionOptions = {
   signal?: AbortSignal;
   /**
    * Isolation level, defaults to the database default (ie: "read committed").
+   * See `ds.features.isolationLevels` for the supported ones.
    */
   isolationLevel?: TransactionIsolationLevel;
   /**
    * Access mode, defaults to the database default (ie: "read write").
+   * Ignored on SQL Server and SQLite, see `ds.features.accessMode`.
    */
   accessMode?: TransactionAccessMode;
   /**

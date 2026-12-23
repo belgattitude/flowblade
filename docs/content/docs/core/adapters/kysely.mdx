@@ -47,6 +47,10 @@ The methods are the same for all the adapters: see
 [Datasource contract](/docs/core/datasource-contract) and
 [Results and errors](/docs/core/results-and-errors).
 
+`meta.columnModel` describes the columns of the rows (name, type, precision) on
+Postgres, MySQL and SQL Server, once the pool is wrapped with
+`withColumnModel()`. See the [column model](/docs/core/column-model#kysely-withcolumnmodel).
+
 ## Streaming
 
 ```typescript

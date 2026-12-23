@@ -3,7 +3,7 @@ import { Kysely, PostgresDialect } from "kysely";
 import { type Client, Pool } from "pg";
 import Cursor from "pg-cursor";
 
-import { KyselyDatasource } from "../../../src";
+import { KyselyDatasource, withColumnModel } from "../../../src";
 
 /**
  * Serializable connection info, shared from the global setup to the
@@ -57,11 +57,13 @@ export const createPostgresDatasource = <TDatabase = PostgresE2eDb>(
         // required by stream()
         cursor,
         ...(controlClient === undefined ? {} : { controlClient }),
-        pool: new Pool({
-          connectionString: info.connectionString,
-          max,
-          connectionTimeoutMillis: acquireTimeoutMs,
-        }),
+        pool: withColumnModel(
+          new Pool({
+            connectionString: info.connectionString,
+            max,
+            connectionTimeoutMillis: acquireTimeoutMs,
+          })
+        ),
       }),
     }),
   });

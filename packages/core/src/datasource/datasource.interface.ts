@@ -9,6 +9,7 @@ import type {
   QueryOneQError,
   QueryQError,
 } from "../query-result/types";
+import type { DatasourceFeatures } from "./features.interface";
 import type { TransactionDefaultOptions } from "./transaction.interface";
 
 type VoluntaryAny = any; // eslint-disable-line @typescript-eslint/no-explicit-any
@@ -152,6 +153,17 @@ export type DatasourceDefaultOptions = {
  * `stream()` iterates over the rows without loading them all in memory.
  */
 export interface DatasourceInterface {
+  /**
+   * What the datasource supports (transactions, cancellation...), according to
+   * its database.
+   *
+   * @example
+   * ```typescript
+   * ds.features?.savepoints; // true
+   * ```
+   */
+  readonly features?: DatasourceFeatures;
+
   /**
    * Return the underlying driver connection (ie: the DuckDB connection or
    * the Kysely instance).

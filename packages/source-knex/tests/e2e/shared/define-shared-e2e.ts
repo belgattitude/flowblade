@@ -76,6 +76,48 @@ export const defineSharedE2e = ({
       expect(meta.getSpansByType("sql")).toHaveLength(1);
     });
 
+    it("should describe the columns of the rows", async () => {
+      expect(ds.features.columnModel).toBe(true);
+      const { data, meta } = await ds.queryOneOrThrow(
+        stock().select("id", "name", "quantity").where("id", 1)
+      );
+      const model = meta.columnModel;
+      expect(model?.ids()).toStrictEqual(["id", "name", "quantity"]);
+      expect(model?.getColumn("id")?.type).toStrictEqual({
+        kind: "number",
+        integer: true,
+      });
+      expect(model?.getColumn("name")?.type.kind).toBe("string");
+      for (const [id, value] of Object.entries(data)) {
+        expect([id, model?.getJsType(id)]).toStrictEqual([id, typeof value]);
+      }
+      const { data: ids } = await ds.transactionOrThrow(async (tx) => {
+        const result = await tx.queryOrThrow(stock(tx).select("name"));
+        return result.meta.columnModel?.ids();
+      });
+      expect(ids).toStrictEqual(["name"]);
+      const { meta: skipped } = await ds.query(stock().select("id"), {
+        includeColumns: false,
+      });
+      expect(skipped.columnModel).toBeUndefined();
+      const { meta: write } = await ds.queryOrThrow(stock().del());
+      expect(write.columnModel).toBeUndefined();
+    });
+
+    it("should describe the columns of raw() and first()", async () => {
+      const db = ds.getConnection();
+      const { meta: raw } = await ds.queryOrThrow(
+        db.raw("select id, name as n from stock")
+      );
+      expect(raw.columnModel?.ids()).toStrictEqual(["id", "n"]);
+      const { meta: first } = await ds.queryOrThrow(stock().first("name"));
+      expect(first.columnModel?.ids()).toStrictEqual(["name"]);
+      // the rows are values, not objects
+      const { data, meta } = await ds.queryOrThrow(stock().pluck("id"));
+      expect(data).toHaveLength(3);
+      expect(meta.columnModel).toBeUndefined();
+    });
+
     it("should wrap the row of first()", async () => {
       const { data } = await ds.query(stock().first().where("id", 2));
       expect(data).toStrictEqual([{ id: 2, name: "b", quantity: 10 }]);
