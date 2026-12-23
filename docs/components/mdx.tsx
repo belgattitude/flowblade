@@ -25,7 +25,7 @@ import {
   SqlTagOverview,
   StrategyCards,
 } from "./diagrams";
-import { LoadSteps } from "./load-steps";
+import { LoaderPlayer } from "./loader/player";
 
 const DefaultImage = defaultMdxComponents.img;
 
@@ -64,7 +64,7 @@ export function getMDXComponents(components?: MDXComponents) {
     CacheTimeline,
     CrossQueryPlayer,
     ExportFlow,
-    LoadSteps,
+    LoaderPlayer,
     ManagersMap,
     SqlduckOverview,
     SqlTagOverview,

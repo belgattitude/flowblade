@@ -17,7 +17,7 @@ export type Point = readonly [number, number];
 
 export const round = (value: number) => Math.round(value * 10) / 10;
 export const origin: Point = [280, 152];
-const project = (x: number, y: number, z = 0): Point => [
+export const project = (x: number, y: number, z = 0): Point => [
   round(origin[0] + (x - y) * 0.866),
   round(origin[1] + (x + y) * 0.5 - z),
 ];
@@ -25,7 +25,7 @@ const points = (...corners: Point[]) =>
   corners.map((corner) => corner.join(",")).join(" ");
 
 /** Transform of a text written on a top, or on the front left face. */
-const onTop = ([x, y]: Point) => `matrix(.866 .5 -.866 .5 ${x} ${y})`;
+export const onTop = ([x, y]: Point) => `matrix(.866 .5 -.866 .5 ${x} ${y})`;
 const onFront = ([x, y]: Point) => `matrix(.866 .5 0 1 ${x} ${y})`;
 
 type BoxProps = {
@@ -37,7 +37,7 @@ type BoxProps = {
   h: number;
 };
 
-function Box({ x, y, z = 0, w, d, h }: BoxProps) {
+export function Box({ x, y, z = 0, w, d, h }: BoxProps) {
   const top = z + h;
   return (
     <>
@@ -73,9 +73,9 @@ function Box({ x, y, z = 0, w, d, h }: BoxProps) {
 }
 
 /* The DuckDB platform holds four tables: one per source, the result in front. */
-const platform = 210;
-const gap = 12;
-const cell = (platform - gap * 3) / 2;
+export const platform = 210;
+export const gap = 12;
+export const cell = (platform - gap * 3) / 2;
 const far = gap * 2 + cell;
 const slots = {
   postgres: { x: gap, y: far },
@@ -83,12 +83,12 @@ const slots = {
   databricks: { x: far, y: gap },
   result: { x: far, y: far },
 };
-const lineDepth = 18;
-const lineHeight = 5;
+export const lineDepth = 18;
+export const lineHeight = 5;
 /** The header is the line 0. */
 const lineY = (line: number) => line * (cell / 4);
 
-function Line({
+export function Line({
   slot,
   line,
   text,
@@ -121,7 +121,7 @@ function Line({
 
 const discs = [2, 1, 0];
 const databaseTop = 62;
-const databaseBottom = databaseTop + 46;
+export const databaseBottom = databaseTop + 46;
 const radius = { x: 36, y: 20.8 };
 
 /** `loads`: seconds between which its query runs. */
@@ -188,7 +188,7 @@ export const wire = ([fromX, fromY]: Point, [toX, toY]: Point) => {
   return `M${fromX} ${fromY}C${fromX} ${middle} ${toX} ${middle} ${toX} ${toY}`;
 };
 
-const flightSeconds = 0.9;
+export const flightSeconds = 0.9;
 const card = { x: 158, y: 412, w: 244, h: 70 };
 
 export const places = [
@@ -464,19 +464,24 @@ export function Scene() {
   );
 }
 
-export function Platform() {
+type Area = { x: number; y: number; w: number; d: number };
+
+const quarters: Area[] = Object.values(slots).map((slot) => ({ ...slot, w: cell, d: cell }));
+
+/** DuckDB. `areas`: where its tables go. */
+export function Platform({ areas = quarters }: { areas?: Area[] }) {
   return (
     <g className="fb-cq-platform">
       <Box x={0} y={0} z={-22} w={platform} d={platform} h={22} />
-      {Object.entries(slots).map(([name, { x, y }]) => (
+      {areas.map(({ x, y, w, d }) => (
         <polygon
-          key={name}
+          key={`${x}-${y}`}
           className="fb-cq-slot"
           points={points(
             project(x, y),
-            project(x + cell, y),
-            project(x + cell, y + cell),
-            project(x, y + cell)
+            project(x + w, y),
+            project(x + w, y + d),
+            project(x, y + d)
           )}
         />
       ))}
