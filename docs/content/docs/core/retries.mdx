@@ -11,11 +11,18 @@ Retries are off by default. Set the `retry` option to enable them:
 
 ```typescript
 // a query
-await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+await ds.query(updateStock, { retry: true });
 
 // a transaction: the callback is called again
-await ds.transaction(placeOrder, { retry: {} }); // the default options
+await ds.transaction(placeOrder, { retry: { maxAttempts: 3 } });
 ```
+
+| `retry` | |
+| --- | --- |
+| not set | The option of the datasource, no retry without it. |
+| `true` | Retries, with the options of the datasource or the default ones. |
+| `false` | Never retries, even when the datasource does. |
+| `{ maxAttempts, … }` | Retries with these options. |
 
 ## Options
 
@@ -37,8 +44,8 @@ other transaction has ended. The default suits the ones up to 500ms.
 
 ## For all the queries
 
-Set the defaults in the constructor. The options given to a call win, field by
-field.
+Set the defaults in the constructor, which throws a `RangeError` when one is
+invalid. The options given to a call win, field by field.
 
 ```typescript
 const ds = new KyselyDatasource({
@@ -49,7 +56,7 @@ const ds = new KyselyDatasource({
   },
 });
 
-await ds.query(insertPayment, { retry: { maxAttempts: 1 } }); // never retried
+await ds.query(insertPayment, { retry: false }); // never retried
 ```
 
 ## Support by adapter
@@ -112,8 +119,8 @@ calls again together, or with a driver:
 ```typescript
 import { withDbRetry } from "@flowblade/core";
 
-const order = await withDbRetry(
-  () => db.transaction().execute((trx) => createOrder(trx)),
+const products = await withDbRetry(
+  ({ signal }) => db.selectFrom("product").selectAll().execute({ signal }),
   {
     maxAttempts: 5,
     signal: request.signal,
@@ -125,7 +132,8 @@ const order = await withDbRetry(
 ```
 
 - The function can throw, or return a `QResult` like `ds.query()`.
-- `signal` ends the wait, and no other attempt starts.
+- `signal` ends the wait, and no other attempt starts. The function receives it, to
+  abort the attempt that is running.
 - It recognizes the conflicts of the Flowblade datasources, and of the Postgres, SQL
   Server and MySQL drivers. For DuckDB, use it with a `DuckdbDatasource`.
 - Don't use it inside a transaction, nor on a call that has its own `retry`: the

@@ -232,6 +232,19 @@ describe("KnexDatasource", () => {
       ).toThrow(/Invalid timeout '-1'/);
     });
 
+    it.each(["query", "transaction"] as const)(
+      "should refuse an invalid default retry (%s)",
+      (kind) => {
+        expect(
+          () =>
+            new KnexDatasource({
+              connection: db,
+              defaultOptions: { [kind]: { retry: { maxAttempts: 0 } } },
+            })
+        ).toThrow("retry.maxAttempts must be a positive integer, got 0");
+      }
+    );
+
     it("should run the query once when a signal is given", async () => {
       // Knex builders run their query on each `then()`
       const { error } = await ds.query(
