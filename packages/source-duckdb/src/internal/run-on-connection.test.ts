@@ -3,7 +3,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { describe, expect, it, vi } from "vitest";
 
-import { runOnConnection } from "./run-on-connection.ts";
+import { runOnConnection, trackOpenStream } from "./run-on-connection.ts";
 
 const createConnection = () => {
   const interrupt = vi.fn<() => void>();
@@ -78,6 +78,31 @@ describe(runOnConnection, () => {
     running.resolve("done");
 
     await expect(first).resolves.toBe("done");
+  });
+
+  it("should wait for the end of an open stream to interrupt another call", async () => {
+    const { connection, interrupt } = createConnection();
+    const untrack = trackOpenStream(connection, { isStreaming: true });
+    const ended = Promise.withResolvers<string>();
+    interrupt.mockImplementation(() => {
+      ended.resolve("interrupted");
+    });
+    const controller = new AbortController();
+    const pending = runOnConnection(
+      connection,
+      controller.signal,
+      async () => await ended.promise
+    );
+    await Promise.resolve();
+    controller.abort(new Error("stop"));
+    await sleep(50);
+
+    expect(interrupt).not.toHaveBeenCalled();
+
+    // sent before the end of the stream, it can run now
+    untrack();
+
+    await expect(pending).resolves.toBe("interrupted");
   });
 
   it("should refuse a call that would wait for itself", async () => {

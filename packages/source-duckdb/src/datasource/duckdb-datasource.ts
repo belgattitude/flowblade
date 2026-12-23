@@ -97,7 +97,11 @@ import {
   isDuckdbDuplicateOnCommit,
   isDuckdbTransactionConflict,
 } from "../internal/is-duckdb-transaction-conflict.ts";
-import { runOnConnection } from "../internal/run-on-connection.ts";
+import {
+  readOnConnection,
+  runOnConnection,
+  trackOpenStream,
+} from "../internal/run-on-connection.ts";
 import { duckdbDefaultLogtapeLogger } from "../logger/duckdb-default-logtape-logger.ts";
 
 export type DuckdbDatasourceParams = {
@@ -1086,6 +1090,7 @@ export class DuckdbDatasource
     let rowCount = 0;
     let failed = false;
     let result: DuckDBResult | undefined;
+    let untrackStream: (() => void) | undefined;
     let isPaused = false;
     let idleTimer: NodeJS.Timeout | undefined;
     // Since DuckDB 2.0, a stream not read to the end (break / return / failure)
@@ -1095,6 +1100,7 @@ export class DuckdbDatasource
         result?.closeSync();
       } finally {
         result = undefined;
+        untrackStream?.();
         acquired?.release?.();
       }
     };
@@ -1170,6 +1176,7 @@ export class DuckdbDatasource
           async () => await connection.stream(sql, params as DuckDBValue[])
         );
       });
+      untrackStream = trackOpenStream(connection, result);
       const chunks = result.yieldRowObjectJson();
       const fetchChunk = () =>
         withConflictCheck(connection, async () => await chunks.next(), {
@@ -1177,7 +1184,9 @@ export class DuckdbDatasource
             result?.closeSync();
           },
         });
-      let chunk = await runOnConnection(connection, signal, fetchChunk);
+      const fetchNext = async () =>
+        await readOnConnection(connection, signal, result, fetchChunk);
+      let chunk = await fetchNext();
       while (chunk.done !== true) {
         for (const row of chunk.value) {
           // The rows already fetched aren't delivered after an abort
@@ -1190,7 +1199,7 @@ export class DuckdbDatasource
           isPaused = false;
         }
         // oxlint-disable-next-line no-await-in-loop -- read in order
-        chunk = await runOnConnection(connection, signal, fetchChunk);
+        chunk = await fetchNext();
       }
       // An interrupted stream can end without error, never report it as complete
       signal?.throwIfAborted();
