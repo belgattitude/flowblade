@@ -459,7 +459,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         const running = [run(), run("normal"), run("high")];
         // their sources are loaded
         await vi.waitFor(() => {
-          expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 3 });
+          expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 0 });
         });
         release();
         await Promise.all(running);
@@ -676,7 +676,7 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       );
       await vi.waitFor(() => {
         // 2 waiting for their turn, 3 to load
-        expect(manager.getStats()).toMatchObject({ waiting: 5, loading: 2 });
+        expect(manager.getStats()).toMatchObject({ waiting: 5, loading: 0 });
       });
 
       // the tables of the calls waiting for a connection are limited too

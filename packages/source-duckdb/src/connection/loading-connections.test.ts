@@ -69,10 +69,11 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     const turn = loading.takeTurn(undefined);
     await sleep(10);
 
+    // counted once
     expect(manager.getStats()).toMatchObject({
       active: 1,
       waiting: 1,
-      loading: 1,
+      loading: 0,
     });
 
     querying.release();
@@ -134,7 +135,7 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     };
     const calls = [load("low"), query(), load("high")];
     await vi.waitFor(() => {
-      expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 2 });
+      expect(manager.getStats()).toMatchObject({ waiting: 3, loading: 0 });
     });
     querying.release();
     await Promise.all(calls);
@@ -170,7 +171,7 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     const turn = second.takeTurn(undefined);
 
     await expect(manager.acquire({ isLoading: true })).rejects.toThrow(
-      "(1 in use, 1 waiting)"
+      "(1 in use, 0 loading, 1 waiting)"
     );
 
     first.release();
@@ -180,6 +181,36 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     third.release();
     second.release();
   });
+
+  it.for([
+    [0, 1],
+    [1, 2],
+  ] as const)(
+    "are refused when they would wait for each other (maxQueueSize: %s)",
+    async ([maxQueueSize, accepted], { createManager }) => {
+      const manager = createManager({
+        maxConnections: 4,
+        maxLoadingConnections: 1,
+        maxQueueSize,
+      });
+      const calls = Array.from({ length: accepted }, () =>
+        acquireLoading(manager)
+      );
+
+      await expect(acquireLoading(manager)).rejects.toThrow(
+        DuckdbQueueFullError
+      );
+
+      // there are connections for the queries
+      const querying = await manager.acquire();
+      querying.release();
+      for (const call of calls) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        const { release } = await call;
+        release();
+      }
+    }
+  );
 
   it.for([
     ["signal", { message: "gone" }],
@@ -220,22 +251,60 @@ describe("loading connections of a DuckdbConnectionManager", () => {
     }
   );
 
-  it("give their turn back when released meanwhile", async ({
-    createManager,
-  }) => {
+  it("leave the queue when released meanwhile", async ({ createManager }) => {
     const manager = createManager({ maxConnections: 1 });
     const querying = await manager.acquire();
     const { takeTurn, release } = await acquireLoading(manager);
     const turn = Promise.allSettled([takeTurn(undefined)]);
     release();
-    querying.release();
+    // right at once, never counted twice or less than zero
+    for (let tick = 0; tick < 20; tick++) {
+      expect(manager.getStats()).toMatchObject({ waiting: 0, loading: 0 });
 
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await Promise.resolve();
+    }
+
+    // the connection in use isn't given back yet
     await expect(turn).resolves.toMatchObject([
       { reason: { message: "The connection was released" } },
     ]);
+    expect(manager.getStats()).toMatchObject({
+      active: 1,
+      waiting: 0,
+      loading: 0,
+    });
 
-    const next = await manager.acquire();
-    next.release();
+    querying.release();
+  });
+
+  it("give their turn back when released as they get it", async ({
+    createManager,
+  }) => {
+    for (let ticks = 0; ticks < 20; ticks++) {
+      const manager = createManager({ maxConnections: 1 });
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      const querying = await manager.acquire();
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      const { takeTurn, release } = await acquireLoading(manager);
+      const turn = Promise.allSettled([takeTurn(undefined)]);
+      querying.release();
+      for (let tick = 0; tick < ticks; tick++) {
+        // oxlint-disable-next-line no-await-in-loop -- one after the other
+        await Promise.resolve();
+      }
+      release();
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await turn;
+      // oxlint-disable-next-line no-await-in-loop -- one after the other
+      await sleep(1);
+
+      expect(manager.getStats()).toMatchObject({
+        active: 0,
+        waiting: 0,
+        loading: 0,
+      });
+    }
   });
 
   it("aren't idle while they wait for their turn", async ({

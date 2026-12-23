@@ -94,6 +94,11 @@ for await (const row of ds.stream(sql<{ id: number }>`SELECT id FROM product`, {
 }
 ```
 
+The whole result is never in memory, but the driver reads in advance. For a large
+result, it downloads up to 10 files at the same time, of up to
+[20 MB](https://docs.databricks.com/aws/en/integrations/jdbc/capability) each: count
+up to 200 MB per stream.
+
 ## Cancellation and options
 
 Pass an `AbortSignal` to cancel the statement on Databricks. The result is an
