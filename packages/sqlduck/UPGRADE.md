@@ -2,7 +2,7 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.62.0
 
 ### `storage: { file }` of `CrossQuery` is removed
 

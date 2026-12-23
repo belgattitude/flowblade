@@ -41,6 +41,16 @@ export type CrossQueryStorage =
        * they never share a file.
        */
       directory: string;
+      /**
+       * Before the first load, delete the files that a crash left and that were
+       * last written more than this time ago: a positive number of milliseconds,
+       * or a duration like `"30s"` or `"1h"`. A more recent file may be in use.
+       *
+       * On a network drive, set it longer than your longest load.
+       *
+       * @default "1m"
+       */
+      cleanOlderThan?: CrossQueryDuration;
     }
   | { database: string; schema?: string };
 
