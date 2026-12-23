@@ -26,7 +26,7 @@ works and which transaction features exist. Everything after the call (the
 | `stream()` | yes | yes | yes | yes |
 | Abort with `AbortSignal` | stop waiting, optional cancel | stop waiting | interrupts the query | cancels the statement |
 | [Transactions](/docs/core/transactions) | yes | yes | yes | no |
-| [Retries](/docs/core/retries) after a conflict | yes | yes | yes | no |
+| [Retries](/docs/core/retries) after a conflict | yes | yes | yes | [partly, by its driver](/docs/core/adapters/databricks-sql#retries) |
 | Isolation level | yes | yes | no | n/a |
 | Savepoints | yes | yes | no | n/a |
 | [Column model](/docs/core/column-model) | not yet | not yet | yes | not yet |
