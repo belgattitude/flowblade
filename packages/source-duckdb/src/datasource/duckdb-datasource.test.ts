@@ -1,9 +1,6 @@
 // Tests the deprecated QResult.getOrThrow(), kept until removal
 /* oxlint-disable typescript/no-deprecated */
-import {
-  setImmediate as nextTick,
-  setTimeout as sleep,
-} from "node:timers/promises";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBTypeId } from "@duckdb/node-api";
 import { QColumnModel, type QErrorFactory, type QMeta } from "@flowblade/core";
@@ -1656,12 +1653,18 @@ describe(DuckdbDatasource, () => {
       /** Aborted once sent, before DuckDB has refused it. */
       const abortOther = async (ds: DuckdbDatasource) => {
         const controller = new AbortController();
-        const other = ds.query(sql`SELECT 1 AS ok`, {
+        const connection = ds.getConnection();
+        const send = connection.runAndReadAll.bind(connection);
+        vi.spyOn(connection, "runAndReadAll").mockImplementationOnce(
+          async (...args) => {
+            const refused = send(...args);
+            controller.abort(new Error("not the stream"));
+            return await refused;
+          }
+        );
+        const { error } = await ds.query(sql`SELECT 1 AS ok`, {
           signal: controller.signal,
         });
-        await nextTick();
-        controller.abort(new Error("not the stream"));
-        const { error } = await other;
         return error?.code;
       };
 
