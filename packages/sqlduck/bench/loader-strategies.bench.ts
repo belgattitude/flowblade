@@ -1,6 +1,6 @@
 /**
- * Compare the load strategies of `DuckTableLoader` (see docs/loader.md,
- * "Choosing a strategy") on the same rows, for two profiles:
+ * Compare the load strategies of `DuckTableLoader` (see
+ * "Choosing a strategy" of https://flowblade.pages.dev/docs/sqlduck/strategies) on the same rows, for two profiles:
  *
  * - 5 columns: integer, varchar, nullable varchar, bigint, timestamp
  * - the full supported schema (42 columns: lists, enums, decimals, uuids...),

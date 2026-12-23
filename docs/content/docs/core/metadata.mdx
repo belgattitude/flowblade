@@ -9,9 +9,8 @@ Every result includes `QMeta`. SQL spans record the SQL text, bound parameters,
 elapsed time (`timeMs`), the time spent waiting for a connection
 (`acquireTimeMs`) and affected row count. Transaction and savepoint spans record
 their status and timing; transaction metadata also includes isolation/access
-mode and retry count where applicable. Metadata is useful for logging and
-diagnostics. Adapter loggers can omit parameter values, while parameters remain
-available in metadata. `retries` is the number of [retries](/docs/core/retries) of
+mode and retry count where applicable. The parameters are always in the metadata,
+also when the [logs](/docs/core/logging) leave them out. `retries` is the number of [retries](/docs/core/retries) of
 the query or transaction, when there were any. `acquireTimeMs` is `undefined` when the adapter doesn't
 measure it (Databricks SQL): the wait is then part of `timeMs`.
 

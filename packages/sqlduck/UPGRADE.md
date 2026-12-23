@@ -4,11 +4,17 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### `createDuckKysekyQueryBuilder` is renamed
+
+The name had a typo. The previous one still works, but is deprecated. **Migrate**: use `createDuckKyselyQueryBuilder`.
+
+## 0.56.0
+
 ### `QueryExporter` needs a query of the `sql` tag
 
 The query given as `sql`, or returned by `mapQuery`, is compiled for DuckDB. An object built by hand with `text` and `values`, or a query of an older `@flowblade/sql-tag`, fails with `compile is not a function`. The types already required a `SqlTag`.
 
-**Migrate**: write the query with `sql` from `@flowblade/sql-tag` or `@flowblade/source-duckdb`, and upgrade the Flowblade packages together. See the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#unreleased) for the other changes of the tag.
+**Migrate**: write the query with `sql` from `@flowblade/sql-tag` or `@flowblade/source-duckdb`, and upgrade the Flowblade packages together. See the [sql-tag upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag/UPGRADE.md#070) for the other changes of the tag.
 
 ## 0.51.0
 
@@ -24,7 +30,7 @@ new ChunkAppenderStrategy({ chunkSize: 1024, flushEveryRows: 102_400 });
 
 ### `withMaterializedKyselyQuery` is deprecated
 
-Use `CrossQuery` from `@flowblade/sqlduck/cross-query`. The function keeps working; see the [CrossQuery guide](./docs/cross-query.md) for its API.
+Use `CrossQuery` from `@flowblade/sqlduck/cross-query`. The function keeps working; see the [CrossQuery guide](https://flowblade.pages.dev/docs/sqlduck/cross-query) for its API.
 
 ```typescript
 // Before
@@ -252,4 +258,4 @@ Behavior changes to be aware of:
 - **Existing tables**: with `"createIfNotExists"` and the new `"append"` mode, an existing table must have the schema columns in the same order, otherwise `load` fails before loading anything.
 - **Other strategies**: `RowAppenderStrategy` reports the row and column of a failing value, `PreparedInsertStrategy` supports upserts (`onConflict: "ignore" | "replace"`).
 
-See [docs/loader.md](./docs/loader.md) for the full loader documentation.
+See the [documentation](https://flowblade.pages.dev/docs/sqlduck/load) of the loader.

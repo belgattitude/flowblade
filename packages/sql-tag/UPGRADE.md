@@ -2,7 +2,7 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.7.0
 
 > **Note**: `sql-template-tag` is replaced by our own implementation. Queries written with `sql`, `sql.join`, `sql.bulk`, `sql.if`, `sql.raw` and `sql.empty` don't change: `.sql`, `.text`, `.statement` and `.values` give the same output. The changes below affect code relying on the `sql-template-tag` class behind a query.
 

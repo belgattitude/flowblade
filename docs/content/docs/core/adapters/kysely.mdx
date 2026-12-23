@@ -3,10 +3,8 @@ title: "Kysely"
 description: "A Flowblade datasource adapter for Kysely and its supported database dialects."
 ---
 
-`@flowblade/source-kysely` wraps an existing [Kysely](https://kysely.dev/)
-instance and provides Flowblade's result, error, metadata, streaming and
-transaction APIs. Use your existing Kysely dialect, driver and database
-configuration.
+`@flowblade/source-kysely` wraps your [Kysely](https://kysely.dev/) instance, with
+the dialect and the driver you already use.
 
 ## Install
 
@@ -14,9 +12,7 @@ configuration.
 npm install @flowblade/source-kysely kysely
 ```
 
-Install the driver and dialect dependencies required by your database. The
-optional `createKyselyMssqlDialect()` helper for SQL Server and Azure SQL Edge
-also requires `tedious` and `tarn`.
+Install the driver of your database too.
 
 ## Quick start
 
@@ -31,101 +27,73 @@ const query = ds.queryBuilder
   .select(["id", "name"])
   .where("active", "=", true);
 
-const result = await ds.query(query, { name: "listActivePeople" });
+const { data, error, meta } = await ds.query(query, { name: "listActivePeople" });
 
-if (result.error) {
-  console.error(result.error.code, result.error.message, result.error.cause);
+if (error) {
+  console.error(error.code, error.message, error.cause);
 } else {
-  console.log(result.data);
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 }
 
-// Or use exception-based control flow:
-const { data: people, meta } = await ds.queryOrThrow(query);
-console.log(`${people.length} rows in ${meta.getTotalTimeMs()}ms`);
+// Or throw when it fails
+const { data: people } = await ds.queryOrThrow(query);
 ```
 
-The `queryBuilder` getter provides the Kysely query builder. The datasource
-accepts compiled Kysely queries and raw Kysely query builders.
+`queryBuilder` is the query builder of Kysely. The datasource accepts Kysely queries,
+and raw queries written with the `sql` tag of Kysely. Give it the query itself, not
+the result of `.compile()`.
 
-## Query methods and results
-
-`query()` and `queryOne()` return `QResult` and do not throw. Their `OrThrow`
-counterparts return data directly and throw typed errors. `queryOne()` returns
-`null` when no row matches and reports `TOO_MANY_RESULTS` for multiple rows.
-`queryOneOrThrow()` throws `QErrors.NoResult` for no row unless `defaultValue`
-is set.
-
-One-row methods do not add `LIMIT` or otherwise rewrite SQL. All matching rows
-are fetched before checking the count, so bound non-unique queries yourself
-with `.limit(2)` (or `.top(2)` for SQL Server).
-
-`QResult` contains either `data` or `error`, plus `meta`. Driver errors are
-available as `error.cause` but omitted by `toJsonifiable()`. See
-[Flowblade core](/docs/core) for the shared error codes, HTTP status suggestions,
-metadata and error-factory options.
+The methods are the same for all the adapters: see
+[Datasource contract](/docs/core/datasource-contract) and
+[Results and errors](/docs/core/results-and-errors).
 
 ## Streaming
-
-`stream()` yields individual rows rather than loading the full result into
-memory. `chunkSize` is used only by dialects that support it.
 
 ```typescript
 const rows = ds.stream(
   ds.queryBuilder.selectFrom("person").select(["id", "name"]),
-  { name: "streamPeople", chunkSize: 500 }
+  { chunkSize: 500 }
 );
 
 for await (const row of rows) {
   console.log(row.name);
-  if (row.name === "Stop here") {
-    break;
-  }
 }
 ```
 
-Breaking early releases the database connection and invalidates the stream.
-Errors are thrown during iteration as `QErrors.QueryFailed`,
-`QErrors.QueryConflict` or `QErrors.Aborted`.
+- `chunkSize` is the number of rows read at once, 100 by default. Some dialects ignore
+  it.
+- `stream()` doesn't accept a raw `sql` query, only the ones of the query builder.
 
-## Errors and cancellation
+## Cancel on the database
 
-`query()` returns `QUERY_FAILED` for execution/compilation errors, `ABORTED` for
-aborted work and `QUERY_CONFLICT` for a conflict with a concurrent transaction
-(ie: a deadlock), when the query can run again. Throwing methods expose
-`QErrors.QueryFailed`, `QErrors.Aborted`, `QErrors.QueryConflict`,
-`QErrors.NoResult` and `QErrors.TooManyResults`. Use the
-`onError`, `onNoResult` and `onTooManyResults` factories to map them to
-application-specific errors; factories can also be set in `defaultOptions`.
-
-Query methods and streams accept an `AbortSignal`:
+When a query is aborted by its [`signal` or `timeout`](/docs/core/datasource-contract#cancellation),
+Kysely stops waiting, but the database keeps running it. Set
+`inflightQueryAbortStrategy` to cancel it there too:
 
 ```typescript
-const result = await ds.query(query, {
-  signal: request.signal,
-  timeout: 5_000, // in ms (5 seconds), the first one to abort wins
+const ds = new KyselyDatasource({
+  connection: db,
+  defaultOptions: {
+    query: { timeout: 30_000, inflightQueryAbortStrategy: "cancel query" }, // 30 seconds
+  },
 });
 ```
 
-By default, Kysely may stop waiting while the database query continues to run.
-Set `inflightQueryAbortStrategy` to `"cancel query"` or `"kill session"` to
-request cancellation when the dialect supports it. Unsupported cancellation
-falls back to ignoring the in-flight query, with a warning. A datasource-wide
-default is configured under `defaultOptions.query`; it can also be set per
-query. It applies to `stream()` too, `defaultOptions.stream` overrides it.
-For a stream, `"kill session"` cancels the query rather than killing the
-session, when the dialect supports it.
+| Strategy | Effect |
+| --- | --- |
+| `"ignore query"` (default) | The query runs to its end, and keeps its connection. |
+| `"cancel query"` | The database stops the query. |
+| `"kill session"` | The database closes the session of the query. For a stream, it only cancels the query when the dialect can. |
 
-The cancellation needs another connection with Postgres and MySQL. Postgres
-opens one, MySQL needs the `controlConnection` of its dialect: without it, it
-uses one of the pool, and the query runs to its end when there is none free, or
-in a transaction. With Postgres, a query or a stream cancelled in a transaction
-fails the transaction: its next queries are refused until the rollback.
+- It can be set per query, and `defaultOptions.stream` has its own.
+- When the dialect can't cancel, the query is ignored, with a warning.
+- **Postgres** opens another connection to cancel. In a transaction, the next queries
+  are refused until the rollback.
+- **MySQL** needs the `controlConnection` of its dialect. Without it, it uses a
+  connection of the pool: if none is free, or in a transaction, the query runs to its
+  end.
 
-## Transactions and savepoints
-
-`transaction()` returns a result; `transactionOrThrow()` throws. Both pass a
-transaction-scoped datasource to the callback. Use and await `tx` queries in
-the callback, not the outer datasource. Nested transactions are not supported.
+## Transactions
 
 ```typescript
 const { data: newId } = await ds.transactionOrThrow(
@@ -138,46 +106,32 @@ const { data: newId } = await ds.transactionOrThrow(
     );
     return person.id;
   },
-  {
-    name: "createPerson",
-    isolationLevel: "serializable",
-    retry: { maxAttempts: 3 },
-  }
+  { isolationLevel: "serializable", retry: { maxAttempts: 3 } }
 );
 ```
 
-Transaction options include `isolationLevel`, `accessMode`, `signal`,
-`retry` and `onFailedQuery`. Database support varies. Conflicts such as
-serialization failures and deadlocks are recognized for Postgres, SQL Server
-and MySQL; configure `isTransactionConflict` for other drivers.
-[Retries](/docs/core/retries) are opt-in, for the transactions (the callback is
-called again: keep external side effects out of it) and for the queries:
+[Transactions](/docs/core/transactions) explains the options, the savepoints and the
+error codes. The savepoints depend on the dialect.
+
+The conflicts of Postgres, SQL Server and MySQL are recognized, for the
+[retries](/docs/core/retries). For another database, tell which errors are conflicts:
 
 ```typescript
-await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+const ds = new KyselyDatasource({
+  connection: db,
+  isTransactionConflict: (error) =>
+    (error as { code?: unknown }).code === "SQLITE_BUSY",
+});
 ```
-
-Failed queries roll back the transaction by default, even if the callback
-handles the returned error. `onFailedQuery: "commit"` can be used only when
-the database does not automatically abort the transaction for that statement;
-do not use it with Postgres. Prefer savepoints to recover from a failed query
-inside a transaction.
-
-`tx.savepoint()` and `tx.savepointOrThrow()` isolate a callback's work and can
-be nested. They are useful for handling expected statement failures (for
-example, a duplicate insert) without rolling back the whole transaction.
-Savepoint support depends on the Kysely dialect.
-
-See [core transaction semantics](/docs/core/transactions) for error states,
-metadata and general guidance.
 
 ## SQL Server and Azure SQL Edge
 
-`createKyselyMssqlDialect()` builds a Kysely dialect using `tedious`. It accepts
-`tediousConfig`, optional `tarn` `poolOptions`, and `dialectConfig`. The
-`validateConnections` and `resetConnectionsOnRelease` options add validation
-or reset roundtrips when enabled; disabling them can improve performance when
-appropriate for your deployment.
+`createKyselyMssqlDialect()` creates the dialect, with a pool. It needs `tedious` and
+`tarn`:
+
+```bash
+npm install tedious tarn
+```
 
 ```typescript
 import * as Tedious from "tedious";
@@ -186,11 +140,9 @@ import {
   TediousConnUtils,
 } from "@flowblade/source-kysely";
 
-const tediousConfig = TediousConnUtils.fromJdbcDsn(
-  process.env.DB_JDBC_DSN
-);
 const dialect = createKyselyMssqlDialect({
-  tediousConfig,
+  // sqlserver://localhost:1433;database=db;user=sa;password=...
+  tediousConfig: TediousConnUtils.fromJdbcDsn(process.env.DB_JDBC_DSN!),
   poolOptions: { min: 0, max: 10 },
   dialectConfig: {
     validateConnections: true,
@@ -204,26 +156,19 @@ const dialect = createKyselyMssqlDialect({
 });
 ```
 
-`TediousConnUtils.fromJdbcDsn()` parses and validates a JDBC-style SQL Server
-connection string. Pool and dialect options are specific to this helper; for
-other databases, configure the Kysely dialect as usual.
+`validateConnections` and `resetConnectionsOnRelease` each add a roundtrip to the
+database. Disable them for speed, if your deployment allows it.
 
-## Logging and lifecycle
+## Close
 
-The adapter logs through LogTape in the `["flowblade", "kysely"]` category.
-Configure LogTape in your application to enable output. Query logs include SQL
-and, by default, bound parameters. Use `logParams: false` to keep parameters
-out of logs; they remain available in result metadata. You may also supply a
-custom `logger`.
-
-The datasource uses the supplied Kysely instance; it does not own it or manage
-application shutdown. Close the Kysely instance when the application stops:
+The datasource doesn't own the Kysely instance. Close it when the application stops:
 
 ```typescript
 await db.destroy();
 ```
 
-See the
-[package README](https://github.com/belgattitude/flowblade/blob/main/packages/source-kysely/README.md)
-and [API reference](https://github.com/belgattitude/flowblade/tree/main/packages/source-kysely/docs/api)
-for compatibility details and the complete option/type reference.
+## More
+
+- [Logging](/docs/core/logging), category `["flowblade", "kysely"]`
+- [README](https://github.com/belgattitude/flowblade/blob/main/packages/source-kysely/README.md),
+  with the compatibility

@@ -3,10 +3,9 @@ title: "DuckDB"
 description: "A Flowblade datasource adapter for DuckDB using @duckdb/node-api."
 ---
 
-`@flowblade/source-duckdb` adapts [DuckDB](https://duckdb.org/) to Flowblade's
-query, result, error, metadata, streaming and transaction APIs. It uses
-[`@duckdb/node-api`](https://github.com/duckdb/duckdb-node-neo) and exports the
-parameterized `sql` template tag.
+`@flowblade/source-duckdb` runs your queries on [DuckDB](https://duckdb.org/), with
+[`@duckdb/node-api`](https://github.com/duckdb/duckdb-node-neo). The queries are
+written with the [`sql` tag](/docs/core/sql-tag).
 
 ## Install
 
@@ -28,24 +27,18 @@ const connection = await instance.connect();
 const ds = new DuckdbDatasource({ connection });
 ```
 
-The instance and connection are application-owned resources. The datasource
-does not close them. After stopping work that uses the datasource, close the
-connection first and then the instance:
+The datasource doesn't own the connection. Close it when the application stops, then
+the instance:
 
 ```typescript
 connection.closeSync();
 instance.closeSync();
 ```
 
-## Parameterized queries
-
-Use the exported `sql` tag to bind values. A type argument can describe the
-result rows; it does not validate values returned by the database. Bind data
-values rather than concatenating them into SQL text; dynamic SQL identifiers
-must be handled separately and should only come from trusted input.
+## Quick start
 
 ```typescript
-import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import { sql } from "@flowblade/source-duckdb";
 
 const query = sql<{ id: number; name: string }>`
   SELECT id, name
@@ -53,62 +46,39 @@ const query = sql<{ id: number; name: string }>`
   WHERE category = ${category}
 `;
 
-const result = await ds.query(query, { name: "productsByCategory" });
+const { data, error, meta } = await ds.query(query, { name: "productsByCategory" });
 
-if (result.error) {
-  console.error(result.error.code, result.error.message, result.error.cause);
+if (error) {
+  console.error(error.code, error.message, error.cause);
 } else {
-  console.log(result.data);
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 }
 
-// Or throw on failure:
-const { data: products, meta } = await ds.queryOrThrow(query);
+// Or throw when it fails
+const { data: products } = await ds.queryOrThrow(query);
 ```
 
-`query()` and `queryOne()` return a `QResult` and do not throw.
-`queryOrThrow()` and `queryOneOrThrow()` return data directly and throw
-Flowblade's typed errors. DuckDB row values use its JSON-compatible row
-conversion, so types such as timestamps are returned in JSON-compatible
-forms. See [core contracts](/docs/core) for result narrowing, error codes, custom
-error factories and metadata.
+- `category` is sent as a parameter, never written in the SQL.
+- The type of the rows is yours: it isn't checked against the database.
+- The values are JSON-compatible, ie: a timestamp is a string.
 
-## Query one row
-
-`queryOne()` returns a row or `null`, and reports `TOO_MANY_RESULTS` when
-multiple rows match. `queryOneOrThrow()` expects exactly one row; use
-`defaultValue` to supply a value when no row exists. Neither method rewrites
-the SQL or adds a limit. If a query may return many rows, add a database-side
-bound such as `LIMIT 2`.
+The methods are the same for all the adapters: see
+[Datasource contract](/docs/core/datasource-contract) and
+[Results and errors](/docs/core/results-and-errors).
 
 ## Streaming
 
-`stream()` yields rows incrementally instead of collecting the full result in
-application memory:
-
 ```typescript
-const rows = ds.stream(
-  sql<{ id: number }>`SELECT id FROM product ORDER BY id`,
-  { name: "streamProducts" }
-);
+const rows = ds.stream(sql<{ id: number }>`SELECT id FROM product ORDER BY id`);
 
 for await (const row of rows) {
   console.log(row.id);
-  if (row.id >= 100) {
-    break;
-  }
 }
 ```
 
-Early exit is supported. DuckDB uses its own chunk size (2048 rows), so the
-generic stream `chunkSize` option is ignored. Stream failures throw
-`QErrors.QueryFailed`, `QErrors.QueryConflict` or `QErrors.Aborted` during
-iteration.
+DuckDB reads the rows by chunks of 2048: the `chunkSize` option is ignored.
 
-## Transactions and connection coordination
-
-`transaction()` returns a result; `transactionOrThrow()` throws. The callback
-receives a datasource (`tx`) bound to the transaction. Use and await `tx`
-queries in the callback; nested transactions are not supported.
+## Transactions
 
 ```typescript
 const { data: count } = await ds.transactionOrThrow(
@@ -124,29 +94,17 @@ const { data: count } = await ds.transactionOrThrow(
 );
 ```
 
-DuckDB uses snapshot isolation and does not support configurable isolation
-levels or nested transactions. A failed query aborts the transaction; by
-default (`onFailedQuery: "rollback"`), even a handled query error causes the
-transaction to roll back. Prefer throwing query methods inside transaction
-callbacks so failures cannot be accidentally ignored.
+[Transactions](/docs/core/transactions) explains the options and the error codes.
+DuckDB has no isolation level, savepoint or nested transaction.
 
-The adapter coordinates concurrent access to a shared connection. A
-transaction holds the connection; other datasource queries and streams using
-that connection wait until it ends, and active work completes before a
-transaction begins. DuckDB conflicts can occur across connections to the same
-database. [Retries](/docs/core/retries) are opt-in and rerun the callback. Keep
-external side effects outside retried callbacks.
+## One connection
 
-For direct driver access, `getConnection()` is an advanced, unstable API.
-`withConnectionLock(connection, callback)` coordinates direct connection work
-with datasource queries and transactions. Within a transaction callback, the
-locked code runs on the transaction connection and failures prevent commit.
-`isInConnectionTransaction(connection)` can be used to detect that context.
+A transaction and a stream keep the connection until they end: the other queries wait.
+To run them at the same time, use [several connections](#several-connections-duckdbconnectionmanager).
 
 ### Limits
 
-A transaction, a stream and `withConnectionLock()` keep the connection for
-themselves until they end. None of them can block it forever:
+Nothing can block the connection forever:
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -157,19 +115,28 @@ themselves until they end. None of them can block it forever:
 const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 }); // 10 seconds
 ```
 
-`idleTimeoutMs` is for a stream that is no longer read, or a callback that never
-ends. It never stops a running query, however long it takes, and a connection that
-nothing uses stays available.
+- `idleTimeoutMs` is for a stream that is no longer read, or a callback that never
+  ends. It never stops a running query, however long it takes.
+- The limits belong to the connection: all its datasources share them. `Infinity`
+  disables a limit.
+- With a `DuckdbConnectionManager`, set them on the manager. `acquireTimeoutMs` is
+  then the maximum wait for a free connection.
 
-The limits belong to the connection: all its datasources share them. `Infinity`
-disables a limit. With a `DuckdbConnectionManager`, set them on the manager:
-`acquireTimeoutMs` is then the maximum wait for a free connection, also when all
-of them are running a query. [`maxQueueSize`](#full-queue) limits how many calls
-can wait.
+### Use the driver directly
 
-The callback of an aborted transaction has 1 second to end. The transaction is
-then rolled back even if the callback goes on, and its later queries fail. Same
-for a `withConnection()` that is aborted, without the rollback.
+`getConnection()` returns the DuckDB connection. Run your code in
+`withConnectionLock()`, so that it doesn't run in the middle of a transaction:
+
+```typescript
+import { withConnectionLock } from "@flowblade/source-duckdb";
+
+await withConnectionLock(connection, async () => {
+  await connection.run("CHECKPOINT");
+});
+```
+
+In the callback of a transaction, the code runs in the transaction, and a failure
+prevents the commit. `isInConnectionTransaction(connection)` tells if there is one.
 
 ## Several connections: `DuckdbConnectionManager`
 
@@ -190,7 +157,10 @@ const instance = await DuckDBInstance.create("/data/app.duckdb");
 const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 const ds = new DuckdbDatasource({ connection: manager });
 
-await Promise.all([ds.query(slowQuery), ds.query(fastQuery)]);
+await Promise.all([
+  ds.query(sql`SELECT sum(range) FROM range(10_000_000_000)`), // slow
+  ds.query(sql`SELECT 1`), // doesn't wait for the first one
+]);
 ```
 
 Already have a connection? Use its database with `instance: connection.instance`.
@@ -224,7 +194,7 @@ datasources can share the manager:
 const dashboards = new DuckdbDatasource({ connection: manager, priority: "high" });
 const reports = new DuckdbDatasource({ connection: manager, priority: "low" });
 
-await reports.query(urgentQuery, { priority: "high" }); // the query wins
+await reports.query(sql`SELECT 1`, { priority: "high" }); // the query wins
 ```
 
 ### Full queue
@@ -240,7 +210,7 @@ const manager = new DuckdbConnectionManager({
   maxQueueSize: 100, // 2 running, 100 waiting, the next one is refused
 });
 
-const { data, error } = await ds.query(query);
+const { data, error } = await ds.query(sql`SELECT 1`);
 if (error?.cause instanceof DuckdbQueueFullError) {
   return new Response("Too busy", { status: 503, headers: { "Retry-After": "5" } });
 }
@@ -258,7 +228,9 @@ When two connections write the same rows, DuckDB fails the second one with a
 `QUERY_CONFLICT`. Use `retry` to run it again:
 
 ```typescript
-await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+await ds.query(sql`UPDATE product SET stock = stock - 1 WHERE id = ${id}`, {
+  retry: { maxAttempts: 3 },
+});
 ```
 
 See [Retries](/docs/core/retries) for the options, and how to set them for all the
@@ -292,7 +264,7 @@ await ds.withConnection(async (conn) => {
 ```
 
 The end of the callback waits for the queries you didn't await, and closes the
-streams left open.
+streams left open. When it's aborted, the callback has 1 second to end.
 
 In the callback, `ds` uses this connection too. Elsewhere, a stream keeps its
 connection until its last row: avoid running a query for each row. When streams
@@ -319,36 +291,21 @@ With `docker stop`, the process is killed after 10 seconds by default: keep
 
 ## Cancellation
 
-Query methods, streams and transactions accept an `AbortSignal`:
+A `signal` or a [`timeout`](/docs/core/datasource-contract#timeout) interrupts the
+query on DuckDB. The other queries of the connection aren't affected.
+
+A query run directly on the connection can still be interrupted. Protect it with
+`runOnConnection()`:
 
 ```typescript
-const result = await ds.query(query, {
-  signal: request.signal,
-  timeout: 5_000, // in ms (5 seconds), the first one to abort wins
-});
+import { runOnConnection } from "@flowblade/source-duckdb";
+
+await runOnConnection(connection, signal, () => connection.run("CHECKPOINT"));
 ```
 
-The timeout includes the wait for a connection: a query that times out while it
-waits is never run. The wait is in the metadata, as `acquireTimeMs`.
+## More
 
-An aborted operation returns `ABORTED` from non-throwing methods or throws
-`QErrors.Aborted` from throwing methods and streams. Its `cause` is the abort
-reason. Only this query is interrupted, not the other ones sent with a datasource
-on the same connection. A query run directly on the connection
-(`getConnection()`) can still be interrupted: run it with
-`runOnConnection(connection, signal, () => connection.run(...))`.
-
-## Logging
-
-The adapter logs through LogTape in the `["flowblade", "duckdb"]` category.
-Configure LogTape in your application to enable output. Logs include SQL and,
-by default, bound parameters. Set `logParams: false` to omit parameters from
-logs; they remain available in result metadata. A custom LogTape `logger` may
-also be supplied.
-
-## Further reference
-
-See the
-[package README](https://github.com/belgattitude/flowblade/blob/main/packages/source-duckdb/README.md)
-and [API reference](https://github.com/belgattitude/flowblade/tree/main/packages/source-duckdb/docs/api)
-for compatibility details and the complete option/type reference.
+- [Logging](/docs/core/logging), category `["flowblade", "duckdb"]`
+- [Column model](/docs/core/column-model): the columns of a result
+- [README](https://github.com/belgattitude/flowblade/blob/main/packages/source-duckdb/README.md),
+  with the compatibility

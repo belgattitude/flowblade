@@ -10,11 +10,21 @@ rolled that write back, so running it again is safe and usually succeeds.
 Retries are off by default. Set the `retry` option to enable them:
 
 ```typescript
+const takeFromStock = ds.queryBuilder
+  .updateTable("product")
+  .set((eb) => ({ stock: eb("stock", "-", 1) }))
+  .where("id", "=", 7);
+
 // a query
-await ds.query(updateStock, { retry: { maxAttempts: 3 } });
+await ds.query(takeFromStock, { retry: { maxAttempts: 3 } });
 
 // a transaction: the callback is called again
-await ds.transaction(placeOrder, { retry: {} }); // the default options
+await ds.transaction(
+  async (tx) => {
+    await tx.queryOrThrow(takeFromStock);
+  },
+  { retry: {} } // the default options
+);
 ```
 
 ## Options
@@ -49,7 +59,7 @@ const ds = new KyselyDatasource({
   },
 });
 
-await ds.query(insertPayment, { retry: { maxAttempts: 1 } }); // never retried
+await ds.query(takeFromStock, { retry: { maxAttempts: 1 } }); // never retried
 ```
 
 ## Support by adapter
@@ -112,8 +122,11 @@ calls again together, or with a driver:
 ```typescript
 import { withDbRetry } from "@flowblade/core";
 
-const order = await withDbRetry(
-  () => db.transaction().execute((trx) => createOrder(trx)),
+await withDbRetry(
+  () =>
+    db.transaction().execute(async (trx) => {
+      await trx.deleteFrom("product").where("stock", "=", 0).execute();
+    }),
   {
     maxAttempts: 5,
     signal: request.signal,

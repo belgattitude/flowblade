@@ -93,7 +93,8 @@ datasource has no `transaction()` at all.
 
 - **Not an ORM and not a query builder.** Build queries with Kysely, Knex or
   the `sql` tag.
-- **Not a connection manager.** You create, pool and close the driver.
+- **Not a new driver.** You create, pool and close yours. DuckDB has no pool, so its
+  adapter has one: [`DuckdbConnectionManager`](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager).
 - **Not a lowest common denominator.** Database specific features stay
   available through the adapter and `getConnection()`.
 

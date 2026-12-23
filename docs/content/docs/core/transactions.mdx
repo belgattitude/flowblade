@@ -3,9 +3,47 @@ title: Transactions
 description: Callback transactions, savepoints, conflict retries and domain rollbacks, and what each adapter supports.
 ---
 
-A transaction groups several queries so that they all take effect, or none
-does. In Flowblade the **contract is defined once in core** and implemented by
-the adapters whose database supports it.
+A transaction groups several queries: they all take effect, or none does. The
+contract is defined once in core, and implemented by the adapters whose database
+supports it.
+
+## A first transaction
+
+<TransactionLifecycle />
+
+```typescript
+import { KyselyDatasource } from "@flowblade/source-kysely";
+
+const ds = new KyselyDatasource({ connection: db });
+
+// The queries used on this page
+const takeFromStock = (productId: number) =>
+  ds.queryBuilder
+    .updateTable("product")
+    .set((eb) => ({ stock: eb("stock", "-", 1) }))
+    .where("id", "=", productId)
+    .returning("stock");
+
+const createOrder = (productId: number) =>
+  ds.queryBuilder
+    .insertInto("order")
+    .values({ product_id: productId })
+    .returning("id");
+
+const { data: orderId, error } = await ds.transaction(async (tx) => {
+  await tx.queryOrThrow(takeFromStock(7));
+  const { data: order } = await tx.queryOneOrThrow(createOrder(7));
+  return order.id;
+});
+```
+
+- `tx` is a datasource that runs its queries in the transaction. Use it for every
+  query, not `ds`, and `await` them.
+- The callback returns: the transaction is committed, and `data` is what it returned.
+- The callback throws, or calls `tx.rollback()`: the transaction is rolled back.
+
+`transaction()` never throws. `transactionOrThrow()` returns `{ data, meta }`, and
+rethrows the error of the callback.
 
 ## Support by adapter
 
@@ -14,114 +52,120 @@ the adapters whose database supports it.
 | `transaction()` / `transactionOrThrow()` | yes | yes | yes | no, the driver has none |
 | `isolationLevel` | yes | yes | no (snapshot isolation) | n/a |
 | `accessMode` | yes | yes | yes | n/a |
-| Savepoints (`tx.savepoint()`) | yes, dialect dependent | yes, nestable | no | n/a |
+| Savepoints (`tx.savepoint()`) | yes, dialect dependent | yes | no | n/a |
 | Conflict detection for `retry` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | DuckDB conflicts | n/a |
 | Nested transactions | no | no | no | n/a |
 
-A datasource without transaction support does not expose the methods at all,
-so using them is a type error rather than a runtime surprise.
+Without transaction support, a datasource doesn't have these methods: using them
+is a type error.
 
-## The shape of a transaction
-
-<TransactionLifecycle />
+## Options
 
 ```typescript
-const { data: orderId, error } = await ds.transaction(
+await ds.transaction(
   async (tx) => {
-    // tx is a datasource bound to the transaction: use it for every query
-    const { data: order } = await tx.queryOneOrThrow(createOrder);
-    await tx.queryOrThrow(reserveStock(order.id));
-    return order.id; // committed when the callback returns
+    await tx.queryOrThrow(takeFromStock(7));
   },
   {
-    name: "placeOrder",
+    name: "placeOrder", // for the logs and the metadata
     isolationLevel: "serializable",
+    accessMode: "read write",
     retry: { maxAttempts: 3 },
     signal: AbortSignal.timeout(10_000), // 10 seconds
   }
 );
 ```
 
-Three outcomes: the callback returns (commit), throws or calls `tx.rollback()`
-(rollback), or the signal aborts (rollback, never committed). With
-`transaction()` the outcome is in `error`, with `transactionOrThrow()` it is
-thrown.
-
-
-Datasources that support transactions implement
-`TransactionalDatasourceInterface`. `transaction()` returns a result;
-`transactionOrThrow()` returns data or throws. Each callback receives `tx`, a
-datasource bound to the transaction. Use it for every query in the callback and
-await queries before returning. The transaction waits for tracked in-flight
-queries before it commits or rolls back.
-
-The `transaction()` result error is the `TransactionQError` discriminated
-union. Checking `error.code` narrows transaction-specific fields; only
-`DOMAIN_ROLLBACK` has `reason` and `details`.
-
-| Transaction error code | Meaning |
+| Option | Description |
 | --- | --- |
-| `ROLLED_BACK` | The callback threw unexpectedly or called `tx.rollback()`. |
-| `DOMAIN_ROLLBACK` | The callback threw `QErrors.DomainRollback`; its reason/details are available, and it is an expected domain rejection. |
-| `TRANSACTION_FAILED` | A transaction query failed, or begin/commit/rollback failed. |
-| `TRANSACTION_CONFLICT` | A concurrent transaction conflict occurred; it may be retried. |
-| `ABORTED` | The transaction signal was aborted; the transaction is not committed. |
+| `isolationLevel`, `accessMode` | The mode of the transaction, when the database supports it. |
+| `retry` | Runs the transaction again after a conflict, off by default. See [Retries](/docs/core/retries). |
+| `signal` | Aborts the transaction, which is never committed. The callback has 1 second to end, then the transaction is rolled back even if it goes on. |
+| `onFailedQuery` | What to do when a query failed without throwing, see [below](#a-failed-query). |
 
-Options are database-dependent:
+With `retry`, the callback runs again. Keep the side effects, such as sending an
+email, out of it.
 
-- `isolationLevel` and `accessMode` request a database transaction mode.
-- `signal` aborts the transaction and prevents a commit. The callback has
-  1 second to end. The transaction is then rolled back even if it goes on, once
-  the queries still running on the database have ended, to give the connection
-  back.
-- `retry` runs the transaction again after a conflict, see
-  [Retries](/docs/core/retries). It is off by default. The callback runs again, so
-  do not put non-transactional side effects (such as sending email) inside it.
-- By default (`onFailedQuery: "rollback"`), a handled query error still marks
-  the transaction for rollback. `onFailedQuery: "commit"` is only safe on
-  databases/configurations where a failed statement does not abort the
-  transaction; do not use it with Postgres. Prefer savepoints where available.
+## When it fails
 
-Some adapters support savepoints through `tx.savepoint()` and
-`tx.savepointOrThrow()`. A failed savepoint can roll back its own work while
-allowing the outer transaction to continue; support and database semantics
-depend on the adapter.
+| What happened | `error.code` | Thrown by `transactionOrThrow()` |
+| --- | --- | --- |
+| The callback threw, ie: `tx.queryOrThrow()` failed, or it called `tx.rollback()` | `ROLLED_BACK` | The same error |
+| The callback threw a `QErrors.DomainRollback` | `DOMAIN_ROLLBACK`, with its `reason` and `details` | The same error |
+| `tx.query()` returned an error, and the callback went on | `TRANSACTION_FAILED` | `QErrors.TransactionFailed` |
+| The begin, commit or rollback failed | `TRANSACTION_FAILED` | `QErrors.TransactionFailed` |
+| It conflicts with another transaction | `TRANSACTION_CONFLICT` | `QErrors.TransactionConflict` |
+| The `signal` aborted | `ABORTED` | `QErrors.Aborted` |
+
+`error.cause` is the original error: the one thrown by the callback, or the one of
+the driver.
+
+### A failed query
+
+A transaction with a failed query is never committed, even when your callback ignores
+the error of `tx.query()`. Prefer `tx.queryOrThrow()`: it stops the callback right
+away.
+
+SQL Server and MySQL can go on after a failed statement. For them,
+`onFailedQuery: "commit"` commits anyway. Never use it with Postgres: the database
+rolls back silently. A savepoint is safer.
+
+## Savepoints
+
+A savepoint undoes a part of the transaction only. Use it for a query that can fail,
+such as a duplicate insert:
+
+```typescript
+await ds.transactionOrThrow(async (tx) => {
+  await tx.queryOrThrow(createOrder(7));
+
+  const { error } = await tx.savepoint(async (sp) => {
+    await sp.queryOrThrow(takeFromStock(7));
+  });
+  if (error) {
+    // only the savepoint is rolled back, the order is kept
+  }
+});
+```
 
 <SavepointTimeline />
 
+Savepoints can be nested. `tx.savepointOrThrow()` rolls the savepoint back, then
+throws: catch the error to continue the transaction.
+
 ## Domain rollbacks
 
-Throw `QErrors.DomainRollback` when a business-level rejection should roll
-back database changes. Give it a stable `reason` and serializable `details`.
-`transaction()` returns `DOMAIN_ROLLBACK` in `error`; other query and
-transaction failures keep their existing codes.
+Sometimes nothing is broken, but your business rules refuse the operation. Throw a
+`QErrors.DomainRollback` to roll back, with a `reason` and optional `details`:
 
 ```typescript
 import { QErrors } from "@flowblade/core";
 
 const { data, error } = await ds.transaction(async (tx) => {
-  const { data: order } = await tx.queryOneOrThrow(createOrder);
-  if (order.stock < 1) {
+  const { data: product } = await tx.queryOneOrThrow(takeFromStock(7));
+  if (product.stock < 0) {
     throw new QErrors.DomainRollback("OUT_OF_STOCK", {
-      productId: order.id,
+      details: { productId: 7 },
     });
   }
-  await tx.queryOrThrow(decrementStock(order.id));
+  const { data: order } = await tx.queryOneOrThrow(createOrder(7));
   return order.id;
 });
 
 if (error?.code === "DOMAIN_ROLLBACK") {
-  console.log(error.reason, error.details);
+  console.log(error.reason, error.details); // "OUT_OF_STOCK", { productId: 7 }
 } else if (error) {
-  // Query, transaction, conflict, abort, or unexpected callback failure.
-  throw error.cause;
+  throw error; // something is really wrong
 } else {
   console.log(data); // committed
 }
 ```
 
-`transactionOrThrow()` rethrows the same `DomainRollback` instance, so it can
-be handled with `instanceof` when the subclass constructor is shared:
+Keep `details` serializable if you send the result to a client.
+
+### Your own class
+
+Extend `QErrors.DomainRollback` to get typed properties:
 
 ```typescript
 import { QErrors } from "@flowblade/core";
@@ -130,41 +174,31 @@ class OutOfStockError extends QErrors.DomainRollback {
   override readonly name = "OutOfStockError";
 
   constructor(readonly productId: number) {
-    super("OUT_OF_STOCK", { productId });
+    super("OUT_OF_STOCK", { details: { productId } });
   }
 }
 
 try {
-  await ds.transactionOrThrow(async (tx) => {
+  await ds.transactionOrThrow(async () => {
     throw new OutOfStockError(7);
   });
 } catch (error) {
   if (error instanceof OutOfStockError) {
-    console.log(error.productId); // custom, strongly typed property
-  } else if (error instanceof QErrors.DomainRollback) {
-    console.log(error.reason, error.details); // another domain rollback
+    console.log(error.productId);
   } else {
     throw error;
   }
 }
 ```
 
-For checks across duplicate package copies or realms, use
-`error instanceof QErrors.DomainRollback`; Flowblade brands that base class
-across copies. A custom subclass's `instanceof` check only recognizes the
-constructor used to create it.
-
-With `transaction()`, branch on the transaction error code; the original
-custom instance is available as `cause`:
+With `transaction()`, your error is the `cause`:
 
 ```typescript
-const { error } = await ds.transaction(async () => {
-  throw new OutOfStockError(7);
-});
-
-if (error?.code === "DOMAIN_ROLLBACK") {
-  if (error.cause instanceof OutOfStockError) {
-    console.log(error.cause.productId);
-  }
+if (error?.code === "DOMAIN_ROLLBACK" && error.cause instanceof OutOfStockError) {
+  console.log(error.cause.productId);
 }
 ```
+
+`instanceof QErrors.DomainRollback` also works when two copies of `@flowblade/core`
+are installed. `instanceof` on your own class only works with the class that created
+the error.

@@ -1,0 +1,134 @@
+---
+title: "Load options"
+description: "The options of DuckTableLoader: modes, progress, checkpoints, cancellation, and what happens when a load fails."
+---
+
+Only `table`, `schema` and `rows` are required. This page explains the other options
+of `loader.load()`:
+
+```typescript
+const result = await loader.load({
+  table: new Table({ name: "user" }),
+  schema: userSchema,
+  rows: getUsers(),
+  mode: "createOrReplace",
+  progress: {
+    onProgress: ({ totalRows, rowsPerSecond }) => {
+      console.log(`${totalRows} rows, ${rowsPerSecond} rows/s`);
+    },
+  },
+  signal: AbortSignal.timeout(60_000), // 1 minute
+});
+
+console.log(`Loaded ${result.totalRows} rows in ${result.timeMs}ms`);
+```
+
+The result also has the `strategy`, the `mode`, and the `CREATE TABLE` statement
+(`createTableDDL`).
+
+## Rows
+
+`rows` is an array, a generator or a stream. The schema gives the type of a row, with
+some freedom:
+
+- A date can be a `Date` or a string.
+- A codec accepts both of its types, ie: `bigint` or `string` for
+  `zodCodecs.bigintToString`.
+- The keys that aren't in the schema are ignored.
+
+## Modes
+
+| `mode` | When the table exists | When it doesn't |
+| --- | --- | --- |
+| `"create"` (default) | The load fails | Creates it |
+| `"createOrReplace"` | Replaces it | Creates it |
+| `"createIfNotExists"` | Adds the rows | Creates it |
+| `"append"` | Adds the rows | The load fails |
+
+To add rows, the table must have the columns of the schema, with the same names and in
+the same order. The load fails before the first row otherwise.
+
+## Progress
+
+`onProgress` is called every second by default. Change it with one of these options:
+
+| Option | Description |
+| --- | --- |
+| `intervalMs` | Time between two calls, `1000` (1 second) by default |
+| `everyRows` | Call it each time N more rows are loaded, instead of `intervalMs` |
+
+- It receives `totalRows`, then `intervalMs` and `rowsPerSecond` since the previous
+  call.
+- The load waits for the promise it returns.
+- If it throws, the load fails. Except for the last call, when the rows are already
+  loaded: the error is only logged.
+
+## Cancellation
+
+When the `signal` aborts, `load()` throws its reason and closes `rows`. The table and
+the rows already loaded are kept.
+
+## When a load fails
+
+`load()` throws `Failed to load data into table '...'`, with the original error as
+`cause`. The table is kept, with some of the rows: it depends on the
+[strategy](/docs/sqlduck/strategies#choosing-a-strategy).
+
+To keep nothing, run the load in a [transaction](/docs/core/transactions):
+
+```typescript
+const ds = new DuckdbDatasource({ connection: conn });
+
+await ds.transactionOrThrow(async () => {
+  await loader.load({ table, schema, rows });
+});
+```
+
+## Checkpoints
+
+A checkpoint moves the rows from the write-ahead log (WAL) to the database file. The
+loader does one at the end of a load, when the database is a file and the load isn't in
+a transaction.
+
+| Option of `checkpoint` | Default | Description |
+| --- | --- | --- |
+| `onComplete` | `true` for a file, `false` in memory | Checkpoint at the end of the load |
+| `everyRows` | | Checkpoint each time N more rows are loaded |
+
+`defaultCheckpoint` sets it for all the loads of a loader:
+
+```typescript
+const loader = new DuckTableLoader({
+  conn,
+  defaultCheckpoint: { onComplete: true },
+});
+```
+
+A checkpoint that fails is logged, and the load succeeds.
+
+### Compress a table in memory
+
+DuckDB doesn't compress a table loaded in memory, until a checkpoint. Use
+`onComplete: true` for a table that you keep for a long time: in our tests, it takes
+half the memory (1M rows: 82 MB, then 39 MB) for 42 ms more.
+
+## Large loads
+
+The defaults suit a local disk. On a slow disk, such as a network volume (NFS), write
+less often:
+
+| Option | Slow disk | Where |
+| --- | --- | --- |
+| `flushEveryRows` | the default, never below `122_880` | [strategy](/docs/sqlduck/strategies#chunkappenderstrategy) |
+| `write_buffer_row_group_count` | `10` to `20` (`5` by default) | session setting |
+| `wal_autocheckpoint` | `256MiB` to `1GB` (`16MiB` by default) | setting of the instance |
+
+Set a session setting for one load with
+[`withSessionSettings()`](/docs/sqlduck/managers#settings-manager), and a setting of
+the instance when you create it:
+
+```typescript
+const instance = await DuckDBInstance.create("/data/app.duckdb", {
+  wal_autocheckpoint: "1GB",
+});
+```

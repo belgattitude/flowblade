@@ -3,9 +3,8 @@ title: "Knex"
 description: "A Flowblade datasource adapter for Knex and its supported database clients."
 ---
 
-`@flowblade/source-knex` wraps an existing [Knex](https://knexjs.org/) instance
-and provides Flowblade's result, error, metadata, streaming and transaction
-APIs. Use your existing Knex client, driver and pool configuration.
+`@flowblade/source-knex` wraps your [Knex](https://knexjs.org/) instance, with the
+client, the driver and the pool you already use.
 
 ## Install
 
@@ -13,12 +12,11 @@ APIs. Use your existing Knex client, driver and pool configuration.
 npm install @flowblade/source-knex knex
 ```
 
-Install the driver of your database (`pg`, `mysql2`, `tedious`,
-`better-sqlite3`...). Streaming a Postgres query also requires
-`pg-query-stream`.
+Install the driver of your database too (`pg`, `mysql2`, `tedious`,
+`better-sqlite3`...). To stream a Postgres query, add `pg-query-stream`.
 
-The adapter is tested on Postgres and SQL Server (e2e) and SQLite (unit).
-MySQL is supported by design but is not tested against a real database yet.
+The adapter is tested on Postgres, SQL Server and SQLite. MySQL should work, but isn't
+tested on a real database yet.
 
 ## Quick start
 
@@ -34,37 +32,29 @@ const query = ds
   .select("id", "name")
   .where("active", true);
 
-const result = await ds.query(query, { name: "listActivePeople" });
+const { data, error, meta } = await ds.query(query, { name: "listActivePeople" });
 
-if (result.error) {
-  console.error(result.error.code, result.error.message, result.error.cause);
+if (error) {
+  console.error(error.code, error.message, error.cause);
 } else {
-  console.log(result.data);
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 }
 
-// Or use exception-based control flow:
-const { data: people, meta } = await ds.queryOrThrow(query);
-console.log(`${people.length} rows in ${meta.getTotalTimeMs()}ms`);
+// Or throw when it fails
+const { data: people } = await ds.queryOrThrow(query);
 ```
 
-The `queryBuilder` getter is the Knex instance itself (the transaction in a
-transaction callback). The datasource accepts Knex query builders and
-`knex.raw()` queries.
+`queryBuilder` is the Knex instance itself. The datasource accepts Knex query builders
+and `knex.raw()` queries.
 
-## Query methods and results
+The methods are the same for all the adapters: see
+[Datasource contract](/docs/core/datasource-contract) and
+[Results and errors](/docs/core/results-and-errors).
 
-`query()` and `queryOne()` return `QResult` and do not throw. Their `OrThrow`
-counterparts return data directly and throw typed errors. `queryOne()` returns
-`null` when no row matches and reports `TOO_MANY_RESULTS` for multiple rows.
-`queryOneOrThrow()` throws `QErrors.NoResult` for no row unless `defaultValue`
-is set.
+## What a query returns
 
-One-row methods do not add `LIMIT` or otherwise rewrite SQL: all matching rows
-are fetched before checking the count, so bound non-unique queries yourself
-with `.limit(2)`.
-
-Knex resolves differently by method and dialect, so the adapter normalizes
-the result `data`:
+Knex returns a different value for each method and database. The adapter makes it
+consistent:
 
 | Query | `data` | `meta` |
 | --- | --- | --- |
@@ -73,85 +63,48 @@ the result `data`:
 | `insert` (Postgres, without `returning`) | `[]` | `affectedRows` of the sql span |
 | `insert` (mysql, sqlite) | the inserted ids, as returned by Knex | |
 | `update`, `del` | `[]` | `affectedRows` of the sql span |
-| `raw()` | the rows (Postgres `rows`, MySQL `[rows]`, SQL Server and SQLite arrays) or `[]` | `affectedRows` for the writes |
+| `raw()` | the rows, or `[]` | `affectedRows` for the writes |
 
-On SQL Server, Knex does not return the affected rows of a `raw()` write
-(`affectedRows` is `0`): use a query builder when you need the count.
-
-Rows follow the Knex typing of the query (`knex<Person>("person")`). A `raw()`
-query is typed `unknown[]`: pass an array of the row type (ie: `Person[]`, not
-`Person`) as the second generic of `query()`, for example
-`query<ReturnType<typeof db.raw>, Person[]>(db.raw("select ..."))`.
-
-`QResult` contains either `data` or `error`, plus `meta`. Driver errors are
-available as `error.cause` but omitted by `toJsonifiable()`. Knex prefixes the
-SQL to the driver message, so `error.message` looks like
-`select ... - relation "x" does not exist`. See [Flowblade core](/docs/core)
-for the shared error codes, HTTP status suggestions, metadata and
-error-factory options.
+- On SQL Server, Knex doesn't give the affected rows of a `raw()` write: `affectedRows`
+  is `0`. Use a query builder when you need the count.
+- The rows are typed by Knex, ie: `knex<Person>("person")`. For a `raw()` query, give
+  the type of the array yourself:
+  `ds.query<ReturnType<typeof db.raw>, Person[]>(db.raw("select ..."))`.
+- Knex adds the SQL to the message of the errors:
+  `select ... - relation "x" does not exist`.
 
 ## Streaming
 
-`stream()` yields individual rows (Knex `.stream()`) rather than loading the
-full result into memory. `chunkSize` is passed to the stream as its
-`highWaterMark`, for the clients honoring it (ie: `pg` with `pg-query-stream`).
-
-<Callout type="warn">
-Knex's `better-sqlite3` stream runs `statement.all()` before forwarding any row:
-the whole result is buffered in memory whatever `chunkSize`. Don't rely on
-`stream()` to bound memory with this client.
-</Callout>
-
 ```typescript
 const rows = ds.stream(ds.queryBuilder("person").select("id", "name"), {
-  name: "streamPeople",
   chunkSize: 500,
 });
 
 for await (const row of rows) {
   console.log(row.name);
-  if (row.name === "Stop here") {
-    break;
-  }
 }
 ```
 
-Breaking early, failing or aborting releases the database connection: the
-stream waits for the driver to close it. Errors are thrown during iteration.
+`chunkSize` is the `highWaterMark` of the Knex stream. Some clients ignore it.
 
-## Errors and cancellation
+<Callout type="warn">
+With `better-sqlite3`, Knex reads the whole result in memory before the first row,
+whatever `chunkSize`.
+</Callout>
 
-`query()` returns `QUERY_FAILED` for execution/compilation errors, `ABORTED` for
-aborted work and `QUERY_CONFLICT` for a conflict with a concurrent transaction
-(ie: a deadlock): the query can run again, see [Retries](/docs/core/retries). Throwing methods expose
-`QErrors.QueryFailed`, `QErrors.Aborted`, `QErrors.QueryConflict`,
-`QErrors.NoResult` and `QErrors.TooManyResults`. Use the
-`onError`, `onNoResult` and `onTooManyResults` factories to map them to
-application-specific errors; factories can also be set in `defaultOptions`.
+## Cancellation
 
-Query methods and streams accept an `AbortSignal`:
+**Knex can't cancel a query with a `signal`.** The result is an `ABORTED` error, but
+the query keeps running on the database, and its connection with it.
 
-```typescript
-const result = await ds.query(query, {
-  signal: request.signal,
-  timeout: 5_000, // in ms (5 seconds), the first one to abort wins
-});
-```
+A [`timeout`](/docs/core/datasource-contract#timeout) does better:
 
-A query still running after its `timeout` is cancelled on Postgres and MySQL. On
-SQL Server, its connection is replaced, except in a transaction. A stream left
-early or aborted is cancelled on SQL Server, also in a transaction.
+- On Postgres and MySQL, the query is cancelled.
+- On SQL Server, its connection is replaced, except in a transaction.
 
-**Knex cannot cancel a query with a signal.** When the signal aborts, the result
-is an `ABORTED` error, but the query keeps running on the database and its
-connection is released when it settles. There is no `inflightQueryAbortStrategy`
-as in `@flowblade/source-kysely`.
+A stream left early or aborted is cancelled on SQL Server, also in a transaction.
 
-## Transactions and savepoints
-
-`transaction()` returns a result; `transactionOrThrow()` throws. Both pass a
-transaction-scoped datasource to the callback. Use and await `tx` queries in
-the callback. Nested transactions are not supported: use savepoints.
+## Transactions
 
 ```typescript
 const { data: newId } = await ds.transactionOrThrow(
@@ -161,64 +114,28 @@ const { data: newId } = await ds.transactionOrThrow(
     );
     return rows[0].id;
   },
-  {
-    name: "createPerson",
-    isolationLevel: "serializable",
-    retry: { maxAttempts: 3 },
-  }
+  { isolationLevel: "serializable", retry: { maxAttempts: 3 } }
 );
 ```
 
-Transaction options include `isolationLevel`, `accessMode` (Knex `readOnly`),
-`signal`, `retry` and `onFailedQuery`. Database support varies. Conflicts such
-as serialization failures and deadlocks are recognized for Postgres, SQL Server
-and MySQL; configure `isTransactionConflict` for other drivers.
-[Retries](/docs/core/retries) are opt-in and call the callback again. Keep external
-side effects outside retried callbacks.
+[Transactions](/docs/core/transactions) explains the options, the savepoints and the
+error codes.
 
-A query built with the parent datasource but run with `tx.query()` runs in the
-transaction. Failed queries roll back the transaction by default, even if the
-callback handles the returned error.
+- The conflicts of Postgres, SQL Server and MySQL are recognized, for the
+  [retries](/docs/core/retries). Set `isTransactionConflict` for another database.
+- When a transaction is aborted during a query, the rollback waits for the end of this
+  query.
 
-`tx.savepoint()` and `tx.savepointOrThrow()` isolate a callback's work and can
-be nested (a savepoint is a nested Knex transaction). They are useful for
-handling expected statement failures, such as a duplicate insert, without
-rolling back the whole transaction.
+## Close
 
-```typescript
-await ds.transactionOrThrow(async (tx) => {
-  await tx.queryOrThrow(tx.queryBuilder("person").insert({ name: "Ada" }));
-  // rolled back to the savepoint, the transaction continues
-  await tx.savepoint(async (sp) => {
-    await sp.queryOrThrow(sp.queryBuilder("person").insert({ name: "Tmp" }));
-    sp.rollback("not needed");
-  });
-});
-```
-
-When a transaction is aborted while a query is running, the commit or rollback
-waits for that query to end first (SQL Server cannot run a request on a busy
-connection). Rolling back an aborted transaction therefore takes as long as its
-running query.
-
-See [core transaction semantics](/docs/core/transactions) for error states,
-metadata and general guidance.
-
-## Logging and lifecycle
-
-The adapter logs through LogTape in the `["flowblade", "knex"]` category.
-Configure LogTape in your application to enable output. Query logs include SQL
-and, by default, bound parameters. Use `logParams: false` to keep parameters
-out of logs; they remain available in result metadata. You may also supply a
-custom `logger`.
-
-The datasource uses the supplied Knex instance; it does not own it or manage
-application shutdown. Close the Knex instance when the application stops:
+The datasource doesn't own the Knex instance. Close it when the application stops:
 
 ```typescript
 await db.destroy();
 ```
 
-See the
-[package README](https://github.com/belgattitude/flowblade/blob/main/packages/source-knex/README.md)
-for the full list of limitations.
+## More
+
+- [Logging](/docs/core/logging), category `["flowblade", "knex"]`
+- [README](https://github.com/belgattitude/flowblade/blob/main/packages/source-knex/README.md),
+  with all the limitations

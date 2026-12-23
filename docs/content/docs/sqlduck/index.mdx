@@ -12,7 +12,7 @@ databases.
   <Card title="DuckTableLoader" href="/docs/sqlduck/load">
     Stream the result of a query into a DuckDB table, fast, with one Zod schema that types both the source and the table.
   </Card>
-  <Card title="Export and secrets" href="/docs/sqlduck/export">
+  <Card title="Export" href="/docs/sqlduck/export">
     Export a parameterized query to CSV, Parquet or Excel, to a file, object storage or an HTTP response.
   </Card>
   <Card title="Managers" href="/docs/sqlduck/managers">
@@ -37,6 +37,7 @@ applications spend most of their glue code. SQLDuck packages that glue:
 | Attach databases, extensions, settings, secrets | `DuckDatabaseManager`, `DuckExtensionsManager`, `DuckSettingsManager`, `DuckSecretsManager` | `@flowblade/sqlduck` |
 | Join across databases | `CrossQuery` (experimental) | `@flowblade/sqlduck/cross-query` |
 | Keep the loaded tables between calls | `CrossQuery` [cache](/docs/sqlduck/cross-query#caching-the-materialized-tables) (`ttl`, tags, invalidation) | `@flowblade/sqlduck/cross-query` |
+| Validate names, write DuckDB queries with Kysely | [Helpers](/docs/sqlduck/helpers) | `@flowblade/sqlduck/zod`, `/valibot`, `/kysely` |
 
 It is the same philosophy as the [core](/docs/core/why): typed results, logging
 with logtape, no hidden state. `CrossQuery` is itself a Flowblade datasource,

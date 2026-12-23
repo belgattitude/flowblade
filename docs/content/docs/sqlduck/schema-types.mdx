@@ -5,7 +5,7 @@ description: How SQLDuck turns a Zod schema into a DuckDB CREATE TABLE. The type
 
 <ZodToTable />
 
-When `DuckTableLoader` creates a table, it reads your **Zod schema** and infers the DuckDB type of each column. The same schema then validates and converts the rows you load, so the table and the data can't drift apart. You can run the generation alone with `getTableCreateFromZod`:
+When `DuckTableLoader` creates a table, it reads your **Zod schema** and infers the DuckDB type of each column. The same schema then converts the rows you load to these types. Its other checks, such as `z.email()` or `.min(1)`, don't run. You can run the generation alone with `getTableCreateFromZod`:
 
 ```typescript
 import { Table, getTableCreateFromZod } from "@flowblade/sqlduck";
@@ -172,7 +172,7 @@ Loading a struct column works with every strategy. `NativeChunkAppenderStrategy`
 
 ## Variant
 
-A `VARIANT` column holds a value together with its own DuckDB type, so the rows of one column can mix booleans, numbers, strings, structs, lists... Use `zodCodecs.variant`:
+A `VARIANT` column holds a value together with its own DuckDB type, so the rows of one column can mix booleans, numbers, strings, structs, lists... Use `zodCodecs.variant` (or `.meta({ duckdbType: "VARIANT" })`):
 
 ```typescript
 import { STRUCT, VARCHAR, structValue, variantValue } from "@duckdb/node-api";

@@ -4,10 +4,12 @@
   "pages": [
     "index",
     "load",
+    "load-options",
     "schema-types",
     "strategies",
     "export",
     "managers",
-    "cross-query"
+    "cross-query",
+    "helpers"
   ]
 }

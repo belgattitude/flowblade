@@ -3,47 +3,10 @@ title: "Results and errors"
 description: "QResult, the error codes, the QErrors classes and how to handle failures with or without exceptions."
 ---
 
+`query()` and `queryOne()` never throw. They return a `QResult`: it holds either
+`data` or `error`, and always `meta`.
+
 <QResultAnatomy />
-
-`QResult<TData>` is a discriminated result: it contains either `data` or
-`error`, and always has `meta`. Checking `error` narrows the type of `data`.
-`result.map(mapper)` transforms successful rows and returns a new result;
-mapper failures become `MAP_FAILED`. `result.toJsonifiable()` omits the
-original `cause`, so driver internals are not serialized.
-
-<ErrorCodes />
-
-| Error code | Meaning |
-| --- | --- |
-| `QUERY_FAILED` | The database or query execution failed. |
-| `QUERY_CONFLICT` | A query outside of a transaction conflicts with a concurrent write (deadlock, serialization failure, DuckDB write conflict): it can be run again, see [Retries](/docs/core/retries). |
-| `ABORTED` | An `AbortSignal` cancelled or interrupted the operation. |
-| `TOO_MANY_RESULTS` | A one-row operation received multiple rows. |
-| `MAP_FAILED` | A `QResult.map()` mapper threw. |
-| `ROLLED_BACK` | An unexpected transaction callback throw or `tx.rollback()`. |
-| `DOMAIN_ROLLBACK` | The callback threw `QErrors.DomainRollback`; the domain `reason` and `details` are included. |
-| `TRANSACTION_FAILED` | A query failed in a transaction, or transaction setup/finalization failed. |
-| `TRANSACTION_CONFLICT` | A transient serialization conflict or deadlock occurred. |
-
-The original driver error (or abort reason) is available as `error.cause`.
-Throwing methods convert query and transaction failures to classes under
-`QErrors`, including `QueryFailed`, `QueryConflict`, `Aborted`, `NoResult`, `TooManyResults`,
-`TransactionFailed`, and `TransactionConflict`. These errors provide suggested
-HTTP status codes; applications choose how to map them to responses.
-
-The general `QError` type remains broad. Datasource `query()` and `queryOne()`
-results use `QueryQError` and `QueryOneQError`; checking
-`error.code === "ABORTED"` narrows to `AbortedQError`. Its `cause` is
-`unknown`, matching `AbortSignal.reason`, which may be any JavaScript value.
-`QResult.map()` keeps this narrowing while adding its own `MAP_FAILED` variant.
-
-```typescript
-const { error } = await ds.query(query, { signal });
-if (error?.code === "ABORTED") {
-  // error is AbortedQError; the signal's reason is not necessarily an Error.
-  console.log(error.cause);
-}
-```
 
 ```typescript
 const { data, error, meta } = await ds.query(query);
@@ -53,12 +16,118 @@ if (error) {
 } else {
   console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
 }
+```
 
-// For exception-based control flow:
+Check `error` first: TypeScript then knows that `data` is set. `error.cause` is the
+error of the driver.
+
+Prefer exceptions? `queryOrThrow()` and `queryOneOrThrow()` return `{ data, meta }`,
+and throw a class of `QErrors`:
+
+```typescript
 const { data: rows } = await ds.queryOrThrow(query);
 ```
 
-For `queryOneOrThrow()`, `defaultValue` only handles a missing row; query
-failures and multiple rows still fail. Error factories (`onError`,
-`onNoResult`, `onTooManyResults`) let applications replace the default thrown
-errors per call or through a datasource's `defaultOptions`.
+## Error codes
+
+<ErrorCodes />
+
+The thrown errors have a `statusCode`: the HTTP status we suggest, your application
+decides.
+
+| `error.code` | When | `statusCode` |
+| --- | --- | --- |
+| `QUERY_FAILED` | The query failed. | 500 |
+| `QUERY_CONFLICT` | A query outside of a transaction conflicts with another write, such as a deadlock. It can run again, see [Retries](/docs/core/retries). | 409 |
+| `ABORTED` | The `signal` or the `timeout` stopped the query. | 504 on timeout, 499 otherwise |
+| `TOO_MANY_RESULTS` | `queryOne()` or `queryOneOrThrow()` got several rows. | 500 |
+| `NO_RESULT` | `queryOneOrThrow()` got no row. Only thrown: `queryOne()` returns `null`. | 404 |
+| `MAP_FAILED` | The function given to `result.map()` threw. | |
+| `ROLLED_BACK` | The callback of the transaction threw, or called `tx.rollback()`. | 500 |
+| `DOMAIN_ROLLBACK` | The callback threw a `QErrors.DomainRollback`. | yours to choose |
+| `TRANSACTION_FAILED` | The transaction couldn't begin, commit or roll back, or a query failed without throwing. | 500 |
+| `TRANSACTION_CONFLICT` | The transaction conflicts with another one. It can run again. | 409 |
+
+The last four are explained in [Transactions](/docs/core/transactions#when-it-fails).
+
+## Catch an error
+
+```typescript
+import { QErrors } from "@flowblade/core"; // or from the adapter
+
+try {
+  await ds.queryOneOrThrow(query);
+} catch (error) {
+  if (error instanceof QErrors.NoResult) {
+    // no row, error.statusCode is 404
+  } else if (error instanceof QErrors.Aborted) {
+    // error.cause is the reason of the signal
+  } else {
+    throw error;
+  }
+}
+```
+
+## No row
+
+`queryOneOrThrow()` returns `defaultValue` when there is no row. A failed query or
+several rows still throw.
+
+```typescript
+const { data: settings } = await ds.queryOneOrThrow(query, {
+  defaultValue: { theme: "light" },
+});
+```
+
+## Throw your own errors
+
+Give a function to replace the error: `onNoResult`, `onTooManyResults`, or `onError`
+for the other failures.
+
+```typescript
+import { HttpNotFound } from "@httpx/exception";
+
+const { data: product } = await ds.queryOneOrThrow(query, {
+  onNoResult: ({ error }) =>
+    new HttpNotFound({ message: "Product not found", cause: error }),
+});
+```
+
+Set them once for the whole datasource with `defaultOptions`. The ones given to a
+call win.
+
+```typescript
+import { HttpInternalServerError } from "@httpx/exception";
+
+const ds = new KyselyDatasource({
+  connection: db,
+  defaultOptions: {
+    queryOrThrow: {
+      onError: ({ error }) => new HttpInternalServerError({ cause: error }),
+    },
+    queryOneOrThrow: {
+      onError: ({ error }) => new HttpInternalServerError({ cause: error }),
+      onTooManyResults: ({ error, rowCount }) =>
+        new HttpInternalServerError({
+          message: `Expected one row, got ${rowCount}`,
+          cause: error,
+        }),
+    },
+  },
+});
+```
+
+## Transform the rows
+
+`result.map()` changes each row, and returns a new result. If your function throws,
+the result is a `MAP_FAILED` error.
+
+```typescript
+const result = await ds.query(query);
+const upper = result.map((row) => ({ ...row, name: row.name.toUpperCase() }));
+```
+
+## Send a result to a client
+
+`result.toJsonifiable()` leaves `error.cause` out, so the details of the driver stay
+on the server.
