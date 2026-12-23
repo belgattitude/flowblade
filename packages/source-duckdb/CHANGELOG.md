@@ -1,5 +1,36 @@
 # @flowblade/source-duckdb
 
+## 0.43.0
+
+### Minor Changes
+
+- [#1655](https://github.com/belgattitude/flowblade/pull/1655) [`31272b9`](https://github.com/belgattitude/flowblade/commit/31272b9f9b45cc9b0fafa3315eb155072aa99c21) Thanks [@belgattitude](https://github.com/belgattitude)! - `CrossQuery` runs several calls at the same time with a `DuckdbConnectionManager` ([#1628](https://github.com/belgattitude/flowblade/issues/1628)):
+  
+  ```typescript
+  const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
+  const cross = new CrossQuery({
+    duckdb: new DuckdbDatasource({ connection: manager }),
+  });
+  
+  await cross.query(statement, { priority: "high" });
+  ```
+  
+  - Each call holds one connection from its first load to the drop of its tables: `query()`, `stream()`, `withTables()` and the exports of the `QueryExporter`. `ds.withConnection()` isn't needed anymore.
+  - New `priority` option (`"low"`, `"normal"` or `"high"`) for these calls, and for the exports of a `sql` query.
+  - The `signal`, the `timeout` and `cross.close()` also stop the wait for a connection. The wait is in the meta, as a `cross-query:acquire` span.
+  - The connections share the cached tables, the loads in progress and the `storage: { file }`.
+  - A callback that goes on after `cross.close()` has its queries refused, they don't run on another connection. `getConnectionLifecycle()` of `@flowblade/source-duckdb` has a `refuseLateQueries()` for it.
+  - `QueryExporter` exports a Kysely `source` with a `DuckdbConnectionManager`, it failed before.
+  
+  Nothing changes with a single connection.
+
+### Patch Changes
+
+- [#1652](https://github.com/belgattitude/flowblade/pull/1652) [`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8) Thanks [@belgattitude](https://github.com/belgattitude)! - docs: the package homepage and the README links open the documentation website, `https://flowblade.pages.dev`
+- Updated dependencies [[`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8), [`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8)]:
+  - @flowblade/core@0.18.0
+  - @flowblade/sql-tag@0.8.1
+
 ## 0.42.0
 
 ### Minor Changes

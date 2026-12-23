@@ -1,5 +1,11 @@
 # @flowblade/sql-tag
 
+## 0.8.1
+
+### Patch Changes
+
+- [#1652](https://github.com/belgattitude/flowblade/pull/1652) [`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8) Thanks [@belgattitude](https://github.com/belgattitude)! - docs: the package homepage and the README links open the documentation website, `https://flowblade.pages.dev`
+
 ## 0.8.0
 
 ### Minor Changes
