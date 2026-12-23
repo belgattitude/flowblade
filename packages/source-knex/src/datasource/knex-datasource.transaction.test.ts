@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   KnexDatasource,
   type KnexDatasourceDefaultOptions,
+  type KnexQuery,
 } from "./knex-datasource.ts";
 
 let db: Knex;
@@ -306,6 +307,53 @@ describe("KnexDatasource transactions", () => {
         expect(executed).toHaveLength(3);
         expect(meta.getSpansByType("sql")).toMatchObject([{ retries: 2 }]);
         await expect(countBrands()).resolves.toBe(1);
+      });
+
+      it("should run the same query again when its builder changes meanwhile", async () => {
+        const run = async (
+          getQuery: (insert: KnexQuery) => KnexQuery,
+          change: (query: KnexQuery) => void
+        ) => {
+          await db("brand").delete();
+          const { conflictDs, insert, executed } = await createConflicting(1);
+          const query = getQuery(insert);
+          const onQuery = vi.fn<() => void>();
+          query.on("query", onQuery);
+          const { error } = await conflictDs.query(query, {
+            retry: {
+              ...retry,
+              // before the wait
+              shouldRetry: () => {
+                change(query);
+                return true;
+              },
+            },
+          });
+
+          expect(error).toBeUndefined();
+          // the listeners of the query are kept
+          expect(onQuery).toHaveBeenCalledTimes(2);
+          expect(executed).toHaveLength(2);
+
+          const rows: unknown = await db("brand").select("id", "name");
+          return rows;
+        };
+        const builder = await run(
+          (insert) => insert,
+          (query) => {
+            void (query as Knex.QueryBuilder).insert({ id: 91, name: "other" });
+          }
+        );
+        const raw = await run(
+          () => db.raw("insert into brand (id, name) values (?, ?)", [90, "x"]),
+          (query) => {
+            // `set()` of Knex, not in its types
+            Object.assign(query, { sql: "delete from brand", bindings: [] });
+          }
+        );
+
+        expect(builder).toStrictEqual([{ id: 90, name: "x" }]);
+        expect(raw).toStrictEqual([{ id: 90, name: "x" }]);
       });
 
       it("should use defaultOptions.query.retry, the call wins", async () => {

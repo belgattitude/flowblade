@@ -780,6 +780,11 @@ export type RunQueryWithRetryParams<TData> = {
   retry: RetryableQueryOptions["retry"];
   defaultRetry?: RetryableQueryOptions["retry"];
   /**
+   * Whether running the query again can be enough, whatever `shouldRetry`
+   * accepts: false when it was part of a transaction. Defaults to true.
+   */
+  canRetry?: (error: QueryQError) => boolean;
+  /**
    * Ends the wait before a retry, `run` must use it as well: it then returns
    * the "ABORTED" result.
    */
@@ -819,8 +824,13 @@ export type RunQueryWithRetryParams<TData> = {
 export const runQueryWithRetry = async <TData>(
   params: RunQueryWithRetryParams<TData>
 ): AsyncQResult<TData, QueryQError> => {
-  const { run, retry, defaultRetry, signal, onRetry, log } = params;
+  const { run, retry, defaultRetry, canRetry, signal, onRetry, log } = params;
   const resolved = resolveRetry(retry, defaultRetry);
+  const shouldRetry = createShouldRetry(
+    resolved.shouldRetry,
+    "QUERY_CONFLICT",
+    log?.logger
+  );
   let logFailure: (() => void) | undefined;
   const result = await runWithRetry({
     run: async (retries) => {
@@ -833,11 +843,9 @@ export const runQueryWithRetry = async <TData>(
       });
     },
     retry: resolved,
-    shouldRetry: createShouldRetry(
-      resolved.shouldRetry,
-      "QUERY_CONFLICT",
-      log?.logger
-    ),
+    shouldRetry: (error, failed) =>
+      (failed?.error === undefined || canRetry?.(failed.error) !== false) &&
+      shouldRetry(error, failed),
     signal,
     onRetry: ({ retry: retryNumber, delayMs }, failed) => {
       if (failed?.error === undefined) {
