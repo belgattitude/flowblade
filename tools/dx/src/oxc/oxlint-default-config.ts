@@ -119,7 +119,7 @@ export const oxlintDefaultConfig = defineConfig({
   rules: {
     // zod must be imported as a namespace (`import * as z from "zod"`) for better tree-shaking
     "import-zod/prefer-zod-namespace": "error",
-    // a CrossQuery created in a function needs `await using`, or `close()` in a `finally`
+    // a CrossQuery or a DuckdbConnectionManager created in a function needs `await using`, or `close()` in a `finally`
     "resources/require-close": "error",
     // no autofix and existing code mixes camelCase, PascalCase and kebab-case (~60 files would need renaming, even with pascalCase allowed)
     "unicorn/filename-case": "off",

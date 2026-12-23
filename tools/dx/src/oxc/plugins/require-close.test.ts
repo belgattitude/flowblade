@@ -25,6 +25,22 @@ const accepted = [
     code: "const run = async () => { const cross = new CrossQuery({}); const load = async () => await cross.query(); try { await load(); } finally { await cross.close(); } };",
   },
   {
+    name: "a manager and a CrossQuery with await using",
+    code: "const run = async () => { await using manager = new DuckdbConnectionManager({}); await using cross = new CrossQuery({ duckdb: new DuckdbDatasource({ connection: manager }) }); await cross.query(); };",
+  },
+  {
+    name: "given to other instances before the try",
+    code: "const run = async () => { const manager = new DuckdbConnectionManager({}); const ds = new DuckdbDatasource({ connection: manager }); try { await ds.query(); } finally { await manager.close(); } };",
+  },
+  {
+    name: "returned in an object",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); const ds = new DuckdbDatasource({ connection: manager }); return { manager, ds }; };",
+  },
+  {
+    name: "returned in another instance",
+    code: "const create = () => { const manager = new DuckdbConnectionManager({}); return new App({ manager }); };",
+  },
+  {
     name: "outside of a function",
     code: "export const cross = new CrossQuery({});",
   },
@@ -60,6 +76,14 @@ const reported = [
     code: "async function run() { const cross = new CrossQuery({}); await cross.query(); await cross.close(); }",
   },
   {
+    name: "a manager never closed",
+    code: "const run = async () => { const manager = new DuckdbConnectionManager({}); const ds = new DuckdbDatasource({ connection: manager }); await ds.query(); };",
+  },
+  {
+    name: "a manager whose result is returned",
+    code: "const run = async () => { const manager = new DuckdbConnectionManager({}); return { stats: manager.getStats() }; };",
+  },
+  {
     name: "used before the try",
     code: "const run = async () => { const cross = new CrossQuery({}); await cross.query(); try { console.log(1); } finally { await cross.close(); } };",
   },
@@ -82,8 +106,10 @@ describe("require-close", () => {
   });
 
   it.each(reported)("reports: $name", ({ code }) => {
-    const message =
-      "Use `await using cross = new CrossQuery()`, or call `cross.close()` in a `finally`.";
+    const [name, type] = code.includes("new DuckdbConnectionManager(")
+      ? ["manager", "DuckdbConnectionManager"]
+      : ["cross", "CrossQuery"];
+    const message = `Use \`await using ${name} = new ${type}()\`, or call \`${name}.close()\` in a \`finally\`.`;
 
     expect(() => {
       tester.run("require-close", requireClose, {

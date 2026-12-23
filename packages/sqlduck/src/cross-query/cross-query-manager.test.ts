@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { DuckDBConnection } from "@duckdb/node-api";
+import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
 import { QErrors } from "@flowblade/core";
 import {
@@ -1613,6 +1613,36 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
 
       await expectClean();
     });
+  });
+
+  it("is closed before its manager and the instance with `using`", async ({
+    directory,
+  }) => {
+    const run = async () => {
+      using instance = await DuckDBInstance.create();
+      await using manager = new DuckdbConnectionManager({ instance });
+      const ds = new DuckdbDatasource({ connection: manager });
+      await using cross = new CrossQuery({
+        duckdb: ds,
+        storage: { directory },
+      });
+      const closed = [
+        vi.spyOn(cross, "close"),
+        vi.spyOn(manager, "close"),
+        vi.spyOn(instance, "closeSync"),
+      ];
+      const rows = await cross.queryOrThrow(statementOf(cross, cached()));
+      return { rows: rows.data, closed };
+    };
+    const { rows, closed } = await run();
+    const order = closed.map(({ mock }) => mock.invocationCallOrder[0] ?? 0);
+
+    expect(rows).toStrictEqual(ids);
+    expect(closed.map(({ mock }) => mock.calls.length)).toStrictEqual([
+      1, 1, 1,
+    ]);
+    expect(order).toStrictEqual(order.toSorted((a, b) => a - b));
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
   });
 
   it.for([1, 3])(

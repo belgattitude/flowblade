@@ -10,7 +10,7 @@ type AstNode = {
 };
 
 /** The classes to close at the end of the function creating them. */
-const classesToClose = new Set(["CrossQuery"]);
+const classesToClose = new Set(["CrossQuery", "DuckdbConnectionManager"]);
 
 const findParent = (
   node: AstNode,
@@ -34,6 +34,28 @@ const isMember = ({ parent }: AstNode, name: string): boolean =>
   parent?.type === "MemberExpression" &&
   (parent as AstNode & { property: { name?: string } }).property.name === name;
 
+/** What it's given to, also in an object or an array: `{ manager }`. */
+const findReceiver = (identifier: AstNode): AstNode | undefined =>
+  findParent(
+    identifier,
+    ({ type }) =>
+      !["Property", "ObjectExpression", "ArrayExpression"].includes(type)
+  );
+
+/** ie: `new DuckdbDatasource({ connection: manager })`. */
+const isGivenToConstructor = (identifier: AstNode): boolean =>
+  findReceiver(identifier)?.type === "NewExpression";
+
+/** ie: `return manager`, `return { manager }` or `return new App(manager)`. */
+const isReturned = (identifier: AstNode): boolean => {
+  const receiver = findReceiver(identifier);
+  return (
+    receiver?.type === "ReturnStatement" ||
+    (receiver?.type === "NewExpression" &&
+      findReceiver(receiver)?.type === "ReturnStatement")
+  );
+};
+
 /** The `try` calling `cross.close()` in its `finally`. */
 const findClosingTry = (identifier: AstNode): AstNode | undefined => {
   const call = identifier.parent?.parent;
@@ -46,7 +68,8 @@ const findClosingTry = (identifier: AstNode): AstNode | undefined => {
 
 /**
  * Whether it's used before the `try`, which doesn't close it when this throws.
- * Building a statement is fine, and so is a function called later.
+ * Building a statement or another instance is fine, and so is a function called
+ * later.
  */
 const isUsedBefore = (
   closingTry: AstNode,
@@ -58,12 +81,14 @@ const isUsedBefore = (
       identifier.range[0] > declaration.range[1] &&
       identifier.range[0] < closingTry.range[0] &&
       !isMember(identifier, "queryBuilder") &&
+      !isGivenToConstructor(identifier) &&
       findParent(identifier, isFunction) === findParent(declaration, isFunction)
   );
 
 /**
- * Report a `CrossQuery` created in a function and never safely closed: it needs
- * `await using`, or `close()` in the `finally` of a `try` running its calls.
+ * Report a `CrossQuery` or a `DuckdbConnectionManager` created in a function and
+ * never safely closed: it needs `await using`, or `close()` in the `finally` of a
+ * `try` running its calls.
  *
  * The ones living longer are accepted: created outside of a function, in a class
  * field, or returned to the caller. The same rule is documented for the users in
@@ -97,7 +122,7 @@ export const requireClose: OxlintRule = {
         const isHandled = identifiers.some((identifier) => {
           const closingTry = findClosingTry(identifier);
           return (
-            identifier.parent?.type === "ReturnStatement" ||
+            isReturned(identifier) ||
             (closingTry !== undefined &&
               !isUsedBefore(closingTry, node, identifiers))
           );

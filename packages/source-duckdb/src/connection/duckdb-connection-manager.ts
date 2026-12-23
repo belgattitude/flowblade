@@ -434,6 +434,24 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     await this.#closing;
   };
 
+  /**
+   * Same as `close()`, for `await using`: what is still running at the end of the
+   * block has the `closeGracePeriodMs` of the manager to end.
+   *
+   * @example
+   * ```typescript
+   * using instance = await DuckDBInstance.create("/data/app.duckdb");
+   * await using manager = new DuckdbConnectionManager({ instance });
+   * const ds = new DuckdbDatasource({ connection: manager });
+   *
+   * const { data } = await ds.query(sql`SELECT 1 AS id`);
+   * // the manager then the instance are closed here, also when it throws
+   * ```
+   */
+  [Symbol.asyncDispose] = async (): Promise<void> => {
+    await this.close();
+  };
+
   readonly #shutdown = async (gracePeriodMs: number): Promise<void> => {
     this.#closed.abort(new DuckdbManagerClosedError());
     await this.#waitForIdle(gracePeriodMs);

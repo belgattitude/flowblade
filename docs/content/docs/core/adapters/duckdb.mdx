@@ -286,6 +286,26 @@ The remaining ones are then `ABORTED`, with a `DuckdbManagerClosedError` as
 `cause`, and their transactions are rolled back. Use
 `close({ gracePeriodMs: 0 })` to abort right away.
 
+In a script, a job or a test, `using` closes them at the end of the block, in the
+right order and also when something throws:
+
+```typescript
+const countOrders = async () => {
+  using instance = await DuckDBInstance.create("/data/app.duckdb");
+  await using manager = new DuckdbConnectionManager({ instance });
+  const ds = new DuckdbDatasource({ connection: manager });
+  await using cross = new CrossQuery({ duckdb: ds });
+
+  return await cross.queryOneOrThrow(statement);
+}; // <- closed here: cross, manager, then instance
+```
+
+A query that you didn't await, or a stream that you left open (`for await` closes
+it), delays the end of the block by up to the `closeGracePeriodMs` of the manager.
+A server keeps one manager: close it when the app stops. See
+[where `await using` works](/docs/sqlduck/cross-query#where-await-using-works):
+Node.js 22 needs a compilation.
+
 With `docker stop`, the process is killed after 10 seconds by default: keep
 `closeGracePeriodMs` below.
 

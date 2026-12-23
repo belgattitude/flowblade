@@ -368,11 +368,11 @@ On Node.js 22, compile it, or use `finally`:
 
 #### Enforce it with oxlint
 
-Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
+Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` or a `DuckdbConnectionManager` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
 
 ```js title="oxlint/require-close.js"
 // The classes to close, and the ones of your own
-const CLASSES = new Set(["CrossQuery"]);
+const CLASSES = new Set(["CrossQuery", "DuckdbConnectionManager"]);
 
 const findParent = (node, isMatch) => {
   let { parent } = node;
@@ -390,6 +390,29 @@ const isFinalizer = (node) =>
 const isMember = ({ parent }, name) =>
   parent.type === "MemberExpression" && parent.property.name === name;
 
+// What it's given to, also in an object or an array: `{ manager }`
+const findReceiver = (identifier) =>
+  findParent(
+    identifier,
+    ({ type }) =>
+      !["Property", "ObjectExpression", "ArrayExpression"].includes(type)
+  );
+
+// ie: `new DuckdbDatasource({ connection: manager })`
+const isGivenToConstructor = (identifier) =>
+  findReceiver(identifier)?.type === "NewExpression";
+
+// ie: `return manager`, `return { manager }` or `return new App(manager)`: the
+// caller closes it
+const isReturned = (identifier) => {
+  const receiver = findReceiver(identifier);
+  return (
+    receiver?.type === "ReturnStatement" ||
+    (receiver?.type === "NewExpression" &&
+      findReceiver(receiver)?.type === "ReturnStatement")
+  );
+};
+
 // The `try` calling `cross.close()` in its `finally`
 const findClosingTry = (identifier) => {
   const call = identifier.parent.parent;
@@ -400,14 +423,15 @@ const findClosingTry = (identifier) => {
     : undefined;
 };
 
-// Before the `try`, nothing closes it when it throws. Building a statement is
-// fine, and so is a function called later
+// Before the `try`, nothing closes it when it throws. Building a statement or
+// another instance is fine, and so is a function called later
 const isUsedBefore = (closingTry, declaration, identifiers) =>
   identifiers.some(
     (identifier) =>
       identifier.range[0] > declaration.range[1] &&
       identifier.range[0] < closingTry.range[0] &&
       !isMember(identifier, "queryBuilder") &&
+      !isGivenToConstructor(identifier) &&
       findParent(identifier, isFunction) === findParent(declaration, isFunction)
   );
 
@@ -435,8 +459,7 @@ const rule = {
       const isHandled = identifiers.some((identifier) => {
         const closingTry = findClosingTry(identifier);
         return (
-          // returned: the caller closes it
-          identifier.parent.type === "ReturnStatement" ||
+          isReturned(identifier) ||
           (closingTry && !isUsedBefore(closingTry, node, identifiers))
         );
       });
