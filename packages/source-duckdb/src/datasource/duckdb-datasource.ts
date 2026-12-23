@@ -285,35 +285,42 @@ const commitsPreviousQueries = (sql: string): boolean => {
   return false;
 };
 
-/** The conflicts that failed a transaction started with a `BEGIN` query. */
-const conflictsInTransaction = new WeakSet<Error>();
+/** The errors that failed a transaction started with a `BEGIN` query. */
+const failedInTransaction = new WeakSet<Error>();
 
 /**
- * Run the DuckDB call of a query, in `runOnConnection()`. After a conflict, look
- * for a transaction started with a `BEGIN` query before the connection is used
- * by the next query, which isn't waited for.
+ * Run the DuckDB call of a query, in `runOnConnection()`. After a conflict, or
+ * any error of a query that can be retried, look for a transaction started with
+ * a `BEGIN` query before the connection is used by the next query, which isn't
+ * waited for.
  *
  * @throws {unknown} the error of `fn`
  */
 const withConflictCheck = async <T>(
   connection: DuckDBConnection,
   fn: () => Promise<T>,
-  /** Closes the open result, it blocks the connection. */
-  closeResult?: () => void
+  options?: {
+    /** Closes the open result, it blocks the connection. */
+    closeResult?: () => void;
+    /** `shouldRetry` can accept any error. */
+    canRetry?: boolean;
+  }
 ): Promise<T> => {
   try {
     return await fn();
   } catch (error) {
     if (
       error instanceof Error &&
-      (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error))
+      (options?.canRetry === true ||
+        isDuckdbTransactionConflict(error) ||
+        isDuckdbDuplicateOnCommit(error))
     ) {
       try {
-        closeResult?.();
+        options?.closeResult?.();
         // DuckDB refuses any query in a failed transaction
         await connection.run("SELECT 1");
       } catch {
-        conflictsInTransaction.add(error);
+        failedInTransaction.add(error);
       }
     }
     throw error;
@@ -709,6 +716,10 @@ export class DuckdbDatasource
           }),
         retry,
         defaultRetry,
+        // in a transaction started with `BEGIN`, all of it must run again
+        canRetry: ({ cause }) =>
+          !(cause instanceof Error && failedInTransaction.has(cause)) &&
+          !commitsPreviousQueries(compileQuery(rawQuery).sql),
         signal,
         log: {
           logger: this.logger,
@@ -782,7 +793,8 @@ export class DuckdbDatasource
         return withConflictCheck(
           connection,
           async () =>
-            await connection.runAndReadAll(sql, params as DuckDBValue[])
+            await connection.runAndReadAll(sql, params as DuckDBValue[]),
+          { canRetry: onFailure !== undefined }
         );
       });
       // Never return the results of an aborted query as complete
@@ -1135,13 +1147,11 @@ export class DuckdbDatasource
       });
       const chunks = result.yieldRowObjectJson();
       const fetchChunk = () =>
-        withConflictCheck(
-          connection,
-          async () => await chunks.next(),
-          () => {
+        withConflictCheck(connection, async () => await chunks.next(), {
+          closeResult: () => {
             result?.closeSync();
-          }
-        );
+          },
+        });
       let chunk = await runOnConnection(connection, signal, fetchChunk);
       while (chunk.done !== true) {
         for (const row of chunk.value) {
@@ -1829,7 +1839,7 @@ export class DuckdbDatasource
   ): boolean =>
     txContext === undefined &&
     (isDuckdbTransactionConflict(error) || isDuckdbDuplicateOnCommit(error)) &&
-    !conflictsInTransaction.has(error as Error) &&
+    !failedInTransaction.has(error as Error) &&
     !commitsPreviousQueries(sql);
 
   /**

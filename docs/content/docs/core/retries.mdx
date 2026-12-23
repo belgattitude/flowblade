@@ -113,8 +113,8 @@ An aborted call and a transaction ended by `tx.rollback()` or a
 
 ## The `withDbRetry` helper
 
-`withDbRetry()` retries any function with the same options. Use it to run several
-calls again together, or with a driver:
+`withDbRetry()` retries any function with the same options, ie: a transaction of
+your driver.
 
 ```typescript
 import { withDbRetry } from "@flowblade/core";
@@ -131,6 +131,8 @@ const order = await withDbRetry(
 );
 ```
 
+- **The whole function runs again**: what it has already committed isn't rolled back,
+  and is written twice. Put several writes in one transaction.
 - The function can throw, or return a `QResult` like `ds.query()`.
 - `signal` ends the wait, and no other attempt starts. The function receives it, to
   abort the attempt that is running.

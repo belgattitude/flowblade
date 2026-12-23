@@ -301,9 +301,10 @@ export type WithDbRetryOptions = RetryOptions & {
  * `ds.transaction()`: the outcome of the last attempt is returned, or thrown.
  *
  * The datasources use it for their `retry` option, prefer the option for a
- * single query or transaction. Use the helper for several ones to run again
- * together, or with a driver. Never in a transaction: a conflict rolls it back,
- * the whole transaction must run again.
+ * single query or transaction. Use the helper with a driver, or for a unit of
+ * work that can run twice: what the operation has already committed isn't rolled
+ * back before the next attempt. Several writes have to be in one transaction.
+ * Never use it in a transaction: the whole transaction must run again.
  *
  * @throws {RangeError} when an option is invalid
  * @throws {unknown} the error thrown by the last attempt, or the abort reason
