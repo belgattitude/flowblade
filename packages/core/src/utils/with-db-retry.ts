@@ -14,7 +14,7 @@ import { assertNumericDelay } from "./assert-numeric-delay";
 import { isTransientDbError } from "./is-transient-db-error";
 
 const DEFAULT_MAX_ATTEMPTS = 4;
-const DEFAULT_BASE_DELAY_MS = 100;
+const DEFAULT_BASE_DELAY_MS = 250;
 const DEFAULT_MAX_DELAY_MS = 5000;
 
 type ResolvedRetry = {
@@ -269,7 +269,7 @@ export type WithDbRetryOptions = RetryOptions & {
  *
  * const order = await withDbRetry(
  *   () => db.transaction().execute((trx) => createOrder(trx)),
- *   { maxAttempts: 5, baseDelayMs: 50 }
+ *   { maxAttempts: 5, baseDelayMs: 500 }
  * );
  * ```
  */

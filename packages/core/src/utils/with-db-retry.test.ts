@@ -64,7 +64,7 @@ describe(withDbRetry, () => {
 
     await expect(run(operation)).resolves.toStrictEqual({
       outcome: { status: "fulfilled", value: "done" },
-      delays: [50, 100],
+      delays: [125, 250],
     });
     expect(operation).toHaveBeenCalledTimes(3);
   });
@@ -78,7 +78,7 @@ describe(withDbRetry, () => {
       reason: { code: "40P01" },
     });
     expect(operation).toHaveBeenCalledTimes(4);
-    expect(delays).toStrictEqual([50, 100, 200]);
+    expect(delays).toStrictEqual([125, 250, 500]);
   });
 
   it("should double the delay up to maxDelayMs, with a full jitter", async () => {

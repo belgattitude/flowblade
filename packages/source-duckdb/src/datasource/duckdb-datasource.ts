@@ -187,8 +187,8 @@ export type DuckdbDatasourceParams = {
    *   },
    *   transaction: {
    *     // Retry the conflicts with another connection, with an exponential
-   *     // backoff: 0-50ms, 0-100ms, 0-200ms then 0-400ms
-   *     retry: { maxAttempts: 5, baseDelayMs: 50 },
+   *     // backoff: 0-500ms, 0-1s, 0-2s then 0-4s
+   *     retry: { maxAttempts: 5, baseDelayMs: 500 },
    *   },
    * }
    * ```

@@ -24,13 +24,16 @@ The options are the same for the queries and the transactions.
 | Option | Default | Description |
 | --- | --- | --- |
 | `maxAttempts` | `4` | Maximum number of attempts, the first one included. `1` never retries. |
-| `baseDelayMs` | `100` | Maximum delay before the first retry in ms, doubled for each retry. |
+| `baseDelayMs` | `250` | Maximum delay before the first retry in ms, doubled for each retry. |
 | `maxDelayMs` | `5_000` (5 seconds) | Upper limit of the delay. |
 | `shouldRetry` | the conflicts | Whether to retry after an error, see [Other errors](#other-errors). |
 
-The delay is random between 0 and its maximum: 0-100ms, 0-200ms, then 0-400ms.
+The delay is random between 0 and its maximum: 0-250ms, 0-500ms, then 0-1s.
 This is an exponential backoff with full jitter. Without the random part, calls
 that conflict would wait the same time, and conflict again.
+
+Raise `baseDelayMs` when your transactions are long: a retry only succeeds once the
+other transaction has ended. The default suits the ones up to 500ms.
 
 ## For all the queries
 
@@ -42,7 +45,7 @@ const ds = new KyselyDatasource({
   connection: db,
   defaultOptions: {
     query: { retry: { maxAttempts: 3 } },
-    transaction: { retry: { maxAttempts: 5, baseDelayMs: 50 } },
+    transaction: { retry: { maxAttempts: 5, baseDelayMs: 500 } },
   },
 });
 

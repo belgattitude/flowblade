@@ -12,9 +12,10 @@ export interface RetryOptions {
   /**
    * Maximum delay before the first retry in milliseconds, doubled for each
    * retry. The delay is random (full jitter), to spread the concurrent retries:
-   * 0-100ms, 0-200ms then 0-400ms by default.
+   * 0-250ms, 0-500ms then 0-1s by default. Raise it when
+   * the transactions in conflict last longer.
    *
-   * @default 100
+   * @default 250
    */
   baseDelayMs?: number;
   /**
@@ -76,8 +77,8 @@ export type RetryableQueryOptions = {
   /**
    * Run the query again when it conflicts with a concurrent write
    * ("QUERY_CONFLICT": deadlock, serialization failure...), up to 4 attempts by
-   * default, with an exponential backoff and jitter: 0-100ms, 0-200ms then
-   * 0-400ms. `{}` enables it with the default options.
+   * default, with an exponential backoff and jitter: 0-250ms, 0-500ms then
+   * 0-1s. `{}` enables it with the default options.
    *
    * The connection is released during the wait. `signal` and `timeout` cover
    * all the attempts, `meta` is the one of the last attempt.

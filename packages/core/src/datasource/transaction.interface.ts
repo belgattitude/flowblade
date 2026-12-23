@@ -46,12 +46,12 @@ export type TransactionOptions = {
    * is called again: keep its side effects in the transaction.
    *
    * Up to 4 attempts by default, with an exponential backoff and jitter:
-   * 0-100ms, 0-200ms then 0-400ms.
+   * 0-250ms, 0-500ms then 0-1s.
    *
    * @example
    * ```typescript
    * { retry: {} } // the default options
-   * { retry: { maxAttempts: 5, baseDelayMs: 50 } }
+   * { retry: { maxAttempts: 5, baseDelayMs: 500 } }
    * ```
    */
   retry?: DatasourceRetryOptions;

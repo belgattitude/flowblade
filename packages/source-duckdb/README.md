@@ -338,7 +338,7 @@ Conflicts with a concurrent transaction (serialization failure, deadlock) are re
 
 ```typescript
 const { data, error } = await ds.transaction(fn, {
-  // up to 3 attempts, after a random delay of 0-100ms then 0-200ms
+  // up to 3 attempts, after a random delay of 0-250ms then 0-500ms
   retry: { maxAttempts: 3 },
 });
 ```
@@ -350,13 +350,13 @@ const ds = new DuckdbDatasource({
   connection: conn,
   defaultOptions: {
     query: { retry: { maxAttempts: 3 } },
-    // 0-50ms, 0-100ms, 0-200ms then 0-400ms between the attempts
-    transaction: { retry: { maxAttempts: 5, baseDelayMs: 50 } },
+    // 0-500ms, 0-1s, 0-2s then 0-4s between the attempts
+    transaction: { retry: { maxAttempts: 5, baseDelayMs: 500 } },
   },
 });
 ```
 
-The options are `maxAttempts` (4 by default), `baseDelayMs` (100ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://belgattitude.github.io/flowblade/docs/core/retries).
+The options are `maxAttempts` (4 by default), `baseDelayMs` (250ms), `maxDelayMs` (5 seconds) and `shouldRetry`, see [Retries](https://belgattitude.github.io/flowblade/docs/core/retries).
 
 DuckDB conflicts happen between connections of the same database (ie: `Conflict on update!`).
 

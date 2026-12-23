@@ -107,8 +107,8 @@ type Params = {
    *     retry: { maxAttempts: 3 },
    *   },
    *   transaction: {
-   *     // 0-50ms, 0-100ms, 0-200ms then 0-400ms between the attempts
-   *     retry: { maxAttempts: 5, baseDelayMs: 50 },
+   *     // 0-500ms, 0-1s, 0-2s then 0-4s between the attempts
+   *     retry: { maxAttempts: 5, baseDelayMs: 500 },
    *   },
    * }
    * ```

@@ -965,7 +965,7 @@ describe(runTransaction, () => {
       }
 
       expect(onRetry.mock.calls.map(([info]) => info.delayMs)).toStrictEqual([
-        50, 100,
+        125, 250,
       ]);
     });
 
