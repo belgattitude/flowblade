@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/sql-tag",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Raw sql template literal",
   "keywords": [],
   "homepage": "https://flowblade.pages.dev",

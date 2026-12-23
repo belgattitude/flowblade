@@ -1,5 +1,20 @@
 # @flowblade/core
 
+## 0.18.0
+
+### Minor Changes
+
+- [#1652](https://github.com/belgattitude/flowblade/pull/1652) [`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: the results of Kysely and Knex have a column model (`meta.columnModel`) on Postgres, MySQL, MariaDB and SQL Server: name, type, precision, how the values are delivered
+  
+  - Knex: nothing to do.
+  - Kysely: wrap the pool given to the dialect with the new `withColumnModel()`. Already done by `createKyselyMssqlDialect()`.
+  - `includeColumns: false`, per query or in `defaultOptions.query`, skips it.
+  - The `precision` and `scale` of a `decimal` column type are now optional, see the UPGRADE.md.
+
+### Patch Changes
+
+- [#1652](https://github.com/belgattitude/flowblade/pull/1652) [`270cf94`](https://github.com/belgattitude/flowblade/commit/270cf94930b24424657530ae3d68f2397445bfb8) Thanks [@belgattitude](https://github.com/belgattitude)! - docs: the package homepage and the README links open the documentation website, `https://flowblade.pages.dev`
+
 ## 0.17.0
 
 ### Minor Changes
