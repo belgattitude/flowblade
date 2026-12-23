@@ -61,7 +61,7 @@ const exported = await exporter.toObjectStorage({
 console.log(`${exported.url}: ${exported.rowCount} rows in ${exported.timeMs}ms`);
 ```
 
-The exporter takes no credentials: DuckDB uses the secret whose scope matches the url (see the [secrets manager](/docs/sqlduck/managers#secrets-manager)). The container or bucket must exist, and an existing object is replaced. The required DuckDB extension (`azure` or `httpfs`) is installed and loaded on the first export, which may need network access. On Azure, a failed export leaves no partial data, but DuckDB 2.0.1 may leave an empty blob behind: delete it if it matters.
+The exporter takes no credentials: DuckDB uses the secret whose scope matches the url (see the [secrets manager](/docs/sqlduck/managers#secrets-manager)). The container or bucket must exist, and an existing object is replaced. The required DuckDB extension (`azure` or `httpfs`) is installed and loaded on the first export, which may need network access. On Azure, a failed export leaves no partial data, but DuckDB 2.0.1 may leave an empty blob behind: delete it if it matters. When the `signal` or the `timeout` aborts as the upload ends, the export fails although the object may already be written: exporting again to the same url replaces it.
 
 ### Export to a response
 
