@@ -1486,6 +1486,52 @@ describe("DuckdbConnectionManager", () => {
         await unlock();
       });
 
+      it("doesn't retry there either when shouldRetry accepts everything", async ({
+        createManager,
+        instance,
+      }) => {
+        const shouldRetry = vi.fn<(error: unknown) => boolean>(() => true);
+        const retry = { maxAttempts: 3, baseDelayMs: 0, shouldRetry };
+        const ds = await createTable(createManager());
+        await ds.queryOrThrow(sql`CREATE TABLE unique_id (id INT PRIMARY KEY)`);
+        const insert = sql`INSERT INTO unique_id VALUES (1)`;
+        const other = await instance.connect();
+        const unlock = await lockRow(ds);
+
+        await ds.withConnection(async (conn) => {
+          const queries = [
+            [update, "Conflict on update"],
+            [insert, "duplicate key"],
+            [sql`COMMIT`, "Failed to commit"],
+          ] as const;
+          for (const [query, message] of queries) {
+            // oxlint-disable no-await-in-loop -- one transaction at a time
+            await conn.queryOrThrow(sql`BEGIN`);
+            await conn.queryOrThrow(insert);
+            if (message === "Failed to commit") {
+              await other.run("INSERT INTO unique_id VALUES (1)");
+            }
+            const { error, meta } = await conn.query(query, { retry });
+
+            // not the one of a second attempt: "Current transaction is aborted"
+            expect(error?.message).toContain(message);
+            expect(meta.getSpansByType("sql")[0]?.retries).toBeUndefined();
+
+            await conn.query(sql`ROLLBACK`);
+            // oxlint-enable no-await-in-loop
+          }
+        });
+        await unlock();
+        other.closeSync();
+
+        expect(shouldRetry).not.toHaveBeenCalled();
+
+        // out of a transaction, any error can be retried
+        const { meta } = await ds.query(sql`FROM missing_table`, { retry });
+
+        expect(meta.getSpansByType("sql")[0]?.retries).toBe(2);
+      });
+
       it("logs a retried conflict as a warning, a failure as an error", async ({
         createManager,
       }) => {
