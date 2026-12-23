@@ -17,6 +17,14 @@ const accepted = [
     code: "const run = async () => { const cross = new CrossQuery({}); try { await cross.query(); } finally { await cross.close(); } };",
   },
   {
+    name: "a statement built before the try",
+    code: "const run = async () => { const cross = new CrossQuery({}); const statement = cross.queryBuilder.with({}); try { await cross.query(statement); } finally { await cross.close(); } };",
+  },
+  {
+    name: "a function called in the try",
+    code: "const run = async () => { const cross = new CrossQuery({}); const load = async () => await cross.query(); try { await load(); } finally { await cross.close(); } };",
+  },
+  {
     name: "outside of a function",
     code: "export const cross = new CrossQuery({});",
   },
@@ -50,6 +58,14 @@ const reported = [
   {
     name: "not closed when the query throws",
     code: "async function run() { const cross = new CrossQuery({}); await cross.query(); await cross.close(); }",
+  },
+  {
+    name: "used before the try",
+    code: "const run = async () => { const cross = new CrossQuery({}); await cross.query(); try { console.log(1); } finally { await cross.close(); } };",
+  },
+  {
+    name: "close isn't called in the finally",
+    code: "const run = async () => { const cross = new CrossQuery({}); try { await cross.query(); } finally { console.log(cross.close); } };",
   },
   {
     name: "closed in the try, not in the finally",

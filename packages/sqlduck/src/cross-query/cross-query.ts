@@ -1058,7 +1058,7 @@ export class CrossQuery implements DatasourceInterface {
       await this.#cache.clear();
       await this.#dedupe?.clear();
       await this.#settleDrops();
-      await this.#scratch?.close();
+      await this.#scratch?.close(this.#instance);
     })();
     this.#closePromise = closing;
     try {

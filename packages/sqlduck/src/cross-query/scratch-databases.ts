@@ -43,7 +43,8 @@ const createFileName = (key: string | undefined): string => {
  *
  * On Linux and macOS, a file is deleted as soon as it's attached. DuckDB still
  * uses it, and the system frees the space when it's detached, or when the
- * process ends for any reason: nothing is left after a crash. When it can't be
+ * process ends for any reason: a crash leaves no data. During a checkpoint, it
+ * can leave a `.wal` of about 90 bytes, without any row. When a file can't be
  * deleted while in use (always on Windows), it's deleted once detached: a crash
  * before that leaves it.
  */
@@ -56,6 +57,8 @@ export class ScratchDatabases {
   >();
   /** Of the removed databases. */
   readonly #filesToDelete = new Set<string>();
+  /** Removed databases that couldn't be detached. */
+  readonly #namesToDetach = new Set<string>();
 
   /**
    * @throws {Error} when the directory is empty or blank
@@ -115,15 +118,11 @@ export class ScratchDatabases {
     try {
       const isAttached = await attaching.then(() => true).catch(() => false);
       if (isAttached && instance !== undefined) {
-        // On its own connection: the one of the datasource can be in use. A
-        // query still reading the database goes on until its end.
-        await withNewConnection(
-          instance,
-          async (conn) => await conn.run(`DETACH DATABASE IF EXISTS "${name}"`)
-        );
+        await this.#detach(name, instance);
       }
     } catch (error) {
       isDetached = false;
+      this.#namesToDetach.add(name);
       this.#logger.warn(
         "cross-query: could not detach the scratch database '{name}' - {errorMessage}",
         { name, errorMessage: getErrorMessage(error) }
@@ -140,10 +139,26 @@ export class ScratchDatabases {
   };
 
   /**
-   * Delete the files that were still in use when their database was removed,
-   * once all of them are removed. A failure is logged, never thrown.
+   * Once all the databases are removed, try again what failed: detach them, and
+   * delete the files that were still in use. A failure is logged, never thrown.
    */
-  close = async (): Promise<void> => {
+  close = async (instance: DuckDBInstance | undefined): Promise<void> => {
+    if (instance !== undefined) {
+      await Promise.all(
+        [...this.#namesToDetach].map(async (name) => {
+          try {
+            await this.#detach(name, instance);
+            this.#namesToDetach.delete(name);
+          } catch (error) {
+            // already a warning when removed, and expected on a closed instance
+            this.#logger.debug(
+              "cross-query: '{name}' still can't be detached - {errorMessage}",
+              { name, errorMessage: getErrorMessage(error) }
+            );
+          }
+        })
+      );
+    }
     await this.#deleteFiles();
     if (this.#filesToDelete.size > 0) {
       this.#logger.warn(
@@ -154,6 +169,20 @@ export class ScratchDatabases {
         }
       );
     }
+  };
+
+  /**
+   * On its own connection: the one of the datasource can be in use. A query
+   * still reading the database goes on until its end.
+   */
+  readonly #detach = async (
+    name: string,
+    instance: DuckDBInstance
+  ): Promise<void> => {
+    await withNewConnection(
+      instance,
+      async (conn) => await conn.run(`DETACH DATABASE IF EXISTS "${name}"`)
+    );
   };
 
   /**

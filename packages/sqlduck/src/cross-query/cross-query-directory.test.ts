@@ -220,6 +220,32 @@ describe("CrossQuery with a storage directory", () => {
     }
   });
 
+  it("detaches on close the databases that couldn't be before", async ({
+    conn,
+  }) => {
+    const warn = vi
+      .spyOn(sqlduckDefaultLogtapeLogger, "warn")
+      .mockReturnValue(undefined);
+    const cross = createCross(conn);
+    await cross.query(
+      createStatement(cross, { cache: { namespace: "pg", ttl: "1m" } })
+    );
+    const connect = vi
+      .spyOn(conn.instance, "connect")
+      .mockRejectedValueOnce(new Error("no connection"));
+    await cross.cache.clear();
+
+    await expect(countAttached(conn)).resolves.toBe(1);
+    expect(warn).toHaveBeenCalledOnce();
+
+    await cross.close();
+
+    await expect(countAttached(conn)).resolves.toBe(0);
+
+    connect.mockRestore();
+    warn.mockRestore();
+  });
+
   it("keeps a cached table in its own database until it's invalidated", async ({
     conn,
   }) => {

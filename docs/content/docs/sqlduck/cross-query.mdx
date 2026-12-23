@@ -294,10 +294,10 @@ new CrossQuery({
 With `directory`, each table is loaded in its own DuckDB database, removed as soon as the table isn't needed: at the end of the call, or when a cached table expires or is invalidated. Its space goes back to the disk at once.
 
 - The directory is created if it doesn't exist. Several processes or containers can use the same one, also while you deploy a new version: each database has a unique name, they never share a file.
-- On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash.
+- On Linux and macOS, a file is deleted as soon as DuckDB has opened it. It keeps working, but isn't visible in the directory: use `df` to see the space it takes, not `ls`. The system frees it when the process ends, also after a crash. A crash while a table is being written can leave a `crossquery_….duckdb.wal` file of about 90 bytes, without any row.
 - On Windows, or when the filesystem refuses to delete a file in use, it's deleted once nothing reads it, at the latest by `close()`. A crash, or a process that ends without `close()`, can leave `crossquery_…` files: delete them when no process uses the directory.
 - In a container, use a volume with enough space for your largest sources, rather than the filesystem of the container.
-- In a transaction, the sources are loaded outside of it: it can still write to another database. A source that fails, or a database that can't be created, prevents its commit.
+- In a transaction, the sources are loaded outside of it: it can still write to another database. In `ds.transaction()`, a source that fails, or a database that can't be created, prevents its commit. After your own `BEGIN` query, it doesn't, whatever the storage: check the `error` before the `COMMIT`.
 - It works with a DuckDB instance opened in read-only mode.
 - DuckDB also writes to disk when a query needs more than its `memory_limit`, in its own [`temp_directory`](https://duckdb.org/docs/stable/configuration/overview).
 
@@ -352,7 +352,7 @@ On Node.js 22, compile it, or use `finally`:
 
 #### Enforce it with oxlint
 
-Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using` or a `close()` in a `finally`. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
+Neither TypeScript nor oxlint has a rule for it. This small [JS plugin](https://oxc.rs/docs/guide/usage/linter/js-plugins.html) reports a `CrossQuery` created in a function without `await using`, or without a `close()` in the `finally` of a `try` that runs its calls. It accepts the ones that live longer: created outside of a function, in a class field, or returned to the caller.
 
 ```js title="oxlint/require-close.js"
 // The classes to close, and the ones of your own
@@ -368,14 +368,31 @@ const findParent = (node, isMatch) => {
 
 const isFunction = (node) => node.type.includes("Function");
 
-// `cross.close()` in a `finally`
-const isClosed = ({ parent }) =>
-  parent.type === "MemberExpression" &&
-  parent.property.name === "close" &&
-  findParent(
-    parent,
-    (node) =>
-      node.parent?.type === "TryStatement" && node.parent.finalizer === node
+const isFinalizer = (node) =>
+  node.parent?.type === "TryStatement" && node.parent.finalizer === node;
+
+const isMember = ({ parent }, name) =>
+  parent.type === "MemberExpression" && parent.property.name === name;
+
+// The `try` calling `cross.close()` in its `finally`
+const findClosingTry = (identifier) => {
+  const call = identifier.parent.parent;
+  return isMember(identifier, "close") &&
+    call.type === "CallExpression" &&
+    call.callee === identifier.parent
+    ? findParent(call, isFinalizer)?.parent
+    : undefined;
+};
+
+// Before the `try`, nothing closes it when it throws. Building a statement is
+// fine, and so is a function called later
+const isUsedBefore = (closingTry, declaration, identifiers) =>
+  identifiers.some(
+    (identifier) =>
+      identifier.range[0] > declaration.range[1] &&
+      identifier.range[0] < closingTry.range[0] &&
+      !isMember(identifier, "queryBuilder") &&
+      findParent(identifier, isFunction) === findParent(declaration, isFunction)
   );
 
 const rule = {
@@ -398,11 +415,15 @@ const rule = {
         return;
       }
       const [variable] = context.sourceCode.getDeclaredVariables(node);
-      const isHandled = variable.references.some(
-        ({ identifier }) =>
+      const identifiers = variable.references.map((item) => item.identifier);
+      const isHandled = identifiers.some((identifier) => {
+        const closingTry = findClosingTry(identifier);
+        return (
           // returned: the caller closes it
-          identifier.parent.type === "ReturnStatement" || isClosed(identifier)
-      );
+          identifier.parent.type === "ReturnStatement" ||
+          (closingTry && !isUsedBefore(closingTry, node, identifiers))
+        );
+      });
       if (!isHandled) {
         context.report({
           node,

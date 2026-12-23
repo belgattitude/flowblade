@@ -375,6 +375,9 @@ describe("MSSQL CrossQuery e2e tests", () => {
           const onDisk = await getMaterializedTables(duckConn);
 
           expect(onDisk).toHaveLength(2);
+          expect(tables.names.databaseName).not.toBe(
+            tables.decimals.databaseName
+          );
           expect(new Set(onDisk.map((row) => row.database_name))).toStrictEqual(
             new Set([tables.names.databaseName, tables.decimals.databaseName])
           );
