@@ -15,6 +15,8 @@ Use a directory instead. Each table has its own temporary database in it, remove
 
 **Migrate**: replace `file` with `directory`, then delete the old file. If you read the tables of this file yourself, attach it and use `storage: { database }`.
 
+## 0.61.0
+
 ### `CrossQuery` calls load their sources before taking a connection
 
 With a `DuckdbConnectionManager`, only the DuckDB query of a call counts in `maxConnections`. Up to `maxLoadingConnections` calls now load their sources at the same time, a new option of the manager: `16` by default, or `maxConnections` when it's higher.

@@ -3,7 +3,7 @@ title: "DuckTableLoader"
 description: "Stream the result of a query into a DuckDB table, fast, with one Zod schema that types both the source and the table."
 ---
 
-<LoadSteps />
+<LoaderPlayer />
 
 - **Fast**: the rows are streamed and appended by chunks of columns, without an `INSERT` per row. See the [benchmarks](/docs/sqlduck/strategies).
 - **Type-checked**: the same Zod schema creates the table and types the rows. A query with a missing column, or a nullable one the schema doesn't accept, doesn't compile.
