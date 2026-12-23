@@ -1,11 +1,18 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  writeFile,
+} from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
+import { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
 import {
   DuckdbConnectionManager,
@@ -27,6 +34,7 @@ import { createDummyKyselyDb } from "#tests/utils/create-dummy-kysely-db.ts";
 import { createDuckTestIsolated } from "#tests/utils/duck-test.ts";
 
 import { QueryExporter } from "../export/query-exporter.ts";
+import { sqlduckDefaultLogtapeLogger } from "../logger/sqlduck-default-logtape-logger.ts";
 import { CrossQuery } from "./cross-query.ts";
 import { kyselySource } from "./kysely-source.ts";
 import type { CrossQueryParams } from "./types.ts";
@@ -148,6 +156,63 @@ describe("CrossQuery with a storage directory", () => {
       expect(files).toStrictEqual([
         expect.stringMatching(/^crossquery_\d{8}T\d{6}_[\da-f-]{36}\.duckdb$/),
       ]);
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    } finally {
+      platform.mockRestore();
+    }
+  });
+
+  it("deletes later the files that were still in use (Windows)", async ({
+    conn,
+  }) => {
+    const platform = vi
+      .spyOn(process, "platform", "get")
+      .mockReturnValue("win32");
+    const cross = createCross(conn);
+    // what Windows does with the file of a database read by a transaction
+    const inUse = async (locked: boolean) => {
+      await chmod(directory, locked ? 0o500 : 0o700);
+    };
+    try {
+      const { data } = await cross.withTables(
+        { sources: { users: createSource(createDatasource()) } },
+        async () => {
+          await inUse(true);
+          return { data: await readdir(directory) };
+        }
+      );
+
+      expect(data).toHaveLength(1);
+      await expect(readdir(directory)).resolves.toStrictEqual(data);
+
+      await inUse(false);
+      await cross.close();
+
+      await expect(readdir(directory)).resolves.toStrictEqual([]);
+    } finally {
+      await inUse(false);
+      platform.mockRestore();
+    }
+  });
+
+  it("deletes the file when the instance is closed first (Windows)", async () => {
+    const platform = vi
+      .spyOn(process, "platform", "get")
+      .mockReturnValue("win32");
+    try {
+      const instance = await DuckDBInstance.create();
+      const conn = await instance.connect();
+      const cross = createCross(conn);
+      await cross.query(
+        createStatement(cross, { cache: { namespace: "pg", ttl: "1m" } })
+      );
+
+      await expect(readdir(directory)).resolves.toHaveLength(1);
+
+      conn.closeSync();
+      instance.closeSync();
+      await cross.close().catch(() => undefined);
+
       await expect(readdir(directory)).resolves.toStrictEqual([]);
     } finally {
       platform.mockRestore();
@@ -295,6 +360,161 @@ describe("CrossQuery with a storage directory", () => {
     await expect(countAttached(conn)).resolves.toBe(0);
   });
 
+  it("keeps a transaction active while the rows come", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 200 });
+    const cross = createCross(ds);
+    const slow = createDatasource(async function* rows() {
+      for (let id = 1; id <= 8; id++) {
+        await sleep(50);
+        yield { id, name: "a" };
+      }
+    });
+    const { data, error } = await ds.transaction(
+      async () =>
+        await cross.queryOrThrow(
+          cross.queryBuilder.with({ users: createSource(slow) }).sql(
+            ({ ref }) =>
+              sql<{
+                total: number;
+              }>`SELECT count(*)::INTEGER AS total FROM ${ref.users}`
+          )
+        )
+    );
+
+    expect(error).toBeUndefined();
+    expect(data?.data).toStrictEqual([{ total: 8 }]);
+  });
+
+  it("ends a transaction whose source stays silent", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn, idleTimeoutMs: 100 });
+    const cross = createCross(ds);
+    const silent = createDatasource(async function* rows() {
+      await sleep(4000, undefined, { ref: false });
+      yield { id: 1, name: "a" };
+    });
+    const start = Date.now();
+    const { error } = await ds.transaction(
+      async () =>
+        await cross.queryOrThrow(createStatement(cross, { ds: silent }))
+    );
+
+    expect(error?.message).toContain("without running anything");
+    expect(Date.now() - start).toBeLessThan(3000);
+    await expect.poll(() => countAttached(conn)).toBe(0);
+  });
+
+  it.each(["memory", "directory"] as const)(
+    "doesn't commit a transaction whose load fails, even ignored (%s)",
+    async (storage) => {
+      const instance = await DuckDBInstance.create();
+      const conn = await instance.connect();
+      await conn.run("CREATE TABLE totals AS SELECT 1 AS total");
+      const ds = new DuckdbDatasource({ connection: conn });
+      const cross = new CrossQuery({
+        duckdb: ds,
+        storage: storage === "memory" ? "memory" : { directory },
+      });
+      const failing = createDatasource(async function* rows() {
+        yield await Promise.reject(new Error("source failed"));
+      });
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`DELETE FROM totals`);
+        await cross.query(createStatement(cross, { ds: failing }));
+      });
+
+      expect(error?.message).toContain("can't be committed");
+      await expect(
+        ds.queryOrThrow(sql`SELECT total FROM totals`)
+      ).resolves.toMatchObject({ data: [{ total: 1 }] });
+
+      conn.closeSync();
+      instance.closeSync();
+    }
+  );
+
+  it("stops the loads of an aborted transaction", async ({ conn }) => {
+    const ds = new DuckdbDatasource({ connection: conn });
+    const cross = createCross(ds);
+    let count = 0;
+    const endless = createDatasource(async function* rows() {
+      for (; count < 500; count++) {
+        await sleep(10);
+        yield { id: count, name: "a" };
+      }
+    });
+    const { error } = await ds.transaction(
+      async () =>
+        await cross.queryOrThrow(createStatement(cross, { ds: endless })),
+      { signal: AbortSignal.timeout(100) }
+    );
+
+    expect(error).toMatchObject({ code: "ABORTED" });
+    expect(count).toBeLessThan(100);
+    await expect.poll(() => countAttached(conn)).toBe(0);
+  });
+
+  it("works after a BEGIN query", async ({ conn }) => {
+    const cross = createCross(conn, { concurrency: 2 });
+    await conn.run("CREATE TABLE totals (total INTEGER)");
+    await conn.run("BEGIN");
+    await conn.run("INSERT INTO totals VALUES (1)");
+    const { data, error } = await cross.query(createStatement(cross));
+    await conn.run("INSERT INTO totals VALUES (2)");
+    await conn.run("COMMIT");
+    const reader = await conn.runAndReadAll(
+      "SELECT count(*)::INTEGER AS count FROM totals"
+    );
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ total: 2 }]);
+    expect(reader.getRowObjectsJS()).toStrictEqual([{ count: 2 }]);
+    await expect(countAttached(conn)).resolves.toBe(0);
+  });
+
+  it("works on a read-only instance", async () => {
+    const file = path.join(root, "main.duckdb");
+    const writer = await DuckDBInstance.create(file);
+    const writing = await writer.connect();
+    await writing.run("CREATE TABLE country AS SELECT 1 AS id");
+    writing.closeSync();
+    writer.closeSync();
+    const instance = await DuckDBInstance.create(file, {
+      access_mode: "READ_ONLY",
+    });
+    const conn = await instance.connect();
+    const cross = createCross(conn);
+    const { data, error } = await cross.query(createStatement(cross));
+
+    expect(error).toBeUndefined();
+    expect(data).toStrictEqual([{ total: 2 }]);
+
+    conn.closeSync();
+    instance.closeSync();
+  });
+
+  it("deletes the file left by a failed checkpoint", async ({ conn }) => {
+    const run = vi.spyOn(DuckDBConnection.prototype, "run");
+    const cross = createCross(conn);
+    const files = await cross.withTables(
+      { sources: { users: createSource(createDatasource()) } },
+      async () => {
+        const attach = run.mock.calls
+          .map(([query]) => query)
+          .find((query) => query.startsWith("ATTACH"));
+        const name = /crossquery_\w+-[\w-]+\.duckdb/.exec(attach ?? "")?.[0];
+        // what DuckDB leaves when the disk is full
+        await writeFile(path.join(directory, `${name}.wal`), "");
+        return await readdir(directory);
+      }
+    );
+    run.mockRestore();
+
+    expect(files).toStrictEqual([
+      expect.stringMatching(/^crossquery_.+\.duckdb\.wal$/),
+    ]);
+    await expect(readdir(directory)).resolves.toStrictEqual([]);
+  });
+
   it("works for streams and exports", async ({ conn }) => {
     const ds = new DuckdbDatasource({ connection: conn });
     const cross = createCross(ds);
@@ -361,6 +581,7 @@ describe("CrossQuery with a storage directory", () => {
 
     const file = path.join(root, "file");
     await writeFile(file, "");
+    const warn = vi.spyOn(sqlduckDefaultLogtapeLogger, "warn");
     const cross = new CrossQuery({
       duckdb: conn,
       storage: { directory: file },
@@ -368,55 +589,80 @@ describe("CrossQuery with a storage directory", () => {
     const { error } = await cross.query(createStatement(cross));
 
     expect(error?.message).toContain("must be a directory");
+    // nothing to delete
+    expect(warn).not.toHaveBeenCalled();
+
+    warn.mockRestore();
+
     await expect(countAttached(conn)).resolves.toBe(0);
   });
+
+  /** Run a script in another process, until it prints something. */
+  const startProcess = async (code: string) => {
+    const script = path.join(root, "child.mjs");
+    const module = JSON.stringify(import.meta.resolve("@duckdb/node-api"));
+    await writeFile(
+      script,
+      `import { DuckDBInstance } from ${module};
+const instance = await DuckDBInstance.create();
+const conn = await instance.connect();
+${code}
+console.log("ready");
+setInterval(() => {}, 1000);`
+    );
+    const child = spawn(process.execPath, [script], {
+      stdio: ["ignore", "pipe", "inherit"],
+    });
+    const exited = once(child, "exit");
+    const kill = async () => {
+      child.kill("SIGKILL");
+      await exited;
+    };
+    // also when the test times out
+    onTestFinished(kill);
+    const [output] = (await Promise.race([
+      once(child.stdout, "data"),
+      exited,
+    ])) as unknown[];
+
+    expect(String(output)).toContain("ready");
+
+    return { kill };
+  };
 
   it.skipIf(process.platform === "win32")(
     "leaves nothing when the process is killed",
     async () => {
-      const script = path.join(root, "child.mjs");
-      const module = JSON.stringify(import.meta.resolve("@duckdb/node-api"));
-      const scratch = JSON.stringify(
-        new URL("scratch-databases.ts", import.meta.url).href
-      );
-      await writeFile(
-        script,
-        `import { DuckDBInstance } from ${module};
-import { ScratchDatabases } from ${scratch};
+      const module = new URL("scratch-databases.ts", import.meta.url).href;
+      const { kill } =
+        await startProcess(`const { ScratchDatabases } = await import(${JSON.stringify(module)});
 const ignore = () => {};
-const instance = await DuckDBInstance.create();
 const scratch = new ScratchDatabases({
   directory: ${JSON.stringify(directory)},
   logger: { debug: ignore, warn: ignore, warning: ignore },
 });
 const name = scratch.createName();
 await scratch.attach(name, instance);
-const conn = await instance.connect();
 await conn.run("CREATE TABLE " + name + ".t AS SELECT range AS id FROM range(1000000)");
-await conn.run("CHECKPOINT " + name);
-console.log("ready");
-setInterval(ignore, 1000);`
-      );
-      const child = spawn(process.execPath, [script], {
-        stdio: ["ignore", "pipe", "inherit"],
-      });
-      const exited = once(child, "exit");
-      // also when the test times out
-      onTestFinished(async () => {
-        child.kill("SIGKILL");
-        await exited;
-      });
-      const [output] = (await Promise.race([
-        once(child.stdout, "data"),
-        exited,
-      ])) as unknown[];
-
-      expect(String(output)).toContain("ready");
-
-      child.kill("SIGKILL");
-      await exited;
+await conn.run("CHECKPOINT " + name);`);
+      await kill();
 
       await expect(readdir(directory)).resolves.toStrictEqual([]);
+    }
+  );
+
+  it.skipIf(process.platform === "win32")(
+    "suggests a directory when another process uses the storage file",
+    async ({ conn }) => {
+      const file = path.join(root, "scratch.duckdb");
+      await startProcess(
+        `await conn.run(${JSON.stringify(`ATTACH '${file}' AS scratch`)});`
+      );
+      const cross = new CrossQuery({ duckdb: conn, storage: { file } });
+      const { error } = await cross.query(createStatement(cross));
+
+      expect(error?.message).toContain("is used by another process");
+      expect(error?.message).toContain("storage: { directory }");
     }
   );
 

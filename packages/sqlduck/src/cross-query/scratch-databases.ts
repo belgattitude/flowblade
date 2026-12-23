@@ -14,7 +14,8 @@ const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
 
 type Scratch = {
   file: string;
-  isFileDeleted: boolean;
+  /** Set once DuckDB may have created files: they are deleted with it. */
+  mayHaveFiles: boolean;
 };
 
 const deleteFile = async (file: string): Promise<void> => {
@@ -50,6 +51,8 @@ export class ScratchDatabases {
     string,
     { scratch: Scratch; attaching: Promise<void> }
   >();
+  /** Of the removed databases. */
+  readonly #filesToDelete = new Set<string>();
 
   /**
    * @throws {Error} when the directory is empty or blank
@@ -77,7 +80,7 @@ export class ScratchDatabases {
         /*turbopackIgnore: true*/ this.#directory,
         createFileName()
       ),
-      isFileDeleted: false,
+      mayHaveFiles: false,
     };
     const attaching = this.#attach(name, scratch, instance);
     this.#databases.set(name, { scratch, attaching });
@@ -100,6 +103,7 @@ export class ScratchDatabases {
     }
     this.#databases.delete(name);
     const { scratch, attaching } = database;
+    let isDetached = true;
     try {
       const isAttached = await attaching.then(() => true).catch(() => false);
       if (isAttached && instance !== undefined) {
@@ -110,17 +114,59 @@ export class ScratchDatabases {
           async (conn) => await conn.run(`DETACH DATABASE IF EXISTS "${name}"`)
         );
       }
-      if (!scratch.isFileDeleted) {
-        await deleteFile(scratch.file);
-      }
-      return true;
     } catch (error) {
+      isDetached = false;
       this.#logger.warn(
-        "cross-query: could not remove the scratch database '{file}' - {errorMessage}",
-        { file: scratch.file, errorMessage: getErrorMessage(error) }
+        "cross-query: could not detach the scratch database '{name}' - {errorMessage}",
+        { name, errorMessage: getErrorMessage(error) }
       );
-      return false;
     }
+    // Also when it isn't detached (ie: the instance is closed), and when the
+    // file was deleted once attached: a failed checkpoint (ie: the disk is full)
+    // leaves a `.wal`
+    if (scratch.mayHaveFiles) {
+      this.#filesToDelete.add(scratch.file);
+    }
+    await this.#deleteFiles();
+    return isDetached && !this.#filesToDelete.has(scratch.file);
+  };
+
+  /**
+   * Delete the files that were still in use when their database was removed,
+   * once all of them are removed. A failure is logged, never thrown.
+   */
+  close = async (): Promise<void> => {
+    await this.#deleteFiles();
+    if (this.#filesToDelete.size > 0) {
+      this.#logger.warn(
+        "cross-query: could not delete {count} file(s) of the storage directory: {files}",
+        {
+          count: this.#filesToDelete.size,
+          files: [...this.#filesToDelete].join(", "),
+        }
+      );
+    }
+  };
+
+  /**
+   * The ones in use are kept for the next time: without deletion while attached
+   * (ie: on Windows), a transaction or a query that has read the database holds
+   * its file until its end.
+   */
+  readonly #deleteFiles = async (): Promise<void> => {
+    await Promise.all(
+      [...this.#filesToDelete].map(async (file) => {
+        try {
+          await deleteFile(file);
+          this.#filesToDelete.delete(file);
+        } catch (error) {
+          this.#logger.debug(
+            "cross-query: '{file}' can't be deleted yet - {errorMessage}",
+            { file, errorMessage: getErrorMessage(error) }
+          );
+        }
+      })
+    );
   };
 
   readonly #attach = async (
@@ -132,13 +178,14 @@ export class ScratchDatabases {
     new FileSystemUtils({
       logger: this.#logger,
     }).createAndEnsureWritableDirectory("storage directory", this.#directory);
-    // Without WAL: it would be another file, created again after the deletion,
-    // and there is nothing to recover
+    scratch.mayHaveFiles = true;
+    // Without WAL: there is nothing to recover. DuckDB still creates it for the
+    // time of a checkpoint. READ_WRITE: also when the instance is read-only.
     await withNewConnection(
       instance,
       async (conn) =>
         await conn.run(
-          `ATTACH '${file.replaceAll("'", "''")}' AS "${name}" (RECOVERY_MODE no_wal_writes)`
+          `ATTACH '${file.replaceAll("'", "''")}' AS "${name}" (READ_WRITE, RECOVERY_MODE no_wal_writes)`
         )
     );
     if (process.platform === "win32") {
@@ -146,7 +193,6 @@ export class ScratchDatabases {
     }
     try {
       await deleteFile(file);
-      scratch.isFileDeleted = true;
     } catch (error) {
       // done again once detached
       this.#logger.debug(

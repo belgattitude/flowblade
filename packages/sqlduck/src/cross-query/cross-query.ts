@@ -18,10 +18,11 @@ import {
   toOneRowQResult,
 } from "@flowblade/core/datasource";
 import {
+  DuckdbDatasource,
+  type DuckdbPriority,
   getConnectionLifecycle,
   isInConnectionTransaction,
-  type DuckdbDatasource,
-  type DuckdbPriority,
+  withConnectionLock,
 } from "@flowblade/source-duckdb";
 import { sql as sqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
@@ -179,6 +180,27 @@ const toInnerTimeout = (
   callTimeout: number | undefined
 ): { timeout?: number } =>
   callTimeout === undefined ? {} : { timeout: Infinity };
+
+/**
+ * Call `onRow` each time a row is asked for, ie: once the previous one came. Not
+ * a generator: it would add a promise per row.
+ */
+const tapRows = <TRow>(
+  rows: AsyncIterable<TRow>,
+  onRow: () => void
+): AsyncIterableIterator<TRow> => {
+  const iterator = rows[Symbol.asyncIterator]();
+  const tapped: AsyncIterableIterator<TRow> = {
+    [Symbol.asyncIterator]: () => tapped,
+    next: () => {
+      onRow();
+      return iterator.next();
+    },
+    return: async (value) =>
+      (await iterator.return?.(value)) ?? { done: true, value: undefined },
+  };
+  return tapped;
+};
 
 type MaterializationOrigin = NonNullable<QMetaMaterializationSpan["origin"]>;
 
@@ -994,8 +1016,9 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Close the `CrossQuery`: abort the calls in progress, drop the cached
-   * tables, then detach the database file attached by the `CrossQuery`
-   * (`storage: { file }`), the file itself is kept.
+   * tables with their temporary databases (`storage: { directory }`), then
+   * detach the database file attached by the `CrossQuery` (`storage: { file }`),
+   * the file itself is kept.
    *
    * It closes immediately by default: the calls in progress are aborted (their
    * `signal` is aborted, `query()` returns an error, `stream()` and the exports
@@ -1039,6 +1062,7 @@ export class CrossQuery implements DatasourceInterface {
       await this.#cache.clear();
       await this.#dedupe?.clear();
       await this.#settleDrops();
+      await this.#scratch?.close();
       await attaching?.catch(() => undefined);
       await this.#attachedFile?.release();
       this.#attachedFile = undefined;
@@ -1829,14 +1853,28 @@ export class CrossQuery implements DatasourceInterface {
       signal
     );
     item.attachMs = Date.now() - start;
-    // A transaction only writes to one database: the load isn't part of it, and
-    // its rows are visible in it.
-    return isInConnectionTransaction(connection)
-      ? await withNewConnection(
-          connection.instance,
-          async (conn) => await this.#loadOn(conn, item, signal)
-        )
-      : await this.#loadOn(connection, item, signal);
+    // On its own connection: a transaction (also a `BEGIN` query, unknown here)
+    // only writes to one database. The load still holds the connection of the
+    // run: a transaction ends after it, is stopped by its failure, and stays
+    // active while the rows come.
+    return await withConnectionLock(
+      connection,
+      async (lockSignal) =>
+        await withNewConnection(connection.instance, async (conn) => {
+          // only the `idleTimeoutMs` of the transaction applies
+          const loading = new DuckdbDatasource({
+            connection: conn,
+            idleTimeoutMs: Infinity,
+          });
+          return await this.#loadOn(
+            loading.getConnection(),
+            item,
+            combineSignals(signal, lockSignal) ?? signal,
+            getConnectionLifecycle(connection).markActive
+          );
+        }),
+      { signal }
+    );
   };
 
   readonly #loadOn = async (
@@ -1848,9 +1886,23 @@ export class CrossQuery implements DatasourceInterface {
       cache,
       hasTimeout,
     }: Item,
-    signal: AbortSignal
+    signal: AbortSignal,
+    /** Called for each row, when `conn` isn't the connection of the run. */
+    onRow?: () => void
   ): Promise<LoadResult> => {
     const strategy = this.#strategy;
+    const rows = datasource.stream(source.getQuery(), {
+      ...streamOptions,
+      // instead of the default one of the datasource, not of the one of the
+      // source: the first of the two to abort wins
+      ...(hasTimeout && streamOptions?.timeout === undefined
+        ? { timeout: Infinity }
+        : {}),
+      // the name of the query in the datasource logs
+      name: alias,
+      chunkSize: strategy.chunkSize,
+      signal,
+    });
     const result = await new DuckTableLoader({
       conn,
       strategy,
@@ -1858,18 +1910,7 @@ export class CrossQuery implements DatasourceInterface {
     }).load({
       table,
       schema: source.getSchema(),
-      rows: datasource.stream(source.getQuery(), {
-        ...streamOptions,
-        // instead of the default one of the datasource, not of the one of the
-        // source: the first of the two to abort wins
-        ...(hasTimeout && streamOptions?.timeout === undefined
-          ? { timeout: Infinity }
-          : {}),
-        // the name of the query in the datasource logs
-        name: alias,
-        chunkSize: strategy.chunkSize,
-        signal,
-      }),
+      rows: onRow === undefined ? rows : tapRows(rows, onRow),
       mode: "create",
       checkpoint: {
         // an attached database is written, a table of a cached source in
