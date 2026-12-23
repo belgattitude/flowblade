@@ -349,27 +349,35 @@ es-check only reads json configs: `dx-escheck` loads the `escheck.config.{ts,mts
 
 ## size-limit
 
-The limits are specific to each package, so there's no default config: `createSizeLimitConfig(checks, { browserslist })` returns the checks as is, or with `browserslist: true`, bundles them for the browsers of the package `.browserslistrc` (rolldown `transform.target`) instead of the rolldown default (esnext). The resolved target is logged on stderr (to keep `--json` parsable):
+The limits are specific to each package, so there's no default config. `createSizeLimitConfig({ platform, checks })` checks the sizes that matter on the platform of the package, minified and with its dependencies:
 
-```text
-[@flowblade/dx] size-limit browserslist enabled, target: chrome109, edge119, ...
-```
+| `platform` | For | Checked |
+| --- | --- | --- |
+| `"node"` | Node.js or Bun only | the uncompressed size: the code is read from the disk |
+| `"neutral"` | also the browsers or the edge | both: the compressed size (brotli) is downloaded, the uncompressed one is parsed |
 
 ```ts
 // .size-limit.ts
 import { createSizeLimitConfig } from "@flowblade/dx";
 
-export default createSizeLimitConfig(
-  [
+export default createSizeLimitConfig({
+  platform: "neutral",
+  checks: [
     {
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: "4kb",
+      // with platform: "node", a single limit: "12 kB"
+      limit: { compressed: "4 kB", uncompressed: "12 kB" },
     },
   ],
-  { browserslist: true }
-);
+});
+```
+
+A neutral package is bundled for the browsers of its `.browserslistrc` (rolldown `transform.target`) instead of the rolldown default (esnext). The resolved target is logged on stderr (to keep `--json` parsable):
+
+```text
+[@flowblade/dx] size-limit browserslist enabled, target: chrome109, edge119, ...
 ```
 
 size-limit loads its plugins from the dependencies of the checked package. `dx-size-limit` runs the size-limit cli steps with the plugins of @flowblade/dx instead, so the packages don't depend on `size-limit` or its plugins. It relies on size-limit internals (not exported): check it when upgrading size-limit.
@@ -602,7 +610,7 @@ The tools reading the tsconfig directly (plain `tsc`, the tsdown declarations) u
 | `escheckDefaultConfig` | [es-check config](#es-check) for publishable (node) packages |
 | `escheckBrowserConfig` | [es-check config](#es-check) for publishable packages also running in browsers |
 | `createEscheckConfig(options)` | creates one of the es-check configs (`{ browserslist: boolean }`) |
-| `createSizeLimitConfig(checks, options)` | [size-limit config](#size-limit) for the given checks (`{ browserslist: boolean }`) |
+| `createSizeLimitConfig({ platform, checks })` | [size-limit config](#size-limit) for the given checks |
 | `dxConfig` | [monorepo settings](#monorepo-settings) |
 | `getMonorepoCacheDir(tool, cwd?)` | `<root>/.cache/<tool>/<package path>` (see [Locations](#locations)) |
 | `findMonorepoRoot(cwd?)` | closest parent directory containing a `pnpm-workspace.yaml` |

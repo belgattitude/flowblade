@@ -130,7 +130,7 @@ Mistakes to avoid:
 
 - `tsdown.config.ts`: `defineConfig({ ...tsdownDefaultConfig, ...overrides })` from `@flowblade/dx/tsdown`, or `tsdownBrowserConfig` for packages also running in browsers (target from `.browserslistrc`). Declarations come from `tsconfig.build.json`. Setting `hooks` replaces the browserslist log of `tsdownBrowserConfig`.
 - `escheck.config.ts`: `export { escheckDefaultConfig as default } from "@flowblade/dx";` (es2022) or `escheckBrowserConfig`.
-- `.size-limit.ts`: `createSizeLimitConfig(checks, { browserslist })`, the limits are per package.
+- `.size-limit.ts`: `createSizeLimitConfig({ platform, checks })`, the limits are per package: the uncompressed size for `platform: "node"`, the compressed and uncompressed ones for `"neutral"`.
 
 ## Caches
 

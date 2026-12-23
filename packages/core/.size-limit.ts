@@ -1,27 +1,27 @@
 import { createSizeLimitConfig } from "@flowblade/dx";
 
-const config = createSizeLimitConfig(
-  [
+const config = createSizeLimitConfig({
+  platform: "neutral",
+  checks: [
     {
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: "7 kB",
+      limit: { compressed: "7 kB", uncompressed: "25 kB" },
     },
     {
       name: "Import { QResult } (ESM)",
       path: ["dist/index.js"],
       import: "{ QResult }",
-      limit: "4.4 kB",
+      limit: { compressed: "4.4 kB", uncompressed: "17 kB" },
     },
     {
       name: "Import * from '@flowblade/core/datasource' (ESM)",
       path: ["dist/datasource.js"],
       import: "*",
-      limit: "8.6 kB",
+      limit: { compressed: "8.6 kB", uncompressed: "31 kB" },
     },
   ],
-  { browserslist: true }
-);
+});
 
 export default config;
