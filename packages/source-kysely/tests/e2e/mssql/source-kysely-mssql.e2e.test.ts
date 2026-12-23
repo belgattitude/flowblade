@@ -270,9 +270,11 @@ describe("MSSQL e2e tests", () => {
         expect(Date.now() - start).toBeLessThan(2000);
       });
 
+      // the transaction tests, running at the same time, delete the ids from
+      // 100_000
       it.for([
-        { strategy: "cancel query", id: 20_000_001, insertedRows: 0 },
-        { strategy: "ignore query", id: 20_000_002, insertedRows: 1 },
+        { strategy: "cancel query", id: 90_001, insertedRows: 0 },
+        { strategy: "ignore query", id: 90_002, insertedRows: 1 },
       ] as const)(
         "should apply the '$strategy' inflight abort strategy on the server",
         async ({ strategy, id, insertedRows }) => {
