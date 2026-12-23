@@ -54,8 +54,8 @@ export class ScratchDatabases {
   readonly #filesToDelete = new Set<string>();
   /** Removed databases that couldn't be detached. */
   readonly #namesToDetach = new Set<string>();
-  /** Of what a crash left in the directory, started by the first attach. */
-  #cleaning: Promise<void> | undefined;
+  /** Whether the first attach has started to delete what a crash left. */
+  #isCleaned = false;
 
   /**
    * @throws {Error} when the directory is empty or blank, or `cleanOlderThan` is invalid
@@ -147,7 +147,6 @@ export class ScratchDatabases {
    * never thrown.
    */
   close = async (instance: DuckDBInstance | undefined): Promise<void> => {
-    await this.#cleaning;
     if (instance !== undefined) {
       await Promise.all(
         [...this.#namesToDetach].map(async (name) => {
@@ -211,7 +210,10 @@ export class ScratchDatabases {
     );
   };
 
-  /** In the background: a load doesn't wait for it, and never fails with it. */
+  /**
+   * In the background: a load and `close()` don't wait for it, and never fail
+   * with it.
+   */
   readonly #clean = async (): Promise<void> => {
     try {
       const { deleted } = await cleanScratchDirectory(this.#directory, {
@@ -241,7 +243,10 @@ export class ScratchDatabases {
     new FileSystemUtils({
       logger: this.#logger,
     }).createAndEnsureWritableDirectory("storage directory", this.#directory);
-    this.#cleaning ??= this.#clean();
+    if (!this.#isCleaned) {
+      this.#isCleaned = true;
+      void this.#clean();
+    }
     scratch.mayHaveFiles = true;
     // Without WAL: there is nothing to recover. DuckDB still creates it for the
     // time of a checkpoint. READ_WRITE: also when the instance is read-only.

@@ -263,9 +263,11 @@ describe("CrossQuery with a storage directory", () => {
 
     expect(data).toStrictEqual([{ total: 2 }]);
 
-    const remaining = await fs.readdir(directory);
+    await vi.waitFor(async () => {
+      const remaining = await fs.readdir(directory);
 
-    expect(remaining.toSorted()).toStrictEqual([recent, "customers.duckdb"]);
+      expect(remaining.toSorted()).toStrictEqual([recent, "customers.duckdb"]);
+    });
   });
 
   it("detaches on close the databases that couldn't be before", async ({
@@ -294,6 +296,52 @@ describe("CrossQuery with a storage directory", () => {
     warn.mockRestore();
   });
 
+  it("doesn't wait for the cleanup, ie: a network drive that is stuck", async ({
+    conn,
+  }) => {
+    const readdir = vi
+      .spyOn(fs, "readdir")
+      .mockReturnValue(Promise.withResolvers<never>().promise);
+    onTestFinished(() => {
+      readdir.mockRestore();
+    });
+    const cross = createCross(conn);
+    const { data } = await cross.query(createStatement(cross));
+    await cross.close();
+
+    expect(readdir).toHaveBeenCalledOnce();
+    expect(data).toStrictEqual([{ total: 2 }]);
+  });
+
+  it("waits for both deletions when one is refused", async ({ conn }) => {
+    let pending = 0;
+    const { rm } = fs;
+    const spy = vi.spyOn(fs, "rm").mockImplementation(async (file, options) => {
+      if (String(file).endsWith(".duckdb")) {
+        throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      }
+      pending += 1;
+      await sleep(30);
+      await rm(file, options);
+      pending -= 1;
+    });
+    onTestFinished(() => {
+      spy.mockRestore();
+    });
+    const cross = createCross(conn);
+    const seen: number[] = [];
+    const ds = createDatasource(async function* rows() {
+      seen.push(pending);
+      yield { id: 1, name: "a" };
+    });
+    await cross.withTables(
+      { sources: { users: createSource(ds) } },
+      async () => undefined
+    );
+
+    expect(seen).toStrictEqual([0]);
+  });
+
   it("cleans the files older than `cleanOlderThan`", async ({ conn }) => {
     const name =
       "crossquery_20260101T000000_0b5e1a52-7c1e-4c53-9f0a-3f6f4d1c2b7e.duckdb.wal";
@@ -309,11 +357,25 @@ describe("CrossQuery with a storage directory", () => {
       });
       await cross.queryOrThrow(createStatement(cross));
       await cross.close();
-      return await fs.readdir(directory);
     };
 
-    await expect(run("1d")).resolves.toStrictEqual([name]);
-    await expect(run("1h")).resolves.toStrictEqual([]);
+    const lstat = vi.spyOn(fs, "lstat");
+    onTestFinished(() => {
+      lstat.mockRestore();
+    });
+    await run("1d");
+    await vi.waitFor(() => {
+      expect(lstat).toHaveBeenCalledOnce();
+    });
+    await sleep(20);
+
+    await expect(fs.readdir(directory)).resolves.toStrictEqual([name]);
+
+    await run("1h");
+    await vi.waitFor(async () => {
+      await expect(fs.readdir(directory)).resolves.toStrictEqual([]);
+    });
+
     expect(
       () =>
         new CrossQuery({

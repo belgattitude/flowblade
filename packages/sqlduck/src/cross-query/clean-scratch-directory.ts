@@ -16,8 +16,9 @@ import {
 } from "./scratch-files.ts";
 
 /**
- * DuckDB fails when the `.wal` of its checkpoint is deleted by something else. It
- * exists for a few milliseconds: this is more than enough on a local disk.
+ * DuckDB can fail when something else deletes the `.wal` of its checkpoint. It
+ * exists, without being written, as long as the checkpoint writes the table: less
+ * than 40ms for 224 MB on a local SSD.
  */
 const DEFAULT_OLDER_THAN: CrossQueryDuration = "1m";
 

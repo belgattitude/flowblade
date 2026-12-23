@@ -54,13 +54,18 @@ export const deleteScratchFile = async (
 ): Promise<void> => {
   for (let attempt = 1; ; attempt++) {
     try {
+      // both, before going on: a late deletion could remove the `.wal` of a load
       // oxlint-disable-next-line no-await-in-loop -- attempts are sequential
-      await Promise.all(
+      const results = await Promise.allSettled(
         [file, `${file}.wal`].map(
           async (name) => await fs.rm(name, { force: true })
         )
       );
-      return;
+      const failed = results.find((result) => result.status === "rejected");
+      if (failed === undefined) {
+        return;
+      }
+      throw failed.reason;
     } catch (error) {
       if (attempt >= maxAttempts || !isInUse(error)) {
         throw error;
