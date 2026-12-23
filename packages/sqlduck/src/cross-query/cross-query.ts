@@ -352,11 +352,25 @@ const DEFAULT_GRACEFUL_CLOSE_TIMEOUT = "2s";
 const DEFAULT_STREAM_IDLE_TIMEOUT_MS = 60_000;
 
 /**
- * @throws {RangeError} If the timeout isn't a positive number.
+ * Check the `idleTimeoutMs` of a stream, unless it's not set.
+ *
+ * @throws {RangeError} If it isn't a positive number, or if the connection would close the stream first.
  */
-const assertValidIdleTimeout = (idleTimeoutMs: number): void => {
+const assertValidIdleTimeout = (
+  idleTimeoutMs: number | undefined,
+  dsDuck: DuckdbDatasource
+): void => {
+  if (idleTimeoutMs === undefined) {
+    return;
+  }
   if (!(idleTimeoutMs > 0)) {
     throw new RangeError("idleTimeoutMs must be a positive number");
+  }
+  const maxMs = dsDuck.getIdleTimeoutMs();
+  if (maxMs !== undefined && idleTimeoutMs > maxMs) {
+    throw new RangeError(
+      `idleTimeoutMs (${idleTimeoutMs}) can't be longer than the one of the DuckDB connection (${maxMs}), which would close the stream first: raise it in the DuckdbDatasource or the DuckdbConnectionManager`
+    );
   }
 };
 
@@ -521,9 +535,6 @@ export class CrossQuery implements DatasourceInterface {
     const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
     assertPositiveInteger(concurrency, "concurrency");
     assertValidDefaultTimeouts(params.defaultOptions);
-    if (params.defaultOptions?.stream?.idleTimeoutMs !== undefined) {
-      assertValidIdleTimeout(params.defaultOptions.stream.idleTimeoutMs);
-    }
     if (storage !== "memory" && "database" in storage) {
       const invalid = getInvalidMaterializationTarget(storage);
       if (invalid !== null) {
@@ -531,6 +542,10 @@ export class CrossQuery implements DatasourceInterface {
       }
     }
     this.#dsDuck = toDuckdbDatasource(duckdb);
+    assertValidIdleTimeout(
+      params.defaultOptions?.stream?.idleTimeoutMs,
+      this.#dsDuck
+    );
     this.#storage = storage;
     this.#strategy = strategy ?? new ChunkAppenderStrategy();
     this.#concurrency = concurrency;
@@ -776,7 +791,7 @@ export class CrossQuery implements DatasourceInterface {
    * @yields Each row of the DuckDB query.
    * @throws {QErrors.QueryFailed} If a source can't be materialized, or no connection is available in time.
    * @throws {QErrors.Aborted} If aborted with `signal`, or left unread for longer than `idleTimeoutMs`.
-   * @throws {RangeError} If `timeout` or `idleTimeoutMs` is invalid.
+   * @throws {RangeError} If `timeout` or `idleTimeoutMs` is invalid, or `idleTimeoutMs` longer than the one of the connection.
    *
    * @example
    * ```typescript
@@ -798,7 +813,7 @@ export class CrossQuery implements DatasourceInterface {
       options?.idleTimeoutMs ??
       defaults?.idleTimeoutMs ??
       DEFAULT_STREAM_IDLE_TIMEOUT_MS;
-    assertValidIdleTimeout(idleTimeoutMs);
+    assertValidIdleTimeout(options?.idleTimeoutMs, this.#dsDuck);
     const materialized = await this.#materializeOrThrow(
       internals.sources,
       signal,

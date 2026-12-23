@@ -21,6 +21,13 @@ It was 2 hours: the `idleTimeoutMs` of the DuckDB connection is now 10 minutes b
 
 **Migrate**: if your source queries take longer than that, raise `idleTimeoutMs` in the constructor of the `DuckdbDatasource` or of the `DuckdbConnectionManager`.
 
+### Timeouts that contradict each other are refused
+
+They now throw a `RangeError`, the longer one was silently ignored:
+
+- `cross.stream()`: an `idleTimeoutMs` longer than the one of the DuckDB connection (10 minutes by default), `Infinity` included. **Migrate**: raise it too, in the constructor of the `DuckdbDatasource` or of the `DuckdbConnectionManager`.
+- `toResponse()`: an `idleTimeoutMs` longer than the `maxStreamTimeMs` set with it. **Migrate**: raise `maxStreamTimeMs`, or remove `idleTimeoutMs`. `Infinity` is still accepted.
+
 ## 0.60.0
 
 ### `createDuckKysekyQueryBuilder` is renamed

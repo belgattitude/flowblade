@@ -96,7 +96,7 @@ The query is exported to a temporary file first, so a failing query rejects befo
 | `filename` | `export.<extension>` | Download filename of the `Content-Disposition` header |
 | `directory` | `os.tmpdir()` | Existing directory in which the temporary file is created |
 | `headers` | | Additional response headers, ie: `Cache-Control` |
-| `idleTimeoutMs` | `60_000` (60 seconds) | Maximum time the body can wait to be read; `Infinity` disables it |
+| `idleTimeoutMs` | `60_000` (60 seconds) | Maximum time the body can wait to be read; `Infinity` disables it. Not longer than the `maxStreamTimeMs` set with it |
 | `maxStreamTimeMs` | `1_800_000` (30 minutes) | Maximum time to read the whole body; `Infinity` disables it |
 | `timeout` | | Maximum time for the export query and its `source`, in milliseconds. Reading the body isn't included |
 | `priority` | | Who gets a connection first with a `DuckdbConnectionManager`: `"low"`, `"normal"` or `"high"`. The one of the datasource by default |

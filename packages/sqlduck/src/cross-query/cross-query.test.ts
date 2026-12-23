@@ -1292,7 +1292,9 @@ describe("CrossQuery", () => {
       }) => {
         const cross = new CrossQuery({
           duckdb: new DuckdbDatasource({
-            connection: conn,
+            // the limit belongs to the connection, not to the datasource
+            connection: await conn.instance.connect(),
+            idleTimeoutMs: Infinity,
             defaultOptions: { stream: { timeout: 1000 } },
           }),
         });
@@ -1493,6 +1495,87 @@ describe("CrossQuery", () => {
               defaultOptions: { stream: { idleTimeoutMs: -1 } },
             })
         ).toThrow("idleTimeoutMs must be a positive number");
+      });
+
+      it.for(["connection", "manager"])(
+        "refuses an idleTimeoutMs longer than the one of the %s",
+        async (kind, { conn }) => {
+          const createDuck = async (limits: { idleTimeoutMs?: number }) =>
+            kind === "manager"
+              ? new DuckdbDatasource({
+                  connection: new DuckdbConnectionManager({
+                    instance: conn.instance,
+                    ...limits,
+                  }),
+                })
+              : new DuckdbDatasource({
+                  connection: await conn.instance.connect(),
+                  ...limits,
+                });
+          const duckdb = await createDuck({});
+          const elevenMinutes = 11 * 60_000;
+          const cross = new CrossQuery({ duckdb });
+          const defaultOptions = { stream: { idleTimeoutMs: elevenMinutes } };
+          const message =
+            "idleTimeoutMs (660000) can't be longer than the one of the DuckDB connection (600000)";
+
+          expect(() => new CrossQuery({ duckdb, defaultOptions })).toThrow(
+            message
+          );
+          await expect(
+            cross
+              .stream(streamUsers(cross), { idleTimeoutMs: elevenMinutes })
+              .next()
+          ).rejects.toThrow(message);
+          await expect(
+            cross.stream(streamUsers(cross), { idleTimeoutMs: Infinity }).next()
+          ).rejects.toThrow("idleTimeoutMs (Infinity) can't be longer");
+          // nothing was loaded
+          await expect(countMaterializedTables(conn)).resolves.toBe(0);
+
+          // as long is accepted
+          const raised = new CrossQuery({
+            duckdb: await createDuck({ idleTimeoutMs: elevenMinutes }),
+            defaultOptions,
+          });
+
+          await expect(
+            Array.fromAsync(raised.stream(streamUsers(raised)))
+          ).resolves.not.toHaveLength(0);
+
+          // shorter than the default one of the streams, which isn't refused
+          const short = new CrossQuery({
+            duckdb: await createDuck({ idleTimeoutMs: 5000 }),
+          });
+
+          await expect(
+            Array.fromAsync(short.stream(streamUsers(short)))
+          ).resolves.not.toHaveLength(0);
+        }
+      );
+
+      it("doesn't compare idleTimeoutMs with a custom provider", async ({
+        conn,
+      }) => {
+        const connection = {
+          acquire: async () => {
+            const own = await conn.instance.connect();
+            return {
+              connection: own,
+              release: () => {
+                own.closeSync();
+              },
+            };
+          },
+        };
+        const cross = new CrossQuery({
+          duckdb: new DuckdbDatasource({ connection }),
+          defaultOptions: { stream: { idleTimeoutMs: 11 * 60_000 } },
+        });
+
+        await expect(
+          Array.fromAsync(cross.stream(streamUsers(cross)))
+        ).resolves.not.toHaveLength(0);
       });
     });
 

@@ -1334,6 +1334,16 @@ export class DuckdbDatasource
   readonly getDefaultStreamTimeout = (): number | undefined =>
     this.defaultOptions.stream?.timeout;
 
+  /**
+   * The `idleTimeoutMs` of its connection, or of its `DuckdbConnectionManager`:
+   * a library keeping the connection can't wait longer for its user. Undefined
+   * when it isn't known, with a custom connection provider.
+   */
+  readonly getIdleTimeoutMs = (): number | undefined =>
+    isConnectionProvider(this.db)
+      ? this.db.idleTimeoutMs
+      : getConnectionLimits(this.db).idleTimeoutMs;
+
   private readonly describeColumnModel = async <TData extends unknown[]>(
     rawQuery: SqlTag<TData> | SqlTagInformation,
     options:

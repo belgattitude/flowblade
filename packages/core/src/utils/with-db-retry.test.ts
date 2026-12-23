@@ -5,7 +5,11 @@ import { QMeta } from "../meta/q-meta";
 import { QResult } from "../query-result/q-result";
 import type { QErrorCode } from "../query-result/types";
 import { isTransientDbError } from "./is-transient-db-error";
-import { assertValidDefaultRetry, withDbRetry } from "./with-db-retry";
+import {
+  assertValidDefaultRetry,
+  resolveRetry,
+  withDbRetry,
+} from "./with-db-retry";
 
 const createDeadlock = () =>
   Object.assign(new Error("deadlock detected"), { code: "40P01" });
@@ -241,6 +245,14 @@ describe(withDbRetry, () => {
       { maxDelayMs: Infinity },
       "retry.maxDelayMs must be a non-negative finite number, got Infinity",
     ],
+    [
+      { baseDelayMs: 200, maxDelayMs: 100 },
+      "retry.baseDelayMs can't be longer than maxDelayMs (100)",
+    ],
+    [
+      { baseDelayMs: 6000 },
+      "retry.baseDelayMs can't be longer than maxDelayMs (5000)",
+    ],
   ] as const)(
     "should reject invalid options (%o)",
     async ([options, message]) => {
@@ -254,6 +266,23 @@ describe(withDbRetry, () => {
       expect(operation).not.toHaveBeenCalled();
     }
   );
+});
+
+describe(resolveRetry, () => {
+  it("should accept delays that can't be reached when they aren't set together", () => {
+    // the datasource limits the delays of all its calls
+    expect(() =>
+      resolveRetry({ baseDelayMs: 6000 }, { maxDelayMs: 1000 })
+    ).not.toThrow();
+    expect(() =>
+      resolveRetry({ maxDelayMs: 100 }, { baseDelayMs: 200 })
+    ).not.toThrow();
+    // shorter than the default base delay: a way to limit it
+    expect(() => resolveRetry({ maxDelayMs: 50 })).not.toThrow();
+    expect(() =>
+      resolveRetry({ baseDelayMs: 100, maxDelayMs: 100 })
+    ).not.toThrow();
+  });
 });
 
 describe(assertValidDefaultRetry, () => {

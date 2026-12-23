@@ -42,7 +42,7 @@ The options are the same for the queries and the transactions.
 | --- | --- | --- |
 | `maxAttempts` | `4` | Maximum number of attempts, the first one included. `1` never retries. |
 | `baseDelayMs` | `250` | Maximum delay before the first retry in ms, doubled for each retry. |
-| `maxDelayMs` | `5_000` (5 seconds) | Upper limit of the delay. |
+| `maxDelayMs` | `5_000` (5 seconds) | Upper limit of the delay. `baseDelayMs` can't be longer. |
 | `shouldRetry` | the conflicts | Whether to retry after an error, see [Other errors](#other-errors). |
 
 The delay is random between 0 and its maximum: 0-250ms, 0-500ms, then 0-1s.
