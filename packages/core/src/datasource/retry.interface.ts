@@ -13,7 +13,8 @@ export interface RetryOptions {
    * Maximum delay before the first retry in milliseconds, doubled for each
    * retry. The delay is random (full jitter), to spread the concurrent retries:
    * 0-250ms, 0-500ms then 0-1s by default. Raise it when
-   * the transactions in conflict last longer.
+   * the transactions in conflict last longer. It can't be longer than
+   * `maxDelayMs`.
    *
    * @default 250
    */

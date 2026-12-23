@@ -212,7 +212,8 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
   readonly #maxQueueSize: number;
   readonly #scheduling: "priority" | "fifo";
   readonly #acquireTimeoutMs: number;
-  readonly #idleTimeoutMs: number;
+  /** The `idleTimeoutMs` of the constructor, or its default. */
+  readonly idleTimeoutMs: number;
   readonly #closeGracePeriodMs: number;
   readonly #onConnect: DuckdbConnectionManagerParams["onConnect"];
   /** One job per connection in use, pending until its release. */
@@ -269,7 +270,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     this.#loadingQueue = new PQueue({ concurrency: maxLoadingConnections });
     this.#scheduling = scheduling;
     this.#acquireTimeoutMs = acquireTimeoutMs;
-    this.#idleTimeoutMs = idleTimeoutMs;
+    this.idleTimeoutMs = idleTimeoutMs;
     this.#closeGracePeriodMs = closeGracePeriodMs;
     this.#onConnect = onConnect;
   }
@@ -581,7 +582,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
       }
       setConnectionLimits(connection, {
         acquireTimeoutMs: this.#acquireTimeoutMs,
-        idleTimeoutMs: this.#idleTimeoutMs,
+        idleTimeoutMs: this.idleTimeoutMs,
       });
       await this.#setUp(connection, signal);
       signal.throwIfAborted();
@@ -591,7 +592,7 @@ export class DuckdbConnectionManager implements DuckdbConnectionProvider {
     }
     watching.stop = watchIdle({
       activity: getConnectionActivity(connection),
-      idleTimeoutMs: this.#idleTimeoutMs,
+      idleTimeoutMs: this.idleTimeoutMs,
       onIdle: (error) => {
         // the holder gives it back, unless it's stuck
         forced = setTimeout(release, RELEASE_TIMEOUT_MS);

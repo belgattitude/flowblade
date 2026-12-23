@@ -41,4 +41,9 @@ export type DuckdbConnectionLease = {
  */
 export interface DuckdbConnectionProvider {
   acquire: (options?: DuckdbAcquireOptions) => Promise<DuckdbConnectionLease>;
+  /**
+   * Maximum time in milliseconds a connection can be kept without being used,
+   * when there is one: a library refuses a longer timeout of its own.
+   */
+  readonly idleTimeoutMs?: number;
 }
