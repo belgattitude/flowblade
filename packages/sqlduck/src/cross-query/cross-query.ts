@@ -1080,9 +1080,9 @@ export class CrossQuery implements DatasourceInterface {
     spans: QMetaSpan[]
   ): Promise<Run> => {
     const endRun = this.#beginRun();
+    let connection: RunConnection | undefined;
     try {
       const closing = this.#closeController.signal;
-      let connection: RunConnection;
       if (hasConnection(this.#dsDuck)) {
         connection = getCurrentConnection(this.#dsDuck);
       } else {
@@ -1103,10 +1103,11 @@ export class CrossQuery implements DatasourceInterface {
       const duckdb = connection.dsDuck.getConnection();
       this.#instance = duckdb.instance;
       this.#closeWithConnection();
+      const { closeSignal, endSignal, giveBack } = connection;
       const callerSignal = combineSignals(
-        combineSignals(signal, connection.closeSignal),
+        combineSignals(signal, closeSignal),
         // a stream might never be read, the end of the callback closes it
-        isStream === true ? connection.endSignal : undefined
+        isStream === true ? endSignal : undefined
       );
       const runSignal = combineSignals(callerSignal, closing) ?? closing;
       // `ds.withConnection()` waits for the tables to be dropped
@@ -1120,15 +1121,15 @@ export class CrossQuery implements DatasourceInterface {
         end: async (options) => {
           ended.resolve(undefined);
           try {
-            await connection.giveBack(
-              options?.isAborted === true || runSignal.aborted
-            );
+            await giveBack(options?.isAborted === true || runSignal.aborted);
           } finally {
             endRun();
           }
         },
       };
     } catch (error) {
+      // never kept by a run that doesn't start
+      await connection?.giveBack(true);
       endRun();
       throw error;
     }
@@ -1346,6 +1347,11 @@ export class CrossQuery implements DatasourceInterface {
           )
       );
       let releasePromise: Promise<QMetaSpan> | undefined;
+      const onConnectionClose = () => {
+        if (this.#heldReleases.has(release)) {
+          void release();
+        }
+      };
       const release = async (
         releaseOptions?: ReleaseOptions
       ): Promise<QMetaSpan> => {
@@ -1354,6 +1360,8 @@ export class CrossQuery implements DatasourceInterface {
             return await materialized.release(releaseOptions);
           } finally {
             this.#heldReleases.delete(release);
+            // the connection can have many runs, in a long callback
+            closeSignal?.removeEventListener("abort", onConnectionClose);
             await end(releaseOptions);
           }
         });
@@ -1368,15 +1376,9 @@ export class CrossQuery implements DatasourceInterface {
       if (releaseOnClose) {
         this.#heldReleases.add(release);
         // The callback might never end, as in `close()`. A stream closes itself
-        closeSignal?.addEventListener(
-          "abort",
-          () => {
-            if (this.#heldReleases.has(release)) {
-              void release();
-            }
-          },
-          { once: true }
-        );
+        closeSignal?.addEventListener("abort", onConnectionClose, {
+          once: true,
+        });
       }
       return { ...materialized, runInContext, release };
     } catch (error) {

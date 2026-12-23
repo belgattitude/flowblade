@@ -1,3 +1,4 @@
+import { getEventListeners } from "node:events";
 import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -14,6 +15,7 @@ import {
   DuckdbManagerClosedError,
   type DuckdbPriority,
   DuckdbQueueFullError,
+  getConnectionLifecycle,
 } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
@@ -638,6 +640,45 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
         await expectClean();
       }
     );
+
+    it("when the run can't start on it", async ({ setup }) => {
+      const { ds, cross, expectClean } = setup({ maxConnections: 1 });
+      vi.spyOn(ds, "hasOwnConnection").mockImplementationOnce(() => {
+        throw new Error("can't start");
+      });
+      const { error } = await cross.query(statementOf(cross));
+
+      expect(error?.message).toContain("can't start");
+
+      await expectClean();
+
+      await expect(
+        calls.query({ cross, ds, directory: "" })
+      ).resolves.toStrictEqual(ids);
+    });
+
+    it("without keeping a listener per call in a long callback", async ({
+      setup,
+    }) => {
+      const { ds, cross } = setup({ maxConnections: 1 });
+      const counts = await ds.withConnection(async (held) => {
+        const { closeSignal } = getConnectionLifecycle(held.getConnection());
+        const count = () =>
+          closeSignal === undefined
+            ? undefined
+            : getEventListeners(closeSignal, "abort").length;
+        await cross.queryOrThrow(statementOf(cross));
+        const before = count();
+        for (let i = 0; i < 3; i++) {
+          // oxlint-disable-next-line no-await-in-loop -- one after the other
+          await cross.queryOrThrow(statementOf(cross));
+        }
+        return { before, after: count() };
+      });
+
+      expect(counts.before).toBeTypeOf("number");
+      expect(counts.after).toBe(counts.before);
+    });
 
     it("when a source, the sql callback or the query fails", async ({
       setup,
