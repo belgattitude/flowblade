@@ -1401,6 +1401,7 @@ describe("DuckdbConnectionManager", () => {
 
         delayMs.mockClear();
         await ds.query(update, { retry: { maxRetries: 0 } });
+        await ds.query(update, { retry: false });
 
         expect(delayMs).not.toHaveBeenCalled();
 

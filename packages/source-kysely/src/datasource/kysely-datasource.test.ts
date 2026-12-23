@@ -737,6 +737,15 @@ describe(KyselyDatasource, () => {
         /Invalid timeout '-1'/
       );
     });
+
+    it.each(["query", "transaction"] as const)(
+      "should refuse an invalid default retry (%s)",
+      (kind) => {
+        expect(() =>
+          createSlowDatasource({ [kind]: { retry: { maxAttempts: 0 } } })
+        ).toThrow("retry.maxAttempts must be a positive integer, got 0");
+      }
+    );
   });
 
   describe("stream timeout", () => {

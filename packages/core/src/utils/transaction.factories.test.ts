@@ -969,11 +969,59 @@ describe(runTransaction, () => {
       ]);
     });
 
+    it("should enable or disable the retries with a boolean", async () => {
+      vi.useFakeTimers();
+      try {
+        const count = async (
+          retry: boolean | DatasourceRetryOptions | undefined,
+          defaultRetry?: boolean | DatasourceRetryOptions
+        ) => {
+          const { driver, run } = createDriver();
+          const [result] = await Promise.all([
+            run(
+              async () => {
+                throw createConflict();
+              },
+              retry === undefined ? {} : { retry },
+              {
+                isConflictError,
+                ...(defaultRetry === undefined ? {} : { defaultRetry }),
+              }
+            ),
+            vi.runAllTimersAsync(),
+          ]);
+
+          expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
+
+          return driver.begin.mock.calls.length;
+        };
+
+        const counts = [
+          await count(true),
+          await count(false),
+          await count(undefined, true),
+          await count(undefined, false),
+          // the options of the datasource
+          await count(true, { maxAttempts: 2 }),
+          await count(false, { maxAttempts: 2 }),
+          await count(false, true),
+          // the call wins
+          await count(true, false),
+          await count({ maxAttempts: 3 }, false),
+          await count({ maxAttempts: 3 }, true),
+        ];
+
+        expect(counts).toStrictEqual([4, 1, 4, 1, 2, 1, 1, 4, 3, 3]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it("should retry with the new options, the per call fields win", async () => {
       const conflict = () => Promise.reject(createConflict());
       const count = async (
-        retry: DatasourceRetryOptions | undefined,
-        defaultRetry?: DatasourceRetryOptions
+        retry: boolean | DatasourceRetryOptions | undefined,
+        defaultRetry?: boolean | DatasourceRetryOptions
       ) => {
         const { driver, run } = createDriver();
         await run(conflict, retry === undefined ? {} : { retry }, {

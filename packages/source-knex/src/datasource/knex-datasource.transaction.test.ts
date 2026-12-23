@@ -322,6 +322,15 @@ describe("KnexDatasource transactions", () => {
         await conflictDs.query(insert, { retry: { maxAttempts: 1 } });
 
         expect(executed).toHaveLength(3);
+
+        await conflictDs.query(insert, { retry: false });
+
+        expect(executed).toHaveLength(4);
+
+        // the default options of the datasource
+        await conflictDs.query(insert, { retry: true });
+
+        expect(executed).toHaveLength(6);
       });
 
       it("should never retry in a transaction", async () => {

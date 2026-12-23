@@ -460,6 +460,15 @@ describe("KyselyDatasource transactions", () => {
 
         expect(calls).toHaveLength(5);
 
+        await ds.query(query, { retry: false });
+
+        expect(calls).toHaveLength(6);
+
+        // the default options of the datasource
+        await ds.query(query, { retry: true });
+
+        expect(calls).toHaveLength(8);
+
         // not the streams
         await expect(Array.fromAsync(ds.stream(query))).resolves.toHaveLength(
           1
