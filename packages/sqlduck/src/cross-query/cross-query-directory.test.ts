@@ -11,6 +11,7 @@ import {
 import os from "node:os";
 import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
 
 import { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
@@ -649,20 +650,12 @@ describe("CrossQuery with a storage directory", () => {
     await expect(countAttached(conn)).resolves.toBe(0);
   });
 
-  /** Run a script in another process, until it prints something. */
-  const startProcess = async (code: string) => {
-    const script = path.join(root, "child.mjs");
-    const module = JSON.stringify(import.meta.resolve("@duckdb/node-api"));
-    await writeFile(
-      script,
-      `import { DuckDBInstance } from ${module};
-const instance = await DuckDBInstance.create();
-const conn = await instance.connect();
-${code}
-console.log("ready");
-setInterval(() => {}, 1000);`
+  /** Hold a database in another process, see the script. */
+  const holdDatabase = async (kind: "directory" | "file", target: string) => {
+    const script = fileURLToPath(
+      new URL("../../tests/utils/hold-database.ts", import.meta.url)
     );
-    const child = spawn(process.execPath, [script], {
+    const child = spawn(process.execPath, [script, kind, target], {
       stdio: ["ignore", "pipe", "inherit"],
     });
     const exited = once(child, "exit");
@@ -685,18 +678,7 @@ setInterval(() => {}, 1000);`
   it.skipIf(process.platform === "win32")(
     "leaves nothing when the process is killed",
     async () => {
-      const module = new URL("scratch-databases.ts", import.meta.url).href;
-      const { kill } =
-        await startProcess(`const { ScratchDatabases } = await import(${JSON.stringify(module)});
-const ignore = () => {};
-const scratch = new ScratchDatabases({
-  directory: ${JSON.stringify(directory)},
-  logger: { debug: ignore, warn: ignore, warning: ignore },
-});
-const name = scratch.createName();
-await scratch.attach(name, instance);
-await conn.run("CREATE TABLE " + name + ".t AS SELECT range AS id FROM range(1000000)");
-await conn.run("CHECKPOINT " + name);`);
+      const { kill } = await holdDatabase("directory", directory);
       await kill();
 
       await expect(readdir(directory)).resolves.toStrictEqual([]);
@@ -707,9 +689,7 @@ await conn.run("CHECKPOINT " + name);`);
     "suggests a directory when another process uses the storage file",
     async ({ conn }) => {
       const file = path.join(root, "scratch.duckdb");
-      await startProcess(
-        `await conn.run(${JSON.stringify(`ATTACH '${file}' AS scratch`)});`
-      );
+      await holdDatabase("file", file);
       const cross = new CrossQuery({ duckdb: conn, storage: { file } });
       const { error } = await cross.query(createStatement(cross));
 
