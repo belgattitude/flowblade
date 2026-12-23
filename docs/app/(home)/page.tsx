@@ -2,28 +2,31 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 
 import { CodeCard } from "@/components/code-card";
+import { CrossQueryPlayer } from "@/components/cross-query/player";
 import { HeroFlow } from "@/components/hero-flow";
 import { LogoMark } from "@/components/logo";
 import { githubUrl } from "@/lib/shared";
 
 const queryCode = `const { data, error, meta } = await ds.query(
   db.selectFrom("user").select(["id", "name"]),
-  { name: "listUsers", signal: AbortSignal.timeout(5_000) }
+  { name: "listUsers", timeout: 5_000 }
 );
 
 if (error) {
-  // error.code: "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED", nothing is thrown
+  // nothing is thrown, error.code tells why:
+  // "QUERY_FAILED" | "QUERY_CONFLICT" | "ABORTED"
   return new Response(error.message, { status: 500 });
 }
 
 // data is typed: { id: number; name: string }[]
-console.log(\`\${data.length} rows in \${meta.getTotalTimeMs()}ms\`);`;
+console.log(data.length, meta.getTotalTimeMs());`;
 
 const transactionCode = `const { data: orderId, error } = await ds.transaction(
   async (tx) => {
-    const { data: order } = await tx.queryOneOrThrow(createOrder);
+    const { data: order } =
+      await tx.queryOneOrThrow(createOrder);
     await tx.queryOrThrow(reserveStock(order.id));
-    return order.id; // committed when the callback returns
+    return order.id; // then committed
   },
   {
     isolationLevel: "serializable",
@@ -35,7 +38,9 @@ if (error?.code === "DOMAIN_ROLLBACK") {
   console.log(error.reason, error.details);
 }`;
 
-const crossQueryCode = `const report = cross.queryBuilder
+const crossQueryCode = `const cross = new CrossQuery({ duckdb: dsDuck, concurrency: 3 });
+
+const report = cross.queryBuilder
   .with({
     users: kyselySource(dsPg, {
       query: (qb) => qb.selectFrom("user").select(["id", "name"]),
@@ -45,13 +50,20 @@ const crossQueryCode = `const report = cross.queryBuilder
       query: (qb) => qb.selectFrom("customer").select(["id", "user_id"]),
       schema: z.strictObject({ id: z.int32(), user_id: z.int32() }),
     }),
+    stats: databricksSource(dsDatabricks, {
+      query: sql<{ customer_id: number; total: number }>\`
+        SELECT customer_id, total FROM orders_stats\`,
+      schema: z.strictObject({ customer_id: z.int32(), total: z.int32() }),
+    }),
   })
-  .sql(({ ref }) => sql<{ name: string; customers: number }>\`
-    SELECT u.name, count(c.id)::INTEGER AS customers
-    FROM \${ref.users} u JOIN \${ref.customers} c ON c.user_id = u.id
-    GROUP BY u.name\`);
+  .sql(({ ref }) => sql<{ name: string; total: number }>\`
+    SELECT u.name, sum(s.total)::INTEGER AS total
+    FROM \${ref.users} u
+    JOIN \${ref.customers} c ON c.user_id = u.id
+    JOIN \${ref.stats} s ON s.customer_id = c.id
+    GROUP BY u.name ORDER BY total DESC\`);
 
-const { data } = await cross.query(report); // Postgres + SQL Server, one query`;
+const { data } = await cross.query(report); // { name: string; total: number }[]`;
 
 function Icon({ children }: { children: ReactNode }) {
   return (
@@ -283,7 +295,8 @@ export default function HomePage() {
             export queries, and join data from several databases in one query.
           </p>
         </div>
-        <CodeCard title="report.ts" hint="CrossQuery, Postgres + SQL Server" code={crossQueryCode} />
+        <CrossQueryPlayer />
+        <CodeCard title="report.ts" hint="CrossQuery, three databases" code={crossQueryCode} />
         <div className="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {duckTools.map(([name, body, href]) => (
             <Link key={name} href={href} className="fb-plate block p-4">

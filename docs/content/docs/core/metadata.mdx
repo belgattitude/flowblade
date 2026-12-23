@@ -5,25 +5,58 @@ description: "QMeta: the SQL, parameters, timings and affected rows of every que
 
 <MetaShape />
 
-Every result includes `QMeta`. SQL spans record the SQL text, bound parameters,
-elapsed time (`timeMs`), the time spent waiting for a connection
-(`acquireTimeMs`) and affected row count. Transaction and savepoint spans record
-their status and timing; transaction metadata also includes isolation/access
-mode and retry count where applicable. The parameters are always in the metadata,
-also when the [logs](/docs/core/logging) leave them out. `retries` is the number of [retries](/docs/core/retries) of
-the query or transaction, when there were any. `acquireTimeMs` is `undefined` when the adapter doesn't
-measure it (Databricks SQL): the wait is then part of `timeMs`.
-
-`meta.columnModel` holds the columns of the result as a
-[`QColumnModel`](/docs/core/column-model) when the datasource can report them
-(DuckDB does for `query()`; the other adapters leave it `undefined`). It is a
-real model instance, so you can `pick()`, `omit()` or `with()` display hints
-on it, and `QResult.map()` clears it because the mapped rows may have another
-shape.
+Every result carries a `QMeta`, also when the query fails: what ran, with which
+parameters, and how long it took.
 
 ```typescript
-const { data, meta } = await duck.query(sql`select id, name from product`);
-meta.getSpans(); // sql text, params, timing, affected rows
-meta.getTotalTimeMs(); // without the wait for a connection
+const { data, error, meta } = await ds.query(query, { name: "listProducts" });
+
+meta.name; // "listProducts"
+meta.getTotalTimeMs(); // 12, the sum of the spans
+meta.getSpans(); // every step, in order
 meta.columnModel?.ids(); // ["id", "name"]
 ```
+
+## Spans
+
+A span is one step. A query has one `sql` span, a transaction has its own span and
+the ones of its queries. A query that fails before it starts, ie: with an invalid
+`timeout`, may have none.
+
+| Span | What it tells |
+| --- | --- |
+| `sql` | The SQL text, the parameters, `timeMs`, `acquireTimeMs`, `affectedRows` and `retries` |
+| `transaction` | `status`, `timeMs`, `isolationLevel`, `accessMode` and `retries` |
+| `savepoint` | `name`, `status` and `timeMs` |
+| `materialization` | A table loaded by [`CrossQuery`](/docs/sqlduck/cross-query#steps-in-the-meta-and-the-logs): its source, name, rows and origin |
+
+`getSpansByType()` returns the spans of one type, with its fields typed:
+
+```typescript
+const [span] = meta.getSpansByType("sql");
+
+console.log(span?.sql, span?.params, span?.affectedRows);
+```
+
+- `acquireTimeMs` is the time spent waiting for a connection. It isn't part of `timeMs`,
+  nor of `getTotalTimeMs()`. It is `undefined` when the adapter can't measure it
+  (Databricks SQL): both then include the wait.
+- `retries` is the number of [retries](/docs/core/retries), only set when there were any.
+- The parameters are always in the metadata, even when the
+  [logs](/docs/core/logging) leave them out. Be careful before sending it to a client.
+
+## Column model
+
+`meta.columnModel` describes the columns of the result: their name, type and precision.
+It is a [`QColumnModel`](/docs/core/column-model), so you can `pick()`, `omit()` or
+`with()` display hints on it.
+
+| Adapter | `meta.columnModel` |
+| --- | --- |
+| DuckDB | yes |
+| Knex | Postgres, MySQL and SQL Server (not for an empty result) |
+| Kysely | the same databases, once the dialect is created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) |
+| Databricks SQL | not yet |
+
+It is `undefined` for the others, and after `QResult.map()`: the mapped rows may have
+other columns.

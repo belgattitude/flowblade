@@ -11,7 +11,7 @@ Applications often keep related data in separate databases. For example, a repor
 
 ## How it works
 
-<CrossQueryFlow />
+<CrossQueryPlayer />
 
 ## Quick start
 
@@ -494,6 +494,8 @@ Limits to know:
 - A crash can leave `_cache_…` tables in a file storage (`close()` drops them): drop them by hand.
 
 ## Steps in the meta and the logs
+
+<CrossQueryPlayer only="meta" />
 
 Every step of a call is reported in the meta of the result (also when it fails) and in the `debug` log of the `CrossQuery` logger:
 

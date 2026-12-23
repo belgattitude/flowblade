@@ -5,6 +5,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
 
+import { CrossQueryPlayer } from "./cross-query/player";
 import {
   BenchChart,
   ZodToTable,
@@ -18,7 +19,6 @@ import {
   SavepointTimeline,
   ImplementSplit,
   CacheTimeline,
-  CrossQueryFlow,
   ExportFlow,
   ManagersMap,
   SqlduckOverview,
@@ -62,7 +62,7 @@ export function getMDXComponents(components?: MDXComponents) {
     SavepointTimeline,
     ImplementSplit,
     CacheTimeline,
-    CrossQueryFlow,
+    CrossQueryPlayer,
     ExportFlow,
     LoadSteps,
     ManagersMap,

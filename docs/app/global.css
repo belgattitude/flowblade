@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "fumadocs-ui/css/neutral.css";
 @import "fumadocs-ui/css/preset.css";
+@import "../components/cross-query/cross-query.css";
 
 /* Flowblade: neutral greys and one accent (an electric cyan, the edge of the blade).
    Inspired by the quiet, drafting-plate look of reylo.dev. */
@@ -369,3 +370,8 @@ a.fb-plate:hover > .fb-tick-br {
 .fb-code .s { color: hsl(150 40% 40%); }
 .dark .fb-code .s { color: hsl(150 45% 65%); }
 .fb-code .c { color: var(--color-fd-muted-foreground); }
+
+/* long names in the headings, ie: `NativeChunkAppenderStrategy`, on a phone */
+.prose :is(h2, h3, h4) code {
+  overflow-wrap: anywhere;
+}
