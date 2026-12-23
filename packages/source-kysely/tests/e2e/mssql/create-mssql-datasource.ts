@@ -1,16 +1,7 @@
 import type { StartedMSSQLServerContainer } from "@testcontainers/mssqlserver";
-import {
-  Kysely,
-  MssqlAdapter,
-  type MssqlDialectConfig,
-  MssqlDriver,
-  MssqlIntrospector,
-  MssqlQueryCompiler,
-} from "kysely";
-import * as tarn from "tarn";
-import * as tedious from "tedious";
+import { Kysely } from "kysely";
 
-import { KyselyDatasource, withColumnModel } from "../../../src";
+import { createKyselyMssqlDialect, KyselyDatasource } from "../../../src";
 
 /**
  * Serializable connection info, shared from the global setup to the
@@ -48,20 +39,11 @@ export const createMssqlDatasource = <TDatabase = unknown>(
     max = 4,
     acquireTimeoutMs = 30_000,
   }: { max?: number; acquireTimeoutMs?: number } = {}
-) => {
-  const dialectConfig: MssqlDialectConfig = {
-    tarn: {
-      ...tarn,
-      options: {
-        min: 0,
-        max,
-        acquireTimeoutMillis: acquireTimeoutMs,
-      },
-    },
-    tedious: withColumnModel({
-      ...tedious,
-      connectionFactory: () =>
-        new tedious.Connection({
+) =>
+  new KyselyDatasource({
+    connection: new Kysely<TDatabase>({
+      dialect: createKyselyMssqlDialect({
+        tediousConfig: {
           authentication: {
             options: {
               password: info.password,
@@ -76,20 +58,8 @@ export const createMssqlDatasource = <TDatabase = unknown>(
             encrypt: false,
           },
           server: info.host,
-        }),
-    }),
-  };
-
-  class MssqlExtendedDriver extends MssqlDriver {}
-
-  return new KyselyDatasource({
-    connection: new Kysely<TDatabase>({
-      dialect: {
-        createAdapter: () => new MssqlAdapter(),
-        createDriver: () => new MssqlExtendedDriver(dialectConfig),
-        createIntrospector: (db) => new MssqlIntrospector(db),
-        createQueryCompiler: () => new MssqlQueryCompiler(),
-      },
+        },
+        poolOptions: { min: 0, max, acquireTimeoutMillis: acquireTimeoutMs },
+      }),
     }),
   });
-};

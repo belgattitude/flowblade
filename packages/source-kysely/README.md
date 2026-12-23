@@ -488,6 +488,8 @@ A custom LogTape logger can also be given with the `logger` option.
 
 Create a Kysely dialect for Ms SqlServer or Azure Sql Edge.
 
+It needs the `tedious` and `tarn` packages, loaded when it connects for the first time. You don't have to install them for the other databases.
+
 ```typescript
 import {
   TediousConnUtils,
