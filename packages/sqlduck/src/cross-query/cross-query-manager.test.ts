@@ -1178,28 +1178,22 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
 
       it.for(
         [1, 3].flatMap((max) =>
-          (["memory", "file"] as const).map(
+          (["memory", "directory"] as const).map(
             (storage) => [max, storage] as const
           )
         )
       )(
         "has the same cache for %s connections (%s)",
         async ([maxConnections, storage], { conn, directory, setup }) => {
-          const getParams = (name: string) =>
-            storage === "file"
-              ? { storage: { file: path.join(directory, `${name}.db`) } }
-              : {};
+          const params = storage === "memory" ? {} : { storage: { directory } };
           const singleDs = new DuckdbDatasource({ connection: conn });
           const singleCross = new CrossQuery({
             duckdb: singleDs,
-            ...getParams("single"),
+            ...params,
           });
           const single = await runScenario(singleCross, singleDs);
           await singleCross.close();
-          const { ds, cross, expectClean } = setup(
-            { maxConnections },
-            getParams("managed")
-          );
+          const { ds, cross, expectClean } = setup({ maxConnections }, params);
           const managed = await runScenario(cross, ds);
 
           expect(managed.trace).toStrictEqual(single.trace);
@@ -1505,18 +1499,16 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
   describe("closes in any order", () => {
     it.for([
       ["cross", "memory"],
-      ["cross", "file"],
+      ["cross", "directory"],
       ["manager", "memory"],
-      ["manager", "file"],
-      ["both", "file"],
+      ["manager", "directory"],
+      ["both", "directory"],
     ] as const)(
       "%s first (%s)",
       async ([first, storage], { conn, directory, setup }) => {
         const { manager, cross } = setup(
           { closeGracePeriodMs: 0 },
-          storage === "file"
-            ? { storage: { file: path.join(directory, "cross.db") } }
-            : {}
+          storage === "memory" ? {} : { storage: { directory } }
         );
         await cross.queryOrThrow(statementOf(cross, cached()));
         const { datasource, started } = createGatedDatasource();
@@ -1624,11 +1616,11 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
   });
 
   it.for([1, 3])(
-    "shares its file between %s connections",
+    "loads on disk with %s connections",
     async (maxConnections, { conn, directory, setup }) => {
       const { ds, cross, expectClean } = setup(
         { maxConnections },
-        { storage: { file: path.join(directory, "cross.db") }, concurrency: 2 }
+        { storage: { directory }, concurrency: 2 }
       );
       const results = await Promise.all(
         [...callNames, ...callNames].map(
@@ -1637,10 +1629,8 @@ describe("CrossQuery built on a DuckdbConnectionManager", () => {
       );
 
       expect(results).toStrictEqual(results.map(() => ids));
-      await expect(countAttached(conn)).resolves.toBe(1);
 
       await expectClean();
-      await cross.close();
 
       await expect(countAttached(conn)).resolves.toBe(0);
     }

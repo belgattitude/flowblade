@@ -607,13 +607,13 @@ describe("CrossQuery", () => {
       warn.mockRestore();
     });
 
-    it("doesn't wait for a transaction to attach the file of the storage", async ({
+    it("doesn't wait for a transaction to load on disk, once aborted", async ({
       conn,
     }) => {
       const directory = await mkdtemp(path.join(os.tmpdir(), "cross-query-"));
       const cross = new CrossQuery({
         duckdb: conn,
-        storage: { file: path.join(directory, "storage.db") },
+        storage: { directory },
       });
       const begun = Promise.withResolvers<undefined>();
       const gate = Promise.withResolvers<undefined>();
@@ -635,13 +635,9 @@ describe("CrossQuery", () => {
 
       expect(outcome).toMatchObject({ error: { code: "ABORTED" } });
 
-      // attached meanwhile
-      const { error, meta } = await cross.query(statement);
+      const { error } = await cross.query(statement);
 
       expect(error).toBeUndefined();
-      expect(meta.getSpans().map(({ type }) => type)).not.toContain(
-        "cross-query:attach"
-      );
 
       await cross.close();
       await rm(directory, { recursive: true, force: true });
@@ -2366,104 +2362,6 @@ describe("CrossQuery", () => {
         expect(error).toBeInstanceOf(QErrors.QueryFailed);
         expect(existsSync(file)).toBe(false);
         await expect(countMaterializedTables(conn)).resolves.toBe(0);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    });
-  });
-
-  describe("file storage", () => {
-    it("detaches the file when close() runs while it is being attached", async ({
-      conn,
-    }) => {
-      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-query-"));
-      try {
-        const file = path.join(directory, "scratch.duckdb");
-        const cross = new CrossQuery({ duckdb: conn, storage: { file } });
-        const attachedDatabases = async () => {
-          const reader = await conn.runAndReadAll(
-            "SELECT count(*) AS count FROM duckdb_databases() WHERE database_name LIKE 'cross-query\\_%' ESCAPE '\\'"
-          );
-          return Number(reader.getRowObjectsJS()[0]?.count);
-        };
-
-        // close() while the first call is still attaching the file
-        const running = cross.query(joinStatement(cross, createDatasources()));
-        await cross.close();
-        await running;
-
-        await expect(attachedDatabases()).resolves.toBe(0);
-      } finally {
-        await rm(directory, { recursive: true, force: true });
-      }
-    });
-
-    it("materializes in an attached file and detaches on close", async ({
-      conn,
-    }) => {
-      const directory = await mkdtemp(path.join(os.tmpdir(), "cross-query-"));
-      try {
-        const ds = createDatasources();
-        const file = path.join(directory, "scratch.duckdb");
-        const cross = new CrossQuery({
-          duckdb: conn,
-          storage: { file },
-        });
-        let database: string | undefined;
-        const statement = cross.queryBuilder
-          .with(createSources(ds))
-          .sql(({ ref, tables }) => {
-            database = tables.users.databaseName;
-            return joinSql({ ref });
-          });
-
-        const result = await cross.query(statement);
-
-        expect(result.error).toBeUndefined();
-        expect(result.data).toHaveLength(2);
-        // the file is attached by the first run only
-        expect(result.meta.getSpans()[0]?.type).toBe("cross-query:attach");
-
-        const second = await cross.query(joinStatement(cross, ds));
-
-        expect(second.meta.getSpansByType("cross-query:attach")).toHaveLength(
-          0
-        );
-        expect(database).toMatch(/^crossquery_[a-z]{8}$/);
-
-        const attached = async () => {
-          const reader = await conn.runAndReadAll(
-            `SELECT count(*) AS count FROM duckdb_databases() WHERE database_name = '${database}'`
-          );
-          return reader.getRowObjectsJS()[0]?.count;
-        };
-
-        expect(Number(await attached())).toBe(1);
-
-        await cross.close();
-
-        expect(Number(await attached())).toBe(0);
-
-        // close is idempotent
-        await cross.close();
-
-        // the file is kept (close only detaches it), without wal nor table:
-        // read by another instance, so what is read has really been persisted
-        expect(existsSync(`${file}.wal`)).toBe(false);
-
-        const instance = await DuckDBInstance.create(file, {
-          access_mode: "READ_ONLY",
-        });
-        try {
-          const fileConn = await instance.connect();
-          const reader = await fileConn.runAndReadAll(
-            "SELECT count(*) AS count FROM duckdb_tables()"
-          );
-
-          expect(Number(reader.getRowObjectsJS()[0]?.count)).toBe(0);
-        } finally {
-          instance.closeSync();
-        }
       } finally {
         await rm(directory, { recursive: true, force: true });
       }

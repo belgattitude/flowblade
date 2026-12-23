@@ -26,7 +26,6 @@ import {
 } from "@flowblade/source-duckdb";
 import { sql as sqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
-import { customAlphabet } from "nanoid/non-secure";
 
 import {
   countMaterializedTableRows,
@@ -78,10 +77,6 @@ import {
   takeConnection,
 } from "./run-connection.ts";
 import { ScratchDatabases } from "./scratch-databases.ts";
-import {
-  attachSharedFile,
-  type FileAttachment,
-} from "./shared-file-attachment.ts";
 import type {
   CrossQueryCloseOptions,
   CrossQueryContext,
@@ -401,10 +396,23 @@ const assertValidIdleTimeout = (
   }
 };
 
-const randomSuffix = customAlphabet("abcdefghijklmnopqrstuvwxyz", 8);
+/**
+ * @throws {Error} If the storage is unknown (ie: `{ file }`, removed), or its database or schema is invalid.
+ */
+const assertValidStorage = (storage: CrossQueryStorage): void => {
+  if (storage === "memory" || "directory" in storage) {
+    return;
+  }
+  const invalid = Object.hasOwn(storage, "database")
+    ? getInvalidMaterializationTarget(storage)
+    : 'Invalid storage, use "memory", { directory } or { database, schema }. { file } was removed: use { directory }';
+  if (invalid !== null) {
+    throw new Error(invalid);
+  }
+};
 
 /**
- * Materialize queries of several databases in DuckDB (in memory or in a file),
+ * Materialize queries of several databases in DuckDB (in memory or on disk),
  * to query them together with a single DuckDB query.
  *
  * Sources are streamed from their own datasource into temporary tables, named
@@ -507,8 +515,6 @@ export class CrossQuery implements DatasourceInterface {
       }
     },
   };
-  #target: Promise<Target> | undefined;
-  #attachedFile: FileAttachment | undefined;
   #activeRuns = 0;
   #isClosedWithConnection = false;
   /** Where the tables are, to clean up without a connection of the manager. */
@@ -565,12 +571,7 @@ export class CrossQuery implements DatasourceInterface {
     const { duckdb, storage = "memory", strategy, concurrency = 1 } = params;
     assertPositiveInteger(concurrency, "concurrency");
     assertValidDefaultTimeouts(params.defaultOptions);
-    if (storage !== "memory" && "database" in storage) {
-      const invalid = getInvalidMaterializationTarget(storage);
-      if (invalid !== null) {
-        throw new Error(invalid);
-      }
-    }
+    assertValidStorage(storage);
     this.#dsDuck = toDuckdbDatasource(duckdb);
     assertValidIdleTimeout(
       params.defaultOptions?.stream?.idleTimeoutMs,
@@ -614,8 +615,8 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Close the instance with its connection, when built on the one of a
-   * `ds.withConnection()` callback: its cached tables and its file belong to
-   * the DuckDB instance, they would stay there.
+   * `ds.withConnection()` callback: its cached tables belong to the DuckDB
+   * instance, they would stay there.
    *
    * Done by the first run, not by the constructor: an app can build the
    * instance when its connection isn't open yet (ie: during `next build`).
@@ -1016,9 +1017,7 @@ export class CrossQuery implements DatasourceInterface {
 
   /**
    * Close the `CrossQuery`: abort the calls in progress, drop the cached
-   * tables with their temporary databases (`storage: { directory }`), then
-   * detach the database file attached by the `CrossQuery` (`storage: { file }`),
-   * the file itself is kept.
+   * tables with their temporary databases (`storage: { directory }`).
    *
    * It closes immediately by default: the calls in progress are aborted (their
    * `signal` is aborted, `query()` returns an error, `stream()` and the exports
@@ -1027,7 +1026,7 @@ export class CrossQuery implements DatasourceInterface {
    *
    * New calls are rejected while closing.
    *
-   * @throws {unknown} If detaching the database fails.
+   * @throws {Error} If the `graceful` timeout is invalid.
    *
    * @example
    * ```typescript
@@ -1056,17 +1055,10 @@ export class CrossQuery implements DatasourceInterface {
         await this.#waitIdleWithin(timeoutMs);
       }
       await this.#abortRuns();
-      // an attachment in progress sets the alias when done: wait for it, or the
-      // file would stay attached
-      const attaching = this.#target;
       await this.#cache.clear();
       await this.#dedupe?.clear();
       await this.#settleDrops();
       await this.#scratch?.close();
-      await attaching?.catch(() => undefined);
-      await this.#attachedFile?.release();
-      this.#attachedFile = undefined;
-      this.#target = undefined;
     })();
     this.#closePromise = closing;
     try {
@@ -1302,57 +1294,14 @@ export class CrossQuery implements DatasourceInterface {
     }
   };
 
-  /**
-   * Resolve the database/schema that holds the materialized tables.
-   * @throws {unknown} If attaching the storage file fails (retried by the next call), or the abort reason: the file is then attached for the next call.
-   */
-  readonly #resolveTarget = async (
-    signal: AbortSignal
-  ): Promise<{
-    target: Target;
-    /** Time to attach the file, when attached by this call. */
-    attachMs?: number;
-  }> => {
+  /** The database/schema that holds the materialized tables. */
+  readonly #resolveTarget = async (signal: AbortSignal): Promise<Target> => {
     const storage = this.#storage;
     if (storage === "memory") {
-      return { target: await this.#getCurrentTarget(signal) };
+      return await this.#getCurrentTarget(signal);
     }
-    if ("directory" in storage) {
-      // each table has its own database, see `#createItems`
-      return { target: {} };
-    }
-    if ("database" in storage) {
-      return {
-        target: {
-          database: storage.database,
-          ...(storage.schema === undefined ? {} : { schema: storage.schema }),
-        },
-      };
-    }
-    const start = Date.now();
-    const attaching = this.#target === undefined;
-    this.#target ??= this.#startAttaching(storage.file);
-    const attached = this.#target;
-    // a transaction can't be committed when it fails
-    const target = await withConnectionLock(
-      this.#dsDuck.getConnection(),
-      async () => await raceAbort(attached, signal),
-      { signal }
-    );
-    return attaching ? { target, attachMs: Date.now() - start } : { target };
-  };
-
-  /** Attach the file, the next call tries again when it fails. */
-  readonly #startAttaching = (file: string): Promise<Target> => {
-    const attaching = this.#attachFile(file);
-    void (async () => {
-      try {
-        await attaching;
-      } catch {
-        this.#target = undefined;
-      }
-    })();
-    return attaching;
+    // with a directory, each table has its own database, see `#createItems`
+    return "directory" in storage ? {} : storage;
   };
 
   /**
@@ -1374,27 +1323,6 @@ export class CrossQuery implements DatasourceInterface {
       { signal, timeout: Infinity }
     );
     return data;
-  };
-
-  readonly #attachFile = async (file: string): Promise<Target> => {
-    try {
-      const attached = await attachSharedFile({
-        instance: this.#dsDuck.getConnection().instance,
-        file,
-        alias: `crossquery_${randomSuffix()}`,
-        logger: this.#logger,
-      });
-      this.#attachedFile = attached;
-      return { database: attached.alias };
-    } catch (error) {
-      if (getErrorMessage(error).includes("Could not set lock")) {
-        throw new Error(
-          `The storage file '${file}' is used by another process: use \`storage: { directory }\` instead, each process has its own files`,
-          { cause: error }
-        );
-      }
-      throw error;
-    }
   };
 
   /**
@@ -1482,7 +1410,7 @@ export class CrossQuery implements DatasourceInterface {
     if (!inTransaction) {
       this.#cache.prune();
     }
-    const { target, attachMs } = await this.#resolveTarget(signal);
+    const target = await this.#resolveTarget(signal);
     const items = this.#createItems(entries, {
       target,
       // a transaction may roll back: nothing is cached in it
@@ -1492,13 +1420,6 @@ export class CrossQuery implements DatasourceInterface {
       hasTimeout,
     });
     const release = this.#createRelease(items, signal);
-    if (attachMs !== undefined) {
-      spans.push({
-        type: "cross-query:attach",
-        timeMs: attachMs,
-        affectedRows: 0,
-      });
-    }
 
     this.#logger.debug("Materializing {count} source(s): {aliases}", {
       count: items.length,

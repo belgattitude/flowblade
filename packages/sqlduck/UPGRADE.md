@@ -4,7 +4,7 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
-### `storage: { file }` of `CrossQuery` is deprecated
+### `storage: { file }` of `CrossQuery` is removed
 
 Use a directory instead. Each table has its own temporary database in it, removed with the table: no file stays on disk, and several processes can use the same directory.
 
@@ -13,7 +13,7 @@ Use a directory instead. Each table has its own temporary database in it, remove
 + new CrossQuery({ duckdb, storage: { directory: "/data/scratch" } });
 ```
 
-**Migrate**: replace `file` before the next major version, then delete the old file. If you read the tables of this file yourself, attach it and use `storage: { database }`.
+**Migrate**: replace `file` with `directory`, then delete the old file. If you read the tables of this file yourself, attach it and use `storage: { database }`.
 
 ### `CrossQuery` calls load their sources before taking a connection
 

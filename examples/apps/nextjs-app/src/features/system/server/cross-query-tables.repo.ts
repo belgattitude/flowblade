@@ -3,7 +3,7 @@ import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { sql } from "@flowblade/sql-tag";
 
 export interface CrossQueryTable {
-  /** Full name, e.g. "_cache_brands_k3j9x0a" */
+  /** Full name, e.g. "_cache_brands_<key>_k3j9x0a" */
   name: string;
   /**
    * - `cached`: kept between the calls (`cache` option of a source) until its
@@ -17,7 +17,7 @@ export interface CrossQueryTable {
   schema: string;
   /**
    * Where the table lives: `memory` (the database has no file, lost on
-   * restart) or `disk` (an attached DuckDB file, `storage: { file }`)
+   * restart) or `disk` (a temporary database, `storage: { directory }`)
    */
   storage: "memory" | "disk";
   /** File of the database, null in memory */
@@ -53,21 +53,20 @@ interface TableRow {
 }
 
 /**
- * Tables are named `_cache_<alias>_<random>` or `_mat_<alias>_<random>` by
- * `CrossQuery` of `@flowblade/sqlduck`.
+ * Tables are named `_cache_<alias>_<key>_<random>` (the key has 25 characters)
+ * or `_mat_<alias>_<random>` by `CrossQuery` of `@flowblade/sqlduck`.
  */
 export const parseCrossQueryTableName = (
   name: string
 ): Pick<CrossQueryTable, "alias" | "kind"> | undefined => {
-  const match = /^_(cache|mat)_(.+)_[^_]+$/.exec(name);
+  const match = /^_(?:cache_(.+)_[\da-z]{25}|mat_(.+))_[^_]+$/.exec(name);
   if (match === null) {
     return undefined;
   }
-  const [, prefix, alias] = match;
-  return {
-    alias: alias ?? "",
-    kind: prefix === "cache" ? "cached" : "temporary",
-  };
+  const [, cached, temporary = ""] = match;
+  return cached === undefined
+    ? { alias: temporary, kind: "temporary" }
+    : { alias: cached, kind: "cached" };
 };
 
 /** The tables `CrossQuery` currently holds in DuckDB */

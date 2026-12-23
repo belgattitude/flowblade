@@ -301,8 +301,6 @@ With `directory`, each table is loaded in its own DuckDB database, removed as so
 - It works with a DuckDB instance opened in read-only mode.
 - DuckDB also writes to disk when a query needs more than its `memory_limit`, in its own [`temp_directory`](https://duckdb.org/docs/stable/configuration/overview).
 
-`storage: { file: "/data/scratch.duckdb" }` is deprecated: its file stays on disk after `close()`, and only one process can use it. Replace it with `directory`.
-
 ### Close it
 
 A `CrossQuery` created for one job (a script, a request, an export) must be closed at the end of it. Otherwise, its cached tables and their temporary databases stay until the process ends.
@@ -476,7 +474,7 @@ await cross.query(statement, { priority: "high" }); // "low", "normal" or "high"
 - The wait ends with the `signal` or the `timeout` of the call, or after the `acquireTimeoutMs` of the manager: `30_000` (30 seconds) by default.
 - Everything run in the `withTables()` callback uses the connection of the call, also with your own datasource or another `cross.query()`. The callback keeps it until it ends, even aborted: give its `signal` to what it awaits. After `cross.close()`, its queries are refused. An export uses the one of its `source`, when the exporter has a datasource of the same manager.
 - The loop of a `stream()` isn't a callback: a query in it needs another connection. When streams use them all, it fails after `acquireTimeoutMs`.
-- The connections share the cached tables and the file. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
+- The connections share the cached tables. Cleaning them up (`prune()`, `invalidate()`, `clear()`, `close()`) never waits for a connection, and `close()` can be called before or after `manager.close()`.
 - `dedupeConcurrentLoads` only shares a load between the calls loading at the same time. Above `maxLoadingConnections`, the ones still waiting load again later: use a [cache](#caching-the-materialized-tables) for them.
 - A source that sends no row for the `idleTimeoutMs` of the manager, `600_000` (10 minutes) by default, fails its call. So does waiting that long for the load of another call: raise it when your loads are longer.
 - `getConnection()` throws, unless it's called in a `withConnection()` callback.
@@ -621,12 +619,12 @@ A longer `ttl` on a statement can't revive an expired table: it is reused while 
 
 Limits to know:
 
-- The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart (the tables of a file are not reused).
+- The cache lives **in the process** and in the storage of the `CrossQuery`. It isn't shared by several `CrossQuery` instances nor by several processes, and it isn't reloaded after a restart.
 - **Cached tables in memory are uncompressed**: `cache: { memory: { compress: true } }` checkpoints the database after each load of a cached source, which compresses its table. It costs about 30 ms plus 25 ms per million rows on each load (5 to 8% of the load for large tables) for a table about 2x smaller (10x on repetitive data, little on random values). A table loaded while another connection is writing can stay uncompressed. Sources without `cache` and file or attached storage are unaffected.
 - There is **no size limit**: only the `ttl`, `invalidate()` and `prune()` release the memory. Expired tables stay in memory until the next call or `prune()`. `pruneInterval` periodically removes expired tables, but doesn't change whether a table is fresh enough to reuse; a table in use is retained until its call releases it. Keep the `ttl` short for large sources, or choose a file storage.
 - The `ttl` is the only freshness guarantee. A query using `now()` or `random()` hashes the same each time and is served from the cache until it expires.
 - Refreshing a table that is in use briefly holds both copies.
-- A crash can leave `_cache_…` tables in a database you attached yourself, or in a `file` (`close()` drops them): drop them by hand.
+- A crash can leave `_cache_…` tables in a database you attached yourself (`close()` drops them): drop them by hand.
 
 ## Steps in the meta and the logs
 
@@ -637,7 +635,7 @@ Every step of a call is reported in the meta of the result (also when it fails) 
 | Step | Meta span | Notes |
 | --- | --- | --- |
 | Wait for a connection | `cross-query:acquire` | only with a `DuckdbConnectionManager`, `timeMs` is the wait. Twice: before the loads, then before your DuckDB query |
-| Attach a database (`storage: { directory }` or `{ file }`) | `cross-query:attach` | only in the calls that attach one |
+| Attach a database (`storage: { directory }`) | `cross-query:attach` | only in the calls that attach one |
 | Materialize each source | `materialization` | one per source, in order, see below |
 | Your DuckDB query | `sql` | added by `dsDuck` |
 | Cleanup | `cross-query:cleanup` | `affectedRows` is the number of tables dropped, cached tables are given back, not dropped |
@@ -827,5 +825,4 @@ export const cross = getOrCreateCrossQuery("main", {
 - A statement is one DuckDB query: use `withTables()` for anything else.
 - With `.kysely()`, the query is compiled with the Postgres dialect of Kysely: DuckDB specific syntax needs Kysely's `sql` tag or `.sql()`.
 - The [cache](#caching-the-materialized-tables) is in-process, has no size limit, and isn't reloaded after a restart.
-- `close()` detaches the scratch file, it doesn't delete it.
 - Experimental: the API may change in a minor release.

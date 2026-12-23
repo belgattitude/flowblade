@@ -14,13 +14,22 @@ import {
 
 describe("parseCrossQueryTableName", () => {
   it("reads the kind and the alias", () => {
-    expect(parseCrossQueryTableName("_cache_brands_k3j9x0a")).toStrictEqual({
+    expect(
+      parseCrossQueryTableName(
+        "_cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a"
+      )
+    ).toStrictEqual({
       alias: "brands",
       kind: "cached",
     });
     expect(
       parseCrossQueryTableName("_mat_product_categories_a1b2c3")
     ).toStrictEqual({ alias: "product_categories", kind: "temporary" });
+    expect(
+      parseCrossQueryTableName(
+        "_cache_product_categories_bxx2io9ouclymgjlhq3uviklt_a1b2c3"
+      )
+    ).toStrictEqual({ alias: "product_categories", kind: "cached" });
   });
 
   it("ignores the other tables", () => {
@@ -48,7 +57,7 @@ describe("CrossQueryTablesRepo.getTables", () => {
 
   it("lists the cached and temporary tables, not the others", async () => {
     await conn.run(
-      "CREATE TABLE _cache_brands_k3j9x0a AS SELECT i::INTEGER AS id, 'x' AS name FROM range(5) t(i)"
+      "CREATE TABLE _cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a AS SELECT i::INTEGER AS id, 'x' AS name FROM range(5) t(i)"
     );
     await conn.run(
       "CREATE TABLE _mat_orders_a1b2c3 AS SELECT i::INTEGER AS id FROM range(3) t(i)"
@@ -63,7 +72,7 @@ describe("CrossQueryTablesRepo.getTables", () => {
         database: expect.any(String),
         estimatedRows: 5,
         kind: "cached",
-        name: "_cache_brands_k3j9x0a",
+        name: "_cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a",
         path: null,
         schema: "main",
         storage: "memory",
@@ -87,7 +96,9 @@ describe("CrossQueryTablesRepo.getTables", () => {
 
     const tables = await repo.getTables();
 
-    expect(tables.map((t) => t.name)).toStrictEqual(["_cache_brands_k3j9x0a"]);
+    expect(tables.map((t) => t.name)).toStrictEqual([
+      "_cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a",
+    ]);
   });
 });
 
@@ -107,7 +118,9 @@ describe("CrossQueryTablesRepo storage", () => {
     await conn.run(
       `ATTACH '${path.join(directory, "scratch.duckdb")}' AS scratch`
     );
-    await conn.run("CREATE TABLE _cache_brands_k3j9x0a AS SELECT 1 AS id");
+    await conn.run(
+      "CREATE TABLE _cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a AS SELECT 1 AS id"
+    );
     await conn.run("CREATE TABLE scratch._mat_orders_a1b2c3 AS SELECT 1 AS id");
   });
 
@@ -122,7 +135,12 @@ describe("CrossQueryTablesRepo storage", () => {
     expect(
       tables.map((t) => [t.name, t.storage, t.database, t.path === null])
     ).toStrictEqual([
-      ["_cache_brands_k3j9x0a", "memory", "memory", true],
+      [
+        "_cache_brands_bxx2io9ouclymgjlhq3uviklt_k3j9x0a",
+        "memory",
+        "memory",
+        true,
+      ],
       ["_mat_orders_a1b2c3", "disk", "scratch", false],
     ]);
     expect(tables[1]?.path).toBe(path.join(directory, "scratch.duckdb"));

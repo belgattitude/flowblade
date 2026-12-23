@@ -1,34 +1,27 @@
 /**
- * Run by `cross-query-directory.test.ts` in another process: hold a database
- * until it's killed.
- *
- * - `hold-database.ts directory <path>`: a scratch database of this directory.
- * - `hold-database.ts file <path>`: this file.
+ * Run by `cross-query-directory.test.ts` in another process: hold a scratch
+ * database of the directory given as argument, until it's killed.
  */
 import { DuckDBInstance } from "@duckdb/node-api";
 
 import { ScratchDatabases } from "../../src/cross-query/scratch-databases.ts";
 import { sqlduckDefaultLogtapeLogger } from "../../src/logger/sqlduck-default-logtape-logger.ts";
 
-const [kind, target = ""] = process.argv.slice(2);
+const [directory = ""] = process.argv.slice(2);
 
 const instance = await DuckDBInstance.create();
 const conn = await instance.connect();
 
-if (kind === "directory") {
-  const scratch = new ScratchDatabases({
-    directory: target,
-    logger: sqlduckDefaultLogtapeLogger,
-  });
-  const name = scratch.createName();
-  await scratch.attach(name, instance);
-  await conn.run(
-    `CREATE TABLE "${name}".t AS SELECT range AS id FROM range(1000000)`
-  );
-  await conn.run(`CHECKPOINT "${name}"`);
-} else {
-  await conn.run(`ATTACH '${target}' AS scratch`);
-}
+const scratch = new ScratchDatabases({
+  directory,
+  logger: sqlduckDefaultLogtapeLogger,
+});
+const name = scratch.createName();
+await scratch.attach(name, instance);
+await conn.run(
+  `CREATE TABLE "${name}".t AS SELECT range AS id FROM range(1000000)`
+);
+await conn.run(`CHECKPOINT "${name}"`);
 
 console.log("ready");
 

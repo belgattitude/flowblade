@@ -42,16 +42,6 @@ export type CrossQueryStorage =
        */
       directory: string;
     }
-  | {
-      /**
-       * A DuckDB file, attached on first use and detached by `close()`. The file
-       * stays on disk, and only one process can use it.
-       *
-       * @deprecated Use `directory`: the tables are temporary, their files are
-       * removed with them.
-       */
-      file: string;
-    }
   | { database: string; schema?: string };
 
 /**

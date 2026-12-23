@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
-import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import type { KyselyDatasource } from "@flowblade/source-kysely";
@@ -126,11 +125,10 @@ describe("MSSQL CrossQuery e2e tests", () => {
     await expect(getTableMemoryBytes()).resolves.toBeLessThanOrEqual(baseline);
   });
 
-  it("drops the tables of the file when the query is aborted", async () => {
-    const file = path.join(directory, "aborted.duckdb");
+  it("drops the tables on disk when the query is aborted", async () => {
     const cross = new CrossQuery({
       duckdb: duckConn,
-      storage: { file },
+      storage: { directory: path.join(directory, "aborted") },
     });
 
     const result = await joinCount(
@@ -340,7 +338,7 @@ describe("MSSQL CrossQuery e2e tests", () => {
     it("writes no file and drops the tables when aborted", async () => {
       const cross = new CrossQuery({
         duckdb: duckConn,
-        storage: { file: path.join(directory, "export-aborted.duckdb") },
+        storage: { directory: path.join(directory, "export-aborted") },
       });
       const out = path.join(directory, "aborted.csv");
       const reason = new Error("client left");
@@ -363,42 +361,23 @@ describe("MSSQL CrossQuery e2e tests", () => {
     });
   });
 
-  describe("file storage", () => {
-    const file = () => path.join(directory, "scratch.duckdb");
-    const countTablesInFile = async () => {
-      // opened by another instance: what is read has really been persisted
-      const instance = await DuckDBInstance.create(file(), {
-        access_mode: "READ_ONLY",
-      });
-      try {
-        const conn = await instance.connect();
-        const reader = await conn.runAndReadAll(
-          "SELECT count(*) AS count FROM duckdb_tables()"
-        );
-        return Number(reader.getRowObjectsJS()[0]?.count);
-      } finally {
-        instance.closeSync();
-      }
-    };
-
-    it("drops the file tables, detaches the file and leaves no wal", async () => {
+  describe("directory storage", () => {
+    it("loads each table in its own database and leaves no file", async () => {
+      const scratch = path.join(directory, "scratch");
       const cross = new CrossQuery({
         duckdb: duckConn,
-        storage: { file: file() },
+        storage: { directory: scratch },
       });
 
-      let database: string | undefined;
       const data = await cross.withTables(
         { sources: createSources() },
         async ({ dsDuck, ref, tables }) => {
-          database = tables.names.databaseName;
-          // the tables are really in the file
-          const inFile = await getMaterializedTables(duckConn);
+          const onDisk = await getMaterializedTables(duckConn);
 
-          expect(inFile.map((row) => row.database_name)).toStrictEqual([
-            database,
-            database,
-          ]);
+          expect(onDisk).toHaveLength(2);
+          expect(new Set(onDisk.map((row) => row.database_name))).toStrictEqual(
+            new Set([tables.names.databaseName, tables.decimals.databaseName])
+          );
 
           const { data: rows } = await dsDuck.queryOrThrow(sql<{ n: number }>`
             SELECT CAST(count(*) AS INTEGER) AS n
@@ -410,17 +389,14 @@ describe("MSSQL CrossQuery e2e tests", () => {
       expect(data).toStrictEqual([{ n: testDataCount }]);
       await expect(getMaterializedTables(duckConn)).resolves.toStrictEqual([]);
 
-      await cross.close();
       const attached = await duckConn.runAndReadAll(
-        `SELECT count(*) AS count FROM duckdb_databases() WHERE database_name = '${database}'`
+        "SELECT count(*)::INTEGER AS count FROM duckdb_databases() WHERE database_name LIKE 'crossquery%'"
       );
 
-      expect(Number(attached.getRowObjectsJS()[0]?.count)).toBe(0);
+      expect(attached.getRowObjectsJS()).toStrictEqual([{ count: 0 }]);
+      await expect(readdir(scratch)).resolves.toStrictEqual([]);
 
-      // the file is kept (close only detaches it) without any table or wal
-      expect(existsSync(file())).toBe(true);
-      expect(existsSync(`${file()}.wal`)).toBe(false);
-      await expect(countTablesInFile()).resolves.toBe(0);
+      await cross.close();
     });
   });
 });

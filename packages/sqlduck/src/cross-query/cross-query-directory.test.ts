@@ -485,35 +485,30 @@ describe("CrossQuery with a storage directory", () => {
     }
   );
 
-  it.each(["directory", "file"] as const)(
-    "doesn't commit a transaction whose storage can't be attached (%s)",
-    async (storage) => {
-      // not a directory, nor a DuckDB database
-      const target = path.join(root, "invalid");
-      await writeFile(target, "invalid".repeat(1000));
-      const instance = await DuckDBInstance.create();
-      const conn = await instance.connect();
-      await conn.run("CREATE TABLE totals AS SELECT 1 AS total");
-      const ds = new DuckdbDatasource({ connection: conn });
-      const cross = new CrossQuery({
-        duckdb: ds,
-        storage:
-          storage === "directory" ? { directory: target } : { file: target },
-      });
-      const { error } = await ds.transaction(async (tx) => {
-        await tx.queryOrThrow(sql`DELETE FROM totals`);
-        await cross.query(createStatement(cross));
-      });
+  it("doesn't commit a transaction whose database can't be created", async () => {
+    const file = path.join(root, "file");
+    await writeFile(file, "");
+    const instance = await DuckDBInstance.create();
+    const conn = await instance.connect();
+    await conn.run("CREATE TABLE totals AS SELECT 1 AS total");
+    const ds = new DuckdbDatasource({ connection: conn });
+    const cross = new CrossQuery({
+      duckdb: ds,
+      storage: { directory: file },
+    });
+    const { error } = await ds.transaction(async (tx) => {
+      await tx.queryOrThrow(sql`DELETE FROM totals`);
+      await cross.query(createStatement(cross));
+    });
 
-      expect(error?.message).toContain("can't be committed");
-      await expect(
-        ds.queryOrThrow(sql`SELECT total FROM totals`)
-      ).resolves.toMatchObject({ data: [{ total: 1 }] });
+    expect(error?.message).toContain("can't be committed");
+    await expect(
+      ds.queryOrThrow(sql`SELECT total FROM totals`)
+    ).resolves.toMatchObject({ data: [{ total: 1 }] });
 
-      conn.closeSync();
-      instance.closeSync();
-    }
-  );
+    conn.closeSync();
+    instance.closeSync();
+  });
 
   it("stops the loads of an aborted transaction", async ({ conn }) => {
     const ds = new DuckdbDatasource({ connection: conn });
@@ -680,12 +675,20 @@ describe("CrossQuery with a storage directory", () => {
     await expect(countAttached(conn)).resolves.toBe(0);
   });
 
+  it("refuses the removed `{ file }` storage", ({ conn }) => {
+    const storage = { file: "/data/scratch.duckdb" } as never;
+
+    expect(() => new CrossQuery({ duckdb: conn, storage })).toThrow(
+      "{ file } was removed: use { directory }"
+    );
+  });
+
   /** Hold a database in another process, see the script. */
-  const holdDatabase = async (kind: "directory" | "file", target: string) => {
+  const holdDatabase = async () => {
     const script = fileURLToPath(
       new URL("../../tests/utils/hold-database.ts", import.meta.url)
     );
-    const child = spawn(process.execPath, [script, kind, target], {
+    const child = spawn(process.execPath, [script, directory], {
       stdio: ["ignore", "pipe", "inherit"],
     });
     const exited = once(child, "exit");
@@ -708,23 +711,10 @@ describe("CrossQuery with a storage directory", () => {
   it.skipIf(process.platform === "win32")(
     "leaves nothing when the process is killed",
     async () => {
-      const { kill } = await holdDatabase("directory", directory);
+      const { kill } = await holdDatabase();
       await kill();
 
       await expect(readdir(directory)).resolves.toStrictEqual([]);
-    }
-  );
-
-  it.skipIf(process.platform === "win32")(
-    "suggests a directory when another process uses the storage file",
-    async ({ conn }) => {
-      const file = path.join(root, "scratch.duckdb");
-      await holdDatabase("file", file);
-      const cross = new CrossQuery({ duckdb: conn, storage: { file } });
-      const { error } = await cross.query(createStatement(cross));
-
-      expect(error?.message).toContain("is used by another process");
-      expect(error?.message).toContain("storage: { directory }");
     }
   );
 
