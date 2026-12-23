@@ -336,7 +336,8 @@ export class QueryExporter {
    *
    * @throws {unknown} If the URL/format is invalid, DuckDB export or
    *   object-storage I/O fails, or the operation is aborted. The underlying
-   *   error or abort reason is propagated.
+   *   error or abort reason is propagated. When it aborts as the upload ends,
+   *   the object may already be written.
    *
    * @example
    * ```typescript
