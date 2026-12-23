@@ -48,7 +48,7 @@ import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { raceAbort } from "../utils/race-abort.ts";
 import { waitForDrop } from "../utils/wait-for-drop.ts";
-import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
+import { hasDuckdbIdentifierCharacters } from "../validation/core/is-duckdb-valid-identifier.ts";
 import {
   type CrossQueryBuilder,
   createCrossQueryBuilder,
@@ -263,7 +263,7 @@ const createFailedResult = (
 /**
  * The `[alias, source]` pairs of the sources.
  * @throws {Error} If there is no source.
- * @throws {Error} If a source alias isn't a valid DuckDB identifier.
+ * @throws {Error} If a source alias has other characters than alphanumeric ones and underscores.
  */
 const getSourceEntries = (
   sources: CrossQuerySources
@@ -273,7 +273,8 @@ const getSourceEntries = (
     throw new Error("At least one source is required");
   }
   for (const [alias] of entries) {
-    if (!isDuckdbValidIdentifier(alias)) {
+    // part of the name of a table: a reserved keyword is fine
+    if (!hasDuckdbIdentifierCharacters(alias)) {
       throw new Error(
         `Invalid source alias '${alias}', only alphanumeric characters and underscores are allowed`
       );
@@ -1287,7 +1288,7 @@ export class CrossQuery implements DatasourceInterface {
   /**
    * Create and load the tables of the sources, reusing the cached ones.
    * @throws {Error} If there is no source.
-   * @throws {Error} If a source alias isn't a valid DuckDB identifier.
+   * @throws {Error} If a source alias has other characters than alphanumeric ones and underscores.
    * @throws {MaterializeError} If a source fails to load, after releasing the tables.
    */
   readonly #materializeRun = async <TSources extends CrossQuerySources>(

@@ -1,9 +1,22 @@
 import { duckIdentifierNameRegex } from "./base-validators.ts";
-import { duckReservedKeywords } from "./duck-reserved-keywords.ts";
+import { duckdbReservedKeywordsSet } from "./duck-reserved-keywords.ts";
 
 /**
- * Check whether a table name identifier is valid
+ * Whether a name is a reserved keyword of DuckDB, whatever its case.
+ */
+export const isDuckdbReservedKeyword = (name: string): boolean =>
+  duckdbReservedKeywordsSet.has(name.toUpperCase());
+
+/**
+ * Whether a name only has characters that need no quotes. Enough for a part of
+ * a name (ie: a prefix), where a reserved keyword isn't a problem.
+ */
+export const hasDuckdbIdentifierCharacters = (name: string): boolean =>
+  duckIdentifierNameRegex.test(name);
+
+/**
+ * Whether a name (table, schema, database) can be used without quotes.
  */
 export const isDuckdbValidIdentifier = (identifier: string): boolean =>
-  duckIdentifierNameRegex.test(identifier) &&
-  !duckReservedKeywords.includes(identifier);
+  hasDuckdbIdentifierCharacters(identifier) &&
+  !isDuckdbReservedKeyword(identifier);

@@ -1,7 +1,7 @@
 import { customAlphabet } from "nanoid/non-secure";
 
 import { Table } from "../objects/table.ts";
-import { isDuckdbValidIdentifier } from "../validation/core/is-duckdb-valid-identifier.ts";
+import { hasDuckdbIdentifierCharacters } from "../validation/core/is-duckdb-valid-identifier.ts";
 
 type Params = {
   prefix?: string;
@@ -14,11 +14,11 @@ type Params = {
 /**
  * Create a Table with a random name, optionally prefixed.
  *
- * @throws {Error} when `prefix` isn't a valid DuckDB identifier (only alphanumeric characters and underscores allowed)
+ * @throws {Error} when `prefix` has other characters than alphanumeric ones and underscores, or starts with a digit
  */
 export const createRandomTable = (params?: Params): Table => {
   const { schema, database, prefix = "", quoted = false } = params ?? {};
-  if (prefix !== "" && !isDuckdbValidIdentifier(prefix)) {
+  if (prefix !== "" && !hasDuckdbIdentifierCharacters(prefix)) {
     throw new Error(
       "Invalid table prefix. Only alphanumeric characters and underscores are allowed."
     );

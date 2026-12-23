@@ -486,6 +486,16 @@ describe("QueryExporter", () => {
           file: path.join(directory, "users.csv"),
         })
       ).rejects.toThrow("Invalid schema name 'x; DROP TABLE users'");
+      await expect(
+        exporter.toFile({
+          source: createSource(users),
+          materialization: { schema: "order" },
+          format: { type: "csv" },
+          file: path.join(directory, "users.csv"),
+        })
+      ).rejects.toThrow(
+        "Invalid schema name 'order', it's a reserved keyword of DuckDB"
+      );
     });
   });
 

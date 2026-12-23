@@ -11,7 +11,10 @@ import type { Table } from "../../objects/table.ts";
 import { createRandomTable } from "../../table/create-random-table.ts";
 import { getErrorMessage } from "../../utils/get-error-message.ts";
 import { runCleanup } from "../../utils/run-cleanup.ts";
-import { isDuckdbValidIdentifier } from "../../validation/core/is-duckdb-valid-identifier.ts";
+import {
+  isDuckdbReservedKeyword,
+  isDuckdbValidIdentifier,
+} from "../../validation/core/is-duckdb-valid-identifier.ts";
 import type { TableSchemaZod } from "../../validation/zod/table-schema-zod.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 
@@ -51,7 +54,9 @@ export const getInvalidMaterializationTarget = (params: {
     ["schema", params.schema],
   ] as const) {
     if (name !== undefined && !isDuckdbValidIdentifier(name)) {
-      return `Invalid ${kind} name '${name}'`;
+      return isDuckdbReservedKeyword(name)
+        ? `Invalid ${kind} name '${name}', it's a reserved keyword of DuckDB`
+        : `Invalid ${kind} name '${name}'`;
     }
   }
   return null;

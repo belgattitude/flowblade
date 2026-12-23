@@ -16,9 +16,9 @@ type FQTable = {
   quoted?: boolean;
 };
 
-/** Ie: `my-db`, or `order` (the reserved keywords are in upper case). */
+/** Ie: `my-db`, or `order`. */
 const quoteIfNeeded = (name: string): string =>
-  isDuckdbValidIdentifier(name.toUpperCase()) ? name : quoteIdentifier(name);
+  isDuckdbValidIdentifier(name) ? name : quoteIdentifier(name);
 
 export class Table {
   readonly #fqTable: Readonly<FQTable>;

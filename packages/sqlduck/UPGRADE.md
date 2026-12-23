@@ -4,6 +4,15 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### The reserved keywords follow DuckDB 2.0.1
+
+`duckReservedKeywords`, and the identifiers validated by `@flowblade/sqlduck/zod` and `@flowblade/sqlduck/valibot` (names of tables, schemas and database aliases), now match the keywords DuckDB refuses without quotes:
+
+- **Refused now**: `ANTI`, `ASOF`, `AT`, `AUTHORIZATION`, `BINARY`, `BY`, `COLLATION`, `CONCURRENTLY`, `DESCRIBE`, `FREEZE`, `FULL`, `GLOB`, `LAMBDA`, `PIVOT`, `PIVOT_LONGER`, `PIVOT_WIDER`, `POSITIONAL`, `QUALIFY`, `SEMI`, `SHOW`, `SUMMARIZE`, `TABLESAMPLE`, `UNPACK`, `UNPIVOT`. DuckDB already failed on them with a parser error.
+- **Accepted now**: `CURRENT_CATALOG`, `CURRENT_DATE`, `CURRENT_ROLE`, `CURRENT_SCHEMA`, `CURRENT_TIME`, `CURRENT_TIMESTAMP`, `CURRENT_USER`, `EXISTS`, `EXTRACT`, `GRANT`, `IF`, `LOCALTIME`, `LOCALTIMESTAMP`, `ROW`, `SESSION_USER`.
+
+**Migrate**: nothing to do, unless you use the list or the schemas for names that you quote yourself. A name like `show` is then refused: validate it with your own schema.
+
 ### `QueryExporter` needs a query of the `sql` tag
 
 The query given as `sql`, or returned by `mapQuery`, is compiled for DuckDB. An object built by hand with `text` and `values`, or a query of an older `@flowblade/sql-tag`, fails with `compile is not a function`. The types already required a `SqlTag`.
