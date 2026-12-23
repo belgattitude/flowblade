@@ -1,5 +1,3 @@
-import { setTimeout as sleep } from "node:timers/promises";
-
 import { sql } from "kysely";
 import {
   afterEach,
@@ -9,6 +7,7 @@ import {
   expect,
   inject,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -21,6 +20,24 @@ import type { mssqlE2eDb } from "./get-mssql-e2e-migrations.ts";
 
 // ids out of the seeded data range, deleted after each test
 const firstId = 100_000;
+
+/**
+ * Wait until another session is blocked by the transaction.
+ */
+const waitUntilBlocking = async (
+  tx: KyselyTransactionDatasource<mssqlE2eDb>
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { data } = await tx.queryOrThrow(
+        sql`SELECT session_id FROM sys.dm_exec_requests WHERE blocking_session_id = @@SPID`
+      );
+
+      expect(data).not.toHaveLength(0);
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 describe("MSSQL e2e transactions", () => {
   let ds: KyselyDatasource<mssqlE2eDb>;
@@ -448,7 +465,7 @@ describe("MSSQL e2e transactions", () => {
         await rename(tx, firstId + 1);
         retried = runUpdate();
         // it holds the first row, and waits for the second one
-        await sleep(300);
+        await waitUntilBlocking(tx);
         await rename(tx, firstId);
         await tx.queryOrThrow(sql`SET DEADLOCK_PRIORITY NORMAL`);
       });

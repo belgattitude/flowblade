@@ -9,6 +9,7 @@ import {
   expect,
   inject,
   it,
+  vi,
 } from "vitest";
 
 import {
@@ -22,6 +23,25 @@ import {
 } from "./create-postgres-datasource.ts";
 
 type Tx = KyselyTransactionDatasource<PostgresE2eDb>;
+
+/**
+ * Wait until another session is blocked by the transaction. The locks are read
+ * live, unlike pg_stat_activity which is cached in a transaction.
+ */
+const waitUntilBlocking = async (
+  tx: KyselyTransactionDatasource<PostgresE2eDb>
+): Promise<void> => {
+  await vi.waitFor(
+    async () => {
+      const { data } = await tx.queryOrThrow(
+        sql`SELECT pid FROM pg_locks WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`
+      );
+
+      expect(data).not.toHaveLength(0);
+    },
+    { timeout: 5000, interval: 20 }
+  );
+};
 
 describe("Postgres e2e transactions", () => {
   let ds: KyselyDatasource<PostgresE2eDb>;
@@ -409,7 +429,7 @@ describe("Postgres e2e transactions", () => {
         await decrement(tx, 2);
         retried = runUpdate();
         // it holds the row 1, and waits for the row 2
-        await sleep(300);
+        await waitUntilBlocking(tx);
         await decrement(tx, 1);
       });
       const result = await retried;
