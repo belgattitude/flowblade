@@ -67,7 +67,7 @@
     "@types/node": "26.6.12",
     "execa": "10.2.1",
     "npm-run-all2": "9.1.0",
-    "rimraf": "6.1.5",
+    "rimraf": "6.1.6",
     "tinybench": "6.2.5",
     "tsx": "4.23.16",
     "typedoc": "0.28.20",

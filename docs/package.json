@@ -26,9 +26,9 @@
     "preview": "pnpm dlx serve out -l 3010"
   },
   "dependencies": {
-    "fumadocs-core": "17.0.3",
+    "fumadocs-core": "17.0.6",
     "fumadocs-mdx": "16.1.6",
-    "fumadocs-ui": "17.0.3",
+    "fumadocs-ui": "17.0.6",
     "next": "16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
@@ -40,7 +40,7 @@
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
     "postcss": "^8.5.35",
-    "rimraf": "6.1.5",
+    "rimraf": "6.1.6",
     "tailwindcss": "4.3.5",
     "typescript": "7.1.2"
   }
