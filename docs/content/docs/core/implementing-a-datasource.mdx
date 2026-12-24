@@ -19,7 +19,7 @@ driver, and `@flowblade/core/datasource` has the helpers for the rest:
 | Run a query again after a conflict. | `runQueryWithRetry()`, `isDriverTransactionConflict()` for Postgres, SQL Server and MySQL. |
 | `queryOne()`, `queryOneOrThrow()`, `queryOrThrow()`. | `toOneRowQResult()`, `getOneRowOrThrow()`, `getDataOrThrow()`, the `QErrors` classes. |
 | Begin, commit and roll back on your driver. | `runTransaction()`: callback handling, tracking of in-flight queries, retries with backoff, error codes, abort. `settleAfterAbort()`: stop waiting for a work that ignores its signal. |
-| Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. |
+| Create, release and roll back a savepoint. | `runSavepoint()`, `createSavepointName()`. In a transaction, wait for `context.acquireTurn()` before each query, and call the function it returns once the query has ended: a savepoint would undo a query running next to it. |
 | Optionally describe the result columns. | `QColumnModel` and `QMeta.columnModel`. |
 
 ```typescript

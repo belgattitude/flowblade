@@ -2,7 +2,7 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.44.0
 
 ### `idleTimeoutMs` is 10 minutes by default
 

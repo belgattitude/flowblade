@@ -2,7 +2,25 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 1.6.0
+
+### `tx` is refused in the callback of a savepoint
+
+Undoing a savepoint also undid the queries that the transaction ran next to it, without an error. A savepoint now runs alone in its transaction:
+
+- In its callback, a query of `tx` fails with "The savepoint of this callback is still open", and the transaction can't be committed. **Migrate**: use the datasource given to the callback.
+- Elsewhere, the other queries and savepoints of `tx` wait for its end. `Promise.all()` of several savepoints runs them one after the other. **Migrate**: in the callback, don't wait for a query of `tx` started outside, they would wait for each other.
+
+```diff
+  await tx.savepoint(async (sp) => {
+-   await tx.queryOrThrow(query);
++   await sp.queryOrThrow(query);
+  });
+```
+
+The transaction also waits for the savepoints that aren't awaited before its commit: one that never ends now blocks it, unless its `signal` aborts.
+
+## 1.5.0
 
 ### Knex 3.3 or newer
 
