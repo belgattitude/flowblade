@@ -1367,7 +1367,8 @@ class KyselyTransactionDatasourceImpl<in out TDatabase>
       signal: context.signal,
       getErrorMessage,
       begin: async (spContext) => {
-        await trx.savepoint(name).execute();
+        // ie: in the loop of a stream, which keeps the connection
+        await raceAbort(trx.savepoint(name).execute(), context.signal);
         return new KyselyTransactionDatasourceImpl<TDatabase>(this.#params, {
           ...spContext,
           signal: context.signal,
