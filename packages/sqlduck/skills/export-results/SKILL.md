@@ -200,6 +200,6 @@ Its temporary file is deleted when the body is read, cancelled or aborted, and a
 ## Check the result
 
 - `rowCount` is the number of exported rows, for every method except `toResponse()`.
-- For `toResponse()`, check the status `200` and the `Content-Disposition` header.
+- For `toResponse()`, the status `200` only means that the query succeeded and the file is ready. The download can still fail after it, ie: the client leaves, or a timeout. In a test, read the body to the end (`await response.text()`) and check its content.
 
 Reference: [export](https://flowblade.pages.dev/docs/sqlduck/export), [secrets](https://flowblade.pages.dev/docs/sqlduck/managers#secrets-manager).
