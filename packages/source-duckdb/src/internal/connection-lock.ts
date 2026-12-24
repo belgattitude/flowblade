@@ -611,17 +611,25 @@ const neverAborted = new AbortController().signal;
  *
  * @example
  * ```typescript
- * import { withConnectionLock } from "@flowblade/source-duckdb/connection";
+ * import {
+ *   runOnConnection,
+ *   withConnectionLock,
+ * } from "@flowblade/source-duckdb/connection";
  *
  * const conn = ds.getConnection();
- * await withConnectionLock(conn, async () => {
- *   const appender = await conn.createAppender("product");
- *   for (const { id, name } of products) {
- *     appender.appendInteger(id);
- *     appender.appendVarchar(name);
- *     appender.endRow();
- *   }
- *   appender.closeSync(); // writes the rows
+ * await withConnectionLock(conn, async (signal) => {
+ *   const appender = await runOnConnection(conn, signal, () =>
+ *     conn.createAppender("product")
+ *   );
+ *   // waits for the running query, without blocking Node.js
+ *   await runOnConnection(conn, signal, async () => {
+ *     for (const { id, name } of products) {
+ *       appender.appendInteger(id);
+ *       appender.appendVarchar(name);
+ *       appender.endRow();
+ *     }
+ *     appender.closeSync(); // writes the rows
+ *   });
  * });
  * ```
  */

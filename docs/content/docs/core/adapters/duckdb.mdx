@@ -129,20 +129,31 @@ its appender, `getConnection()` returns the DuckDB connection. Run your code in
 `withConnectionLock()`, so that it doesn't run in the middle of a transaction:
 
 ```typescript
-import { withConnectionLock } from "@flowblade/source-duckdb/connection";
+import {
+  runOnConnection,
+  withConnectionLock,
+} from "@flowblade/source-duckdb/connection";
 
 const connection = ds.getConnection();
 
-await withConnectionLock(connection, async () => {
-  const appender = await connection.createAppender("product");
-  for (const { id, name } of products) {
-    appender.appendInteger(id);
-    appender.appendVarchar(name);
-    appender.endRow();
-  }
-  appender.closeSync(); // writes the rows
+await withConnectionLock(connection, async (signal) => {
+  const appender = await runOnConnection(connection, signal, () =>
+    connection.createAppender("product")
+  );
+  // waits for the running query, without blocking Node.js
+  await runOnConnection(connection, signal, async () => {
+    for (const { id, name } of products) {
+      appender.appendInteger(id);
+      appender.appendVarchar(name);
+      appender.endRow();
+    }
+    appender.closeSync(); // writes the rows
+  });
 });
 ```
+
+The calls of the appender are synchronous: outside of `runOnConnection()`, they would
+block Node.js until the end of the query running on the connection.
 
 To load many rows, prefer the [`DuckTableLoader`](/docs/sqlduck/load) of
 `@flowblade/sqlduck`.

@@ -2,6 +2,14 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 0.65.0
+
+### Upgrade `@flowblade/source-duckdb` at the same time
+
+This version needs `@flowblade/source-duckdb` `^0.48.0`. If your app stays on an older one, two copies are installed. They don't share the locks of a DuckDB connection: a load or a cleanup can run in the middle of a transaction of your datasource.
+
+**Migrate**: if `@flowblade/source-duckdb` is in your `package.json`, upgrade it to `0.48.0`. `DuckdbConnectionManager` has a new import path, see its [upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/source-duckdb/UPGRADE.md#new-import-path-for-the-connections).
+
 ## 0.62.0
 
 ### `storage: { file }` of `CrossQuery` is removed

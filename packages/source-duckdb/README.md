@@ -367,19 +367,29 @@ The transaction holds the connection: queries and streams of the datasources sha
 For SQL, use `ds.query()`. Code using the connection directly (`getConnection()`), ie: for the appender of DuckDB, can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
 
 ```typescript
-import { withConnectionLock } from "@flowblade/source-duckdb/connection";
+import {
+  runOnConnection,
+  withConnectionLock,
+} from "@flowblade/source-duckdb/connection";
 
 const conn = ds.getConnection();
-await withConnectionLock(conn, async () => {
-  const appender = await conn.createAppender("product");
-  for (const { id, name } of products) {
-    appender.appendInteger(id);
-    appender.appendVarchar(name);
-    appender.endRow();
-  }
-  appender.closeSync(); // writes the rows
+await withConnectionLock(conn, async (signal) => {
+  const appender = await runOnConnection(conn, signal, () =>
+    conn.createAppender("product")
+  );
+  // waits for the running query, without blocking Node.js
+  await runOnConnection(conn, signal, async () => {
+    for (const { id, name } of products) {
+      appender.appendInteger(id);
+      appender.appendVarchar(name);
+      appender.endRow();
+    }
+    appender.closeSync(); // writes the rows
+  });
 });
 ```
+
+The calls of the appender are synchronous: outside of `runOnConnection()`, they would block Node.js until the end of the query running on the connection.
 
 For a cleanup, `{ exclusive: true }` waits for the end of the streams and of the transaction it's called in, then runs before the next queries. Don't `await` it in them: it would wait for itself.
 
