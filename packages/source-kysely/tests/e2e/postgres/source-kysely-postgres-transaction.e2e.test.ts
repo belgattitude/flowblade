@@ -325,6 +325,38 @@ describe("Postgres e2e transactions", () => {
       await expect(getIds()).resolves.toStrictEqual([1, 2, 4]);
     });
 
+    it("should abort a savepoint waiting for the stream around it", async () => {
+      const controller = new AbortController();
+      const reason = new Error("stop");
+      const { error } = await ds.transaction(
+        async (tx) => {
+          await insert(tx, 3);
+          const rows = tx.stream(
+            tx.queryBuilder.selectFrom("stock").select("id"),
+            { chunkSize: 1 }
+          );
+          for await (const _row of rows) {
+            setTimeout(() => {
+              controller.abort(reason);
+            }, 20);
+            // the stream keeps the only connection of the transaction
+            await tx.savepointOrThrow(async () => 1);
+          }
+        },
+        { signal: controller.signal }
+      );
+
+      expect(error).toMatchObject({ code: "ABORTED", cause: reason });
+      // rolled back, and the connection is given back
+      await expect(getIds()).resolves.toStrictEqual([1, 2]);
+      await expect(
+        ds.transactionOrThrow(async (tx) => {
+          await insert(tx, 4);
+        })
+      ).resolves.toBeDefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 4]);
+    });
+
     it("should keep the queries of the transaction run while a savepoint is open", async () => {
       const { data, error } = await ds.transaction(async (tx) => {
         const savepoint = tx.savepoint(async (sp) => {
