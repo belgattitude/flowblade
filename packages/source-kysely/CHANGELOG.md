@@ -1,5 +1,13 @@
 # @flowblade/source-kysely
 
+## 1.17.2
+
+### Patch Changes
+
+- [#1687](https://github.com/belgattitude/flowblade/pull/1687) [`06f5454`](https://github.com/belgattitude/flowblade/commit/06f5454f3aadc7c22e263b205ef510a3b93021c4) Thanks [@belgattitude](https://github.com/belgattitude)! - Fix the import of the package without `tarn` and `tedious`
+  
+  They are only needed for SQL Server, but the package failed to load without them. `createKyselyMssqlDialect()` now loads them when it connects for the first time. When one is missing, the first query fails with a message that says what to install.
+
 ## 1.17.1
 
 ### Patch Changes
