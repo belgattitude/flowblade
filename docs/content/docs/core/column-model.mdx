@@ -121,6 +121,8 @@ meta.columnModel?.getColumn("price")?.type;
 | MySQL, MariaDB | `new MysqlDialect({ pool: withColumnModel(pool) })` |
 | SQL Server | Nothing to do with `createKyselyMssqlDialect()`. Otherwise `new MssqlDialect({ tedious: withColumnModel(tedious), ... })` |
 
+With `pg` and `mysql2`, the wrapper also makes a stream fail when its [connection is lost](/docs/core/adapters/kysely#lost-connection), instead of waiting forever.
+
 A Kysely plugin can rename the columns (ie: `CamelCasePlugin`): the model has the names of the rows. When there are no rows, the new names can't be known: there is no model. It is the same with the `postProcessResponse` option of Knex.
 
 ### Before loading rows: `getColumnModel()`
