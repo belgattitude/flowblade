@@ -13,7 +13,7 @@ It's a first version: more subjects will come, and Databricks SQL isn't measured
 | --- | --- | --- |
 | [Slow reader](#slow-reader) | the memory stays low | the memory stays low, **except on SQLite** |
 | [Aborted stream](#aborted-stream) | stopped on the database **if you ask for it** | stopped on the database |
-| [Connection lost during a stream](#connection-lost-during-a-stream) | **can wait forever**: set a timeout | the stream fails |
+| [Connection lost during a stream](#connection-lost-during-a-stream) | the stream fails **if you wrap the pool**, or it waits forever | the stream fails |
 
 ## Slow reader
 
@@ -62,32 +62,17 @@ database:
 The server restarts, or an administrator closes the session, while a stream waits for its
 rows:
 
-| | Kysely | Knex |
-| --- | --- | --- |
-| Postgres | **waits forever**, and the process can crash | `QUERY_FAILED` |
-| MySQL, MariaDB | **waits forever** | `QUERY_FAILED` |
-| SQL Server | `QUERY_FAILED` | `QUERY_FAILED` |
+| | Kysely | Kysely, with `withColumnModel()` | Knex |
+| --- | --- | --- | --- |
+| Postgres | **waits forever**, and the process can crash | `QUERY_FAILED` | `QUERY_FAILED` |
+| MySQL, MariaDB | **waits forever** | `QUERY_FAILED` | `QUERY_FAILED` |
+| SQL Server | `QUERY_FAILED` | `QUERY_FAILED` | `QUERY_FAILED` |
 
-Only the streams have this problem: `query()` returns a `QUERY_FAILED` error everywhere.
-
-With Kysely, set a timeout for the streams. On Postgres, also listen to the errors of
-each connection: `pg` stops the process when nobody does.
-
-```typescript
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
-pool.on("connect", (client) => {
-  client.on("error", (error) => console.error("Connection lost", error));
-});
-
-const ds = new KyselyDatasource({
-  connection: new Kysely<DB>({
-    dialect: new PostgresDialect({ pool, cursor: Cursor }),
-  }),
-  defaultOptions: {
-    stream: { timeout: 300_000 }, // 5 minutes, your time to read the rows included
-  },
-});
-```
+- Only the streams wait: `query()` returns a `QUERY_FAILED` error everywhere.
+- **Kysely** needs its pool wrapped with `withColumnModel()`: see
+  [Lost connection](/docs/core/adapters/kysely#lost-connection).
+- Set a `timeout` with all the adapters: when the network stops without closing the
+  connection, nobody knows that it's lost.
 
 ## How it was measured
 
