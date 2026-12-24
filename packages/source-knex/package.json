@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-knex",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "Knex datasource",
   "keywords": [],
   "homepage": "https://flowblade.pages.dev",
