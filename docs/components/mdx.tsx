@@ -5,6 +5,7 @@ import defaultMdxComponents from "fumadocs-ui/mdx";
 import type { MDXComponents } from "mdx/types";
 import type { ComponentProps } from "react";
 
+import { ConnectionManagerPlayer } from "./connection-manager/player";
 import { CrossQueryPlayer } from "./cross-query/player";
 import {
   BenchChart,
@@ -52,6 +53,7 @@ export function getMDXComponents(components?: MDXComponents) {
     Accordions,
     BenchChart,
     ZodToTable,
+    ConnectionManagerPlayer,
     CoreArchitecture,
     BeforeAfter,
     QResultAnatomy,
