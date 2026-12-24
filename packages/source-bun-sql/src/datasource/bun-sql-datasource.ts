@@ -62,6 +62,8 @@ import {
   getBunSqlDatabase,
 } from "../internal/get-bun-sql-database.ts";
 import { getSafeBunSqlErrorMessage } from "../internal/get-safe-bun-sql-error-message.ts";
+import { holdMutex, type MutexHold } from "../internal/hold-mutex.ts";
+import { Mutex } from "../internal/mutex.ts";
 import { type BunSqlResult, runStatement } from "../internal/run-statement.ts";
 import { bunSqlDefaultLogtapeLogger } from "../logger/bun-sql-default-logtape-logger.ts";
 
@@ -172,6 +174,8 @@ type BunSqlTransactionContext = TransactionBeginContext & {
   client: SQL;
   /** Running queries of the transaction, its savepoints included */
   pending: Set<Promise<unknown>>;
+  /** Held by the open savepoint, not by the ones nested in it */
+  savepoints: Mutex;
 };
 
 /**
@@ -740,6 +744,7 @@ export class BunSqlDatasource
           signal: options?.signal,
           client: lease.client,
           pending: new Set(),
+          savepoints: new Mutex(),
         });
         return { lease, tx };
       },
@@ -867,6 +872,9 @@ class BunSqlTransactionDatasourceImpl
   /**
    * Run `fn` in a savepoint of the transaction: released when it resolves,
    * rolled back to when it throws (the transaction continues).
+   *
+   * It waits for the end of the previous one: undoing a savepoint also undoes the
+   * ones started after it. To nest them, use the datasource of the callback.
    */
   savepoint = async <TData>(
     fn: (tx: BunSqlTransactionDatasource) => Promise<TData>,
@@ -880,28 +888,45 @@ class BunSqlTransactionDatasourceImpl
         values: [],
       });
     };
-    return await runSavepoint<BunSqlTransactionDatasourceImpl, TData>({
-      context,
-      name,
-      options,
-      getErrorMessage: this.getErrorMessage,
-      begin: async (savepointContext) => {
-        await run("SAVEPOINT");
-        return new BunSqlTransactionDatasourceImpl(this.getParams(), {
-          ...context,
-          ...savepointContext,
-        });
-      },
-      rollback: async (tx) => {
-        await tx.settlePending();
-        await run("ROLLBACK TO SAVEPOINT");
-      },
-      release: async (tx) => {
-        await tx.settlePending();
-        await run("RELEASE SAVEPOINT");
-      },
-      fn: (tx) => fn(tx),
-    });
+    let hold: MutexHold | undefined;
+    try {
+      return await runSavepoint<
+        { tx: BunSqlTransactionDatasourceImpl; hold: MutexHold },
+        TData
+      >({
+        context,
+        name,
+        options,
+        getErrorMessage: this.getErrorMessage,
+        begin: async (savepointContext) => {
+          hold = await holdMutex(context.savepoints, {
+            signal: context.signal,
+            reentrantMessage:
+              "The savepoint of this callback is still open, create a nested one with the datasource of this callback",
+          });
+          // the transaction can have ended meanwhile
+          context.assertActive();
+          await run("SAVEPOINT");
+          const tx = new BunSqlTransactionDatasourceImpl(this.getParams(), {
+            ...context,
+            ...savepointContext,
+            savepoints: new Mutex(),
+          });
+          return { tx, hold };
+        },
+        rollback: async ({ tx }) => {
+          await tx.settlePending();
+          await run("ROLLBACK TO SAVEPOINT");
+        },
+        release: async ({ tx }) => {
+          await tx.settlePending();
+          await run("RELEASE SAVEPOINT");
+        },
+        fn: ({ tx, hold: { run: runCallback } }) => runCallback(() => fn(tx)),
+      });
+    } finally {
+      hold?.release();
+    }
   };
 
   /**

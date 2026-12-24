@@ -208,15 +208,18 @@ import { KyselyDatasource } from "@flowblade/source-kysely";
 const db = new Kysely<DB>({
   dialect: new PostgresJSDialect({
     postgres: new SQL(process.env.DATABASE_URL!),
+    controlPostgres: SQL, // its own connection to cancel the queries
   }),
 });
 const ds = new KyselyDatasource({ connection: db });
 ```
 
-- The queries, the transactions and the savepoints work, the conflicts are recognized
-  for the retries, and `inflightQueryAbortStrategy: "cancel query"` stops a query on the
-  database.
-- `stream()` fails: `Bun.sql` can't stream yet.
+- The queries, the transactions and the savepoints work, and the conflicts are recognized
+  for the retries.
+- `inflightQueryAbortStrategy: "cancel query"` stops a query on the database. Keep
+  `controlPostgres`: without it, the cancel needs a free connection of the pool. When there
+  is none, it waits forever, and the query keeps its connection.
+- `stream()` fails: `Bun.sql` can't stream yet. `ds.features.streaming` can't tell it.
 - `meta.columnModel` isn't set.
 
 Without Kysely, use [`@flowblade/source-bun-sql`](/docs/core/adapters/bun-sql).

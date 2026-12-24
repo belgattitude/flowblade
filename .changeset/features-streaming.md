@@ -5,4 +5,4 @@
 "@flowblade/source-databricks-sql": patch
 ---
 
-`ds.features.streaming` is `true`: `stream()` is available
+`ds.features.streaming` is `true`: the adapter has `stream()`

@@ -307,6 +307,64 @@ describe("BunSqlDatasource transactions on SQLite in memory", () => {
       await expect(getIds()).resolves.toStrictEqual([1, 3]);
     });
 
+    it("should keep a savepoint started during another one that is undone", async () => {
+      const { data } = await ds.transactionOrThrow(
+        async (tx) =>
+          await Promise.all([
+            tx.savepoint(async (sp) => {
+              await sp.queryOrThrow(insert(1));
+              await Bun.sleep(10);
+              sp.rollback();
+            }),
+            tx.savepoint(async (sp) => {
+              await sp.queryOrThrow(insert(2));
+            }),
+          ])
+      );
+
+      expect(data.map(({ error }) => error?.code)).toStrictEqual([
+        "ROLLED_BACK",
+        undefined,
+      ]);
+      await expect(getIds()).resolves.toStrictEqual([2]);
+    });
+
+    it("should refuse to wait in the callback of the savepoint", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.savepointOrThrow(async () => {
+          // instead of the datasource of the callback
+          await tx.savepointOrThrow(async () => "done");
+        });
+      });
+
+      expect(error?.message).toContain("with the datasource of this callback");
+    });
+
+    it("should not start a savepoint that waited until the end of the transaction", async () => {
+      let waiting:
+        | Promise<{ error?: { message: string } | undefined }>
+        | undefined;
+      const { error } = await ds.transaction(async (tx) => {
+        const first = tx.savepoint(async () => {
+          await Bun.sleep(10);
+        });
+        waiting = tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(1));
+        });
+        await Promise.race([first, Bun.sleep(1)]);
+        throw new Error("stop");
+      });
+      const result = await waiting;
+
+      expect(error?.code).toBe("ROLLED_BACK");
+      expect(result?.error).toBeDefined();
+      await expect(getIds()).resolves.toStrictEqual([]);
+      // no transaction was left open
+      await expect(
+        ds.transactionOrThrow(async () => "done")
+      ).resolves.toMatchObject({ data: "done" });
+    });
+
     it("should throw with savepointOrThrow()", async () => {
       const cause = new Error("stop");
       const { error } = await ds.transaction(async (tx) => {

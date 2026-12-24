@@ -209,18 +209,20 @@ describe("BunSqlDatasource on Postgres", () => {
       async (bigint) => {
         await using other = new SQL(inject("postgresUrl"), { bigint, max: 1 });
         const typed = new BunSqlDatasource({ connection: other });
-        const query = (rows: number) =>
+        const query = (text: string) =>
           typed.queryOrThrow({
             ...sql``,
             compile: () => {
-              return {
-                sql: `SELECT ${columns} LIMIT ${rows}`,
-                values: [],
-              };
+              return { sql: text, values: [] };
             },
           } as unknown as typeof selectStock);
-        const { data, meta } = await query(1);
-        const { data: none, meta: emptyMeta } = await query(0);
+        const { data, meta } = await query(`SELECT ${columns}`);
+        const { data: none, meta: emptyMeta } = await query(
+          `SELECT ${columns} LIMIT 0`
+        );
+        const { data: nulls, meta: nullsMeta } = await query(
+          `SELECT t.* FROM (SELECT ${columns}) t RIGHT JOIN (SELECT 1) o ON false`
+        );
         const [row = {}] = data as unknown as Record<string, unknown>[];
         const model = meta.columnModel;
 
@@ -241,6 +243,13 @@ describe("BunSqlDatasource on Postgres", () => {
         expect(JSON.stringify(emptyMeta.columnModel)).toBe(
           JSON.stringify(model)
         );
+        // or with null values only
+        expect(new Set(Object.values(nulls[0] ?? {}))).toStrictEqual(
+          new Set([null])
+        );
+        expect(JSON.stringify(nullsMeta.columnModel)).toBe(
+          JSON.stringify(model)
+        );
       }
     );
 
@@ -249,12 +258,17 @@ describe("BunSqlDatasource on Postgres", () => {
         transform: SQL.camel,
         max: 1,
       });
-      const { data, meta } = await new BunSqlDatasource({
-        connection: other,
-      }).queryOrThrow(sql`SELECT 1 AS product_id`);
+      const camel = new BunSqlDatasource({ connection: other });
+      const { data, meta } = await camel.queryOrThrow(
+        sql`SELECT 1 AS product_id`
+      );
+      const { meta: emptyMeta } = await camel.queryOrThrow(
+        sql`SELECT 1 AS product_id LIMIT 0`
+      );
 
       expect(data).toStrictEqual([{ productId: 1 }]);
       expect(meta.columnModel?.ids()).toStrictEqual(["productId"]);
+      expect(emptyMeta.columnModel?.ids()).toStrictEqual(["productId"]);
     });
 
     it("should be optional", async () => {

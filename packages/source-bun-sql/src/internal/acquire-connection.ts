@@ -1,8 +1,7 @@
-import { AsyncLocalStorage } from "node:async_hooks";
-
 import type { SQL } from "bun";
 
 import type { BunSqlDatabase } from "./get-bun-sql-database.ts";
+import { holdMutex } from "./hold-mutex.ts";
 import { Mutex } from "./mutex.ts";
 
 /** A connection that nothing else uses until its `release()`. */
@@ -12,11 +11,6 @@ export type BunSqlLease = {
   /** Run the callback of a transaction, which holds the connection. */
   readonly run: <T>(fn: () => Promise<T>) => Promise<T>;
 };
-
-type Hold = { readonly connection: SQL; isReleased: boolean };
-
-/** The transactions of the callback: one per database when they are nested. */
-const holds = new AsyncLocalStorage<readonly Hold[]>();
 
 /** One per SQLite connection, shared by all its datasources. */
 const mutexes = new WeakMap<SQL, Mutex>();
@@ -38,22 +32,17 @@ const acquireSqlite = async (
   connection: SQL,
   signal: AbortSignal | undefined
 ): Promise<BunSqlLease> => {
-  const current = (holds.getStore() ?? []).filter((hold) => !hold.isReleased);
-  if (current.some((hold) => hold.connection === connection)) {
-    // it would wait for the callback, which waits for it
-    throw new Error(
-      "The transaction of this callback uses the only connection of SQLite, run the queries with the transaction datasource"
-    );
-  }
-  const releaseMutex = await getMutex(connection).acquire(signal);
-  const hold: Hold = { connection, isReleased: false };
+  const { release, run } = await holdMutex(getMutex(connection), {
+    signal,
+    reentrantMessage:
+      "The transaction of this callback uses the only connection of SQLite, run the queries with the transaction datasource",
+  });
   return {
     client: connection,
     release: async () => {
-      hold.isReleased = true;
-      releaseMutex();
+      release();
     },
-    run: async (fn) => await holds.run([...current, hold], fn),
+    run,
   };
 };
 
