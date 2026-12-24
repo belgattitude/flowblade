@@ -281,6 +281,69 @@ describe("Postgres e2e transactions", () => {
       await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 5]);
     });
 
+    it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { data, error } = await ds.transaction(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await insert(sp, 3);
+          await sleep(20);
+          sp.rollback("undo 3");
+        });
+        await sleep(10);
+        return { savepoint: () => savepoint };
+      });
+      const savepoint = await data?.savepoint();
+
+      expect(error).toBeUndefined();
+      // the insert didn't fail
+      expect(savepoint?.error).toMatchObject({
+        code: "ROLLED_BACK",
+        message: expect.stringContaining("undo 3") as unknown,
+      });
+      await expect(getIds()).resolves.toStrictEqual([1, 2]);
+    });
+
+    it("should go on after a savepoint undone before the one it doesn't await", async () => {
+      const inserted: number[] = [];
+      const { data, error } = await ds.transaction(async (tx) => {
+        const outerResult = await tx.savepoint(async (outer) => {
+          void outer.savepoint(async (inner) => {
+            await insert(inner, 3);
+            inserted.push(3);
+            // it never ends
+            await Promise.withResolvers<never>().promise;
+          });
+          await sleep(20);
+          outer.rollback("undo outer");
+        });
+        await insert(tx, 4);
+        return outerResult.error?.message;
+      });
+
+      expect(error).toBeUndefined();
+      expect(inserted).toStrictEqual([3]);
+      expect(data).toContain("undo outer");
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 4]);
+    });
+
+    it("should keep the queries of the transaction run while a savepoint is open", async () => {
+      const { data, error } = await ds.transaction(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await insert(sp, 3);
+          await sleep(20);
+          sp.rollback("undo 3");
+        });
+        await sleep(5);
+        // it waits for the end of the savepoint
+        await insert(tx, 4);
+        const result = await savepoint;
+        return result.error?.message;
+      });
+
+      expect(error).toBeUndefined();
+      expect(data).toContain("undo 3");
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 4]);
+    });
+
     it("should roll back the released savepoints with the transaction", async () => {
       const result = await ds.transaction(async (tx) => {
         await tx.savepointOrThrow((sp) => insert(sp, 3));

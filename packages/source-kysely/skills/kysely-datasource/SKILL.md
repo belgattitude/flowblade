@@ -104,6 +104,8 @@ export const rename = async (
   );
 ```
 
+- For a query that can fail, use `tx.savepoint(async (sp) => { ... })`, with `sp` and not `tx` in its callback: `tx` is refused there, and its other queries wait for the end of the savepoint.
+- In a transaction, a stream keeps the only connection: read it to its end before another query or a savepoint, which would wait forever in its loop.
 - `stream()` only accepts the queries of the query builder, not a raw `sql` query.
 - The conflicts of Postgres, SQL Server and MySQL are recognized for `retry`. For another database, give `isTransactionConflict` to the constructor.
 

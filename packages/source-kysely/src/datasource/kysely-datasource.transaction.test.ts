@@ -1097,6 +1097,39 @@ describe("KyselyDatasource transactions", () => {
       ]);
     });
 
+    it("should end a savepoint that isn't awaited before the commit", async () => {
+      const { ds, calls } = createDatasource();
+      const { error } = await ds.transaction(async (tx) => {
+        void tx.savepoint(async () => {
+          await sleep(5);
+          throw new Error("undo");
+        });
+      });
+
+      expect(error).toBeUndefined();
+      expect(calls).toStrictEqual([
+        "begin",
+        "savepoint",
+        "rollback to savepoint",
+        "commit",
+      ]);
+    });
+
+    it("should refuse a query of the transaction in the callback of a savepoint", async () => {
+      const { ds, calls } = createDatasource();
+      let message: string | undefined;
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.savepoint(async () => {
+          const result = await tx.query(sql`SELECT 1`);
+          message = result.error?.message;
+        });
+      });
+
+      expect(message).toContain("run the queries with the datasource of this");
+      expect(error?.code).toBe("TRANSACTION_FAILED");
+      expect(calls.at(-1)).toBe("rollback");
+    });
+
     it("should fail when the dialect doesn't support savepoints", async () => {
       const { ds, calls } = createDatasource({
         unsupported: ["savepoint", "rollbackToSavepoint", "releaseSavepoint"],

@@ -62,8 +62,7 @@ import {
   getBunSqlDatabase,
 } from "../internal/get-bun-sql-database.ts";
 import { getSafeBunSqlErrorMessage } from "../internal/get-safe-bun-sql-error-message.ts";
-import { holdMutex, type MutexHold } from "../internal/hold-mutex.ts";
-import { Mutex } from "../internal/mutex.ts";
+import { Mutex, type ReleaseMutex } from "../internal/mutex.ts";
 import {
   assertNotRolledBack,
   runInSqliteTransaction,
@@ -179,8 +178,8 @@ type BunSqlTransactionContext = TransactionBeginContext & {
   client: SQL;
   /** Running queries of the transaction, its savepoints included */
   pending: Set<Promise<unknown>>;
-  /** Held by the query being sent, or by the open savepoint until its end */
-  turn: Mutex;
+  /** Held by the query being sent: one at a time, in their order */
+  sending: Mutex;
   sqlite: SqliteTransactionState;
 };
 
@@ -589,12 +588,15 @@ export class BunSqlDatasource
     onConnection: () => void
   ): Promise<BunSqlResult> => {
     context.assertActive();
-    const { client, pending, sqlite, turn } = context;
-    const { release } = await holdMutex(turn, {
-      signal,
-      reentrantMessage:
-        "The savepoint of this callback is still open, run the queries with the datasource of this callback",
-    });
+    const { client, pending, sqlite, sending } = context;
+    const endTurn = await context.acquireTurn(signal);
+    let release: ReleaseMutex;
+    try {
+      release = await sending.acquire(signal);
+    } catch (error) {
+      endTurn();
+      throw error;
+    }
     onConnection();
     let running: Promise<BunSqlResult>;
     if (this.database === "sqlite") {
@@ -614,6 +616,7 @@ export class BunSqlDatasource
     void (async () => {
       await Promise.allSettled([running]);
       pending.delete(running);
+      endTurn();
     })();
     return await settleAfterAbort(running, signal);
   };
@@ -775,7 +778,7 @@ export class BunSqlDatasource
           signal: options?.signal,
           client: lease.client,
           pending: new Set(),
-          turn: new Mutex(),
+          sending: new Mutex(),
           sqlite,
         });
         return { lease, tx, sqlite };
@@ -922,45 +925,29 @@ class BunSqlTransactionDatasourceImpl
         values: [],
       });
     };
-    let hold: MutexHold | undefined;
-    try {
-      return await runSavepoint<
-        { tx: BunSqlTransactionDatasourceImpl; hold: MutexHold },
-        TData
-      >({
-        context,
-        name,
-        options,
-        getErrorMessage: this.getErrorMessage,
-        begin: async (savepointContext) => {
-          hold = await holdMutex(context.turn, {
-            signal: context.signal,
-            reentrantMessage:
-              "The savepoint of this callback is still open, create a nested one with the datasource of this callback",
-          });
-          // the transaction can have ended meanwhile
-          context.assertActive();
-          await run("SAVEPOINT");
-          const tx = new BunSqlTransactionDatasourceImpl(this.getParams(), {
-            ...context,
-            ...savepointContext,
-            turn: new Mutex(),
-          });
-          return { tx, hold };
-        },
-        rollback: async ({ tx }) => {
-          await tx.settlePending();
-          await run("ROLLBACK TO SAVEPOINT");
-        },
-        release: async ({ tx }) => {
-          await tx.settlePending();
-          await run("RELEASE SAVEPOINT");
-        },
-        fn: ({ tx, hold: { run: runCallback } }) => runCallback(() => fn(tx)),
-      });
-    } finally {
-      hold?.release();
-    }
+    return await runSavepoint<BunSqlTransactionDatasourceImpl, TData>({
+      context,
+      name,
+      options,
+      signal: context.signal,
+      getErrorMessage: this.getErrorMessage,
+      begin: async (savepointContext) => {
+        await run("SAVEPOINT");
+        return new BunSqlTransactionDatasourceImpl(this.getParams(), {
+          ...context,
+          ...savepointContext,
+        });
+      },
+      rollback: async (tx) => {
+        await tx.settlePending();
+        await run("ROLLBACK TO SAVEPOINT");
+      },
+      release: async (tx) => {
+        await tx.settlePending();
+        await run("RELEASE SAVEPOINT");
+      },
+      fn,
+    });
   };
 
   /**

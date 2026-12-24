@@ -119,6 +119,8 @@ export const addPerson = async (ds: KnexDatasource, name: string) =>
   );
 ```
 
+For a query that can fail, use `tx.savepoint(async (sp) => { ... })`, with `sp` and not `tx` in its callback: `tx` is refused there, and its other queries wait for the end of the savepoint.
+
 ## Common mistakes
 
 ### HIGH: a `signal` doesn't stop a query
