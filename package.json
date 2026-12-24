@@ -51,7 +51,7 @@
     "lint-fix": "dx-oxlint --disable-nested-config --fix && dx-oxfmt --disable-nested-config --write",
     "nuke:node_modules": "PNPM_CONFIG_VERIFY_DEPS_BEFORE_RUN=false rimraf --glob '**/node_modules'",
     "pnpm:reinstall": "pnpm pm clean --lockfile --config.verifyDepsBeforeRun=false && pnpm install",
-    "skills:sync": "skills experimental_sync -y --exclude 'react-doctor#improve-threejs'"
+    "skills:sync": "skills sync -y --no-cleanup --exclude '@flowblade/*' 'react-doctor#improve-threejs'"
   },
   "devDependencies": {
     "@changesets/changelog-github": "2.0.1",
@@ -64,8 +64,8 @@
     "npm-run-all2": "9.1.0",
     "pkg-pr-new": "0.0.96",
     "react-doctor": "0.9.23",
-    "rimraf": "6.1.5",
-    "skills": "1.11.0",
+    "rimraf": "6.1.6",
+    "skills": "1.12.2",
     "turbo": "2.11.17",
     "typescript": "7.1.2"
   },
@@ -87,7 +87,12 @@
         "shadcn"
       ]
     },
-    "vercel/turborepo",
+    {
+      "source": "vercel/turborepo",
+      "skills": [
+        "turborepo"
+      ]
+    },
     "ag-grid/skills",
     {
       "source": "antfu/skills",
@@ -100,7 +105,6 @@
       "skills": [
         "node"
       ]
-    },
-    "reduxjs/redux-toolkit"
+    }
   ]
 }

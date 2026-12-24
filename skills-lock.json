@@ -1,130 +1,74 @@
 {
-  "version": 1,
   "skills": {
     "ag-dev": {
+      "commit": "902c92f4bbde602d0396e203d1e23ad58a5d220d",
+      "computedHash": "c2b63b8648644e496582301c564b83306b719886741ae105eae2d98b7dccf84e",
+      "skillPath": "skills/ag-dev/SKILL.md",
       "source": "ag-grid/skills",
       "sourceType": "github",
-      "skillPath": "skills/ag-dev/SKILL.md",
-      "computedHash": "4f0070073a856fad173abe32ead6b041c1ab5de98cf1c9cf8a4ac2e3fc92ec0e"
+      "via": "."
     },
     "ag-update": {
+      "commit": "902c92f4bbde602d0396e203d1e23ad58a5d220d",
+      "computedHash": "47741d37ccd00f6007adcbf3a4cf72a2bc4012bdf354d8157cb9e883b33b0ca5",
+      "skillPath": "skills/ag-update/SKILL.md",
       "source": "ag-grid/skills",
       "sourceType": "github",
-      "skillPath": "skills/ag-update/SKILL.md",
-      "computedHash": "992c075c49d72b0365c49bb1e4c59c6c578472e6bd909d30c40632b5648bad24"
-    },
-    "build-modern-redux-apps/modern-redux": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/build-modern-redux-apps/modern-redux/SKILL.md",
-      "computedHash": "1f3bac7413e62b9315f19c60c9e73bf03ac6c9f9fb330977294980534a9c9957"
-    },
-    "build-modern-redux-apps/redux-dataflow": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/build-modern-redux-apps/redux-dataflow/SKILL.md",
-      "computedHash": "c86b4c635b77076adb7480a8ef4bea6fa8e1f77d74627ad67a0b70cda6e4ff50"
-    },
-    "evolve-and-diagnose-redux-apps/debug-redux-toolkit-apps": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/evolve-and-diagnose-redux-apps/debug-redux-toolkit-apps/SKILL.md",
-      "computedHash": "74ecd712d1fcd335e5c8043f06ddd0dc6b39b342144238daaac21246d28d602f"
-    },
-    "evolve-and-diagnose-redux-apps/migrate-to-modern-redux": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/evolve-and-diagnose-redux-apps/migrate-to-modern-redux/SKILL.md",
-      "computedHash": "52ee71b53759a313dd97eefecf6b228c77b1388d76c37bd634ba5b2232a3df54"
-    },
-    "flowblade-dx": {
-      "source": "@flowblade/dx",
-      "sourceType": "node_modules",
-      "skillPath": "skills/flowblade-dx/SKILL.md",
-      "version": "0.0.1",
-      "computedHash": "c01fa75aa86260f5d092e92ed172bb22e10471f8805c052a8b2b55131822fd80"
+      "via": "."
     },
     "improve-react": {
-      "source": "react-doctor",
-      "sourceType": "node_modules",
+      "computedHash": "7a5c6bed331b17132d021e199a0871abafc57ecc32ef005178279b1440279ab5",
       "skillPath": "dist/skills/improve-react/SKILL.md",
-      "version": "0.9.18",
-      "computedHash": "ee6095448a511e2507528caae7ba91c5dc462464b603196c5b1931d4924a371a"
-    },
-    "improve-threejs": {
       "source": "react-doctor",
       "sourceType": "node_modules",
-      "skillPath": "dist/skills/improve-threejs/SKILL.md",
-      "version": "0.9.18",
-      "computedHash": "8649e0889daf3468b425a1ec843db02f68ea2d82165bc5bc9a8fcaa3daafa9f1"
-    },
-    "manage-server-data/adopt-rtk-query": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/manage-server-data/adopt-rtk-query/SKILL.md",
-      "computedHash": "b55d687e07fcfa3e6e0ee6740d39b6371f9753f8ac89d12167e5daa14c121f63"
-    },
-    "manage-server-data/generate-rtk-query-from-openapi": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/rtk-query-codegen-openapi/skills/manage-server-data/generate-rtk-query-from-openapi/SKILL.md",
-      "computedHash": "74a08143249fec5caba487ac9ad903d9d4c6458d2a978bc39de2384d18b147e6"
-    },
-    "model-redux-state/build-slices-and-selectors": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/model-redux-state/build-slices-and-selectors/SKILL.md",
-      "computedHash": "95084920357bcff68b049b2227d18cd04e1f1c1da70af498119abb83e6e9716c"
-    },
-    "model-redux-state/design-state-ownership": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/model-redux-state/design-state-ownership/SKILL.md",
-      "computedHash": "8fc7d19d69d3d5b945c7963d8058e4d44641370446faed519e88364db91d7494"
+      "version": "0.9.23"
     },
     "node": {
+      "commit": "80b0da77af6efaed18e8741d9905cac5b95ead08",
+      "computedHash": "00efdd7392ec937a8db0a33f5562a74af20e67504002ad18c83996b1726596e6",
+      "skillPath": "skills/node/SKILL.md",
       "source": "mcollina/skills",
       "sourceType": "github",
-      "skillPath": "skills/node/SKILL.md",
-      "computedHash": "aba2163ddb3fcf3e6a9d101ac370fabc94055b3e628b125dd084969f1a945993"
-    },
-    "orchestrate-side-effects/handle-side-effects": {
-      "source": "reduxjs/redux-toolkit",
-      "sourceType": "github",
-      "skillPath": "packages/toolkit/skills/orchestrate-side-effects/handle-side-effects/SKILL.md",
-      "computedHash": "92663b254eefbac694f51a0af72925f290de120cdd6eab1b3d422f6350536b97"
+      "via": "."
     },
     "performance": {
+      "computedHash": "49480e9e69346c4f371bce3698b91822447f4104dddf07dd73f9c531fb1b149e",
+      "skillPath": "dist/skills/performance/SKILL.md",
       "source": "react-doctor",
       "sourceType": "node_modules",
-      "skillPath": "dist/skills/performance/SKILL.md",
-      "version": "0.9.18",
-      "computedHash": "e0d8128dd24c2c719ad48ae89becddabecf9a6d9c5ae9ee70cd5269fcd5a00e7"
+      "version": "0.9.23"
     },
     "react-doctor": {
+      "computedHash": "c67a5188fbfee848cbd358a570d946e4612e440dd1f15715cc57c73d1acadd5a",
+      "skillPath": "dist/skills/react-doctor/SKILL.md",
       "source": "react-doctor",
       "sourceType": "node_modules",
-      "skillPath": "dist/skills/react-doctor/SKILL.md",
-      "version": "0.9.18",
-      "computedHash": "b9d5b1d47dcfef41a33119090c908a31bcf62320d2547d4d80929a37c3b607c1"
+      "version": "0.9.23"
     },
     "shadcn": {
+      "commit": "3f0c4acdb926c227e3d39f500802815f8de261c3",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
       "source": "shadcn/ui",
       "sourceType": "github",
-      "skillPath": "skills/shadcn/SKILL.md",
-      "computedHash": "b864a958765563321f485a96f4d59c0bb6539f4286ab6d8b8b66895b7ebd302d"
+      "via": "."
     },
     "turborepo": {
+      "commit": "445f19dce5af58ea183db33a4cad133b08b53451",
+      "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4",
+      "skillPath": "skills/turborepo/SKILL.md",
       "source": "vercel/turborepo",
       "sourceType": "github",
-      "skillPath": "skills/turborepo/SKILL.md",
-      "computedHash": "9681d8dfeb5e6cdff767f1bcaba5d7ac55732a9d6c02ee120f44229f8ec25e7e"
+      "via": "."
     },
     "vitest": {
+      "commit": "33347c73b1227a4e15ee653fc4d617ac2e820b86",
+      "computedHash": "bd95e41d66d76da9008893c9bc48c30f0a68f352cd2b00017767f5e4c129501d",
+      "skillPath": "skills/vitest/SKILL.md",
       "source": "antfu/skills",
       "sourceType": "github",
-      "skillPath": "skills/vitest/SKILL.md",
-      "computedHash": "21af2b13d47d31f3094b61c0f41abc8d6a7eed0df3c9a4029ea671f6978b7209"
+      "via": "."
     }
-  }
+  },
+  "version": 2
 }

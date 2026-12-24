@@ -312,6 +312,7 @@ Every package has a `typecheck-bun` script next to `typecheck`: run them all wit
 - declarations from `./tsconfig.build.json` (src only)
 - the `attw` (`esm-only` profile) and `publint` checks, failing on errors
 - `platform: "neutral"`, treeshaking and `minify: "dce-only"`
+- no JSDoc in the JavaScript files (`outputOptions.comments`): it stays in the declarations (`.d.ts`), the ones read by the editors. Setting your own `outputOptions` replaces it
 - a `node22.23` esbuild target
 
 `tsdownBrowserConfig` is the same config with the browsers of the package `.browserslistrc` added to the target (resolved from the current working directory, i.e. the package being built). The resolved target is logged when building:
@@ -649,6 +650,6 @@ Subpaths:
 
 ## Agent skill
 
-`skills/flowblade-dx/SKILL.md` teaches coding agents how to use @flowblade/dx: the configs, the bins, adding a package and the common mistakes. It's declared in the `agents.skills` field of the package.json and locked in the root `skills-lock.json`: [skills](https://github.com/vercel-labs/skills) links it in the agent directories (`.claude/skills`, `.agents/skills`...) with `pnpm exec skills experimental_sync`.
+`skills/flowblade-dx/SKILL.md` teaches coding agents how to use @flowblade/dx: the configs, the bins, adding a package and the common mistakes. It's allowed in the `permissions` of `pnpm-workspace.yaml`: `pnpm install` links it into the agent folders that exist (`.claude/skills`, `.agents/skills`...). See [Agent skills](../../CONTRIBUTING.md#agent-skills).
 
 Update it with this README.

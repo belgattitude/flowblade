@@ -7,13 +7,13 @@ const config = createSizeLimitConfig({
       name: "Import * (ESM)",
       path: ["dist/index.js"],
       import: "*",
-      limit: { compressed: "2.45 kB", uncompressed: "6.4 kB" },
+      limit: { compressed: "2.45 kB", uncompressed: "6.35 kB" },
     },
     {
       name: "Only { sql } (ESM)",
       path: ["dist/index.js"],
       import: "{ sql }",
-      limit: { compressed: "2.35 kB", uncompressed: "6.2 kB" },
+      limit: { compressed: "2.35 kB", uncompressed: "6.1 kB" },
     },
   ],
 });

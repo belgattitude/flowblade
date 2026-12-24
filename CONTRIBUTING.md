@@ -66,54 +66,36 @@ pnpm g:typecheck
 
 ## Agent skills
 
-The agent skills (`.agents/skills`, linked in `.claude/skills`) are managed by [skills](https://github.com/vercel-labs/skills) and locked in `skills-lock.json`.
+Two tools install the agent skills, in `.claude/skills` and `.agents/skills`:
 
-### Declared skills
+| Tool | Skills | Declared in |
+| --- | --- | --- |
+| [pnpm](https://pnpm.io/agent-skills) | the ones of our packages, Redux Toolkit and tsdown | `permissions` of `pnpm-workspace.yaml` |
+| [skills](https://github.com/vercel-labs/skills) | the ones of git repositories (shadcn, turborepo, ag-grid, vitest, node) and of `react-doctor` | `skills` of the root `package.json`, locked in `skills-lock.json` |
 
-Two places declare skills, both read by `skills experimental_sync`:
-
-- the `skills` field of the root `package.json`: remote git sources (`shadcn/ui`, `vercel/turborepo`, `ag-grid/skills`, `antfu/skills`, `mcollina/skills`, `reduxjs/redux-toolkit`), optionally limited to some skills.
-- the `agents.skills` field of the installed packages: `@flowblade/dx` (`flowblade-dx`) and `react-doctor` (`react-doctor`, `improve-react`, `performance`).
-
-`pnpm skills:sync` links them, skipping `react-doctor#improve-threejs` (`--exclude` takes a package `<pkg>` or a skill `<pkg>#<skill>`):
+After a clone, create the folder of your agent: pnpm only links the skills into the folders that exist.
 
 ```bash
-# preview
-pnpm exec skills experimental_sync --dry-run --exclude 'react-doctor#improve-threejs'
-# link the declared skills
-pnpm skills:sync
+mkdir -p .claude/skills # Claude Code, or .agents/skills for Codex
+pnpm install
+pnpm skills:sync --frozen-lockfile
 ```
 
-### Installed skills
+Git ignores these two folders: don't edit the skills there. To change a skill of flowblade, edit its `SKILL.md` in `packages/*/skills` or `tools/dx/skills`.
 
-The commands reproducing `skills-lock.json`:
-
-```bash
-# remote (github) sources
-pnpm exec skills add shadcn/ui --skill shadcn -y
-pnpm exec skills add vercel/turborepo --skill turborepo -y
-pnpm exec skills add ag-grid/skills --skill ag-dev ag-update -y
-pnpm exec skills add antfu/skills --skill vitest -y
-pnpm exec skills add mcollina/skills --skill node -y
-pnpm exec skills add reduxjs/redux-toolkit -y --skill \
-  build-modern-redux-apps/modern-redux \
-  build-modern-redux-apps/redux-dataflow \
-  evolve-and-diagnose-redux-apps/debug-redux-toolkit-apps \
-  evolve-and-diagnose-redux-apps/migrate-to-modern-redux \
-  model-redux-state/build-slices-and-selectors \
-  model-redux-state/design-state-ownership \
-  orchestrate-side-effects/handle-side-effects
-
-# node_modules sources (@flowblade/dx, react-doctor)
-pnpm skills:sync
-```
+> [!IMPORTANT]
+> Run `pnpm skills:sync`, not `skills sync`: without its options, it removes the skills of Redux Toolkit and tsdown linked by pnpm. `pnpm install --force` links them again.
+>
+> Declare a skill in one place only. When a package ships its skills in its `skills` folder, use pnpm.
 
 | Command | Description |
 | --- | --- |
-| `pnpm exec skills experimental_install` | Restore the skills from `skills-lock.json` (fresh clone) |
+| `pnpm permissions list` | pnpm: list the skills that are allowed, denied or waiting for a decision |
+| `pnpm approve` | pnpm: choose the skills of the packages waiting for a decision |
+| `pnpm approve --capability skills <pkg>` | pnpm: allow all the skills of a package, or deny them with `'!<pkg>'` |
+| `pnpm skills:sync` | skills: install what you added to the `skills` field |
+| `pnpm exec skills update -p` | skills: update to the latest versions |
 | `pnpm exec skills list` | List the installed skills |
-| `pnpm exec skills update -p` | Update the project skills |
-| `pnpm exec skills remove <name>` | Remove a skill |
 
 ## Git message format
 

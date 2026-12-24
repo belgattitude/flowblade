@@ -21,14 +21,14 @@ const config = createSizeLimitConfig({
       path: ["dist/index.mjs"],
       import: "*",
       ignore,
-      limit: "150 kB",
+      limit: "146.5 kB",
     },
     {
       name: "Only { DuckDatabaseManager } (ESM)",
       path: ["dist/index.mjs"],
       import: "{ DuckDatabaseManager }",
       ignore,
-      limit: "133 kB",
+      limit: "130.5 kB",
     },
     {
       name: "cross-query: Import * (ESM)",
