@@ -1,4 +1,4 @@
 {
   "title": "Adapters",
-  "pages": ["index", "kysely", "knex", "duckdb", "databricks-sql"]
+  "pages": ["index", "comparison", "kysely", "knex", "duckdb", "databricks-sql"]
 }

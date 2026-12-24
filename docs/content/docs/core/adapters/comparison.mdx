@@ -1,0 +1,101 @@
+---
+title: Comparison
+description: How the adapters behave with a slow reader, an aborted stream or a lost connection, measured on real databases.
+---
+
+The [feature matrix](/docs/core/adapters#feature-matrix) tells what each adapter has.
+This page tells how they **behave** when something is slow or fails, for the same query
+on the same database.
+
+It's a first version: more subjects will come, and Databricks SQL isn't measured yet.
+
+| | Kysely | Knex |
+| --- | --- | --- |
+| [Slow reader](#slow-reader) | the memory stays low | the memory stays low, **except on SQLite** |
+| [Aborted stream](#aborted-stream) | stopped on the database **if you ask for it** | stopped on the database |
+| [Connection lost during a stream](#connection-lost-during-a-stream) | **can wait forever**: set a timeout | the stream fails |
+
+## Slow reader
+
+`stream()` is made for large results: the rows should wait in the database when your
+code is slower than it. Here, the code stops for 2.5 seconds after 1,000 rows, out of
+about 3 million. The memory taken by the process meanwhile:
+
+| | Kysely | Knex |
+| --- | --- | --- |
+| Postgres | less than 5 MB | less than 5 MB |
+| MySQL, MariaDB | less than 5 MB | 5 MB or less |
+| SQL Server | about 20 MB | less than 5 MB |
+| SQLite (`better-sqlite3`) | less than 5 MB | **about 1,100 MB** |
+
+With the DuckDB adapter, the same test takes about 13 MB.
+
+- **Knex on SQLite** reads the whole result before the first row, which came after 0.9
+  seconds instead of a few milliseconds. Use Kysely to stream a large SQLite result.
+- **Knex on SQL Server** doesn't wait for the reader by itself: without the adapter, the
+  same test takes about 870 MB. `@flowblade/source-knex` pauses the query when the
+  reader is late.
+
+## Aborted stream
+
+You get the `ABORTED` error at once with all the adapters. What changes is the query: when
+it isn't cancelled, it keeps its connection, and works for nothing. Here, a query of 5
+seconds is aborted after 0.5 seconds, before its first row. The time it still runs on the
+database:
+
+| | Kysely, by default | Kysely, `"cancel query"` | Knex |
+| --- | --- | --- | --- |
+| Postgres, MySQL, MariaDB | **4.5 seconds**, its end | 0.04 seconds | 0.13 seconds |
+| SQL Server | **until its end** | a few milliseconds | a few milliseconds |
+
+- **Kysely** needs [`inflightQueryAbortStrategy: "cancel query"`](/docs/core/adapters/kysely#cancel-on-the-database).
+  [`CrossQuery`](/docs/sqlduck/cross-query) already uses it for its sources.
+- **Knex** gives 0.1 seconds to the query to end by itself, then opens a connection to
+  cancel it.
+- It's different in a transaction, and for `query()`: see
+  [Kysely](/docs/core/adapters/kysely#cancel-on-the-database) and
+  [Knex](/docs/core/adapters/knex#cancellation).
+- **DuckDB** interrupts the query, and **Databricks SQL** cancels the statement.
+
+## Connection lost during a stream
+
+The server restarts, or an administrator closes the session, while a stream waits for its
+rows:
+
+| | Kysely | Knex |
+| --- | --- | --- |
+| Postgres | **waits forever**, and the process can crash | `QUERY_FAILED` |
+| MySQL, MariaDB | **waits forever** | `QUERY_FAILED` |
+| SQL Server | `QUERY_FAILED` | `QUERY_FAILED` |
+
+Only the streams have this problem: `query()` returns a `QUERY_FAILED` error everywhere.
+
+With Kysely, set a timeout for the streams. On Postgres, also listen to the errors of
+each connection: `pg` stops the process when nobody does.
+
+```typescript
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+pool.on("connect", (client) => {
+  client.on("error", (error) => console.error("Connection lost", error));
+});
+
+const ds = new KyselyDatasource({
+  connection: new Kysely<DB>({
+    dialect: new PostgresDialect({ pool, cursor: Cursor }),
+  }),
+  defaultOptions: {
+    stream: { timeout: 300_000 }, // 5 minutes, your time to read the rows included
+  },
+});
+```
+
+## How it was measured
+
+In December 2026, with the default options unless told otherwise, on one computer:
+the numbers are orders of magnitude, not benchmarks.
+
+- Kysely 0.29.10, Knex 3.3.0 and DuckDB 2.0.1, on Node.js 26
+- `pg` 8.23.1, `mysql2` 3.27.0, `tedious` 20.6.0 and `better-sqlite3` 13.2.0
+- Postgres 17, MySQL 8.4, MariaDB 11.8 and SQL Server 2025
+- rows of a number and a text of 100 characters
+- the memory is the growth of the resident memory (RSS) of the process
