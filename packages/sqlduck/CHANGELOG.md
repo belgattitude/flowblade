@@ -1,5 +1,34 @@
 # @flowblade/sqlduck
 
+## 0.65.0
+
+### Minor Changes
+
+- [#1710](https://github.com/belgattitude/flowblade/pull/1710) [`259f990`](https://github.com/belgattitude/flowblade/commit/259f9905db3621c3691e61003dedf02d58d6f017) Thanks [@belgattitude](https://github.com/belgattitude)! - `DuckSettingsManager` accepts a `DuckdbDatasource`, to use `withSessionSettings()` with a `DuckdbConnectionManager`
+  
+  ```typescript
+  const settings = new DuckSettingsManager(ds);
+  
+  await settings.withSessionSettings(
+    { preserve_insertion_order: false },
+    async (pinned) => await pinned.queryOrThrow(statement)
+  );
+  ```
+  
+  - The callback receives a datasource that stays on the connection with the settings. In the callback, `ds`, and a `CrossQuery` or a `QueryExporter` using it, run on this connection too. Before, with a manager, their queries ran on another connection without the settings, and without any error.
+  - With a manager, several calls can run at the same time, each one on its own connection.
+  - `new DuckSettingsManager(conn)` still works.
+  
+  Also fix two cases where the settings were never restored on a connection: when a query failed in a transaction around the call, and when the callback left a stream half read. They are now restored when the transaction or the stream ends.
+
+### Patch Changes
+
+- [#1712](https://github.com/belgattitude/flowblade/pull/1712) [`cfb68dd`](https://github.com/belgattitude/flowblade/commit/cfb68ddfceb966c98f2ba6314d58bbf56f07000c) Thanks [@belgattitude](https://github.com/belgattitude)! - Update the `cross-query` skill: `DuckdbConnectionManager` is now imported from `@flowblade/source-duckdb/connection`
+  
+  Upgrade `@flowblade/source-duckdb` to `0.48.0` at the same time, if you also install it: with two versions of it, the locks and the transactions of a connection aren't shared
+- Updated dependencies [[`cfb68dd`](https://github.com/belgattitude/flowblade/commit/cfb68ddfceb966c98f2ba6314d58bbf56f07000c), [`259f990`](https://github.com/belgattitude/flowblade/commit/259f9905db3621c3691e61003dedf02d58d6f017)]:
+  - @flowblade/source-duckdb@0.48.0
+
 ## 0.64.1
 
 ### Patch Changes
