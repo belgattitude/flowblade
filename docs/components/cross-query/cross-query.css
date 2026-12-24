@@ -1,4 +1,4 @@
-/* Illustrations of story-player.tsx: cross-query and loader. Each element is animated once, from its
+/* Illustrations of story-player.tsx: cross-query, loader and connection-manager. Each element is animated once, from its
    `--at` on the clock of the root, see `duration` in story.ts. The base styles are
    the ones of the end, or of the start for what only passes. */
 
@@ -503,6 +503,15 @@
 .fb-cq-move {
   animation: fb-cq-move 0.9s ease-in-out var(--at) forwards;
 }
+.fb-cq-shift {
+  animation: fb-cq-shift 0.6s ease-in-out var(--at) forwards;
+}
+.fb-cq-run {
+  fill: var(--hue);
+  transform-box: fill-box;
+  transform-origin: left;
+  animation: fb-cq-progress var(--length) linear var(--at) backwards;
+}
 .fb-cq-slide {
   opacity: 0;
   animation: fb-cq-slide 0.9s ease-in-out var(--at);
@@ -552,6 +561,9 @@
 }
 @keyframes fb-cq-move {
   to { transform: translateY(var(--dy)); }
+}
+@keyframes fb-cq-shift {
+  to { transform: translate(var(--dx), var(--dy)); }
 }
 @keyframes fb-cq-slide {
   15%, 80% { opacity: 1; }
