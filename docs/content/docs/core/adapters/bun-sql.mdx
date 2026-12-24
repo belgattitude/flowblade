@@ -1,0 +1,180 @@
+---
+title: "Bun.sql"
+description: "A Flowblade datasource adapter for Bun.sql, the SQL client built into Bun: Postgres, and SQLite in memory."
+---
+
+`@flowblade/source-bun-sql` runs the queries of the [`sql` tag](/docs/core/sql-tag) on
+[`Bun.sql`](https://bun.com/docs/runtime/sql), the SQL client built into Bun. There is no
+driver to install.
+
+<Callout type="warn" title="Experimental">
+The API may change in a minor release, until `Bun.sql` can read a result in parts:
+[`stream()`](#streaming) needs it. Bun follows it in
+[#51421](https://github.com/oven-sh/bun/issues/51421) and
+[#17181](https://github.com/oven-sh/bun/issues/17181), with a fix in progress in
+[#51453](https://github.com/oven-sh/bun/pull/51453).
+</Callout>
+
+- **Bun 1.5 or newer** is required. The constructor throws on an older one, and on
+  Node.js.
+- **Postgres**, and **SQLite in memory**. MySQL and the SQLite files aren't supported yet:
+  the constructor refuses them.
+
+With Kysely, see [its page](/docs/core/adapters/kysely#bunsql).
+
+## Install
+
+```bash
+bun add @flowblade/source-bun-sql
+```
+
+With TypeScript, install the types of Bun too: `bun add -d @types/bun`.
+
+## Quick start
+
+```typescript
+import { SQL } from "bun";
+import { BunSqlDatasource, sql } from "@flowblade/source-bun-sql";
+
+const ds = new BunSqlDatasource({
+  connection: new SQL(process.env.DATABASE_URL!),
+  defaultOptions: { query: { timeout: 30_000 } }, // 30 seconds
+});
+
+const { data, error, meta } = await ds.query(
+  sql<{ id: number; name: string }>`
+    SELECT id, name FROM product WHERE brand = ${brand}
+  `,
+  { name: "productsByBrand" }
+);
+
+if (error) {
+  console.error(error.code, error.message, error.cause);
+} else {
+  console.log(`${data.length} rows in ${meta.getTotalTimeMs()}ms`);
+}
+```
+
+Import `sql` from this package, not from `bun`: the tag of Bun runs the query by itself,
+out of the datasource. The values are sent as parameters, never written in the SQL.
+
+The methods are the same for all the adapters: see
+[Datasource contract](/docs/core/datasource-contract) and
+[Results and errors](/docs/core/results-and-errors).
+
+## SQLite in memory
+
+```typescript
+const ds = new BunSqlDatasource({ connection: new SQL("sqlite://:memory:") });
+
+await ds.queryOrThrow(sql`CREATE TABLE product (id INTEGER PRIMARY KEY, name TEXT)`);
+```
+
+The database has a single connection. While a transaction is open, the other queries and
+transactions of the datasource wait for its end: without it, they would be part of the
+transaction, and lost with its rollback. In the callback of a transaction, use `tx`: a
+query of `ds` returns an error, as it would wait forever.
+
+What differs between the two databases:
+
+| | Postgres | SQLite in memory |
+| --- | --- | --- |
+| `timeout` and `signal` | Stop the wait for a connection, then the query on the server | Only stop the wait: a running query blocks the process until its end |
+| `isolationLevel` | yes | no, it returns an error |
+| `accessMode` | yes | ignored |
+| Savepoints | yes | yes |
+| `meta.columnModel` | yes, without the precision, scale and length | no |
+
+[`ds.features`](/docs/core/adapters#check-it-in-the-code) tells it in the code.
+
+## Transactions
+
+```typescript
+const { data: orderId } = await ds.transactionOrThrow(
+  async (tx) => {
+    await tx.queryOrThrow(
+      sql`UPDATE product SET stock = stock - 1 WHERE id = ${productId}`
+    );
+    const { data: order } = await tx.queryOneOrThrow(
+      sql<{ id: number }>`
+        INSERT INTO orders (product_id) VALUES (${productId}) RETURNING id
+      `
+    );
+    return order.id;
+  },
+  { isolationLevel: "serializable", retry: true }
+);
+```
+
+[Transactions](/docs/core/transactions) explains the options, the savepoints and the
+error codes. The conflicts of Postgres (serialization failures and deadlocks) are
+recognized, for the [retries](/docs/core/retries).
+
+## Retries
+
+`Bun.sql` doesn't put the code of a Postgres error (its SQLSTATE) where `pg` does. We
+[asked Bun](https://github.com/oven-sh/bun/issues/51742) for a property common to all the
+databases.
+
+| | `pg` | `Bun.sql` |
+| --- | --- | --- |
+| `error.code` | `"40001"` | `"ERR_POSTGRES_SERVER_ERROR"` |
+| `error.errno` | not set | `"40001"` |
+
+The datasource reads both, so there is nothing to do for the conflicts. But a
+`shouldRetry` or an `isTransactionConflict` written for `pg` never matches: the error isn't
+retried, without a warning. Read `errno`:
+
+```typescript
+import { isTransientDbError } from "@flowblade/core";
+
+const ds = new BunSqlDatasource({
+  connection,
+  defaultOptions: {
+    query: {
+      retry: {
+        // also when Postgres has too many connections: nothing has run
+        shouldRetry: (error) =>
+          isTransientDbError(error) ||
+          (error as { cause?: { errno?: string } }).cause?.errno === "53300",
+      },
+    },
+  },
+});
+```
+
+## Streaming
+
+`stream()` throws a "not implemented" error: `Bun.sql` loads all the rows of a query in
+memory, it can't read them one at a time yet. `ds.features.streaming` is `false`. Follow
+[the issue](https://github.com/belgattitude/flowblade/issues/1689), and
+[the one of Bun](https://github.com/oven-sh/bun/issues/17181) for Postgres.
+
+## Good to know
+
+- The values are the ones of Bun. On Postgres, `BIGINT` and `NUMERIC` are strings, and an
+  `INTERVAL` is a text. A `TIMESTAMP` without time zone is read as UTC.
+- On Postgres, a `REAL` loses its rounding when the query has values: `0.1` is read as
+  `0.10000000149011612`. Cast it to `NUMERIC` in the query, which gives `"0.1"`.
+- On SQLite, an integer above 2^53 loses its precision. With the `bigint: true`
+  option of Bun, all the integers are `BigInt`. A `Date` isn't accepted as a value: send
+  `date.toISOString()`.
+- A query with several statements runs all of them. Its result is the one of the last
+  statement on Postgres, where it can't have values, and of the first one on SQLite.
+- Don't write `BEGIN` and `COMMIT` in a query, use `ds.transaction()`: when one of the
+  statements fails, the transaction stays open on its connection, and the next queries or
+  transactions fail.
+- While a savepoint is open, the other queries and savepoints of its transaction wait for its
+  end: undoing it would undo them too. In its callback, use the datasource it receives: the
+  one of the transaction is refused with an error.
+- SQLite can end a transaction by itself, ie: with `INSERT OR ROLLBACK`. Its next queries
+  fail, instead of being written outside of it.
+- Without `timeout` or `signal`, Bun chooses the connection of a Postgres query: the time
+  it waits is part of `timeMs`, and `acquireTimeMs` isn't set.
+- The connection must be the one of `new SQL()`, not the client of `reserve()` or
+  `begin()`.
+- The datasource doesn't own the connection. Close it when the application stops:
+  `await connection.close()`.
+- See [Logging](/docs/core/logging) for the logs, category `["flowblade", "bun-sql"]`. With
+  `logParams: false`, the error messages of the database are replaced by their code, as
+  they can quote a value.

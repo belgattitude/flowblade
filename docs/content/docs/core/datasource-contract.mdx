@@ -29,6 +29,7 @@ iteration (`QErrors.QueryFailed`, `QErrors.QueryConflict` or `QErrors.Aborted`),
 and leaving the loop early releases the connection. Whether rows are really streamed (and
 memory bounded) depends on the driver: see the warning in the
 [Knex adapter](/docs/core/adapters/knex#streaming) for `better-sqlite3`.
+[Bun.sql](/docs/core/adapters/bun-sql#streaming) can't do it yet: `stream()` throws.
 
 ```typescript
 for await (const row of ds.stream(query, { name: "streamPeople", chunkSize: 500 })) {
@@ -58,6 +59,7 @@ observable behaviour is the same:
 | Knex | Stops waiting. A stream is cancelled (Postgres, MySQL, SQL Server). A query is only cancelled by its `timeout` (Postgres, MySQL): with a `signal`, it keeps running on the database until it settles. |
 | DuckDB | Interrupts the query. The other queries of the connection aren't affected. |
 | Databricks SQL | Cancels the statement on Databricks. |
+| Bun.sql | Cancels the query on Postgres. On SQLite, only stops the wait for the end of a transaction: a running query blocks the process. |
 
 ```typescript
 const result = await ds.query(query, { signal: request.signal });

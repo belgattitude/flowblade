@@ -47,14 +47,14 @@ rethrows the error of the callback.
 
 ## Support by adapter
 
-| | Kysely | Knex | DuckDB | Databricks SQL |
-| --- | --- | --- | --- | --- |
-| `transaction()` / `transactionOrThrow()` | yes | yes | yes | no, the driver has none |
-| `isolationLevel` | yes | yes | no (snapshot isolation) | n/a |
-| `accessMode` | yes | yes | yes | n/a |
-| Savepoints (`tx.savepoint()`) | yes, dialect dependent | yes | no | n/a |
-| Conflict detection for `retry` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | DuckDB conflicts | n/a |
-| Nested transactions | no | no | no | n/a |
+| | Kysely | Knex | DuckDB | Databricks SQL | Bun.sql |
+| --- | --- | --- | --- | --- | --- |
+| `transaction()` / `transactionOrThrow()` | yes | yes | yes | no, the driver has none | yes |
+| `isolationLevel` | yes | yes | no (snapshot isolation) | n/a | Postgres |
+| `accessMode` | yes | yes | yes | n/a | Postgres |
+| Savepoints (`tx.savepoint()`) | yes, dialect dependent | yes | no | n/a | yes |
+| Conflict detection for `retry` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | Postgres, SQL Server, MySQL, or your own `isTransactionConflict` | DuckDB conflicts | n/a | Postgres, or your own `isTransactionConflict` |
+| Nested transactions | no | no | no | n/a | no |
 
 Without transaction support, a datasource doesn't have these methods: using them
 is a type error.

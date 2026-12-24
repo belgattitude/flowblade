@@ -548,6 +548,7 @@ describe("DuckdbDatasource transactions", () => {
         accessMode: true,
         queryRetry: true,
         queryCancellation: true,
+        streaming: true,
         streamCancellation: true,
         columnModel: true,
       });

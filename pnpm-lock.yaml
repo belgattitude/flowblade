@@ -1292,6 +1292,46 @@ importers:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
 
+  packages/source-bun-sql:
+    dependencies:
+      '@flowblade/core':
+        specifier: workspace:^
+        version: link:../core
+      '@flowblade/sql-tag':
+        specifier: workspace:^
+        version: link:../sql-tag
+      '@logtape/logtape':
+        specifier: ^2.4.3
+        version: 2.4.3
+    devDependencies:
+      '@flowblade/dx':
+        specifier: workspace:*
+        version: link:../../tools/dx
+      '@testcontainers/postgresql':
+        specifier: 12.2.3
+        version: 12.2.3(bare-buffer@3.7.4)(supports-color@7.2.0)
+      '@types/bun':
+        specifier: 1.5.0
+        version: 1.5.0
+      npm-run-all2:
+        specifier: 9.1.0
+        version: 9.1.0
+      rimraf:
+        specifier: 6.1.5
+        version: 6.1.5
+      typedoc:
+        specifier: 0.28.20
+        version: 0.28.20(typescript@7.1.2)
+      typedoc-plugin-markdown:
+        specifier: 4.14.1
+        version: 4.14.1(typedoc@0.28.20(typescript@7.1.2))
+      typescript:
+        specifier: 7.1.2
+        version: 7.1.2
+      vitest:
+        specifier: 5.1.2
+        version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1))
+
   packages/source-databricks-sql:
     dependencies:
       '@flowblade/core':
@@ -6750,6 +6790,9 @@ packages:
   '@types/better-sqlite3@9.6.0':
     resolution: {integrity: sha512-MBqJ+neCwSAJFFKRVgOtXskJkDE+5Q7bTbG9g1p2YVsx+yviYKE6X9FwQeMjaa0+Q48ttXE7idVnryvrbQlmNA==}
 
+  '@types/bun@1.5.0':
+    resolution: {integrity: sha512-V4r+89LViBykMtKi8H+PznLbO5d5vFylCwV5qJlHf+MD/Ktr9e1ISlbeG4jFX/bI2zv46WTZftOdatrW650i4w==}
+
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-OFK2KcKEQjL6jBTXSSgcGGGfTSHbkDSy16MgdOvxOIEY79unzvZKrcBBGVspsdoxkF6/rHHw0w7mouYn+kZ8+w==}
 
@@ -7923,6 +7966,9 @@ packages:
   builtin-modules@3.3.0:
     resolution: {integrity: sha512-84Eb15PuY2NYiG65rJPChYZPlj25djXHGYxSP/Iv3NVzfrN9mcyc4JvcGXraTrMmdOCVDD6C8PikUXzk4nITGg==}
     engines: {node: '>=6'}
+
+  bun-types@1.5.0:
+    resolution: {integrity: sha512-lCPoJY9yJ9OTwNuURztarCDkvfhEZsQR1botO858qZ5lHfzWPh8odECfjZaGjWtr55Lk6+r/GWIMr6o91V+E+g==}
 
   bundle-name@4.1.1:
     resolution: {integrity: sha512-969DOASlRKkOYNcYX/2LvRNn80xHJHXQKzyJU2CcI7knXkexPc/laP0O4amYjxeak9mkuXDLPxCMgHv06Ij2QA==}
@@ -16983,6 +17029,10 @@ snapshots:
     dependencies:
       '@types/node': 26.6.12
 
+  '@types/bun@1.5.0':
+    dependencies:
+      bun-types: 1.5.0
+
   '@types/chai@5.2.3':
     dependencies:
       '@types/deep-eql': 4.0.2
@@ -17947,6 +17997,11 @@ snapshots:
     optional: true
 
   builtin-modules@3.3.0: {}
+
+  bun-types@1.5.0:
+    dependencies:
+      '@types/node': 26.6.12
+      undici-types: 8.9.0
 
   bundle-name@4.1.1:
     dependencies:

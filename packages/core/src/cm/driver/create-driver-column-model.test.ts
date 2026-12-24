@@ -98,6 +98,16 @@ describe("createDriverColumnModel", () => {
         expect(getColumn("postgres", column)).toStrictEqual(expected);
       }
     );
+
+    it("should describe an interval delivered as a text (ie: Bun.sql)", () => {
+      expect(
+        getColumn("postgres", { dataTypeID: 1186 }, "1 day")
+      ).toStrictEqual({
+        id: "a",
+        type: { kind: "string" },
+        source: { sqlType: "interval", typeId: 1186 },
+      });
+    });
   });
 
   describe("mysql", () => {

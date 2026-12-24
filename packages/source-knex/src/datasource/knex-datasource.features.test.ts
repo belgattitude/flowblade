@@ -68,6 +68,7 @@ describe("KnexDatasource features", () => {
       savepoints: true,
       queryRetry: true,
       queryCancellation: false,
+      streaming: true,
     });
   });
 

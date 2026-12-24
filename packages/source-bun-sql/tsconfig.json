@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "extends": "@flowblade/dx/typescript/tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["@types/bun", "vitest/globals"]
+  }
+}

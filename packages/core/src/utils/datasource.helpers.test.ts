@@ -43,6 +43,14 @@ describe(isDriverTransactionConflict, () => {
   it.each([
     ["postgres serialization failure", { code: "40001" }],
     ["postgres deadlock", { code: "40P01" }],
+    [
+      "postgres serialization failure of Bun.sql",
+      { code: "ERR_POSTGRES_SERVER_ERROR", errno: "40001" },
+    ],
+    [
+      "postgres deadlock of Bun.sql",
+      { code: "ERR_POSTGRES_SERVER_ERROR", errno: "40P01" },
+    ],
     ["mysql deadlock", { errno: 1213, code: "ER_LOCK_DEADLOCK" }],
     ["sql state serialization failure", { sqlState: "40001" }],
     ["sql server deadlock", { number: 1205 }],
@@ -55,6 +63,10 @@ describe(isDriverTransactionConflict, () => {
 
   it.each([
     ["postgres unique violation", { code: "23505" }],
+    [
+      "postgres unique violation of Bun.sql",
+      { code: "ERR_POSTGRES_SERVER_ERROR", errno: "23505" },
+    ],
     ["mysql duplicate entry", { errno: 1062 }],
     ["sql server invalid object", { number: 208 }],
     ["no code", {}],

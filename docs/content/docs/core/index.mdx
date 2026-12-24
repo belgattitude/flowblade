@@ -43,7 +43,7 @@ Two entry points:
 
 **What an adapter decides** (and documents in its own page):
 
-- the type of the query it accepts: a Kysely query builder, a Knex builder, or the [`sql` tag](/docs/core/sql-tag) for DuckDB and Databricks SQL
+- the type of the query it accepts: a Kysely query builder, a Knex builder, or the [`sql` tag](/docs/core/sql-tag) for DuckDB, Databricks SQL and Bun.sql
 - how rows are typed and read from the driver, how streaming and cancellation are done
 - which transaction features the database supports (isolation levels, savepoints)
 - extras that only make sense for its database, like `getColumnModel()` for DuckDB
@@ -99,5 +99,5 @@ export const countRows = async (ds: DatasourceInterface, query: unknown) => {
   <Card title="Retries" href="/docs/core/retries">Run again after a deadlock or a write conflict.</Card>
   <Card title="Metadata" href="/docs/core/metadata">Spans, timings and the column model of a result.</Card>
   <Card title="Logging" href="/docs/core/logging">See the queries in your logs with LogTape.</Card>
-  <Card title="Adapters" href="/docs/core/adapters">Compare Kysely, Knex, DuckDB and Databricks SQL.</Card>
+  <Card title="Adapters" href="/docs/core/adapters">Compare Kysely, Knex, DuckDB, Databricks SQL and Bun.sql.</Card>
 </Cards>

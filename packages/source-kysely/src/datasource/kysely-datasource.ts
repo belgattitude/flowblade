@@ -378,6 +378,7 @@ export class KyselyDatasource<in out TDatabase>
       savepoints: true,
       queryRetry: !isTransaction,
       queryCancellation: canCancel,
+      streaming: true,
       streamCancellation: canCancel,
       // with `withColumnModel()`
       columnModel: database !== undefined && database !== "sqlite",

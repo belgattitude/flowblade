@@ -397,6 +397,7 @@ export class KnexDatasource
       queryRetry: !isTransactionDatasource,
       // only after its `timeout`, not with a `signal`
       queryCancellation: false,
+      streaming: true,
       streamCancellation: this.canCancelStream(
         database,
         isTransactionDatasource

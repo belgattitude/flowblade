@@ -71,10 +71,10 @@ await ds.query(takeFromStock, { retry: false }); // never retried
 
 ## Support by adapter
 
-| | Kysely | Knex | DuckDB | Databricks SQL |
-| --- | --- | --- | --- | --- |
-| Queries | yes | yes | yes | no, [its driver retries the requests](/docs/core/adapters/databricks-sql#retries) |
-| Transactions | yes | yes | yes | no transactions |
+| | Kysely | Knex | DuckDB | Databricks SQL | Bun.sql |
+| --- | --- | --- | --- | --- | --- |
+| Queries | yes | yes | yes | no, [its driver retries the requests](/docs/core/adapters/databricks-sql#retries) | yes |
+| Transactions | yes | yes | yes | no transactions | yes |
 
 ## Good to know
 

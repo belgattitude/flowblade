@@ -56,6 +56,7 @@ It is a [`QColumnModel`](/docs/core/column-model), so you can `pick()`, `omit()`
 | DuckDB | yes |
 | Knex | Postgres, MySQL and SQL Server (not for an empty result) |
 | Kysely | the same databases, once the dialect is created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) |
+| Bun.sql | Postgres |
 | Databricks SQL | not yet |
 
 It is `undefined` for the others, and after `QResult.map()`: the mapped rows may have
