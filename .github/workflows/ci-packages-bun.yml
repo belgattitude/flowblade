@@ -46,12 +46,8 @@ jobs:
       - name: 🧪 Unit tests
         run: pnpm turbo run test-unit-bun --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"
 
-      - name: 🧪 Bun.sql on Postgres
-        run: pnpm turbo run test-e2e-bun --filter=@flowblade/source-bun-sql --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"
-
       - name: 🏗 Build packages
         run: pnpm turbo run build --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"
 
       - name: 🧪 Integration tests
-        if: matrix.runtime == env.PRIMARY_RUNTIME
-        run: pnpm turbo run test-e2e-bun --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"
+        run: pnpm turbo run test-e2e-bun --concurrency 1 --filter='!@examples/*' --filter='!@docs/*' --token="${{ secrets.CI_TURBO_SERVER_TOKEN }}"

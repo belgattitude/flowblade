@@ -412,7 +412,8 @@ describe("MSSQL e2e tests", () => {
           Array.fromAsync(ds.stream(query, { signal: AbortSignal.abort() }))
         ).rejects.toThrow(
           expect.objectContaining({
-            message: expect.stringContaining("This operation was aborted"),
+            // node: "This operation was aborted", bun: "The operation was aborted"
+            message: expect.stringContaining("operation was aborted"),
             code: "ABORTED",
           })
         );
