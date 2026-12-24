@@ -1,5 +1,19 @@
 # @flowblade/sqlduck
 
+## 0.64.0
+
+### Minor Changes
+
+- [#1685](https://github.com/belgattitude/flowblade/pull/1685) [`ab8f800`](https://github.com/belgattitude/flowblade/commit/ab8f80011bdbf184d4913aac4bbea092520cfccc) Thanks [@belgattitude](https://github.com/belgattitude)! - Ship skills for coding agents (Claude Code, Cursor, Codex...) in the package: `load-tables`, `cross-query` and `export-results`. They explain when to use each feature, how to set it up, and the mistakes to avoid.
+  
+  With pnpm 12.11 or newer, run `pnpm approve` to link them. With another package manager, run `npx @tanstack/intent@latest install`. See [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
+### Patch Changes
+
+- [#1698](https://github.com/belgattitude/flowblade/pull/1698) [`8414ac1`](https://github.com/belgattitude/flowblade/commit/8414ac14ea7763b90cc18f09c1d76101f9142c7c) Thanks [@belgattitude](https://github.com/belgattitude)! - Publish the `LICENSE` file (MIT) with the package. It was missing, the license itself doesn't change.
+- Updated dependencies [[`8414ac1`](https://github.com/belgattitude/flowblade/commit/8414ac14ea7763b90cc18f09c1d76101f9142c7c)]:
+  - @flowblade/sql-tag@0.8.2
+
 ## 0.63.3
 
 ### Patch Changes
