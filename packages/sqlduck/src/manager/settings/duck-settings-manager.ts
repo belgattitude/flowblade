@@ -20,23 +20,53 @@ import type {
 } from "./duck-settings.types.ts";
 import { toSettingLiteral } from "./to-setting-literal.ts";
 
+/**
+ * A `withSessionSettings` call, with the settings it has set and hasn't begun
+ * to restore.
+ */
 type SessionSettingsLayer = {
-  conn: DuckDBConnection;
-  settings: Readonly<Record<string, DuckSettingValue>>;
+  readonly conn: DuckDBConnection;
+  readonly settings: Map<string, DuckSettingValue>;
 };
 
 /**
- * The `withSessionSettings` calls enclosing the current async context,
- * outermost first. Lets nested calls restore the enclosing values.
+ * The `withSessionSettings` calls enclosing the current async context, also
+ * the ones that have ended.
  */
 const sessionSettingsStorage = new AsyncLocalStorage<
   readonly SessionSettingsLayer[]
 >();
 
 /**
- * Number of `withSessionSettings` calls running on each connection.
+ * The `withSessionSettings` calls running on each connection, outermost first.
  */
-const runningCalls = new WeakMap<DuckDBConnection, number>();
+const runningLayers = new WeakMap<
+  DuckDBConnection,
+  readonly SessionSettingsLayer[]
+>();
+
+const getRunningLayers = (
+  conn: DuckDBConnection
+): readonly SessionSettingsLayer[] => runningLayers.get(conn) ?? [];
+
+/**
+ * To read when the query runs: a nested call that isn't awaited can end after
+ * its enclosing one, whose value would then stay on the connection.
+ */
+const getRestoreQuery = (conn: DuckDBConnection, name: string): string => {
+  const value = getRunningLayers(conn)
+    .findLast((layer) => layer.settings.has(name))
+    ?.settings.get(name);
+  return value === undefined
+    ? `RESET SESSION ${quoteIdentifier(name)}`
+    : `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(value)}`;
+};
+
+/**
+ * Refused by the driver, before DuckDB sees the query: a transaction can go on.
+ */
+const isOpenResultError = (error: unknown): boolean =>
+  getErrorMessage(error).includes("connection has an open result");
 
 /**
  * Number of restores waiting for the end of a stream or a transaction, on each
@@ -44,16 +74,12 @@ const runningCalls = new WeakMap<DuckDBConnection, number>();
  */
 const waitingRestores = new WeakMap<DuckDBConnection, number>();
 
-const addTo = (
-  counts: WeakMap<DuckDBConnection, number>,
-  conn: DuckDBConnection,
-  value: 1 | -1
-): void => {
-  const count = (counts.get(conn) ?? 0) + value;
+const addWaitingRestore = (conn: DuckDBConnection, value: 1 | -1): void => {
+  const count = (waitingRestores.get(conn) ?? 0) + value;
   if (count > 0) {
-    counts.set(conn, count);
+    waitingRestores.set(conn, count);
   } else {
-    counts.delete(conn);
+    waitingRestores.delete(conn);
   }
 };
 
@@ -200,10 +226,9 @@ export class DuckSettingsManager {
     const conn = ds.getConnection();
     const { endSignal } = getConnectionLifecycle(conn);
     const enclosingLayers = sessionSettingsStorage.getStore() ?? [];
-    const enclosingCalls = enclosingLayers.filter(
-      (layer) => layer.conn === conn
-    ).length;
-    if ((runningCalls.get(conn) ?? 0) !== enclosingCalls) {
+    if (
+      getRunningLayers(conn).some((layer) => !enclosingLayers.includes(layer))
+    ) {
       throw new Error(
         "withSessionSettings is already running on this connection in another task, concurrent calls would restore each other's settings. Use a connection per concurrent task, ie: a datasource with a DuckdbConnectionManager."
       );
@@ -212,17 +237,18 @@ export class DuckSettingsManager {
     const entries = Object.entries(settings).filter(
       (entry): entry is [string, DuckSettingValue] => entry[1] !== undefined
     );
-    const applied: string[] = [];
-    addTo(runningCalls, conn, 1);
+    const layer: SessionSettingsLayer = { conn, settings: new Map() };
+    runningLayers.set(conn, [...getRunningLayers(conn), layer]);
     try {
       for (const [name, value] of entries) {
         try {
           await withConnectionLock(conn, () =>
-            runOnConnection(conn, undefined, () =>
-              conn.run(
+            runOnConnection(conn, undefined, async () => {
+              await conn.run(
                 `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(value)}`
-              )
-            )
+              );
+              layer.settings.set(name, value);
+            })
           );
         } catch (error) {
           throw new Error(
@@ -230,34 +256,33 @@ export class DuckSettingsManager {
             { cause: error }
           );
         }
-        applied.push(name);
       }
       this.#logger.debug("Applied session settings {settings}", {
         settings,
       });
-      const layers = [
-        ...enclosingLayers,
-        { conn, settings: Object.fromEntries(entries) },
-      ];
-      return await sessionSettingsStorage.run(layers, () => fn(ds));
+      return await sessionSettingsStorage.run([...enclosingLayers, layer], () =>
+        fn(ds)
+      );
     } finally {
+      const names = [...layer.settings.keys()].toReversed();
+      // From now on, the other calls don't restore its values
+      layer.settings.clear();
       // Otherwise the connection was given back while `fn` was still running:
       // it's closed, or used by another call
       if (endSignal?.aborted !== true) {
-        await this.#restoreSessionSettings(
-          conn,
-          applied.toReversed(),
-          enclosingLayers
-        );
+        await this.#restoreSessionSettings(conn, names);
       }
       // Nested calls can finish in any order
-      addTo(runningCalls, conn, -1);
+      runningLayers.set(
+        conn,
+        getRunningLayers(conn).filter((running) => running !== layer)
+      );
     }
   };
 
   /**
-   * Restore each setting to the value of the innermost enclosing
-   * `withSessionSettings` call, or reset it.
+   * Restore each setting to the value of the innermost `withSessionSettings`
+   * call still running on the connection, or reset it.
    *
    * DuckDB refuses it while a stream is being read, and in a transaction in
    * which a query has failed: it's then done once they have ended, before the
@@ -265,36 +290,43 @@ export class DuckSettingsManager {
    */
   readonly #restoreSessionSettings = async (
     conn: DuckDBConnection,
-    names: readonly string[],
-    enclosingLayers: readonly SessionSettingsLayer[]
+    names: readonly string[]
   ): Promise<void> => {
     if (names.length === 0) {
       return;
     }
-    const queries = names.map((name) => {
-      const enclosingValue = enclosingLayers.findLast(
-        (layer) => layer.conn === conn && name in layer.settings
-      )?.settings[name];
-      return enclosingValue === undefined
-        ? `RESET SESSION ${quoteIdentifier(name)}`
-        : `SET SESSION ${quoteIdentifier(name)} = ${toSettingLiteral(enclosingValue)}`;
-    });
     const restore = async () => {
-      for (const query of queries) {
-        await runOnConnection(conn, undefined, () => conn.run(query));
+      for (const name of names) {
+        await runOnConnection(conn, undefined, () =>
+          conn.run(getRestoreQuery(conn, name))
+        );
       }
     };
     // After the restore of a nested call that is waiting, never before
     if (!waitingRestores.has(conn)) {
+      let refusal: unknown;
       try {
-        await withConnectionLock(conn, restore);
-        return;
+        await withConnectionLock(conn, async () => {
+          try {
+            await restore();
+          } catch (error) {
+            if (!isOpenResultError(error)) {
+              throw error;
+            }
+            // Not thrown: it would fail the transaction around the call
+            refusal = error;
+          }
+        });
       } catch (error) {
-        this.#logger.debug(
-          "The session settings {names} will be restored later - {errorMessage}",
-          { names, errorMessage: getErrorMessage(error) }
-        );
+        refusal = error;
       }
+      if (refusal === undefined) {
+        return;
+      }
+      this.#logger.debug(
+        "The session settings {names} will be restored later - {errorMessage}",
+        { names, errorMessage: getErrorMessage(refusal) }
+      );
     }
     // Not awaited: `fn` can return the stream to read, and a transaction would
     // wait for itself. Already in the queue of the connection: it runs before
@@ -310,7 +342,7 @@ export class DuckSettingsManager {
     names: readonly string[],
     restore: () => Promise<void>
   ): Promise<void> => {
-    addTo(waitingRestores, conn, 1);
+    addWaitingRestore(conn, 1);
     try {
       await withConnectionLock(conn, restore, { exclusive: true });
     } catch (error) {
@@ -319,7 +351,7 @@ export class DuckSettingsManager {
         { names, errorMessage: getErrorMessage(error) }
       );
     } finally {
-      addTo(waitingRestores, conn, -1);
+      addWaitingRestore(conn, -1);
     }
   };
 }

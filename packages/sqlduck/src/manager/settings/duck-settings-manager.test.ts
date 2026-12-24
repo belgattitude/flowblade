@@ -247,6 +247,36 @@ describe("DuckSettingsManagerTest", () => {
       ).resolves.toBe(1);
     });
 
+    it("should keep no value of an enclosing call that ends before a nested one", async ({
+      onTestFinished,
+    }) => {
+      const { conn } = await openTwoConnections(onTestFinished);
+      const manager = new DuckSettingsManager(conn);
+      const name = "write_buffer_row_group_count";
+      const initial = await get(conn, name);
+      const { promise: started, resolve: start } =
+        Promise.withResolvers<undefined>();
+      const { promise: blocked, resolve: release } =
+        Promise.withResolvers<undefined>();
+      let nested: Promise<undefined> | undefined;
+      await manager.withSessionSettings({ [name]: 7 }, async () => {
+        // Not awaited: finishes after the enclosing call
+        nested = manager.withSessionSettings({ [name]: 9 }, async () => {
+          start(undefined);
+          return await blocked;
+        });
+        await started;
+      });
+
+      // the nested call is still running
+      await expect(get(conn, name)).resolves.toBe("9");
+
+      release(undefined);
+      await nested;
+
+      await expect(get(conn, name)).resolves.toBe(initial);
+    });
+
     it("should not run sql injected in a setting value", async ({
       onTestFinished,
     }) => {
@@ -699,6 +729,38 @@ describe("DuckSettingsManagerTest", () => {
         manager.getCurrentSettings(["preserve_insertion_order"])
       ).resolves.toStrictEqual({ preserve_insertion_order: "true" });
       expect(warning).not.toHaveBeenCalled();
+    });
+
+    it("should not fail the transaction around the call when a stream is left open", async ({
+      conn,
+    }) => {
+      const ds = new DuckdbDatasource({ connection: conn });
+      const manager = new DuckSettingsManager(ds);
+      const initial = await readSetting(ds);
+      await ds.queryOrThrow(sql`CREATE TABLE written (id INTEGER)`);
+
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`INSERT INTO written VALUES (1)`);
+        const stream = await manager.withSessionSettings(
+          settings,
+          async (pinned) => {
+            const rows = pinned.stream(manyRows);
+            await rows.next();
+            return rows;
+          }
+        );
+        await stream.return?.(undefined);
+        await tx.queryOrThrow(sql`INSERT INTO written VALUES (2)`);
+      });
+
+      expect(error).toBeUndefined();
+
+      const { data } = await ds.queryOrThrow(
+        sql<{ id: number }>`SELECT id FROM written ORDER BY id`
+      );
+
+      expect(data).toStrictEqual([{ id: 1 }, { id: 2 }]);
+      await expect(readSetting(ds)).resolves.toBe(initial);
     });
 
     it("should log a restore that fails", async ({ onTestFinished }) => {

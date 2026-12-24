@@ -170,7 +170,8 @@ await settings.withSessionSettings(
 - Restoring a setting gives it its default value: a `SET SESSION` made before on the
   same connection is lost.
 - DuckDB refuses to restore a setting while a stream is being read, and in a transaction
-  in which a query has failed. It's then done when they end, before the next queries.
+  in which a query has failed. It's then done once the stream, and the transaction
+  around the call, have ended.
 
 ### Settings for every query
 
