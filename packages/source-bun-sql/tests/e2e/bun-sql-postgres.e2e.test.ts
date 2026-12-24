@@ -525,16 +525,50 @@ describe("BunSqlDatasource on Postgres", () => {
     });
 
     it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { data, error } = await single.transaction(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(4));
+          await Bun.sleep(20);
+          sp.rollback("undo it");
+        });
+        await Bun.sleep(10);
+        return { savepoint: () => savepoint };
+      });
+      const savepoint = await data?.savepoint();
+
+      expect(error).toBeUndefined();
+      // the insert didn't fail
+      expect(savepoint?.error).toMatchObject({
+        code: "ROLLED_BACK",
+        message: expect.stringContaining("undo it") as unknown,
+      });
+      await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3]);
+    });
+
+    it("should keep the queries of the transaction run while a savepoint is open", async () => {
       const { error } = await single.transaction(async (tx) => {
         void tx.savepoint(async (sp) => {
           await sp.queryOrThrow(insert(4));
           await Bun.sleep(20);
           sp.rollback();
         });
-        await Bun.sleep(10);
+        await Bun.sleep(5);
+        // it waits for the end of the savepoint
+        await tx.queryOrThrow(insert(5));
       });
 
       expect(error).toBeUndefined();
+      await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3, 5]);
+    });
+
+    it("should refuse a query of the transaction in the callback of a savepoint", async () => {
+      const { data } = await single.transaction(async (tx) => {
+        await tx.savepoint(async () => {
+          await tx.queryOrThrow(insert(4));
+        });
+      });
+
+      expect(data).toBeUndefined();
       await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3]);
     });
 

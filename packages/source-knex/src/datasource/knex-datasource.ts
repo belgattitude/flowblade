@@ -549,6 +549,7 @@ export class KnexDatasource
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
     let timer: ReturnType<typeof createQueryTimer> | undefined;
+    let release: (() => void) | undefined;
 
     try {
       signal = getSignal();
@@ -565,6 +566,11 @@ export class KnexDatasource
         this.spanLogger.props(name, span, "query")
       );
       this.transactionContext?.assertActive();
+
+      // undoing an open savepoint would undo the query too: wait for its end
+      if (this.transactionContext !== undefined) {
+        release = await this.transactionContext.acquireTurn(signal);
+      }
 
       let compiled: SentKnexQuery | undefined;
       const response: unknown = await raceAbort(
@@ -640,6 +646,8 @@ export class KnexDatasource
         isConflict:
           signal?.aborted !== true && this.isQueryConflict(error, query),
       });
+    } finally {
+      release?.();
     }
   };
 
@@ -794,6 +802,11 @@ export class KnexDatasource
     try {
       this.transactionContext?.assertActive();
       signal?.throwIfAborted();
+      // not kept: a savepoint can run in the loop of the stream
+      if (this.transactionContext !== undefined) {
+        const release = await this.transactionContext.acquireTurn(signal);
+        release();
+      }
       const prepared = this.prepare(query, {
         signal,
         onConnection: timer.start,
@@ -1269,6 +1282,10 @@ class KnexTransactionDatasourceImpl
    * Run `fn` in a savepoint of the transaction: released when it resolves,
    * rolled back to when it throws (the transaction continues).
    *
+   * The other queries and savepoints of the transaction wait for its end:
+   * undoing it would undo them too. In the callback, use the datasource it
+   * receives, the one of the transaction is refused.
+   *
    * @throws {Error} when the datasource isn't in a transaction
    */
   savepoint = async <TData>(
@@ -1292,6 +1309,7 @@ class KnexTransactionDatasourceImpl
       context,
       name,
       options,
+      signal: context.signal,
       getErrorMessage: this.getErrorMessage,
       begin: async (spContext) => {
         // a nested Knex transaction is a savepoint

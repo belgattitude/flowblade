@@ -81,7 +81,7 @@ export const placeOrder = async (ds: BunSqlDatasource, productId: number) =>
   );
 ```
 
-Use `tx` for every query. On SQLite, there is one connection: a query of `ds` in the callback returns an error, and `isolationLevel` isn't supported.
+Use `tx` for every query, and `sp` in the callback of `tx.savepoint(async (sp) => { ... })`. On SQLite, there is one connection: a query of `ds` in the callback returns an error, and `isolationLevel` isn't supported.
 
 ## Common mistakes
 

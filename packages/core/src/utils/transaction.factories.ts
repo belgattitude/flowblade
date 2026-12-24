@@ -24,6 +24,11 @@ import type {
 } from "../query-result/types";
 import { getErrorMessage as defaultGetErrorMessage } from "./datasource.helpers";
 import { findInCauses } from "./find-in-causes";
+import {
+  type ReleaseLock,
+  type SavepointHold,
+  SavepointLock,
+} from "./savepoint-lock";
 import { settleAfterAbort } from "./settle-after-abort";
 import { isEndedOnPurpose, resolveRetry, runWithRetry } from "./with-db-retry";
 
@@ -66,17 +71,20 @@ export type TransactionBeginContext = {
    */
   trackQuery: <T>(query: Promise<T>) => Promise<T>;
   /**
-   * Track a savepoint, done by `runSavepoint()`: the transaction waits for its
-   * end before the commit, even when the callback doesn't await it (a bug). The
-   * commit would otherwise keep what the savepoint is about to undo.
+   * Wait for the end of the open savepoint, to call before running a query:
+   * undoing the savepoint would undo the query too. Call the returned function
+   * once the query has ended, a new savepoint waits for it.
+   *
+   * It rejects when `signal` aborts, and in the callback of the open savepoint,
+   * which would wait for itself.
    */
-  trackSavepoint: <T>(savepoint: Promise<T>) => Promise<T>;
+  acquireTurn: (signal?: AbortSignal) => Promise<ReleaseLock>;
   /**
-   * Like `assertActive`, for what an open savepoint runs: the transaction waits
-   * for it, so it only throws once the transaction no longer does (its callback
-   * has thrown, or it is aborted).
+   * What `runSavepoint()` needs from the transaction (or the savepoint) around.
+   *
+   * @internal
    */
-  assertOpen: () => void;
+  readonly savepoints: SavepointScope;
   /**
    * Wait for the connection of the transaction: this time is reported as
    * `acquireTimeMs`, rather than in the `timeMs` of the transaction.
@@ -90,6 +98,27 @@ export type TransactionBeginContext = {
    * Whether an error (or a cause) is a conflict with a concurrent transaction.
    */
   readonly isConflict: (error: unknown) => boolean;
+};
+
+/**
+ * How a transaction (or a savepoint) handles its open savepoints.
+ */
+type SavepointScope = {
+  /**
+   * Track a savepoint: its end is waited for before the commit, even when the
+   * callback doesn't await it (a bug). The commit would otherwise keep what the
+   * savepoint is about to undo.
+   */
+  track: <T>(savepoint: Promise<T>) => Promise<T>;
+  /**
+   * Like `assertActive`, for what an open savepoint runs: it only throws once
+   * the savepoints aren't waited for anymore, as what they did is undone.
+   */
+  assertOpen: () => void;
+  /** Resolves when `assertOpen()` starts to throw. */
+  readonly closed: Promise<void>;
+  /** Wait for the queries and the other savepoint, to be the only one to run. */
+  hold: (signal?: AbortSignal) => Promise<SavepointHold>;
 };
 
 /**
@@ -262,10 +291,18 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
   let closed = false;
   const pendingQueries = new Set<Promise<unknown>>();
   const openSavepoints = new Set<Promise<unknown>>();
+  const lock = new SavepointLock();
+  let onClosed: (() => void) | undefined;
+  // not Promise.withResolvers(): not supported by the targeted browsers
+  // oxlint-disable-next-line promise/avoid-new -- resolved by close()
+  const closedPromise = new Promise<void>((resolve) => {
+    onClosed = resolve;
+  });
 
   const close = (): void => {
     ended = true;
     closed = true;
+    onClosed?.();
   };
 
   return {
@@ -323,11 +360,21 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
      * Track a query: the end waits for it, even when not awaited.
      */
     track: <T>(query: Promise<T>): Promise<T> => trackIn(pendingQueries, query),
-    /**
-     * Track a savepoint, for `settleSavepoints()`.
-     */
-    trackSavepoint: <T>(savepoint: Promise<T>): Promise<T> =>
-      trackIn(openSavepoints, savepoint),
+    acquireTurn: lock.acquireForQuery,
+    savepoints: {
+      track: <T>(savepoint: Promise<T>): Promise<T> =>
+        trackIn(openSavepoints, savepoint),
+      /**
+       * @throws {Error} when the savepoints aren't waited for anymore
+       */
+      assertOpen: (): void => {
+        if (closed) {
+          throw new Error(transactionEndedMessage);
+        }
+      },
+      closed: closedPromise,
+      hold: lock.holdForSavepoint,
+    } satisfies SavepointScope,
     /**
      * Reject the new queries, and wait for the savepoints not awaited by the
      * callback. They can still run their own queries, except after `settle()`.
@@ -345,24 +392,18 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
       }
     },
     /**
-     * @throws {Error} when the transaction (or savepoint) doesn't wait for its savepoints anymore
-     */
-    assertNotClosed: (): void => {
-      if (closed) {
-        throw new Error(transactionEndedMessage);
-      }
-    },
-    /**
      * New queries are rejected, without waiting for the running ones.
      */
     markEnded: close,
     /**
      * Reject the new queries, the ones of the open savepoints too, and wait for
-     * the running ones (not awaited by the callback): never end before them.
+     * the running ones (not awaited by the callback): never end before them. The
+     * open savepoints are undone, without waiting for their callback.
      */
     settle: async (): Promise<void> => {
       close();
       await settleAll(pendingQueries);
+      await settleAll(openSavepoints);
     },
   };
 };
@@ -569,8 +610,8 @@ const runAttempt = async <TTx, TData>(
       onFailedQuery,
       isConflict,
       trackQuery: tracker.track,
-      trackSavepoint: tracker.trackSavepoint,
-      assertOpen: tracker.assertNotClosed,
+      acquireTurn: tracker.acquireTurn,
+      savepoints: tracker.savepoints,
       timeAcquire: tracker.timeAcquire,
     });
     tx = await timed(() =>
@@ -613,7 +654,7 @@ const runAttempt = async <TTx, TData>(
     try {
       const run = async () => {
         const value = await fn(tx);
-        // not when it throws: the rollback undoes them
+        // when it throws, settle() undoes them
         await tracker.settleSavepoints();
         return value;
       };
@@ -957,6 +998,8 @@ export type RunSavepointParams<in out TSp, out TData> = {
    */
   name: string;
   options?: SavepointOptions | undefined;
+  /** The signal of the transaction: ends the wait for the open savepoint. */
+  signal?: AbortSignal | undefined;
   /**
    * Message of the driver errors, defaults to the error message.
    */
@@ -967,7 +1010,9 @@ export type RunSavepointParams<in out TSp, out TData> = {
  * Run a savepoint tracked by its transaction, see `runSavepoint()`.
  */
 const runOpenSavepoint = async <TSp, TData>(
-  params: RunSavepointParams<TSp, TData>
+  params: Omit<RunSavepointParams<TSp, TData>, "signal"> & {
+    hold: () => Promise<SavepointHold>;
+  }
 ): AsyncQResult<TData> => {
   const {
     context: parent,
@@ -976,6 +1021,7 @@ const runOpenSavepoint = async <TSp, TData>(
     release,
     fn,
     getErrorMessage = defaultGetErrorMessage,
+    hold,
   } = params;
   const name = params.options?.name ?? params.name;
 
@@ -1018,7 +1064,11 @@ const runOpenSavepoint = async <TSp, TData>(
   }
 
   let sp: TSp;
+  let runCallback: SavepointHold["run"];
   try {
+    ({ run: runCallback } = await hold());
+    // the transaction can have ended meanwhile
+    parent.savepoints.assertOpen();
     sp = await timed(() =>
       begin({
         addSpan: (span) => {
@@ -1036,18 +1086,12 @@ const runOpenSavepoint = async <TSp, TData>(
          * @throws {Error} when this transaction or its parent has already ended
          */
         assertActive: () => {
-          parent.assertOpen();
+          parent.savepoints.assertOpen();
           tracker.assertNotEnded();
         },
         trackQuery: (query) => parent.trackQuery(tracker.track(query)),
-        trackSavepoint: tracker.trackSavepoint,
-        /**
-         * @throws {Error} when this savepoint or its parent doesn't wait for its savepoints anymore
-         */
-        assertOpen: () => {
-          parent.assertOpen();
-          tracker.assertNotClosed();
-        },
+        acquireTurn: tracker.acquireTurn,
+        savepoints: tracker.savepoints,
         timeAcquire: tracker.timeAcquire,
         onFailedQuery: parent.onFailedQuery,
         isConflict: parent.isConflict,
@@ -1083,16 +1127,25 @@ const runOpenSavepoint = async <TSp, TData>(
     return failure("rolled back", conflictError(getErrorMessage(error), error));
   };
 
+  const run = async () => {
+    const value = await runCallback(() => fn(sp));
+    await tracker.settleSavepoints();
+    return value;
+  };
+  /**
+   * @throws {Error} when the parent is being undone: the callback might never end
+   */
+  const abandon = async (): Promise<never> => {
+    await parent.savepoints.closed;
+    throw new Error(transactionEndedMessage);
+  };
+
   let data: TData;
   try {
     try {
-      data = await fn(sp);
-      await tracker.settleSavepoints();
+      data = await Promise.race([run(), abandon()]);
     } finally {
       await tracker.settle();
-      // also when it throws: the transaction goes on, and the nested ones can't
-      // be rolled back after this one
-      await tracker.settleSavepoints();
     }
   } catch (error) {
     return (
@@ -1143,6 +1196,27 @@ const runOpenSavepoint = async <TSp, TData>(
 };
 
 /**
+ * Run a savepoint, the only one to run in its transaction until its end.
+ */
+const runHeldSavepoint = async <TSp, TData>({
+  signal,
+  ...params
+}: RunSavepointParams<TSp, TData>): AsyncQResult<TData> => {
+  let held: SavepointHold | undefined;
+  try {
+    return await runOpenSavepoint({
+      ...params,
+      hold: async () => {
+        held = await params.context.savepoints.hold(signal);
+        return held;
+      },
+    });
+  } finally {
+    held?.release();
+  }
+};
+
+/**
  * Run a savepoint of a transaction and return its QResult, used to implement
  * `tx.savepoint()` (`TransactionSavepointInterface`): the datasource provides
  * how to create, roll back to and release the savepoint, `runSavepoint` the
@@ -1160,7 +1234,8 @@ const runOpenSavepoint = async <TSp, TData>(
  *   the transaction fails too (it can't be committed).
  *
  * The transaction (or the enclosing savepoint) waits for its end before the
- * commit, even when the callback doesn't await it.
+ * commit, even when the callback doesn't await it. Its other queries and
+ * savepoints wait for it too, see `acquireTurn()`: undoing it would undo them.
  *
  * The result meta holds a "savepoint" span followed by the spans of the
  * savepoint queries, the transaction meta gets them too.
@@ -1168,4 +1243,4 @@ const runOpenSavepoint = async <TSp, TData>(
 export const runSavepoint = async <TSp, TData>(
   params: RunSavepointParams<TSp, TData>
 ): AsyncQResult<TData> =>
-  await params.context.trackSavepoint(runOpenSavepoint(params));
+  await params.context.savepoints.track(runHeldSavepoint(params));

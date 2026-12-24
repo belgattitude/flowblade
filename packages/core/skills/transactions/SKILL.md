@@ -145,7 +145,11 @@ export const addTag = async (
   });
 ```
 
-In the callback of the savepoint, use the datasource it receives (`sp`), not `tx`. Always `await` the savepoint. `tx.savepointOrThrow()` throws after its rollback. The types above are only for generic code: the class of the adapter has them.
+- In the callback of the savepoint, use the datasource it receives (`sp`). A query of `tx` is refused, and the whole transaction fails.
+- Always `await` the savepoint. While it's open, the other queries and savepoints of `tx` wait for its end: `Promise.all()` of several savepoints runs them one after the other.
+- `tx.savepointOrThrow()` throws after its rollback.
+
+The types above are only for generic code: the class of the adapter has them.
 
 ## Common mistakes
 
@@ -160,6 +164,10 @@ The callback runs again after a conflict. Send the emails and call the APIs afte
 ### HIGH: `onFailedQuery: "commit"` on Postgres
 
 Postgres silently rolls back a transaction with a failed query. Use a savepoint. The option is only for SQL Server and MySQL.
+
+### HIGH: `tx` in the callback of a savepoint
+
+It fails with "The savepoint of this callback is still open". Give `sp` to the functions you call, and create the nested savepoints with `sp.savepoint()`.
 
 ### HIGH: a query that isn't awaited
 

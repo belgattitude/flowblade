@@ -1,8 +1,12 @@
 ---
 "@flowblade/core": patch
+"@flowblade/source-bun-sql": patch
+"@flowblade/source-knex": patch
+"@flowblade/source-kysely": patch
 ---
 
-Fix a transaction that could commit before the end of a `tx.savepoint()` that isn't awaited
+Fix writes that were kept or lost when a `tx.savepoint()` runs at the same time as the rest of its transaction
 
-- The commit kept the queries of the savepoint, even when it was undone after. The transaction now waits for its end, as it does for the queries that aren't awaited.
-- On Postgres with Kysely, a savepoint undone before a nested one that it didn't await made the whole transaction fail.
+- The transaction waits for the end of a savepoint that isn't awaited. Its commit could keep queries that the savepoint undid after.
+- With Kysely and Knex, the other queries and savepoints of the transaction now wait for the end of an open savepoint, as with Bun.sql. Undoing the savepoint also undid them, without an error.
+- With Kysely and Knex, a query of `tx` in the callback of a savepoint is now refused, and the transaction fails: use the datasource given to the callback.

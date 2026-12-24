@@ -488,6 +488,7 @@ describe(runSavepoint, () => {
         "BEGIN",
         "SAVEPOINT sp_1",
         "INSERT 1",
+        "ROLLBACK TO sp_1",
         "ROLLBACK",
       ]);
       await expect(second).resolves.toMatchObject({
@@ -522,6 +523,32 @@ describe(runSavepoint, () => {
       ]);
     });
 
+    it("should not block the rollback of the savepoint around it, if it never ends", async () => {
+      const { calls, run } = createDriver();
+      const result = await run(async (tx) => {
+        const outer = await tx.savepoint(async (sp) => {
+          void sp.savepoint(async () => {
+            await Promise.withResolvers<never>().promise;
+          });
+          await sleep(1);
+          throw new Error("undo");
+        });
+        await tx.query("INSERT 1");
+        return outer.error?.message;
+      });
+
+      expect(result.data).toBe("undo");
+      expect(calls).toStrictEqual([
+        "BEGIN",
+        "SAVEPOINT sp_1",
+        "SAVEPOINT sp_2",
+        "ROLLBACK TO sp_2",
+        "ROLLBACK TO sp_1",
+        "INSERT 1",
+        "COMMIT",
+      ]);
+    });
+
     it("should not be waited for once the transaction is aborted, if it never ends", async () => {
       vi.useFakeTimers();
       try {
@@ -548,7 +575,12 @@ describe(runSavepoint, () => {
         const result = await running;
 
         expect(result.error).toMatchObject({ code: "ABORTED", cause: reason });
-        expect(calls).toStrictEqual(["BEGIN", "SAVEPOINT sp_1", "ROLLBACK"]);
+        expect(calls).toStrictEqual([
+          "BEGIN",
+          "SAVEPOINT sp_1",
+          "ROLLBACK TO sp_1",
+          "ROLLBACK",
+        ]);
         await expect(kept?.query("INSERT 1")).rejects.toThrow(
           "The transaction has ended"
         );
@@ -556,6 +588,48 @@ describe(runSavepoint, () => {
         vi.useRealTimers();
       }
     });
+  });
+
+  it("should run the savepoints started together one after the other", async () => {
+    const { calls, run } = createDriver();
+    const result = await run(async (tx) => {
+      await Promise.all([
+        tx.savepoint(async (sp) => {
+          await sleep(5);
+          await sp.query("INSERT 1");
+          throw new Error("undo");
+        }),
+        tx.savepoint(async (sp) => {
+          await sp.query("INSERT 2");
+        }),
+      ]);
+    });
+
+    expect(result.error).toBeUndefined();
+    expect(calls).toStrictEqual([
+      "BEGIN",
+      "SAVEPOINT sp_1",
+      "INSERT 1",
+      "ROLLBACK TO sp_1",
+      "SAVEPOINT sp_2",
+      "INSERT 2",
+      "RELEASE sp_2",
+      "COMMIT",
+    ]);
+  });
+
+  it("should refuse a savepoint of the transaction in the callback of another one", async () => {
+    const { calls, run } = createDriver();
+    let refused: QResult<unknown, QError> | undefined;
+    const result = await run(async (tx) => {
+      await tx.savepoint(async () => {
+        refused = await tx.savepoint(async () => 1);
+      });
+    });
+
+    expect(refused?.error?.message).toContain("create a nested one");
+    expect(result.error?.code).toBe("TRANSACTION_FAILED");
+    expect(calls).not.toContain("SAVEPOINT sp_2");
   });
 
   it("should throw the callback error with getDataOrThrow", async () => {

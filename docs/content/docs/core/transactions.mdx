@@ -136,8 +136,12 @@ await ds.transactionOrThrow(async (tx) => {
 Savepoints can be nested. `tx.savepointOrThrow()` rolls the savepoint back, then
 throws: catch the error to continue the transaction.
 
-Await the savepoints, to know their result. The transaction waits for the ones you forgot
-before its commit, as for its queries.
+- In the callback, use the datasource it receives (`sp`). A query of `tx` is refused with
+  an error, and the transaction fails.
+- Outside of it, the queries and the other savepoints of `tx` wait until the savepoint
+  ends: undoing it would undo them too. So don't make the savepoint wait for one of them.
+- Await the savepoints, to know their result. The transaction waits for the ones you forgot
+  before its commit, as for its queries.
 
 ## Domain rollbacks
 

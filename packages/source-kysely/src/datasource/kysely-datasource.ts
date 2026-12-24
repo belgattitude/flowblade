@@ -527,6 +527,7 @@ export class KyselyDatasource<in out TDatabase>
     let signal: AbortSignal | undefined;
     let span: QMetaSqlSpan | undefined;
     let timer: ReturnType<typeof createQueryTimer> | undefined;
+    let release: (() => void) | undefined;
     const tracked = this.trackTransactionConnection();
 
     try {
@@ -552,6 +553,10 @@ export class KyselyDatasource<in out TDatabase>
         options?.includeColumns ?? this.defaultOptions.query?.includeColumns;
       const capture: ColumnsCapture | undefined =
         isIncluded === false ? undefined : {};
+      // undoing an open savepoint would undo the query too: wait for its end
+      if (this.transactionContext !== undefined) {
+        release = await this.transactionContext.acquireTurn(signal);
+      }
       const r = await raceAbort(
         this.executeQuery(
           compiled,
@@ -617,6 +622,8 @@ export class KyselyDatasource<in out TDatabase>
         }),
         isConflict: signal?.aborted !== true && this.isQueryConflict(error),
       });
+    } finally {
+      release?.();
     }
   };
 
@@ -957,6 +964,11 @@ export class KyselyDatasource<in out TDatabase>
 
     try {
       this.transactionContext?.assertActive();
+      // not kept: a savepoint can run in the loop of the stream
+      if (this.transactionContext !== undefined) {
+        const release = await this.transactionContext.acquireTurn(signal);
+        release();
+      }
       // Run on this datasource connection (ie: the transaction one), not
       // the executor of the builder (ie: built with the parent queryBuilder)
       const results = streamWithAbortStrategy({
@@ -1302,6 +1314,10 @@ class KyselyTransactionDatasourceImpl<in out TDatabase>
    * - "TRANSACTION_CONFLICT": a conflict with a concurrent transaction, the
    *   transaction fails too (to be retried as a whole).
    *
+   * The other queries and savepoints of the transaction wait for its end:
+   * undoing it would undo them too. In the callback, use the datasource it
+   * receives, the one of the transaction is refused.
+   *
    * With `onFailedQuery: "commit"`, a savepoint with a failed query handled
    * by the callback is released, not rolled back: its other queries are
    * committed with the transaction.
@@ -1348,6 +1364,7 @@ class KyselyTransactionDatasourceImpl<in out TDatabase>
       context,
       name,
       options,
+      signal: context.signal,
       getErrorMessage,
       begin: async (spContext) => {
         await trx.savepoint(name).execute();

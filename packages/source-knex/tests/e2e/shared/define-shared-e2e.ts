@@ -477,6 +477,29 @@ export const defineSharedE2e = ({
     });
 
     it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { data, error } = await ds.transaction(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(
+            stock(sp).insert({ id: 4, name: "d", quantity: 1 })
+          );
+          await sleep(50);
+          sp.rollback("undo it");
+        });
+        await sleep(25);
+        return { savepoint: () => savepoint };
+      });
+      const savepoint = await data?.savepoint();
+
+      expect(error).toBeUndefined();
+      // the insert didn't fail
+      expect(savepoint?.error).toMatchObject({
+        code: "ROLLED_BACK",
+        message: expect.stringContaining("undo it") as unknown,
+      });
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 3]);
+    });
+
+    it("should keep the queries of the transaction run while a savepoint is open", async () => {
       const { error } = await ds.transaction(async (tx) => {
         void tx.savepoint(async (sp) => {
           await sp.queryOrThrow(
@@ -485,9 +508,27 @@ export const defineSharedE2e = ({
           await sleep(50);
           sp.rollback();
         });
-        await sleep(20);
+        await sleep(5);
+        // it waits for the end of the savepoint
+        await tx.queryOrThrow(
+          stock(tx).insert({ id: 5, name: "d", quantity: 1 })
+        );
       });
+
       expect(error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 5]);
+    });
+
+    it("should refuse a query of the transaction in the callback of a savepoint", async () => {
+      const { data } = await ds.transaction(async (tx) => {
+        await tx.savepoint(async () => {
+          await tx.queryOrThrow(
+            stock(tx).insert({ id: 4, name: "d", quantity: 1 })
+          );
+        });
+      });
+
+      expect(data).toBeUndefined();
       await expect(getIds()).resolves.toStrictEqual([1, 2, 3]);
     });
 
