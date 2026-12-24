@@ -189,7 +189,7 @@ const assertMaxQueueSize = (value: number): void => {
  * ```typescript
  * import { DuckDBInstance } from "@duckdb/node-api";
  * import { DuckdbDatasource } from "@flowblade/source-duckdb";
- * import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+ * import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
  *
  * const manager = new DuckdbConnectionManager({
  *   instance: await DuckDBInstance.create("/data/app.duckdb"),

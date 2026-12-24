@@ -1,12 +1,12 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
+import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 import {
-  type DuckdbDatasource,
   getConnectionLifecycle,
   runOnConnection,
   withConnectionLock,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 import type { Logger } from "@logtape/logtape";
 
 import { sqlduckDefaultLogtapeLogger } from "../../logger/sqlduck-default-logtape-logger.ts";

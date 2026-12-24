@@ -11,14 +11,14 @@ const config = createSizeLimitConfig({
       path: ["dist/index.mjs"],
       import: "*",
       ignore,
-      limit: "87 kB",
+      limit: "86 kB",
     },
     {
-      name: "connection-manager: Import * (ESM)",
-      path: ["dist/connection-manager.mjs"],
+      name: "connection: Import * (ESM)",
+      path: ["dist/connection/index.mjs"],
       import: "*",
       ignore,
-      limit: "17 kB",
+      limit: "21 kB",
     },
   ],
 });

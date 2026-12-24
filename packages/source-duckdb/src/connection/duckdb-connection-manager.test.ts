@@ -8,20 +8,20 @@ import type { Logger } from "@logtape/logtape";
 import { it as base, describe, expect, vi } from "vitest";
 
 import {
-  DuckdbConnectionManager,
-  type DuckdbConnectionManagerParams,
-  DuckdbManagerClosedError,
-  DuckdbQueueFullError,
-} from "../connection-manager.ts";
-import {
   DuckdbAcquireTimeoutError,
   DuckdbDatasource,
   type DuckdbDatasourceDefaultOptions,
   type DuckdbPriority,
-  getConnectionLifecycle,
   QErrors,
   sql,
 } from "../index.ts";
+import {
+  DuckdbConnectionManager,
+  type DuckdbConnectionManagerParams,
+  DuckdbManagerClosedError,
+  DuckdbQueueFullError,
+  getConnectionLifecycle,
+} from "./index.ts";
 
 const it = base.extend<{
   instance: DuckDBInstance;

@@ -4,13 +4,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { it as base, describe, expect } from "vitest";
 
-import { DuckdbConnectionManager } from "../connection-manager.ts";
+import { DuckdbDatasource, sql } from "../index.ts";
 import {
-  DuckdbDatasource,
+  DuckdbConnectionManager,
   getConnectionLifecycle,
-  sql,
   withConnectionLock,
-} from "../index.ts";
+} from "./index.ts";
 
 type Limits = { acquireTimeoutMs?: number; idleTimeoutMs?: number };
 

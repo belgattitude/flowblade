@@ -3,18 +3,14 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { it as base, describe, expect, vi } from "vitest";
 
+import { DuckdbDatasource, type DuckdbPriority, sql } from "../index.ts";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
   DuckdbManagerClosedError,
   DuckdbQueueFullError,
-} from "../connection-manager.ts";
-import {
-  DuckdbDatasource,
-  type DuckdbPriority,
   getConnectionLifecycle,
-  sql,
-} from "../index.ts";
+} from "./index.ts";
 
 const it = base.extend<{
   createManager: (

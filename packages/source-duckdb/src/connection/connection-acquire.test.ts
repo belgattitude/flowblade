@@ -5,14 +5,14 @@ import type { QMeta } from "@flowblade/core";
 import { it as base, describe, expect } from "vitest";
 
 import {
-  DuckdbConnectionManager,
-  type DuckdbConnectionManagerParams,
-} from "../connection-manager.ts";
-import {
   type DuckdbConnectionProvider,
   DuckdbDatasource,
   sql,
 } from "../index.ts";
+import {
+  DuckdbConnectionManager,
+  type DuckdbConnectionManagerParams,
+} from "./index.ts";
 
 const it = base.extend<{
   instance: DuckDBInstance;

@@ -536,7 +536,7 @@ On a single connection, DuckDB runs one query at a time. Give the `CrossQuery` a
 
 ```typescript
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
-import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 
 const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 const cross = new CrossQuery({

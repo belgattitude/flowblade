@@ -4,15 +4,22 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## 0.48.0
 
-### `DuckdbConnectionManager` has its own import path
+### New import path for the connections
+
+`DuckdbConnectionManager`, and the functions working on a DuckDB connection, are now in `@flowblade/source-duckdb/connection`:
 
 ```diff
 - import { DuckdbConnectionManager, DuckdbDatasource } from "@flowblade/source-duckdb";
 + import { DuckdbDatasource } from "@flowblade/source-duckdb";
-+ import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
++ import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 ```
 
-**Migrate**: import `DuckdbConnectionManager`, `DuckdbConnectionManagerParams`, `DuckdbManagerClosedError` and `DuckdbQueueFullError` from `@flowblade/source-duckdb/connection-manager`. Everything else stays in `@flowblade/source-duckdb`, also `DuckdbAcquireTimeoutError` and `DuckdbIdleTimeoutError`: a single connection throws them too.
+**Migrate**: import these from `@flowblade/source-duckdb/connection`:
+
+- `DuckdbConnectionManager`, `DuckdbConnectionManagerParams`, `DuckdbManagerClosedError` and `DuckdbQueueFullError`
+- `withConnectionLock`, `runOnConnection`, `isInConnectionTransaction`, `getConnectionLifecycle` and `DuckdbConnectionLifecycle`
+
+Everything else stays in `@flowblade/source-duckdb`, also `DuckdbAcquireTimeoutError` and `DuckdbIdleTimeoutError`.
 
 ## 0.44.0
 

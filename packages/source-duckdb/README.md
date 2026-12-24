@@ -367,7 +367,7 @@ The transaction holds the connection: queries and streams of the datasources sha
 For SQL, use `ds.query()`. Code using the connection directly (`getConnection()`), ie: for the appender of DuckDB, can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
 
 ```typescript
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import { withConnectionLock } from "@flowblade/source-duckdb/connection";
 
 const conn = ds.getConnection();
 await withConnectionLock(conn, async () => {
@@ -394,7 +394,7 @@ DuckDB runs one query at a time per connection: a slow query blocks the others. 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
-import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 
 // The database: a file, or ":memory:". Create it once per process
 const instance = await DuckDBInstance.create("/data/app.duckdb");

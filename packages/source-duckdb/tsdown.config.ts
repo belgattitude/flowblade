@@ -3,6 +3,6 @@ import { defineConfig } from "@flowblade/dx/tsdown";
 
 export default defineConfig({
   ...tsdownDefaultConfig,
-  entry: ["./src/index.ts", "./src/connection-manager.ts"],
+  entry: ["./src/index.ts", "./src/connection/index.ts"],
   platform: "node",
 });

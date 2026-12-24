@@ -7,6 +7,8 @@ New `exclusive` option of `withConnectionLock()`, for a cleanup that DuckDB refu
 It waits for the end of the streams, and of the transaction it's called in, then runs before the next queries on the connection:
 
 ```typescript
+import { withConnectionLock } from "@flowblade/source-duckdb/connection";
+
 void withConnectionLock(
   conn,
   async () => {

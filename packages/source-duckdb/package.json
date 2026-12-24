@@ -34,11 +34,11 @@
         "default": "./dist/index.mjs"
       }
     },
-    "./connection-manager": {
-      "flowblade-monorepo-source": "./src/connection-manager.ts",
+    "./connection": {
+      "flowblade-monorepo-source": "./src/connection/index.ts",
       "import": {
-        "types": "./dist/connection-manager.d.mts",
-        "default": "./dist/connection-manager.mjs"
+        "types": "./dist/connection/index.d.mts",
+        "default": "./dist/connection/index.mjs"
       }
     },
     "./package.json": "./package.json"

@@ -5,7 +5,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
-import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 

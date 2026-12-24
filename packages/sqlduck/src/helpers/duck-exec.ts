@@ -2,7 +2,10 @@ import type {
   DuckDBConnection,
   DuckDBMaterializedResult,
 } from "@duckdb/node-api";
-import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
+import {
+  runOnConnection,
+  withConnectionLock,
+} from "@flowblade/source-duckdb/connection";
 
 type GenericJSRowObject = Awaited<
   ReturnType<DuckDBMaterializedResult["getRowObjectsJS"]>

@@ -9,7 +9,7 @@ import type { DuckDBConnection } from "@duckdb/node-api";
 import { QErrors } from "@flowblade/core";
 import type { DatasourceInterface } from "@flowblade/core";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
-import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";

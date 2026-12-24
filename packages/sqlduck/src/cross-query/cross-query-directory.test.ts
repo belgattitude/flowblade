@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
-import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import {

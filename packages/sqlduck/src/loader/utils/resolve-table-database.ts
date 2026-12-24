@@ -1,5 +1,5 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { runOnConnection } from "@flowblade/source-duckdb";
+import { runOnConnection } from "@flowblade/source-duckdb/connection";
 
 import type { Table } from "../../objects/table.ts";
 

@@ -4,7 +4,7 @@ import {
   isInConnectionTransaction,
   runOnConnection,
   withConnectionLock,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 
 import { withNewConnection } from "./with-new-connection.ts";
 

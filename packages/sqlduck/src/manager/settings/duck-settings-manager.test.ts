@@ -6,7 +6,7 @@ import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
-} from "@flowblade/source-duckdb/connection-manager";
+} from "@flowblade/source-duckdb/connection";
 import type { Logger } from "@logtape/logtape";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";

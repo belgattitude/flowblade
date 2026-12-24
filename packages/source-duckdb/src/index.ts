@@ -22,13 +22,6 @@ export type {
   DuckdbTransactionOrThrowOptions,
 } from "./datasource/duckdb-datasource.ts";
 export { DuckdbDatasource } from "./datasource/duckdb-datasource.ts";
-export {
-  type DuckdbConnectionLifecycle,
-  getConnectionLifecycle,
-  isInConnectionTransaction,
-  withConnectionLock,
-} from "./internal/connection-lock.ts";
-export { runOnConnection } from "./internal/run-on-connection.ts";
 export { duckdbDefaultLogtapeLogger } from "./logger/duckdb-default-logtape-logger.ts";
 
 // re-export from @flowblade/sql-tag

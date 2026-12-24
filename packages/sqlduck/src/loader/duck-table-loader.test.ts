@@ -5,7 +5,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection, DuckDBValue } from "@duckdb/node-api";
-import { DuckdbDatasource, runOnConnection } from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { runOnConnection } from "@flowblade/source-duckdb/connection";
 import { sql } from "@flowblade/sql-tag";
 import { reset } from "@logtape/logtape";
 import type { LogRecord } from "@logtape/logtape";

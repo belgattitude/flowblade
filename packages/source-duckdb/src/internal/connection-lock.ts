@@ -513,7 +513,7 @@ export type DuckdbConnectionLifecycle = {
  * import {
  *   getConnectionLifecycle,
  *   runOnConnection,
- * } from "@flowblade/source-duckdb";
+ * } from "@flowblade/source-duckdb/connection";
  *
  * const connection = ds.getConnection();
  * const { endSignal, track } = getConnectionLifecycle(connection);
@@ -611,7 +611,7 @@ const neverAborted = new AbortController().signal;
  *
  * @example
  * ```typescript
- * import { withConnectionLock } from "@flowblade/source-duckdb";
+ * import { withConnectionLock } from "@flowblade/source-duckdb/connection";
  *
  * const conn = ds.getConnection();
  * await withConnectionLock(conn, async () => {
@@ -715,7 +715,7 @@ export const withConnectionLock = async <T>(
  *
  * @example
  * ```typescript
- * import { isInConnectionTransaction } from "@flowblade/source-duckdb";
+ * import { isInConnectionTransaction } from "@flowblade/source-duckdb/connection";
  *
  * if (!isInConnectionTransaction(conn)) {
  *   await conn.run("CHECKPOINT");

@@ -65,7 +65,7 @@ import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
   DuckdbQueueFullError,
-} from "@flowblade/source-duckdb/connection-manager";
+} from "@flowblade/source-duckdb/connection";
 
 // once per process
 const instance = await DuckDBInstance.create("/data/app.duckdb");
@@ -154,7 +154,7 @@ Use `tx` for every query, as with the other datasources.
 
 ### HIGH: using the connection directly at the same time
 
-A `connection.run()` can land in the middle of a transaction of the datasource. Wrap it: `await withConnectionLock(connection, async () => { ... })`.
+A `connection.run()` can land in the middle of a transaction of the datasource. Wrap it: `await withConnectionLock(connection, async () => { ... })`, with `withConnectionLock` of `@flowblade/source-duckdb/connection`.
 
 ### MEDIUM: write conflicts with several connections
 

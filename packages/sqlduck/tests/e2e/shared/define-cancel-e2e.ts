@@ -7,7 +7,7 @@ import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
-} from "@flowblade/source-duckdb/connection-manager";
+} from "@flowblade/source-duckdb/connection";
 import type {
   KyselyDatasource,
   KyselyDatasourceDefaultOptions,
