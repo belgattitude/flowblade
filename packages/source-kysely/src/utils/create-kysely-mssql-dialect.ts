@@ -1,7 +1,7 @@
-import { MssqlDialect, type MssqlDialectConfig } from "kysely";
-import * as tarn from "tarn";
-import * as Tedious from "tedious";
+import type { MssqlDialect, MssqlDialectConfig } from "kysely";
+import type * as Tedious from "tedious";
 
+import { LazyMssqlDialect } from "../internal/lazy-mssql-dialect.ts";
 import {
   createTarnPoolOptions,
   type TarnPoolOptions,
@@ -41,7 +41,30 @@ export type KyselyMssqlDialectParams = {
 };
 
 /**
+ * Both are optional peer dependencies: importing them at the top of the file
+ * would make them required for the users of the other databases.
+ *
+ * The bundlers accept a missing package when `await import()` is directly in a
+ * `try`: esbuild fails with a `Promise.all()`.
+ */
+const loadPackages = async () => {
+  try {
+    const tarn = await import("tarn");
+    const tedious = await import("tedious");
+    return { tarn, tedious };
+  } catch (error) {
+    throw new Error(
+      "createKyselyMssqlDialect() can't load 'tarn' and 'tedious', install them: pnpm add tarn tedious",
+      { cause: error }
+    );
+  }
+};
+
+/**
  * Create a Kysely dialect for Microsoft SQL Server.
+ *
+ * It needs the packages `tarn` and `tedious`, loaded when it connects for the
+ * first time.
  *
  * @example
  * ```typescript
@@ -88,23 +111,18 @@ export const createKyselyMssqlDialect = (
     resetConnectionsOnRelease = false,
     validateConnections = true,
   } = dialectConfig ?? {};
-  const tedious = {
-    ...Tedious,
-    connectionFactory: () => new Tedious.Connection(tediousConfig),
-  };
-  if (tediousTypes !== undefined) {
-    // See https://github.com/kysely-org/kysely/issues/1161#issuecomment-2384539764
-    tedious.TYPES = tediousTypes;
-  }
-  return new MssqlDialect({
-    tarn: {
-      ...tarn,
-      options: {
-        ...createTarnPoolOptions(poolOptions),
-      },
-    },
-    validateConnections,
-    resetConnectionsOnRelease,
-    tedious: withColumnModel(tedious),
+  return new LazyMssqlDialect(async () => {
+    const { tarn, tedious } = await loadPackages();
+    return {
+      tarn: { ...tarn, options: createTarnPoolOptions(poolOptions) },
+      validateConnections,
+      resetConnectionsOnRelease,
+      tedious: withColumnModel({
+        ...tedious,
+        // See https://github.com/kysely-org/kysely/issues/1161#issuecomment-2384539764
+        TYPES: tediousTypes ?? tedious.TYPES,
+        connectionFactory: () => new tedious.Connection(tediousConfig),
+      }),
+    };
   });
 };
