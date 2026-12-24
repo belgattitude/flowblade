@@ -25,6 +25,7 @@
   "scripts": {
     "clean": "rimraf ./.next ./coverage ./tsconfig.tsbuildinfo",
     "format": "dx-oxfmt --write",
+    "generate-food-europe-with-image": "tsx ./scripts/generate-food-europe-with-image.ts",
     "lint": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "lint-fix": "dx-oxlint --fix && dx-oxfmt --write",
     "test": "vitest run",
