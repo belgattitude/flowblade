@@ -10,7 +10,7 @@ Updates `@httpx/dsn-parser` to 1.14.0, `@httpx/assert` to 0.20.0 and `@httpx/pla
 
 Sizes of this update, with the dependencies:
 
-| Import | Before | After | Change |
-| --- | --- | --- | --- |
-| Everything, minified | 91,683 B | 91,457 B | -226 B |
-| Everything, minified and compressed | 24,321 B | 24,223 B | -98 B |
+| Import                              | Before   | After    | Change |
+| ----------------------------------- | -------- | -------- | ------ |
+| Everything, minified                | 91,683 B | 91,457 B | -226 B |
+| Everything, minified and compressed | 24,321 B | 24,223 B | -98 B  |
