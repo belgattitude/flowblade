@@ -190,6 +190,37 @@ const dialect = createKyselyMssqlDialect({
 `validateConnections` and `resetConnectionsOnRelease` each add a roundtrip to the
 database. Disable them for speed, if your deployment allows it.
 
+## Bun.sql
+
+On Bun, Kysely can use [`Bun.sql`](https://bun.com/docs/runtime/sql) for Postgres, with
+the dialect of [`kysely-postgres-js`](https://github.com/kysely-org/kysely-postgres-js):
+
+```bash
+bun add @flowblade/source-kysely kysely kysely-postgres-js
+```
+
+```typescript
+import { SQL } from "bun";
+import { Kysely } from "kysely";
+import { PostgresJSDialect } from "kysely-postgres-js";
+import { KyselyDatasource } from "@flowblade/source-kysely";
+
+const db = new Kysely<DB>({
+  dialect: new PostgresJSDialect({
+    postgres: new SQL(process.env.DATABASE_URL!),
+  }),
+});
+const ds = new KyselyDatasource({ connection: db });
+```
+
+- The queries, the transactions and the savepoints work, the conflicts are recognized
+  for the retries, and `inflightQueryAbortStrategy: "cancel query"` stops a query on the
+  database.
+- `stream()` fails: `Bun.sql` can't stream yet.
+- `meta.columnModel` isn't set.
+
+Without Kysely, use [`@flowblade/source-bun-sql`](/docs/core/adapters/bun-sql).
+
 ## Close
 
 The datasource doesn't own the Kysely instance. Close it when the application stops:

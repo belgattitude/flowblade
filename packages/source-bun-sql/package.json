@@ -1,0 +1,87 @@
+{
+  "name": "@flowblade/source-bun-sql",
+  "version": "0.0.0",
+  "description": "Bun.sql datasource (Postgres, SQLite in memory)",
+  "keywords": [
+    "bun",
+    "datasource",
+    "postgres",
+    "sql",
+    "sqlite"
+  ],
+  "homepage": "https://flowblade.pages.dev",
+  "license": "MIT",
+  "author": {
+    "name": "Vanvelthem Sébastien",
+    "url": "https://github.com/belgattitude"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/belgattitude/flowblade.git",
+    "directory": "packages/source-bun-sql"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "flowblade-monorepo-source": "./src/index.ts",
+      "import": {
+        "types": "./dist/index.d.mts",
+        "default": "./dist/index.mjs"
+      }
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "dx-build",
+    "build-release": "dx-build",
+    "check-dist": "dx-escheck",
+    "check-size": "dx-size-limit",
+    "clean": "rimraf --glob ./dist ./build ./coverage './tsconfig*.tsbuildinfo'",
+    "dev": "dx-build --watch",
+    "docgen": "run-s docgen-typedoc",
+    "docgen-typedoc": "rimraf ./docs/api && typedoc --plugin typedoc-plugin-markdown --out ./docs/api",
+    "format": "dx-oxfmt --write",
+    "lint": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
+    "lint-fix": "dx-oxlint --fix && dx-oxfmt --write",
+    "test": "bun --bun run vitest run",
+    "test-e2e-bun": "bun --bun run vitest -c vitest.e2e.config.ts run",
+    "test-unit-bun": "bun --bun run vitest run",
+    "typecheck": "dx-typecheck --project tsconfig.json --noEmit",
+    "typecheck-build": "dx-typecheck --project tsconfig.build.json --noEmit",
+    "typecheck-bun": "dx-typecheck-bun --project tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@flowblade/core": "workspace:^",
+    "@flowblade/sql-tag": "workspace:^",
+    "@logtape/logtape": "^2.4.3"
+  },
+  "devDependencies": {
+    "@flowblade/dx": "workspace:*",
+    "@testcontainers/postgresql": "12.2.3",
+    "@types/bun": "1.5.0",
+    "npm-run-all2": "9.1.0",
+    "rimraf": "6.1.5",
+    "typedoc": "0.28.20",
+    "typedoc-plugin-markdown": "4.14.1",
+    "typescript": "7.1.2",
+    "vitest": "5.1.2"
+  },
+  "peerDependencies": {
+    "@types/bun": ">=1.5.0"
+  },
+  "peerDependenciesMeta": {
+    "@types/bun": {
+      "optional": true
+    }
+  },
+  "engines": {
+    "bun": ">=1.5.0"
+  }
+}

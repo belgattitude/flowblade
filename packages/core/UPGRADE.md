@@ -4,14 +4,18 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
-### New `streamCancellation` feature
+### New `streaming` and `streamCancellation` features
 
-`ds.features` has a new `streamCancellation`: whether the query of an aborted `stream()` can be stopped on the database. **Migrate**: only for your own datasources that declare their `features`, add it.
+`ds.features` has two new fields. **Migrate**: only for your own datasources that declare their `features`, add them.
+
+- `streaming`: whether the datasource has `stream()`. Set `false` when it throws.
+- `streamCancellation`: whether the query of an aborted `stream()` can be stopped on the database.
 
 ```typescript
 get features(): DatasourceFeatures {
   return {
     // ...
+    streaming: true,
     streamCancellation: false,
   };
 }

@@ -1,4 +1,12 @@
 {
   "title": "Adapters",
-  "pages": ["index", "comparison", "kysely", "knex", "duckdb", "databricks-sql"]
+  "pages": [
+    "index",
+    "comparison",
+    "kysely",
+    "knex",
+    "duckdb",
+    "databricks-sql",
+    "bun-sql"
+  ]
 }

@@ -80,9 +80,12 @@ const withDeliveredValue = (type: QColumnType, value: unknown): QColumnType => {
         ? { kind: "json", as: "object" }
         : type;
     }
+    case "interval": {
+      // ie: Bun.sql, or a type parser of `pg`
+      return jsType === "string" ? { kind: "string" } : type;
+    }
     case "boolean":
     case "enum":
-    case "interval":
     case "map":
     case "number":
     case "object":

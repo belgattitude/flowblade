@@ -292,9 +292,9 @@ const mysqlErrnos = new Set([1213]);
 /**
  * Whether a driver error is a conflict with a concurrent transaction
  * (serialization failure, deadlock), to retry: recognizes the Postgres
- * (`code` "40001" and "40P01", pg and postgres.js), SQL Server (tedious
- * `number` 1205 and 3960), MySQL (mysql2 `errno` 1213) and SQLSTATE "40001"
- * errors. Default `isConflictError` of the Kysely and Knex datasources.
+ * (`code` "40001" and "40P01", pg and postgres.js, or `errno`, Bun.sql), SQL
+ * Server (tedious `number` 1205 and 3960), MySQL (mysql2 `errno` 1213) and
+ * SQLSTATE "40001" errors. Default `isConflictError` of the Kysely and Knex datasources.
  *
  * @example
  * ```typescript
@@ -310,7 +310,9 @@ export const isDriverTransactionConflict = (error: unknown): boolean => {
     (typeof code === "string" && postgresCodes.has(code)) ||
     sqlState === "40001" ||
     (typeof number === "number" && mssqlNumbers.has(number)) ||
-    (typeof errno === "number" && mysqlErrnos.has(errno))
+    (typeof errno === "number" && mysqlErrnos.has(errno)) ||
+    // Bun.sql: its `code` is "ERR_POSTGRES_SERVER_ERROR"
+    (typeof errno === "string" && postgresCodes.has(errno))
   );
 };
 

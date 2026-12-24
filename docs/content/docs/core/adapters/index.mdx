@@ -1,6 +1,6 @@
 ---
 title: Adapters
-description: Compare the Flowblade datasource adapters (Kysely, Knex, DuckDB, Databricks SQL) and pick the one that fits your database.
+description: Compare the Flowblade datasource adapters (Kysely, Knex, DuckDB, Databricks SQL, Bun.sql) and pick the one that fits your database.
 ---
 
 An adapter wraps a driver and implements the [core contract](/docs/core). It
@@ -16,19 +16,20 @@ works and which transaction features exist. Everything after the call (the
 | A database through Knex | [`@flowblade/source-knex`](/docs/core/adapters/knex) | Knex builders or raw |
 | DuckDB, local analytics, files (Parquet, CSV...) | [`@flowblade/source-duckdb`](/docs/core/adapters/duckdb) | `sql` tag |
 | A Databricks SQL warehouse or cluster | [`@flowblade/source-databricks-sql`](/docs/core/adapters/databricks-sql) | `sql` tag |
+| Postgres, or SQLite in memory, on Bun without a query builder | [`@flowblade/source-bun-sql`](/docs/core/adapters/bun-sql) | `sql` tag |
 
 ## Feature matrix
 
-| | Kysely | Knex | DuckDB | Databricks SQL |
-| --- | --- | --- | --- | --- |
-| Wraps | `Kysely` instance | `Knex` instance | `@duckdb/node-api` connection | `@databricks/sql` session |
-| `query` / `queryOne` / `OrThrow` | yes | yes | yes | yes |
-| `stream()` | yes | yes | yes | yes |
-| Abort with `AbortSignal` | stop waiting, optional cancel | stop waiting | interrupts the query | cancels the statement |
-| [Transactions](/docs/core/transactions) | yes | yes | yes | no |
-| [Retries](/docs/core/retries) after a conflict | yes | yes | yes | no, [its driver retries the requests](/docs/core/adapters/databricks-sql#retries) |
-| [Column model](/docs/core/column-model) | yes, [with `withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) | yes | yes | not yet |
-| Value binding | driver | driver | `sql` tag (bound) | `sql` tag (bound) |
+| | Kysely | Knex | DuckDB | Databricks SQL | Bun.sql |
+| --- | --- | --- | --- | --- | --- |
+| Wraps | `Kysely` instance | `Knex` instance | `@duckdb/node-api` connection | `@databricks/sql` session | `SQL` instance of Bun |
+| `query` / `queryOne` / `OrThrow` | yes | yes | yes | yes | yes |
+| `stream()` | yes | yes | yes | yes | [not yet](/docs/core/adapters/bun-sql#streaming) |
+| Abort with `AbortSignal` | stop waiting, optional cancel | stop waiting | interrupts the query | cancels the statement | cancels the query on Postgres |
+| [Transactions](/docs/core/transactions) | yes | yes | yes | no | yes |
+| [Retries](/docs/core/retries) after a conflict | yes | yes | yes | no, [its driver retries the requests](/docs/core/adapters/databricks-sql#retries) | yes |
+| [Column model](/docs/core/column-model) | yes, [with `withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) | yes | yes | not yet | on Postgres |
+| Value binding | driver | driver | `sql` tag (bound) | `sql` tag (bound) | `sql` tag (bound) |
 
 The [comparison](/docs/core/adapters/comparison) shows how they behave with a slow reader, an
 aborted stream or a lost connection.
@@ -49,6 +50,7 @@ ds.features;
 //   accessMode: false,
 //   queryRetry: true,
 //   queryCancellation: true,
+//   streaming: true,
 //   streamCancellation: true,
 //   columnModel: true,
 // }
@@ -62,6 +64,7 @@ ds.features;
 | `accessMode` | The `accessMode` option of a transaction is applied. It is ignored on SQL Server and SQLite. |
 | `queryRetry` | The queries have a [`retry`](/docs/core/retries) option. |
 | `queryCancellation` | A `signal` can stop the query on the database. With Kysely, set `inflightQueryAbortStrategy: "cancel query"`. False with Knex, which only cancels a query after its `timeout`. |
+| `streaming` | The adapter has `stream()`. False with Bun.sql: it throws. With Kysely and Knex, the driver must support it too, which `ds.features` can't check: `cursor` or `pg-query-stream` for Postgres. |
 | `streamCancellation` | The same for a `stream()`, with a `signal` or a `timeout`. True with Knex on Postgres, MySQL and SQL Server, [except in some cases](/docs/core/adapters/knex#cancellation). |
 | `columnModel` | The results can have a [column model](/docs/core/column-model). With Kysely, its dialect must be created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel), which `ds.features` can't check. |
 

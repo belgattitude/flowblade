@@ -70,6 +70,8 @@ const model = QColumnModel.from([
 | Knex | SQL Server | yes, but not for an empty result | no |
 | Kysely | Postgres, MySQL and MariaDB, SQL Server | [with `withColumnModel()`](#kysely-withcolumnmodel) | no |
 | Kysely, Knex | SQLite and the others | no | no |
+| Bun.sql | Postgres | yes, without the precision, scale and length | no |
+| Bun.sql | SQLite in memory | no | no |
 | Databricks SQL | Databricks | not yet | no |
 
 Use the model on the result when you are already fetching rows. Use `getColumnModel()` when you need the query's columns before (or without) fetching rows.

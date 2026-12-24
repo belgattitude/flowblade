@@ -7,7 +7,7 @@ Flowblade is a small family of packages around one idea: **talking to a database
 
 <Cards>
   <Card title="Core and adapters" href="/docs/core">
-    The datasource contract: results, errors, metadata and transactions, and the adapters (Kysely, Knex, DuckDB, Databricks SQL) that implement it.
+    The datasource contract: results, errors, metadata and transactions, and the adapters (Kysely, Knex, DuckDB, Databricks SQL, Bun.sql) that implement it.
   </Card>
   <Card title="SQLDuck" href="/docs/sqlduck">
     Load rows into DuckDB, export queries to CSV, Parquet or Excel, and join data from several databases with CrossQuery.
@@ -56,9 +56,11 @@ datasource. Only the query you pass in changes.
 | `@flowblade/source-knex` | Datasource for a Knex instance. |
 | `@flowblade/source-duckdb` | Datasource for DuckDB (`@duckdb/node-api`). |
 | `@flowblade/source-databricks-sql` | Datasource for Databricks SQL. |
+| `@flowblade/source-bun-sql` | Datasource for `Bun.sql`: Postgres, and SQLite in memory. |
 | `@flowblade/sql-tag` | The [`sql` template tag](/docs/core/sql-tag): bound values, composable fragments. |
 | [`@flowblade/sql-tag-format`](https://github.com/belgattitude/flowblade/blob/main/packages/sql-tag-format/README.md) | Formats a query of the `sql` tag, ie: to read it in the logs. |
 | `@flowblade/sqlduck` | Load, export and cross-database queries on DuckDB. |
 
-Node.js 22.23 or newer is required. Already using Flowblade? See the
+Node.js 22.23 or newer is required, except for `@flowblade/source-bun-sql`: Bun 1.5
+or newer. Already using Flowblade? See the
 [upgrade guides](/docs/upgrade).

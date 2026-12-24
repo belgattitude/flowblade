@@ -38,6 +38,12 @@ export type DatasourceFeatures = {
    */
   readonly queryCancellation: boolean;
   /**
+   * The adapter has `stream()`, it throws otherwise. With Kysely and Knex, the
+   * driver must support it too (ie: `cursor` or `pg-query-stream` for Postgres),
+   * which isn't checked.
+   */
+  readonly streaming: boolean;
+  /**
    * The query of a `stream()` can be stopped on the database, when a `signal` or
    * a `timeout` aborts it. Otherwise, it's only ignored.
    */

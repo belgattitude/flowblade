@@ -34,6 +34,7 @@ describe("DatabricksDatasource", () => {
       accessMode: false,
       queryRetry: false,
       queryCancellation: true,
+      streaming: true,
       streamCancellation: true,
       columnModel: false,
     });
