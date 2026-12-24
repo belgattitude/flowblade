@@ -1,7 +1,7 @@
 ---
 name: transactions
 description: >
-  Use when several queries must succeed or fail together on a flowblade datasource (Kysely, Knex, DuckDB, Bun.sql): ds.transaction, transactionOrThrow, tx.rollback, savepoint, QErrors.DomainRollback, isolationLevel, retry of deadlocks and serialization failures, or an error such as TRANSACTION_FAILED, TRANSACTION_CONFLICT, ROLLED_BACK or "The transaction has ended". For a single query, use query-results.
+  Use when several queries must succeed or fail together on a flowblade datasource (Kysely, Knex, DuckDB, Bun.sql): ds.transaction, transactionOrThrow, tx.rollback, savepoint, QErrors.DomainRollback, isolationLevel, retry of deadlocks and serialization failures, or an error such as TRANSACTION_FAILED, TRANSACTION_CONFLICT, ROLLED_BACK, "The transaction has ended" or "The savepoint of this callback is still open". For a single query, use query-results.
 license: MIT
 metadata:
   purpose: "Run several queries in a transaction, with rollbacks, savepoints and retries."
@@ -147,6 +147,7 @@ export const addTag = async (
 
 - In the callback of the savepoint, use the datasource it receives (`sp`). A query of `tx` is refused, and the whole transaction fails.
 - Always `await` the savepoint. While it's open, the other queries and savepoints of `tx` wait for its end: `Promise.all()` of several savepoints runs them one after the other.
+- In its callback, don't `await` a query of `tx` started outside: each one waits for the other, until the `signal` aborts.
 - `tx.savepointOrThrow()` throws after its rollback.
 
 The types above are only for generic code: the class of the adapter has them.

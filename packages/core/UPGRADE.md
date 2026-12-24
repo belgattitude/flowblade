@@ -2,11 +2,19 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
-## Unreleased
+## 0.22.0
 
 ### In a browser, ES2024 is required
 
 Core uses `Promise.withResolvers()`. It requires Chrome or Edge 119, Firefox 121, Safari 17.4 (also on iOS) or Opera 105. **Migrate**: only to support older browsers, add a polyfill, ie: `core-js/actual/promise/with-resolvers`. Nothing changes on Node.js, Bun and Deno.
+
+### A savepoint runs alone in its transaction
+
+See the upgrade guide of your adapter: [Kysely](https://github.com/belgattitude/flowblade/blob/main/packages/source-kysely/UPGRADE.md), [Knex](https://github.com/belgattitude/flowblade/blob/main/packages/source-knex/UPGRADE.md).
+
+**Migrate**: only for your own datasources with `runSavepoint()`. Call `context.acquireTurn(signal)` before each query of the transaction, and the function it returns once the query has ended. Without it, a savepoint can still undo a query that runs next to it. Give the `signal` of the transaction to `runSavepoint()` too.
+
+## 0.21.0
 
 ### New `streaming` feature
 
