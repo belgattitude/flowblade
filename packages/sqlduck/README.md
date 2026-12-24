@@ -519,7 +519,7 @@ await ds.transactionOrThrow(async (tx) => {
 | Deno | ✅ | Deno LTS, unit tests run on CI with Deno 2 |
 | DuckDB | ✅ | `@duckdb/node-api` 2.x (`^2.0.1-r.2`), 1.x is no longer supported |
 | Typescript | ✅ | TS 5.0 + / [are-the-type-wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) checks on CI. |
-| ES2022 | ✅ | Dist files checked with [es-check](https://github.com/yowainwright/es-check) |
+| ES2024 | ✅ | Dist files checked with [es-check](https://github.com/yowainwright/es-check) |
 
 ## Benchmarks
 

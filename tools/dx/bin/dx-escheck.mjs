@@ -20,14 +20,6 @@ import { runPackageBin } from "./lib/run-package-bin.mjs";
 const { config } = await loadConfigFile("escheck.config");
 const configs = Array.isArray(config) ? config : [config];
 
-if (
-  configs.some(
-    (c) => typeof c === "object" && c !== null && "checkBrowser" in c
-  )
-) {
-  console.log("[@flowblade/dx] es-check browserslist enabled");
-}
-
 const tmpDir = mkdtempSync(path.join(tmpdir(), "dx-escheck-"));
 const configPath = path.join(tmpDir, ".escheckrc.json");
 writeFileSync(configPath, JSON.stringify(configs));

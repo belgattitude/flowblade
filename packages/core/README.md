@@ -268,9 +268,9 @@ Bundle size is tracked by a [size-limit configuration](https://github.com/belgat
 | Node | ✅ | Requires 22.23+, CI for 22.x, 24.x & 26.x |
 | Bun | ✅ | Bun 1.4+, unit tests run on CI with the latest Bun |
 | Deno | ✅ | Deno LTS, unit tests run on CI with Deno 2 |
-| Browserslist | ✅ | [> 95%](https://browserslist.dev/?q=ZGVmYXVsdHMsIGNocm9tZSA%2BPSA5NiwgZmlyZWZveCA%2BPSAxMDUsIGVkZ2UgPj0gMTEzLCBzYWZhcmkgPj0gMTUsIGlvcyA%2BPSAxNSwgb3BlcmEgPj0gMTAzLCBub3QgZGVhZA%3D%3D) on 01/2025. [Chrome 96+, Firefox 90+, Edge 19+, ios 15+, Safari 15+ and Opera 77+](https://github.com/belgattitude/flowblade/blob/main/packages/core/.browserslistrc) |
+| Browserslist | ✅ | [Chrome and Edge 119+, Firefox 121+, Safari and iOS 17.4+, Opera 105+](https://github.com/belgattitude/flowblade/blob/main/packages/core/.browserslistrc) |
 | Typescript | ✅ | TS 5.0 + / [are-the-type-wrong](https://github.com/arethetypeswrong/arethetypeswrong.github.io) checks on CI. |
-| ES2022 | ✅ | Dist files checked with [es-check](https://github.com/yowainwright/es-check) |
+| ES2024 | ✅ | Dist files checked with [es-check](https://github.com/yowainwright/es-check) |
 
 ## Contributors
 

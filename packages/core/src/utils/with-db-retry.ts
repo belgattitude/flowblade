@@ -176,21 +176,18 @@ export const assertValidDefaultRetry = (
  */
 const sleep = async (ms: number, signal?: AbortSignal): Promise<void> => {
   signal?.throwIfAborted();
-  // not Promise.withResolvers(): not supported by the targeted browsers
-  // oxlint-disable-next-line promise/avoid-new -- wraps setTimeout
-  await new Promise<void>((resolve, reject) => {
-    const pending: { timer?: ReturnType<typeof setTimeout> } = {};
-    const onAbort = () => {
-      clearTimeout(pending.timer);
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-      reject(signal?.reason);
-    };
-    pending.timer = setTimeout(() => {
-      signal?.removeEventListener("abort", onAbort);
-      resolve();
-    }, ms);
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+  const timer = setTimeout(resolve, ms, undefined);
+  const onAbort = () => {
+    reject(signal?.reason);
+  };
+  signal?.addEventListener("abort", onAbort, { once: true });
+  try {
+    await promise;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+  }
 };
 
 type FailedQResult = { error: QError; meta: QMeta };
