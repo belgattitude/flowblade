@@ -2,7 +2,9 @@
 
 [`Bun.sql`](https://bun.com/docs/runtime/sql) datasource for Flowblade: Postgres, and SQLite in memory. Run the queries of the `sql` tag, and get a `QResult` (rows, error and metadata) instead of exceptions. No driver to install. Same contracts as [`@flowblade/source-kysely`](https://github.com/belgattitude/flowblade/tree/main/packages/source-kysely#readme) and the other datasources.
 
-> **Status**: new package (0.x). It runs on **Bun 1.5 or newer** only. MySQL, the SQLite files and `stream()` aren't supported yet, see [#1689](https://github.com/belgattitude/flowblade/issues/1689).
+> ⚠️ **Experimental**: the API may change in a minor release, until `Bun.sql` can read a result in parts. `stream()` needs it: see [oven-sh/bun#51421](https://github.com/oven-sh/bun/issues/51421) and [oven-sh/bun#17181](https://github.com/oven-sh/bun/issues/17181), with a fix in progress in [oven-sh/bun#51453](https://github.com/oven-sh/bun/pull/51453).
+>
+> It runs on **Bun 1.5 or newer** only. MySQL and the SQLite files aren't supported yet either, see [#1689](https://github.com/belgattitude/flowblade/issues/1689).
 
 ## Install
 
@@ -69,6 +71,8 @@ const { data: orderId } = await ds.transactionOrThrow(
   { isolationLevel: "serializable", retry: true }
 );
 ```
+
+The deadlocks and the serialization failures are recognized, for `retry`. In your own `shouldRetry` or `isTransactionConflict`, read the `errno` of the Postgres error: `Bun.sql` doesn't set its `code` like `pg`, see [the docs](https://flowblade.pages.dev/docs/core/adapters/bun-sql#retries).
 
 ## Documentation
 

@@ -16,4 +16,6 @@ const { data, error, meta } = await ds.query(
 );
 ```
 
-It has the queries, transactions, savepoints, retries and timeouts of the other datasources, and `meta.columnModel` on Postgres. It needs Bun 1.5 or newer. `stream()` throws, until `Bun.sql` can read the rows one at a time.
+It has the queries, transactions, savepoints, retries and timeouts of the other datasources, and `meta.columnModel` on Postgres. It needs Bun 1.5 or newer.
+
+Experimental: the API may change in a minor release, until `Bun.sql` can read a result in parts ([oven-sh/bun#51421](https://github.com/oven-sh/bun/issues/51421), [oven-sh/bun#17181](https://github.com/oven-sh/bun/issues/17181)). `stream()` throws until then.

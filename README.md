@@ -22,7 +22,7 @@ See the [Kysely quick start](https://github.com/belgattitude/flowblade/tree/main
 | [@flowblade/source-knex](https://github.com/belgattitude/flowblade/tree/main/packages/source-knex#readme) | Knex datasource reader |
 | [@flowblade/source-duckdb](https://github.com/belgattitude/flowblade/tree/main/packages/source-duckdb#readme) | Duckdb nodejs datasource |
 | [@flowblade/source-databricks-sql](https://github.com/belgattitude/flowblade/tree/main/packages/source-databricks-sql#readme) | Databricks SQL datasource |
-| [@flowblade/source-bun-sql](https://github.com/belgattitude/flowblade/tree/main/packages/source-bun-sql#readme) | `Bun.sql` datasource (Postgres, SQLite in memory) |
+| [@flowblade/source-bun-sql](https://github.com/belgattitude/flowblade/tree/main/packages/source-bun-sql#readme) | `Bun.sql` datasource (Postgres, SQLite in memory), experimental |
 
 ### Utilities
 

@@ -7,6 +7,14 @@ description: "A Flowblade datasource adapter for Bun.sql, the SQL client built i
 [`Bun.sql`](https://bun.com/docs/runtime/sql), the SQL client built into Bun. There is no
 driver to install.
 
+<Callout type="warn" title="Experimental">
+The API may change in a minor release, until `Bun.sql` can read a result in parts:
+[`stream()`](#streaming) needs it. Bun follows it in
+[#51421](https://github.com/oven-sh/bun/issues/51421) and
+[#17181](https://github.com/oven-sh/bun/issues/17181), with a fix in progress in
+[#51453](https://github.com/oven-sh/bun/pull/51453).
+</Callout>
+
 - **Bun 1.5 or newer** is required. The constructor throws on an older one, and on
   Node.js.
 - **Postgres**, and **SQLite in memory**. MySQL and the SQLite files aren't supported yet:
@@ -102,11 +110,43 @@ const { data: orderId } = await ds.transactionOrThrow(
 error codes. The conflicts of Postgres (serialization failures and deadlocks) are
 recognized, for the [retries](/docs/core/retries).
 
+## Retries
+
+`Bun.sql` doesn't put the code of a Postgres error (its SQLSTATE) where `pg` does:
+
+| | `pg` | `Bun.sql` |
+| --- | --- | --- |
+| `error.code` | `"40001"` | `"ERR_POSTGRES_SERVER_ERROR"` |
+| `error.errno` | not set | `"40001"` |
+
+The datasource reads both, so there is nothing to do for the conflicts. But a
+`shouldRetry` or an `isTransactionConflict` written for `pg` never matches: the error isn't
+retried, without a warning. Read `errno`:
+
+```typescript
+import { isTransientDbError } from "@flowblade/core";
+
+const ds = new BunSqlDatasource({
+  connection,
+  defaultOptions: {
+    query: {
+      retry: {
+        // also when Postgres has too many connections: nothing has run
+        shouldRetry: (error) =>
+          isTransientDbError(error) ||
+          (error as { cause?: { errno?: string } }).cause?.errno === "53300",
+      },
+    },
+  },
+});
+```
+
 ## Streaming
 
 `stream()` throws a "not implemented" error: `Bun.sql` loads all the rows of a query in
 memory, it can't read them one at a time yet. `ds.features.streaming` is `false`. Follow
-[the issue](https://github.com/belgattitude/flowblade/issues/1689).
+[the issue](https://github.com/belgattitude/flowblade/issues/1689), and
+[the one of Bun](https://github.com/oven-sh/bun/issues/17181) for Postgres.
 
 ## Good to know
 
