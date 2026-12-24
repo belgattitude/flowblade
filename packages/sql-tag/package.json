@@ -15,7 +15,11 @@
     "directory": "packages/sql-tag"
   },
   "files": [
-    "dist"
+    "dist",
+    "UPGRADE.md",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
   ],
   "type": "module",
   "sideEffects": false,
