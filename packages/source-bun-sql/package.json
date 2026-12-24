@@ -7,7 +7,8 @@
     "datasource",
     "postgres",
     "sql",
-    "sqlite"
+    "sqlite",
+    "tanstack-intent"
   ],
   "homepage": "https://flowblade.pages.dev",
   "license": "MIT",
@@ -24,7 +25,8 @@
     "dist",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "skills"
   ],
   "type": "module",
   "sideEffects": false,
@@ -43,6 +45,7 @@
     "build-release": "dx-build",
     "check-dist": "dx-escheck",
     "check-size": "dx-size-limit",
+    "check-skills": "dx-check-skills",
     "clean": "rimraf --glob ./dist ./build ./coverage './tsconfig*.tsbuildinfo'",
     "dev": "dx-build --watch",
     "docgen": "run-s docgen-typedoc",
@@ -66,6 +69,7 @@
     "@flowblade/dx": "workspace:*",
     "@testcontainers/postgresql": "12.2.3",
     "@types/bun": "1.5.0",
+    "@typescript/typescript6": "6.0.2",
     "npm-run-all2": "9.1.0",
     "rimraf": "6.1.5",
     "typedoc": "0.28.20",

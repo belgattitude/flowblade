@@ -14,6 +14,10 @@ pnpm add @flowblade/source-duckdb @duckdb/node-api
 
 See the [Kysely quick start](https://github.com/belgattitude/flowblade/tree/main/packages/source-kysely#quick-start) or [DuckDB query example](https://github.com/belgattitude/flowblade/tree/main/packages/source-duckdb#query-the-database).
 
+### Coding agents
+
+The packages ship skills for Claude Code, Cursor, Codex and others. See [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 ### Datasources
 
 | Datasource | Description |

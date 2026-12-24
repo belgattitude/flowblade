@@ -10,6 +10,8 @@ Duckdb datasource adapter based on [@duckdb/node-api](https://github.com/duckdb/
 pnpm add @flowblade/source-duckdb @duckdb/node-api
 ```
 
+> 🤖 Using a coding agent? This package ships a skill, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 ### Query the database
 
 ```typescript

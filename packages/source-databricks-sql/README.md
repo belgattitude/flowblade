@@ -10,6 +10,8 @@
 pnpm add @flowblade/source-databricks-sql @databricks/sql
 ```
 
+> 🤖 Using a coding agent? This package ships a skill, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 Node.js 22.23 or newer (the driver itself requires a recent Node 22/24/26 patch release, see its `engines`).
 
 ## Quick start

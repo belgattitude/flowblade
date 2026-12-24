@@ -13,6 +13,8 @@ bun add @flowblade/source-bun-sql
 bun add -d @types/bun # with TypeScript
 ```
 
+> 🤖 Using a coding agent? This package ships a skill, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 ## Quick start
 
 ```typescript
