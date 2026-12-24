@@ -1,5 +1,15 @@
 # @flowblade/core
 
+## 0.21.0
+
+### Minor Changes
+
+- [#1693](https://github.com/belgattitude/flowblade/pull/1693) [`a0e5bac`](https://github.com/belgattitude/flowblade/commit/a0e5bac5964d83f5612d0a59fd6aedb789f6f80b) Thanks [@belgattitude](https://github.com/belgattitude)! - The conflicts of `Bun.sql` are recognized, and `ds.features.streaming` tells whether `stream()` is available
+  
+  - `isDriverTransactionConflict()` also reads the SQLSTATE that `Bun.sql` puts in `errno`. A `KyselyDatasource` on `Bun.sql` (with `kysely-postgres-js`) then retries the serialization failures and the deadlocks, without its own `isTransactionConflict`.
+  - `DatasourceFeatures` has a new `streaming` field: add it to the `features` of your own datasource. With Kysely and Knex, the driver must support it too, which isn't checked.
+  - The column model describes a Postgres `interval` delivered as a text as a `string`.
+
 ## 0.20.0
 
 ### Minor Changes

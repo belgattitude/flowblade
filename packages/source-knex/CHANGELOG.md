@@ -1,5 +1,13 @@
 # @flowblade/source-knex
 
+## 1.5.1
+
+### Patch Changes
+
+- [#1693](https://github.com/belgattitude/flowblade/pull/1693) [`a0e5bac`](https://github.com/belgattitude/flowblade/commit/a0e5bac5964d83f5612d0a59fd6aedb789f6f80b) Thanks [@belgattitude](https://github.com/belgattitude)! - `ds.features.streaming` is `true`: the adapter has `stream()`
+- Updated dependencies [[`a0e5bac`](https://github.com/belgattitude/flowblade/commit/a0e5bac5964d83f5612d0a59fd6aedb789f6f80b)]:
+  - @flowblade/core@0.21.0
+
 ## 1.5.0
 
 ### Minor Changes

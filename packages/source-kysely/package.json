@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-kysely",
-  "version": "1.18.0",
+  "version": "1.18.1",
   "description": "Kysely datasource",
   "keywords": [],
   "homepage": "https://flowblade.pages.dev",
