@@ -64,6 +64,11 @@ import {
 import { getSafeBunSqlErrorMessage } from "../internal/get-safe-bun-sql-error-message.ts";
 import { holdMutex, type MutexHold } from "../internal/hold-mutex.ts";
 import { Mutex } from "../internal/mutex.ts";
+import {
+  assertNotRolledBack,
+  runInSqliteTransaction,
+  type SqliteTransactionState,
+} from "../internal/run-in-sqlite-transaction.ts";
 import { type BunSqlResult, runStatement } from "../internal/run-statement.ts";
 import { bunSqlDefaultLogtapeLogger } from "../logger/bun-sql-default-logtape-logger.ts";
 
@@ -174,8 +179,9 @@ type BunSqlTransactionContext = TransactionBeginContext & {
   client: SQL;
   /** Running queries of the transaction, its savepoints included */
   pending: Set<Promise<unknown>>;
-  /** Held by the open savepoint, not by the ones nested in it */
-  savepoints: Mutex;
+  /** Held by the query being sent, or by the open savepoint until its end */
+  turn: Mutex;
+  sqlite: SqliteTransactionState;
 };
 
 /**
@@ -573,6 +579,8 @@ export class BunSqlDatasource
   /**
    * Run a query on the connection of the transaction, which waits for it before
    * its end, even when it's no longer awaited after an abort.
+   *
+   * It waits for the end of an open savepoint: undoing it would undo the query too.
    */
   private readonly runInTransaction = async (
     context: BunSqlTransactionContext,
@@ -581,9 +589,27 @@ export class BunSqlDatasource
     onConnection: () => void
   ): Promise<BunSqlResult> => {
     context.assertActive();
+    const { client, pending, sqlite, turn } = context;
+    const { release } = await holdMutex(turn, {
+      signal,
+      reentrantMessage:
+        "The savepoint of this callback is still open, run the queries with the datasource of this callback",
+    });
     onConnection();
-    const { client, pending } = context;
-    const running = runStatement(client, compiled, signal);
+    let running: Promise<BunSqlResult>;
+    if (this.database === "sqlite") {
+      running = (async () => {
+        try {
+          return await runInSqliteTransaction(client, compiled, sqlite);
+        } finally {
+          release();
+        }
+      })();
+    } else {
+      running = runStatement(client, compiled, signal);
+      // sent: the database runs the next ones after it
+      release();
+    }
     pending.add(running);
     void (async () => {
       await Promise.allSettled([running]);
@@ -711,7 +737,11 @@ export class BunSqlDatasource
     options?: TransactionOptions
   ): AsyncQResult<TData, TransactionQError> =>
     await runTransaction<
-      { lease: BunSqlLease; tx: BunSqlTransactionDatasourceImpl },
+      {
+        lease: BunSqlLease;
+        tx: BunSqlTransactionDatasourceImpl;
+        sqlite: SqliteTransactionState;
+      },
       TData
     >({
       options,
@@ -738,22 +768,25 @@ export class BunSqlDatasource
           await lease.release();
           throw error;
         }
+        const sqlite = { isRolledBack: false };
         // oxlint-disable-next-line no-use-before-define -- subclass, defined after its parent
         const tx = new BunSqlTransactionDatasourceImpl(this.getParams(), {
           ...context,
           signal: options?.signal,
           client: lease.client,
           pending: new Set(),
-          savepoints: new Mutex(),
+          turn: new Mutex(),
+          sqlite,
         });
-        return { lease, tx };
+        return { lease, tx, sqlite };
       },
       fn: ({ lease, tx }) => lease.run(() => fn(tx)),
-      commit: async ({ lease, tx }) => {
+      commit: async ({ lease, tx, sqlite }) => {
         await tx.settlePending();
         // an aborted transaction is never committed (the abort reason makes
         // runTransaction() roll back)
         options?.signal?.throwIfAborted();
+        assertNotRolledBack(sqlite);
         const { command } = await runStatement(lease.client, {
           sql: "COMMIT",
           values: [],
@@ -873,8 +906,8 @@ class BunSqlTransactionDatasourceImpl
    * Run `fn` in a savepoint of the transaction: released when it resolves,
    * rolled back to when it throws (the transaction continues).
    *
-   * It waits for the end of the previous one: undoing a savepoint also undoes the
-   * ones started after it. To nest them, use the datasource of the callback.
+   * The other queries and savepoints of the transaction wait for its end: undoing it
+   * would undo them too. In the callback, use the datasource it receives.
    */
   savepoint = async <TData>(
     fn: (tx: BunSqlTransactionDatasource) => Promise<TData>,
@@ -883,6 +916,7 @@ class BunSqlTransactionDatasourceImpl
     const context = this.#context;
     const name = createSavepointName();
     const run = async (statement: string) => {
+      assertNotRolledBack(context.sqlite);
       await runStatement(context.client, {
         sql: `${statement} ${name}`,
         values: [],
@@ -899,7 +933,7 @@ class BunSqlTransactionDatasourceImpl
         options,
         getErrorMessage: this.getErrorMessage,
         begin: async (savepointContext) => {
-          hold = await holdMutex(context.savepoints, {
+          hold = await holdMutex(context.turn, {
             signal: context.signal,
             reentrantMessage:
               "The savepoint of this callback is still open, create a nested one with the datasource of this callback",
@@ -910,7 +944,7 @@ class BunSqlTransactionDatasourceImpl
           const tx = new BunSqlTransactionDatasourceImpl(this.getParams(), {
             ...context,
             ...savepointContext,
-            savepoints: new Mutex(),
+            turn: new Mutex(),
           });
           return { tx, hold };
         },

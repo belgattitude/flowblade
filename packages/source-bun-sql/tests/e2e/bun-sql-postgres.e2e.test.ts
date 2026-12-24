@@ -468,6 +468,33 @@ describe("BunSqlDatasource on Postgres", () => {
       await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3, 4, 6]);
     });
 
+    it("should keep a query of the transaction sent during a savepoint that is undone", async () => {
+      const { data } = await single.transactionOrThrow(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(4));
+          await Bun.sleep(50);
+          sp.rollback();
+        });
+        await Bun.sleep(10);
+        // sent together, and after the end of the savepoint
+        const results = await Promise.all([
+          tx.query(insert(5)),
+          tx.query(insert(6)),
+          tx.savepoint(async (sp) => await sp.queryOrThrow(insert(7))),
+          savepoint,
+        ]);
+        return results.map(({ error }) => error?.code);
+      });
+
+      expect(data).toStrictEqual([
+        undefined,
+        undefined,
+        undefined,
+        "ROLLED_BACK",
+      ]);
+      await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3, 5, 6, 7]);
+    });
+
     it("should stop its query and roll back when it is aborted", async () => {
       const ms = await elapsed(async () => {
         const { error } = await single.transaction(

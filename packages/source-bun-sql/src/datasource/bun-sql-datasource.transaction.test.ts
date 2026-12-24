@@ -329,6 +329,56 @@ describe("BunSqlDatasource transactions on SQLite in memory", () => {
       await expect(getIds()).resolves.toStrictEqual([2]);
     });
 
+    it("should keep a query of the transaction sent during a savepoint that is undone", async () => {
+      const { data } = await ds.transactionOrThrow(async (tx) => {
+        const savepoint = tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(1));
+          await Bun.sleep(10);
+          sp.rollback();
+        });
+        await Bun.sleep(1);
+        const [first, second] = await Promise.all([
+          tx.query(insert(2)),
+          tx.savepoint(async (sp) => await sp.queryOrThrow(insert(3))),
+          savepoint,
+        ]);
+        return [first.error, second.error];
+      });
+
+      expect(data).toStrictEqual([undefined, undefined]);
+      await expect(getIds()).resolves.toStrictEqual([2, 3]);
+    });
+
+    it("should refuse a query of the transaction in the callback of the savepoint", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.savepointOrThrow(async () => {
+          // instead of the datasource of the callback
+          await tx.queryOrThrow(insert(1));
+        });
+      });
+
+      expect(error?.message).toContain("with the datasource of this callback");
+      await expect(getIds()).resolves.toStrictEqual([]);
+    });
+
+    it("should stop waiting for a savepoint when the query times out", async () => {
+      const { data } = await ds.transactionOrThrow(
+        async (tx) => {
+          const savepoint = tx.savepoint(async (sp) => {
+            await Bun.sleep(30);
+            await sp.queryOrThrow(insert(1));
+          });
+          const { error } = await tx.query(insert(2), { timeout: 5 });
+          await savepoint;
+          return error?.code;
+        },
+        { onFailedQuery: "commit" }
+      );
+
+      expect(data).toBe("ABORTED");
+      await expect(getIds()).resolves.toStrictEqual([1]);
+    });
+
     it("should refuse to wait in the callback of the savepoint", async () => {
       const { error } = await ds.transaction(async (tx) => {
         await tx.savepointOrThrow(async () => {
@@ -376,6 +426,70 @@ describe("BunSqlDatasource transactions on SQLite in memory", () => {
 
       expect(error).toMatchObject({ code: "ROLLED_BACK", cause });
       await expect(getIds()).resolves.toStrictEqual([]);
+    });
+  });
+
+  describe("transaction ended by SQLite", () => {
+    const insertOrRollback = (id: number) =>
+      sql`INSERT OR ROLLBACK INTO product VALUES (${id})`;
+
+    it.each(["rollback", "commit"] as const)(
+      "should not write the next queries, with onFailedQuery: %s",
+      async (onFailedQuery) => {
+        const codes: (string | undefined)[] = [];
+        const { error } = await ds.transaction(
+          async (tx) => {
+            const results = await Promise.all([
+              tx.query(insert(1)),
+              tx.query(insertOrRollback(1)),
+              tx.query(insert(2)),
+            ]);
+            results.push(await tx.query(insert(3)));
+            codes.push(...results.map((result) => result.error?.code));
+          },
+          { onFailedQuery }
+        );
+
+        expect(codes).toStrictEqual([
+          undefined,
+          "QUERY_FAILED",
+          "QUERY_FAILED",
+          "QUERY_FAILED",
+        ]);
+        expect(error?.code).toBe("TRANSACTION_FAILED");
+        expect(error?.message).not.toContain("Rollback failed");
+        await expect(getIds()).resolves.toStrictEqual([]);
+      }
+    );
+
+    it("should not write after a savepoint that ended it", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.queryOrThrow(insert(1));
+        await tx.savepoint(async (sp) => await sp.query(insertOrRollback(1)));
+        await tx.query(insert(2));
+      });
+
+      expect(error?.code).toBe("TRANSACTION_FAILED");
+      expect(error?.message).toContain("rolled back the whole transaction");
+      await expect(getIds()).resolves.toStrictEqual([]);
+
+      // the connection still works
+      await ds.transactionOrThrow(async (tx) => await tx.query(insert(4)));
+
+      await expect(getIds()).resolves.toStrictEqual([4]);
+    });
+
+    it("should continue after another failure", async () => {
+      await ds.transactionOrThrow(
+        async (tx) => {
+          await tx.queryOrThrow(insert(1));
+          await tx.query(insert(1));
+          await tx.queryOrThrow(insert(2));
+        },
+        { onFailedQuery: "commit" }
+      );
+
+      await expect(getIds()).resolves.toStrictEqual([1, 2]);
     });
   });
 });

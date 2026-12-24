@@ -117,8 +117,11 @@ memory, it can't read them one at a time yet. `ds.features.streaming` is `false`
   `date.toISOString()`.
 - A query with several statements runs all of them. Its result is the one of the last
   statement on Postgres, and of the first one on SQLite.
-- Two savepoints started at the same time, ie: with `Promise.all()`, run one after the
-  other: undoing the first one would also undo the second one.
+- While a savepoint is open, the other queries and savepoints of its transaction wait for its
+  end: undoing it would undo them too. In its callback, use the datasource it receives: the
+  one of the transaction is refused with an error.
+- SQLite can end a transaction by itself, ie: with `INSERT OR ROLLBACK`. Its next queries
+  fail, instead of being written outside of it.
 - Without `timeout` or `signal`, Bun chooses the connection of a Postgres query: the time
   it waits is part of `timeMs`, and `acquireTimeMs` isn't set.
 - The connection must be the one of `new SQL()`, not the client of `reserve()` or
