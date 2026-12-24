@@ -20,6 +20,17 @@ Undoing a savepoint also undid the queries that the transaction ran next to it, 
 
 The transaction also waits for the savepoints that aren't awaited before its commit: one that never ends now blocks it, unless its `signal` aborts.
 
+### The values of a JDBC connection string aren't decoded anymore
+
+`TediousConnUtils.fromJdbcDsn()` now uses the values as they are written. A password with `@`, `&`, `=` or `%` failed or was cut before.
+
+**Migrate**: only if you encoded a value to avoid this, write the real one:
+
+```diff
+- sqlserver://localhost:1433;database=db;user=sa;password=a%40b
++ sqlserver://localhost:1433;database=db;user=sa;password=a@b
+```
+
 ## 1.17.0
 
 ### Column model of the results

@@ -93,7 +93,17 @@ permissions:
   "@logtape/logtape":
     skills: false
   "@reduxjs/toolkit":
-    skills: [adopt-rtk-query, build-slices-and-selectors, debug-redux-toolkit-apps, design-state-ownership, handle-side-effects, migrate-to-modern-redux, modern-redux, redux-dataflow]
+    skills:
+      [
+        adopt-rtk-query,
+        build-slices-and-selectors,
+        debug-redux-toolkit-apps,
+        design-state-ownership,
+        handle-side-effects,
+        migrate-to-modern-redux,
+        modern-redux,
+        redux-dataflow,
+      ]
   tsdown:
     skills: true
   ultracite:
