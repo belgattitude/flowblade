@@ -66,54 +66,25 @@ pnpm g:typecheck
 
 ## Agent skills
 
-The agent skills (`.agents/skills`, linked in `.claude/skills`) are managed by [skills](https://github.com/vercel-labs/skills) and locked in `skills-lock.json`.
+pnpm links the [agent skills](https://pnpm.io/agent-skills) shipped in our packages and in some dependencies (Redux Toolkit, tsdown). The `permissions` of `pnpm-workspace.yaml` tell which ones are allowed.
 
-### Declared skills
-
-Two places declare skills, both read by `skills experimental_sync`:
-
-- the `skills` field of the root `package.json`: remote git sources (`shadcn/ui`, `vercel/turborepo`, `ag-grid/skills`, `antfu/skills`, `mcollina/skills`, `reduxjs/redux-toolkit`), optionally limited to some skills.
-- the `agents.skills` field of the installed packages: `@flowblade/dx` (`flowblade-dx`) and `react-doctor` (`react-doctor`, `improve-react`, `performance`).
-
-`pnpm skills:sync` links them, skipping `react-doctor#improve-threejs` (`--exclude` takes a package `<pkg>` or a skill `<pkg>#<skill>`):
+pnpm only links them into the folders that exist. After a clone, create the one of your agent, then install:
 
 ```bash
-# preview
-pnpm exec skills experimental_sync --dry-run --exclude 'react-doctor#improve-threejs'
-# link the declared skills
-pnpm skills:sync
+mkdir -p .claude/skills # Claude Code, or .agents/skills for Codex
+pnpm install
 ```
 
-### Installed skills
-
-The commands reproducing `skills-lock.json`:
-
-```bash
-# remote (github) sources
-pnpm exec skills add shadcn/ui --skill shadcn -y
-pnpm exec skills add vercel/turborepo --skill turborepo -y
-pnpm exec skills add ag-grid/skills --skill ag-dev ag-update -y
-pnpm exec skills add antfu/skills --skill vitest -y
-pnpm exec skills add mcollina/skills --skill node -y
-pnpm exec skills add reduxjs/redux-toolkit -y --skill \
-  build-modern-redux-apps/modern-redux \
-  build-modern-redux-apps/redux-dataflow \
-  evolve-and-diagnose-redux-apps/debug-redux-toolkit-apps \
-  evolve-and-diagnose-redux-apps/migrate-to-modern-redux \
-  model-redux-state/build-slices-and-selectors \
-  model-redux-state/design-state-ownership \
-  orchestrate-side-effects/handle-side-effects
-
-# node_modules sources (@flowblade/dx, react-doctor)
-pnpm skills:sync
-```
+Git ignores these two folders: don't edit the links. To change a skill of flowblade, edit its `SKILL.md` in `packages/*/skills` or `tools/dx/skills`.
 
 | Command | Description |
 | --- | --- |
-| `pnpm exec skills experimental_install` | Restore the skills from `skills-lock.json` (fresh clone) |
-| `pnpm exec skills list` | List the installed skills |
-| `pnpm exec skills update -p` | Update the project skills |
-| `pnpm exec skills remove <name>` | Remove a skill |
+| `pnpm permissions list` | List the skills that are allowed, denied or waiting for a decision |
+| `pnpm approve` | Choose the skills of the packages waiting for a decision |
+| `pnpm approve --capability skills <pkg>` | Allow all the skills of a package |
+| `pnpm approve --capability skills '!<pkg>'` | Deny the skills of a package |
+
+The last three save your choice in `pnpm-workspace.yaml`: commit it.
 
 ## Git message format
 

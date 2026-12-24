@@ -649,6 +649,6 @@ Subpaths:
 
 ## Agent skill
 
-`skills/flowblade-dx/SKILL.md` teaches coding agents how to use @flowblade/dx: the configs, the bins, adding a package and the common mistakes. It's declared in the `agents.skills` field of the package.json and locked in the root `skills-lock.json`: [skills](https://github.com/vercel-labs/skills) links it in the agent directories (`.claude/skills`, `.agents/skills`...) with `pnpm exec skills experimental_sync`.
+`skills/flowblade-dx/SKILL.md` teaches coding agents how to use @flowblade/dx: the configs, the bins, adding a package and the common mistakes. It's allowed in the `permissions` of `pnpm-workspace.yaml`: `pnpm install` links it into the agent folders that exist (`.claude/skills`, `.agents/skills`...). See [Agent skills](../../CONTRIBUTING.md#agent-skills).
 
 Update it with this README.
