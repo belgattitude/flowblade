@@ -5,8 +5,8 @@
 New `@flowblade/source-bun-sql` package: a datasource on [`Bun.sql`](https://bun.com/docs/runtime/sql), the SQL client built into Bun, for Postgres and SQLite in memory
 
 ```typescript
-import { SQL } from "bun";
 import { BunSqlDatasource, sql } from "@flowblade/source-bun-sql";
+import { SQL } from "bun";
 
 const ds = new BunSqlDatasource({
   connection: new SQL(process.env.DATABASE_URL!),
