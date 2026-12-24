@@ -112,11 +112,16 @@ memory, it can't read them one at a time yet. `ds.features.streaming` is `false`
 
 - The values are the ones of Bun. On Postgres, `BIGINT` and `NUMERIC` are strings, and an
   `INTERVAL` is a text. A `TIMESTAMP` without time zone is read as UTC.
+- On Postgres, a `REAL` loses its rounding when the query has values: `0.1` is read as
+  `0.10000000149011612`. Cast it to `NUMERIC` in the query, which gives `"0.1"`.
 - On SQLite, an integer above 2^53 loses its precision. With the `bigint: true`
   option of Bun, all the integers are `BigInt`. A `Date` isn't accepted as a value: send
   `date.toISOString()`.
 - A query with several statements runs all of them. Its result is the one of the last
-  statement on Postgres, and of the first one on SQLite.
+  statement on Postgres, where it can't have values, and of the first one on SQLite.
+- Don't write `BEGIN` and `COMMIT` in a query, use `ds.transaction()`: when one of the
+  statements fails, the transaction stays open on its connection, and the next queries or
+  transactions fail.
 - While a savepoint is open, the other queries and savepoints of its transaction wait for its
   end: undoing it would undo them too. In its callback, use the datasource it receives: the
   one of the transaction is refused with an error.

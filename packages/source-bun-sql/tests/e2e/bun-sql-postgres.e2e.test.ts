@@ -138,6 +138,27 @@ describe("BunSqlDatasource on Postgres", () => {
       ]);
     });
 
+    it("should return plain arrays, with or without values", async () => {
+      // Bun has typed arrays for these INTEGER[] and REAL[], only with values
+      const columns = sql`'{1,2}'::int[] AS i, '{}'::int[] AS empty, '{1,NULL}'::int[] AS n,
+        '{0.5}'::real[] AS r, '{{1},{2}}'::int[] AS nested, 'a'::bytea AS bytes`;
+      const results = await Promise.all([
+        ds.queryOneOrThrow(sql`SELECT ${columns}`),
+        ds.queryOneOrThrow(sql`SELECT ${columns} WHERE 1 = ${1}`),
+      ]);
+
+      for (const { data } of results) {
+        expect(data).toStrictEqual({
+          i: [1, 2],
+          empty: [],
+          n: [1, null],
+          r: [0.5],
+          nested: [[1], [2]],
+          bytes: Buffer.from("a"),
+        });
+      }
+    });
+
     it("should return the error of the database", async () => {
       const { data, error } = await ds.query(insert(1));
 
@@ -186,7 +207,7 @@ describe("BunSqlDatasource on Postgres", () => {
   describe("column model", () => {
     const columns = `1::int2 AS i2, 1::int4 AS i4, 1::int8 AS i8, 1.5::float8 AS f8,
       '1.50'::numeric(10,2) AS n, '{1.5}'::numeric[] AS na, '{1}'::int8[] AS i8a,
-      '{1}'::int4[] AS i4a, 'x'::text AS t, 'x'::varchar(5) AS v, true AS b,
+      '{1}'::int4[] AS i4a, '{0.5}'::float4[] AS f4a, 'x'::text AS t, 'x'::varchar(5) AS v, true AS b,
       '2026-01-02'::date AS d, now() AS tz, now()::timestamp AS ts, '10:00'::time AS tm,
       '1 day'::interval AS iv, '{1 day}'::interval[] AS iva, '{"a":1}'::jsonb AS j, 'a'::bytea AS by,
       gen_random_uuid() AS u, '{2026-01-02}'::date[] AS da, '10.0.0.1'::inet AS ip`;
@@ -195,6 +216,7 @@ describe("BunSqlDatasource on Postgres", () => {
       "na",
       "i8a",
       "i4a",
+      "f4a",
       "iva",
       "da",
       "by",
@@ -204,21 +226,28 @@ describe("BunSqlDatasource on Postgres", () => {
     const getJsType = (value: unknown): string =>
       value instanceof Date ? "date" : typeof value;
 
-    it.for([false, true])(
-      "should tell how the values are delivered, with bigint: %s",
-      async (bigint) => {
+    it.for([
+      { bigint: false, values: [] },
+      { bigint: true, values: [] },
+      // Bun reads the results in binary
+      { bigint: false, values: [1] },
+      { bigint: true, values: [1] },
+    ])(
+      "should tell how the values are delivered, with bigint: $bigint, values: $values",
+      async ({ bigint, values }) => {
+        const where = values.length > 0 ? "WHERE 1 = $1" : "";
         await using other = new SQL(inject("postgresUrl"), { bigint, max: 1 });
         const typed = new BunSqlDatasource({ connection: other });
         const query = (text: string) =>
           typed.queryOrThrow({
             ...sql``,
             compile: () => {
-              return { sql: text, values: [] };
+              return { sql: `${text} ${where}`, values };
             },
           } as unknown as typeof selectStock);
         const { data, meta } = await query(`SELECT ${columns}`);
         const { data: none, meta: emptyMeta } = await query(
-          `SELECT ${columns} LIMIT 0`
+          `SELECT * FROM (SELECT ${columns} LIMIT 0) t`
         );
         const { data: nulls, meta: nullsMeta } = await query(
           `SELECT t.* FROM (SELECT ${columns}) t RIGHT JOIN (SELECT 1) o ON false`

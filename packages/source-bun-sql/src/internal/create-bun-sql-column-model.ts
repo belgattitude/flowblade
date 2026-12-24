@@ -13,8 +13,9 @@ const INTERVAL_ARRAY = 1187;
 const NUMERIC_ARRAY = 1231;
 
 /**
- * How Bun delivers the values of a type, when `pg` doesn't deliver the same
- * ones: it only depends on the type, not on the query.
+ * How the values of a type are delivered, when `pg` doesn't deliver the same
+ * ones: it only depends on the type, not on the query (see `runStatement()` for
+ * the arrays that Bun reads in another way when the query has values).
  */
 const getSampleValue = (type: number, isBigint: boolean): unknown => {
   switch (type) {

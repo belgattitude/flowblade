@@ -24,6 +24,35 @@ type RawResult = unknown[] & {
   columns?: readonly BunSqlColumn[] | null;
 };
 
+const INT4_ARRAY = 1007;
+const FLOAT4_ARRAY = 1021;
+
+/**
+ * The rows, without the properties that Bun adds to their array.
+ *
+ * With values, Postgres sends the results in binary: Bun then reads an
+ * `INTEGER[]` as an `Int32Array` and a `REAL[]` as a `Float32Array`, unless they
+ * have a null or several dimensions. They are always plain arrays here.
+ */
+const getRows = (result: RawResult): unknown[] => {
+  const rows = [...result];
+  const names = (result.columns ?? [])
+    .filter(({ type }) => type === INT4_ARRAY || type === FLOAT4_ARRAY)
+    .map(({ name }) => name);
+  if (names.length === 0) {
+    return rows;
+  }
+  for (const row of rows as Record<string, unknown>[]) {
+    for (const name of names) {
+      const value = row[name];
+      if (value instanceof Int32Array || value instanceof Float32Array) {
+        row[name] = [...value];
+      }
+    }
+  }
+  return rows;
+};
+
 /** Postgres has a result per statement, SQLite only has the first one. */
 const getLastResult = (result: RawResult): RawResult =>
   typeof result.count !== "number" && Array.isArray(result.at(-1))
@@ -53,8 +82,7 @@ export const runStatement = async (
   try {
     const result = getLastResult(await query);
     return {
-      // a plain array, without the properties added by Bun
-      rows: [...result],
+      rows: getRows(result),
       affectedRows: result.affectedRows ?? 0,
       command: result.command ?? undefined,
       columns: result.columns ?? undefined,
