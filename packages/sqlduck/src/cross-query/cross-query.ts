@@ -32,10 +32,7 @@ import {
   dropTableQuietly,
   getInvalidMaterializationTarget,
 } from "../integrations/kysely/materialize-kysely-query.ts";
-import {
-  createMaterializationSpan,
-  toDuckdbDatasource,
-} from "../integrations/kysely/with-materialized-kysely-query.ts";
+import { createMaterializationSpan } from "../integrations/kysely/with-materialized-kysely-query.ts";
 import { DuckTableLoader } from "../loader/duck-table-loader.ts";
 import { ChunkAppenderStrategy } from "../loader/strategies/chunk-appender/chunk-appender-strategy.ts";
 import type { LoadResult, LoadStrategy } from "../loader/types.ts";
@@ -46,6 +43,7 @@ import { createRandomTable } from "../table/create-random-table.ts";
 import { getErrorMessage } from "../utils/get-error-message.ts";
 import { isInTransaction } from "../utils/is-in-transaction.ts";
 import { raceAbort } from "../utils/race-abort.ts";
+import { toDuckdbDatasource } from "../utils/to-duckdb-datasource.ts";
 import { waitForDrop } from "../utils/wait-for-drop.ts";
 import { withNewConnection } from "../utils/with-new-connection.ts";
 import { hasDuckdbIdentifierCharacters } from "../validation/core/is-duckdb-valid-identifier.ts";

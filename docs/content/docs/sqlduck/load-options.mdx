@@ -126,8 +126,21 @@ less often:
 | `wal_autocheckpoint` | `256MiB` to `1GB` (`16MiB` by default) | setting of the instance |
 
 Set a session setting for one load with
-[`withSessionSettings()`](/docs/sqlduck/managers#settings-manager), and a setting of
-the instance when you create it:
+[`withSessionSettings()`](/docs/sqlduck/managers#settings-manager):
+
+```typescript
+const settings = new DuckSettingsManager(ds);
+
+await settings.withSessionSettings(
+  { write_buffer_row_group_count: 15 },
+  async (pinned) => {
+    const loader = new DuckTableLoader({ conn: pinned.getConnection() });
+    return await loader.load({ table, schema, rows });
+  }
+);
+```
+
+Set a setting of the instance when you create it:
 
 ```typescript
 const instance = await DuckDBInstance.create("/data/app.duckdb", {

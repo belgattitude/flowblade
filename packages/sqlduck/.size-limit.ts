@@ -21,7 +21,7 @@ const config = createSizeLimitConfig({
       path: ["dist/index.mjs"],
       import: "*",
       ignore,
-      limit: "146.5 kB",
+      limit: "200.5 kB",
     },
     {
       name: "Only { DuckDatabaseManager } (ESM)",

@@ -1,12 +1,13 @@
-import { DuckDBConnection } from "@duckdb/node-api";
+import type { DuckDBConnection } from "@duckdb/node-api";
 import type { AsyncQResult, QMetaMaterializationSpan } from "@flowblade/core";
 import { QMeta } from "@flowblade/core";
 import { createQResultError } from "@flowblade/core/datasource";
-import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import type { DuckdbDatasource } from "@flowblade/source-duckdb";
 
 import type { LoadResult, LoadStrategy } from "../../loader/types.ts";
 import type { Table } from "../../objects/table.ts";
 import { getErrorMessage } from "../../utils/get-error-message.ts";
+import { toDuckdbDatasource } from "../../utils/to-duckdb-datasource.ts";
 import { waitForDrop } from "../../utils/wait-for-drop.ts";
 import type { KyselyQueryWithZodSchema } from "./kysely-query-with-zod-schema.ts";
 import {
@@ -60,13 +61,6 @@ export const createMaterializationSpan = (
     ...params,
   };
 };
-
-export const toDuckdbDatasource = (
-  duckConn: DuckdbDatasource | DuckDBConnection
-): DuckdbDatasource =>
-  duckConn instanceof DuckDBConnection
-    ? new DuckdbDatasource({ connection: duckConn })
-    : duckConn;
 
 /**
  * Materialize a kysely query into a temporary duckdb table, run `query` on it,

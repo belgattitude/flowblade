@@ -678,6 +678,95 @@ describe("DuckdbDatasource transactions", () => {
       expect(steps).toStrictEqual(["BEGIN TRANSACTION", "COMMIT", "cleanup"]);
     });
 
+    it("should run alone when exclusive, after the streams and the transaction it's called in", async ({
+      ds,
+    }) => {
+      const conn = ds.getConnection();
+      const events: string[] = [];
+      const calls: Promise<unknown>[] = [];
+      const cleanup = () =>
+        withConnectionLock(
+          conn,
+          async () => {
+            // refused by DuckDB while a stream is read, or after a failed query
+            await conn.run("RESET SESSION default_order");
+            events.push("cleanup");
+          },
+          { exclusive: true }
+        );
+
+      await ds.transaction(async (tx) => {
+        await tx.query(sql`SELECT error('failure')`);
+        calls.push(cleanup());
+        await flush();
+        events.push("transaction");
+      });
+      await ds.query(sql`SELECT 1`);
+      events.push("query");
+
+      const rows = ds.stream(sql<{ id: number }>`
+        SELECT range::INTEGER AS id FROM range(10000)
+      `);
+      await rows.next();
+      calls.push(cleanup());
+      const query = ds.query(sql`SELECT 1`);
+      await flush();
+      events.push("stream");
+      await rows.return?.(undefined);
+      const { error } = await query;
+      events.push("query");
+      await Promise.all(calls);
+
+      expect(error).toBeUndefined();
+      expect(events).toStrictEqual([
+        "transaction",
+        "cleanup",
+        "query",
+        "stream",
+        "cleanup",
+        "query",
+      ]);
+    });
+
+    it("should stop waiting for the exclusive lock when aborted, without other limit", async ({
+      onTestFinished,
+    }) => {
+      const instance = await DuckDBInstance.create(":memory:");
+      const conn = await instance.connect();
+      onTestFinished(() => {
+        conn.closeSync();
+        instance.closeSync();
+      });
+      const ds = new DuckdbDatasource({
+        connection: conn,
+        acquireTimeoutMs: 10,
+      });
+      const { paused, resume } = createGate();
+      const controller = new AbortController();
+      const fn = vi.fn<() => Promise<undefined>>();
+      const locked = withConnectionLock(conn, () => paused);
+      const waiting = withConnectionLock(conn, fn, {
+        exclusive: true,
+        signal: controller.signal,
+      });
+
+      await sleep(40);
+      // it still waits, but the queries behind it don't wait for longer
+      const { error } = await ds.query(sql`SELECT 1`);
+      controller.abort(new Error("stop"));
+
+      await expect(waiting).rejects.toThrow("stop");
+      expect(error?.message).toMatch(/still in use/);
+      expect(fn).not.toHaveBeenCalled();
+
+      resume();
+      await locked;
+
+      await expect(ds.query(sql`SELECT 1`)).resolves.toMatchObject({
+        error: undefined,
+      });
+    });
+
     it("should make the transactions wait", async ({ ds }) => {
       const conn = ds.getConnection();
       const events: string[] = [];

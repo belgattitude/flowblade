@@ -13,7 +13,8 @@ and quote SQL by hand.
 
 All of them:
 
-- are created from a `DuckDBConnection`: `new DuckDatabaseManager(conn)`
+- are created from a `DuckDBConnection`: `new DuckDatabaseManager(conn)`.
+  `DuckSettingsManager` also accepts a `DuckdbDatasource`
 - take an optional logtape `logger` (`{ logger }`), by default the SQLDuck logger
   with `source` set to the class name, and log every statement they run
 - validate and quote the identifiers and values they receive: aliases, extension
@@ -106,35 +107,85 @@ access once the extensions are installed.
 
 ## Settings manager
 
-`DuckSettingsManager` reads settings and, more usefully, overrides them for a
-block of code, on **one connection only**.
+`DuckSettingsManager` reads settings and, more usefully, changes them for a block of
+code, on **one connection only**:
 
 ```typescript
 import { DuckSettingsManager } from "@flowblade/sqlduck";
 
-const settings = new DuckSettingsManager(conn);
+const settings = new DuckSettingsManager(ds);
 
 const current = await settings.getCurrentSettings(["threads", "memory_limit"]);
 
-const result = await settings.withSessionSettings(
-  { enable_optimistic_write: false, preserve_insertion_order: false },
-  () => loader.load({ table, schema, rows })
+const { data } = await settings.withSessionSettings(
+  { preserve_insertion_order: false },
+  async (pinned) => await pinned.queryOrThrow(statement)
 );
 ```
 
-`withSessionSettings(settings, fn)` runs `SET SESSION` for each setting, runs
-`fn`, then restores them (`RESET SESSION`), whether `fn` succeeds or throws.
+`withSessionSettings(settings, fn)` sets the settings, runs `fn`, then restores them,
+whether `fn` succeeds or throws.
 
+- **Create it with a `DuckdbDatasource`**, or with a connection when you only have one.
+  With a [`DuckdbConnectionManager`](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager),
+  give the datasource: queries on another connection don't have your settings, and no
+  error tells you.
+- **`fn` receives a datasource that stays on the connection with the settings.** In `fn`,
+  `ds` uses this connection too, and so does a `CrossQuery` or a `QueryExporter` built
+  on `ds`.
 - **Session settings only.** Global settings (`threads`, `wal_autocheckpoint`...)
   would change every connection of the instance: set them when creating the
   instance. The `DuckSessionSettings` and `DuckGlobalSettings` types list which
   is which, and an unknown or global setting fails before `fn` runs.
-- **Nesting works**: an inner call restores the values of the enclosing one.
-- **One call at a time per connection.** Two concurrent calls would restore
-  each other's values, so the second throws. Use `instance.connect()` for each
-  concurrent task.
-- A session override set on the connection *before* the call, outside of
-  `withSessionSettings`, is reset by the restore.
+- **Nesting works**: an inner call stays on the same connection, and restores the values
+  of the enclosing one.
+
+A `DuckTableLoader` needs the connection of this datasource:
+
+```typescript
+await settings.withSessionSettings(
+  { enable_optimistic_write: false, preserve_insertion_order: false },
+  async (pinned) => {
+    const loader = new DuckTableLoader({ conn: pinned.getConnection() });
+    return await loader.load({ table, schema, rows });
+  }
+);
+```
+
+### With one or several connections
+
+| | `DuckdbConnectionManager` | One connection |
+| --- | --- | --- |
+| Calls at the same time | Each one has its connection | The second one throws |
+| Queries of other tasks meanwhile | Don't have the settings | **Have the settings** |
+| Stream returned by `fn` | Closed: reading it fails | Runs without the settings, unless `fn` has started to read it |
+
+- **Read the streams in `fn`**, rather than return them.
+- With a manager, `fn` keeps one of the `maxConnections` (`2` by default) until it ends.
+- The queries of a `Promise.all()` in `fn` run one after the other: they share the
+  connection.
+- A table shared between the calls of a `CrossQuery` (`cache`,
+  `dedupeConcurrentLoads`) may have been loaded without your settings. The DuckDB query
+  of your call always has them.
+- Restoring a setting gives it its default value: a `SET SESSION` made before on the
+  same connection is lost.
+- DuckDB refuses to restore a setting while a stream is being read, and in a transaction
+  in which a query has failed. It's then done once the stream, and the transaction
+  around the call, have ended.
+
+### Settings for every query
+
+To set a session setting for all the queries, use the `onConnect` option of the manager
+instead:
+
+```typescript
+const manager = new DuckdbConnectionManager({
+  instance,
+  onConnect: async (connection) => {
+    await connection.run("SET SESSION preserve_insertion_order = false");
+  },
+});
+```
 
 See [Large loads](/docs/sqlduck/load-options#large-loads) for the settings that matter.
 
