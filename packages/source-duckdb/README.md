@@ -364,15 +364,20 @@ DuckDB conflicts happen between connections of the same database (ie: `Conflict 
 
 The transaction holds the connection: queries and streams of the datasources sharing the connection wait for it to end, and it waits for the running ones before beginning. In the callback, they run in the transaction (prefer `tx` though).
 
-Code using the connection directly (`getConnection()`) can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
+For SQL, use `ds.query()`. Code using the connection directly (`getConnection()`), ie: for the appender of DuckDB, can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
 
 ```typescript
 import { withConnectionLock } from "@flowblade/source-duckdb";
 
 const conn = ds.getConnection();
 await withConnectionLock(conn, async () => {
-  await conn.run("CREATE TABLE product AS SELECT * FROM staging");
-  await conn.run("DROP TABLE staging");
+  const appender = await conn.createAppender("product");
+  for (const { id, name } of products) {
+    appender.appendInteger(id);
+    appender.appendVarchar(name);
+    appender.endRow();
+  }
+  appender.closeSync(); // writes the rows
 });
 ```
 

@@ -615,8 +615,13 @@ const neverAborted = new AbortController().signal;
  *
  * const conn = ds.getConnection();
  * await withConnectionLock(conn, async () => {
- *   await conn.run("CREATE TABLE product AS SELECT * FROM staging");
- *   await conn.run("DROP TABLE staging");
+ *   const appender = await conn.createAppender("product");
+ *   for (const { id, name } of products) {
+ *     appender.appendInteger(id);
+ *     appender.appendVarchar(name);
+ *     appender.endRow();
+ *   }
+ *   appender.closeSync(); // writes the rows
  * });
  * ```
  */

@@ -124,16 +124,28 @@ const ds = new DuckdbDatasource({ connection, acquireTimeoutMs: 10_000 }); // 10
 
 ### Use the driver directly
 
-`getConnection()` returns the DuckDB connection. Run your code in
+For SQL, use `ds.query()`, also for a `CHECKPOINT`. For what only the driver can do, ie:
+its appender, `getConnection()` returns the DuckDB connection. Run your code in
 `withConnectionLock()`, so that it doesn't run in the middle of a transaction:
 
 ```typescript
 import { withConnectionLock } from "@flowblade/source-duckdb";
 
+const connection = ds.getConnection();
+
 await withConnectionLock(connection, async () => {
-  await connection.run("CHECKPOINT");
+  const appender = await connection.createAppender("product");
+  for (const { id, name } of products) {
+    appender.appendInteger(id);
+    appender.appendVarchar(name);
+    appender.endRow();
+  }
+  appender.closeSync(); // writes the rows
 });
 ```
+
+To load many rows, prefer the [`DuckTableLoader`](/docs/sqlduck/load) of
+`@flowblade/sqlduck`.
 
 In the callback of a transaction, the code runs in the transaction, and a failure
 prevents the commit. `isInConnectionTransaction(connection)` tells if there is one.
