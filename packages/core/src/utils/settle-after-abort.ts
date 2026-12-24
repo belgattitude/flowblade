@@ -16,32 +16,22 @@ export const settleAfterAbort = async <T>(
   if (signal === undefined) {
     return await work;
   }
-  const pending: {
-    timer?: ReturnType<typeof setTimeout>;
-    onAbort?: () => void;
-  } = {};
-  // not Promise.withResolvers(): not supported by the targeted browsers
-  // oxlint-disable-next-line promise/avoid-new -- wraps setTimeout
-  const elapsed = new Promise<never>((_resolve, reject) => {
-    const onAbort = () => {
-      pending.timer = setTimeout(() => {
-        // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-        reject(signal.reason);
-      }, settleMs);
-    };
-    if (signal.aborted) {
-      onAbort();
-    } else {
-      pending.onAbort = onAbort;
-      signal.addEventListener("abort", onAbort, { once: true });
-    }
-  });
+  const { promise: elapsed, reject } = Promise.withResolvers<never>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const onAbort = () => {
+    timer = setTimeout(() => {
+      reject(signal.reason);
+    }, settleMs);
+  };
+  if (signal.aborted) {
+    onAbort();
+  } else {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
   try {
     return await Promise.race([work, elapsed]);
   } finally {
-    if (pending.onAbort !== undefined) {
-      signal.removeEventListener("abort", pending.onAbort);
-    }
-    clearTimeout(pending.timer);
+    signal.removeEventListener("abort", onAbort);
+    clearTimeout(timer);
   }
 };

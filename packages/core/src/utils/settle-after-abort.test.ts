@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { settleAfterAbort } from "./settle-after-abort";
 
@@ -20,21 +20,6 @@ describe(settleAfterAbort, () => {
     await expect(settleAfterAbort(work(), AbortSignal.abort())).resolves.toBe(
       "done"
     );
-  });
-
-  it("should not need Promise.withResolvers, missing in the older browsers", async () => {
-    const withResolvers = vi
-      .spyOn(Promise, "withResolvers")
-      .mockImplementation(() => {
-        throw new TypeError("Promise.withResolvers is not a function");
-      });
-    try {
-      await expect(
-        settleAfterAbort(Promise.resolve("done"), new AbortController().signal)
-      ).resolves.toBe("done");
-    } finally {
-      withResolvers.mockRestore();
-    }
   });
 
   it("should throw the error of the work", async () => {

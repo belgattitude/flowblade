@@ -1,1 +1,1 @@
-defaults, > 0.28%, last 2 versions, Firefox ESR, not dead
+chrome >= 119, and_chr >= 119, edge >= 119, firefox >= 121, and_ff >= 121, safari >= 17.4, ios_saf >= 17.4, opera >= 105, samsung >= 25, not dead

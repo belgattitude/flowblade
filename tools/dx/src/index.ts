@@ -9,13 +9,10 @@ export {
   createTsdownConfig,
   type CreateTsdownConfigOptions,
 } from "./tsdown/create-tsdown-config.ts";
-export { escheckDefaultConfig } from "./escheck/escheck-default-config.ts";
-export { escheckBrowserConfig } from "./escheck/escheck-browser-config.ts";
 export {
-  createEscheckConfig,
-  type CreateEscheckConfigOptions,
+  escheckDefaultConfig,
   type EscheckConfig,
-} from "./escheck/create-escheck-config.ts";
+} from "./escheck/escheck-default-config.ts";
 export {
   createSizeLimitConfig,
   type CreateSizeLimitConfigParams,

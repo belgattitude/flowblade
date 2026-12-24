@@ -826,11 +826,10 @@ export class KnexDatasource
       const stream = readable;
       // aborted while waiting for a connection: Knex emits it once closed
       stream.on("error", () => undefined);
-      // oxlint-disable-next-line promise/avoid-new -- no promise api for the stream 'close' event
-      closed = new Promise<void>((resolve) => {
-        stream.once("close", () => {
-          resolve();
-        });
+      const closing = Promise.withResolvers<undefined>();
+      closed = closing.promise;
+      stream.once("close", () => {
+        closing.resolve(undefined);
       });
       // a transaction ending with the stream still open (ie: the callback
       // returned without consuming it) closes it before COMMIT / ROLLBACK

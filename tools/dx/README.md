@@ -60,7 +60,7 @@ The tools are shipped as regular dependencies of this package, so their versions
 | `oxlint-tailwindcss`, `@tanstack/eslint-plugin-query`, `eslint`, `oxlint-plugin-react-doctor` | React and Next.js packages only (`createOxlintReactConfig`, `createOxlintNextjsConfig`) |
 | `typescript` | every package (`dx-typecheck`) |
 | `tsdown`, `@arethetypeswrong/core`, `publint`, `browserslist`, `browserslist-to-esbuild` | publishable packages (`tsdownDefaultConfig`, `tsdownBrowserConfig`) |
-| `es-check` | publishable packages (`escheckDefaultConfig`, `escheckBrowserConfig`) |
+| `es-check` | publishable packages (`escheckDefaultConfig`) |
 | `size-limit`, `@size-limit/file`, `@size-limit/rolldown` | publishable packages (`createSizeLimitConfig`) |
 | `vitest`, `vite`, `@vitest/coverage-v8`, `@vitest/ui`, `@codspeed/vitest-plugin` | tested packages (`@flowblade/dx/vitest`) |
 | `@vitejs/plugin-react`, `happy-dom` | React packages only (`createVitestConfig(config, { react: true })`) |
@@ -338,15 +338,11 @@ The browserslist log comes from the `hooks` of `tsdownBrowserConfig`: setting yo
 
 ## es-check
 
-`escheckDefaultConfig` checks the esm files of `dist` (`./dist/**/*.{js,mjs}`) only use es2022 syntax.
-
-`escheckBrowserConfig` checks them against the ES version supported by the browsers of the package `.browserslistrc` instead (es-check `checkBrowser`). `dx-escheck` logs `[@flowblade/dx] es-check browserslist enabled` when it is used.
-
-`createEscheckConfig({ browserslist })` returns one or the other (`browserslist` defaults to `false`).
+`escheckDefaultConfig` checks the esm files of `dist` (`./dist/**/*.{js,mjs}`) only use es2024 syntax.
 
 ```ts
 // escheck.config.ts
-export { escheckBrowserConfig as default } from "@flowblade/dx";
+export { escheckDefaultConfig as default } from "@flowblade/dx";
 ```
 
 es-check only reads json configs: `dx-escheck` loads the `escheck.config.{ts,mts,js,mjs}` of the current directory (default export, a config or an array of configs) and passes it to es-check as a temporary json file.
@@ -632,9 +628,7 @@ The tools reading the tsconfig directly (plain `tsc`, the tsdown declarations) u
 | `tsdownDefaultConfig` | [tsdown config](#tsdown) for publishable (node) packages |
 | `tsdownBrowserConfig` | [tsdown config](#tsdown) for publishable packages also running in browsers |
 | `createTsdownConfig(options)` | creates one of the tsdown configs (`{ browserslist: boolean }`) |
-| `escheckDefaultConfig` | [es-check config](#es-check) for publishable (node) packages |
-| `escheckBrowserConfig` | [es-check config](#es-check) for publishable packages also running in browsers |
-| `createEscheckConfig(options)` | creates one of the es-check configs (`{ browserslist: boolean }`) |
+| `escheckDefaultConfig` | [es-check config](#es-check) for publishable packages |
 | `createSizeLimitConfig({ platform, checks })` | [size-limit config](#size-limit) for the given checks |
 | `dxConfig` | [monorepo settings](#monorepo-settings) |
 | `getMonorepoCacheDir(tool, cwd?)` | `<root>/.cache/<tool>/<package path>` (see [Locations](#locations)) |

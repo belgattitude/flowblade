@@ -142,35 +142,28 @@ export class SavepointLock {
     isSavepoint: boolean,
     signal: AbortSignal | undefined
   ): Promise<void> {
-    let onAbort: (() => void) | undefined;
-    // not Promise.withResolvers(): not supported by the targeted browsers
-    // oxlint-disable-next-line promise/avoid-new -- a queue has no promise api
-    const granted = new Promise<void>((resolve, reject) => {
-      const waiter: Waiter = {
-        isSavepoint,
-        grant: () => {
-          resolve();
-        },
-      };
-      this.#queue.push(waiter);
-      onAbort = () => {
-        const index = this.#queue.indexOf(waiter);
-        if (index !== -1) {
-          this.#queue.splice(index, 1);
-          // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-          reject(signal?.reason);
-          // the ones behind it may not have to wait anymore
-          this.#grantNext();
-        }
-      };
-      signal?.addEventListener("abort", onAbort, { once: true });
-    });
-    try {
-      await granted;
-    } finally {
-      if (onAbort !== undefined) {
-        signal?.removeEventListener("abort", onAbort);
+    const { promise, resolve, reject } = Promise.withResolvers<undefined>();
+    const waiter: Waiter = {
+      isSavepoint,
+      grant: () => {
+        resolve(undefined);
+      },
+    };
+    const onAbort = () => {
+      const index = this.#queue.indexOf(waiter);
+      if (index !== -1) {
+        this.#queue.splice(index, 1);
+        reject(signal?.reason);
+        // the ones behind it may not have to wait anymore
+        this.#grantNext();
       }
+    };
+    this.#queue.push(waiter);
+    signal?.addEventListener("abort", onAbort, { once: true });
+    try {
+      await promise;
+    } finally {
+      signal?.removeEventListener("abort", onAbort);
     }
   }
 }

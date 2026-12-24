@@ -4,6 +4,10 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### In a browser, ES2024 is required
+
+Core uses `Promise.withResolvers()`. It requires Chrome or Edge 119, Firefox 121, Safari 17.4 (also on iOS) or Opera 105. **Migrate**: only to support older browsers, add a polyfill, ie: `core-js/actual/promise/with-resolvers`. Nothing changes on Node.js, Bun and Deno.
+
 ### New `streaming` feature
 
 `ds.features` has a new `streaming`: whether the datasource has `stream()`. **Migrate**: only for your own datasources that declare their `features`, add it. Set `false` when `stream()` throws.

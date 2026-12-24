@@ -292,17 +292,13 @@ const createQueryTracker = (isConflict: (error: unknown) => boolean) => {
   const pendingQueries = new Set<Promise<unknown>>();
   const openSavepoints = new Set<Promise<unknown>>();
   const lock = new SavepointLock();
-  let onClosed: (() => void) | undefined;
-  // not Promise.withResolvers(): not supported by the targeted browsers
-  // oxlint-disable-next-line promise/avoid-new -- resolved by close()
-  const closedPromise = new Promise<void>((resolve) => {
-    onClosed = resolve;
-  });
+  const { promise: closedPromise, resolve: onClosed } =
+    Promise.withResolvers<undefined>();
 
   const close = (): void => {
     ended = true;
     closed = true;
-    onClosed?.();
+    onClosed(undefined);
   };
 
   return {
@@ -422,21 +418,18 @@ const raceAbort = async <T>(
     return await promise;
   }
   // set when the abort wins the race: the promise value is then late
-  const race: { lost: boolean; onAbort?: () => void } = { lost: false };
-  // oxlint-disable-next-line promise/avoid-new -- rejects when aborted
-  const abortion = new Promise<never>((_resolve, reject) => {
-    race.onAbort = () => {
-      race.lost = true;
-      // oxlint-disable-next-line typescript/prefer-promise-reject-errors -- the abort reason, like signal.throwIfAborted()
-      reject(signal.reason);
-    };
-    if (signal.aborted) {
-      // ie: aborted by the begin synchronous part
-      race.onAbort();
-    } else {
-      signal.addEventListener("abort", race.onAbort, { once: true });
-    }
-  });
+  const race = { lost: false };
+  const { promise: abortion, reject } = Promise.withResolvers<never>();
+  const onAbort = () => {
+    race.lost = true;
+    reject(signal.reason);
+  };
+  if (signal.aborted) {
+    // ie: aborted by the begin synchronous part
+    onAbort();
+  } else {
+    signal.addEventListener("abort", onAbort, { once: true });
+  }
   const settled = (async () => {
     const value = await promise;
     // only when nobody receives the value: never handled twice
@@ -450,9 +443,7 @@ const raceAbort = async <T>(
   try {
     return await Promise.race([settled, abortion]);
   } finally {
-    if (race.onAbort !== undefined) {
-      signal.removeEventListener("abort", race.onAbort);
-    }
+    signal.removeEventListener("abort", onAbort);
   }
 };
 

@@ -54,7 +54,7 @@ pnpm g:typecheck
 | `pnpm g:test-unit` | Run unit tests in all workspaces |
 | `pnpm g:build` | Run build in all workspaces |
 | `pnpm g:clean` | Clean builds in all workspaces |
-| `pnpm g:check-dist` | Ensure build dist files passes es2017 (run `g:build` first). |
+| `pnpm g:check-dist` | Ensure build dist files passes es2024 (run `g:build` first). |
 | `pnpm g:check-size` | Ensure build files are within size limit (run `g:build` first). |
 | `pnpm g:check-skills` | Check the agent skills of the packages, and compile their examples (builds first). |
 | `pnpm g:docgen` | Build documentation (generally api doc) |

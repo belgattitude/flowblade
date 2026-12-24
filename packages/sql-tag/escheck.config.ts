@@ -1,1 +1,1 @@
-export { escheckBrowserConfig as default } from "@flowblade/dx";
+export { escheckDefaultConfig as default } from "@flowblade/dx";
