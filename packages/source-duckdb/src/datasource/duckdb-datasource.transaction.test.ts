@@ -548,6 +548,7 @@ describe("DuckdbDatasource transactions", () => {
         accessMode: true,
         queryRetry: true,
         queryCancellation: true,
+        streamCancellation: true,
         columnModel: true,
       });
       expect(txFeatures).toStrictEqual({

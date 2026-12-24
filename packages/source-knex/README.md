@@ -10,7 +10,7 @@
 pnpm add @flowblade/source-knex knex
 ```
 
-Install the driver of your database (`pg`, `mysql2`, `tedious`, `better-sqlite3`...). Streaming a Postgres query also requires `pg-query-stream`. Node.js 22.23 or newer.
+Install the driver of your database (`pg`, `mysql2`, `tedious`, `better-sqlite3`...). Streaming a Postgres query also requires `pg-query-stream`. Knex 3.3 or newer, Node.js 22.23 or newer.
 
 ## Quick start
 
@@ -85,8 +85,10 @@ const { data, error } = await ds.transaction(
 
 ## Limitations
 
-- **Query cancellation**: a query still running after its `timeout` is cancelled on Postgres and MySQL, and its connection is replaced on SQL Server (outside of a transaction). Knex can't do it when a `signal` aborts: the result is an `ABORTED` error, but the query keeps running on the database and its connection is released when it settles. A query aborted while it waits for a connection is never run. In a transaction, the commit or rollback waits for such a query to end first (SQL Server can't run a request on a busy connection), so rolling back an aborted transaction takes as long as its running query.
+- **Query cancellation**, for `query()`: a query still running after its `timeout` is cancelled on Postgres and MySQL, and its connection is replaced on SQL Server (outside of a transaction). Knex can't do it when a `signal` aborts: the result is an `ABORTED` error, but the query keeps running on the database and its connection is released when it settles. A query aborted while it waits for a connection is never run. In a transaction, the commit or rollback waits for such a query to end first (SQL Server can't run a request on a busy connection), so rolling back an aborted transaction takes as long as its running query.
 - **`stream()`**: `chunkSize` is passed as the stream `highWaterMark` for the clients honoring it (ie: `pg`). Knex's `better-sqlite3` stream runs `statement.all()` first: the whole result is buffered in memory, whatever `chunkSize`. The connection is released when the loop ends, is left early or aborted.
+- **Stream cancellation**: a query still running when its stream is aborted, times out or is left early is cancelled on Postgres, MySQL and SQL Server. In a transaction, only on SQL Server: the end of the transaction waits for the query.
+- **External pool** (the `connectionPool` option of Knex): Knex can't cancel a query, its connection is replaced instead. The query can run until its end on the database.
 - Typing: rows follow the Knex typing of the query (`knex<Brand>("brand")`). A `raw()` query is typed `unknown[]`, pass the row type as the second generic of `query()`.
 - **Column model**: `meta.columnModel` describes the columns on Postgres, MySQL and SQL Server, but not for an empty result on SQL Server: Knex drops what the driver tells.
 - Logs use [LogTape](https://logtape.org/) (category `["flowblade", "knex"]`), set `logParams: false` to keep the params out of the logs.

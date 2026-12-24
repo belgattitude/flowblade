@@ -217,6 +217,24 @@ describe("KnexDatasource", () => {
       expect(onQuery).toHaveBeenCalledOnce();
     });
 
+    it("should not let Knex cancel the queries of a connectionPool", async () => {
+      // like Postgres and MySQL
+      const client = Object.assign(db.client as { config: Knex.Config }, {
+        canCancelQuery: true,
+      });
+      const cancelled: unknown[] = [];
+      db.on("query", ({ cancelOnTimeout }: { cancelOnTimeout: unknown }) => {
+        cancelled.push(cancelOnTimeout);
+      });
+      const brands = ds.queryBuilder("brand").select("id");
+      await ds.queryOrThrow(brands, { timeout: 5000 });
+      client.config = { ...client.config, connectionPool: {} } as Knex.Config;
+      await ds.queryOrThrow(brands, { timeout: 5000 });
+
+      // it would connect to the default server: the connection is replaced
+      expect(cancelled).toStrictEqual([true, false]);
+    });
+
     it("should refuse an invalid timeout", async () => {
       const { error } = await ds.query(ds.queryBuilder("brand").select("*"), {
         timeout: -1,

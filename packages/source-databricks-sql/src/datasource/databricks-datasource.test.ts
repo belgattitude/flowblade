@@ -34,6 +34,7 @@ describe("DatabricksDatasource", () => {
       accessMode: false,
       queryRetry: false,
       queryCancellation: true,
+      streamCancellation: true,
       columnModel: false,
     });
     expect("transaction" in ds).toBe(false);
