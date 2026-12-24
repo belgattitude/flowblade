@@ -177,6 +177,11 @@
       // The bundles include the dist of the internal dependencies
       "dependsOn": ["build", "^build"],
     },
+    "check-skills": {
+      "description": "Checks the agent skills and compiles their examples (intent)",
+      // Some entry points are only found in the dist
+      "dependsOn": ["build", "^build"],
+    },
     "prisma-generate": {
       "description": "Generates the Prisma client",
     },

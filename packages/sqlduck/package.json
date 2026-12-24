@@ -1,6 +1,9 @@
 {
   "name": "@flowblade/sqlduck",
   "version": "0.63.3",
+  "keywords": [
+    "tanstack-intent"
+  ],
   "homepage": "https://github.com/belgattitude/flowblade",
   "license": "MIT",
   "author": {
@@ -17,7 +20,8 @@
     "CHANGELOG.md",
     "README.md",
     "LICENSE",
-    "UPGRADE.md"
+    "UPGRADE.md",
+    "skills"
   ],
   "type": "module",
   "sideEffects": false,
@@ -82,6 +86,7 @@
     "check": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "check-dist": "dx-escheck",
     "check-size": "dx-size-limit",
+    "check-skills": "dx-check-skills",
     "clean": "rimraf ./dist ./coverage ./tsconfig.tsbuildinfo ./tests/tmp",
     "docgen": "run-s docgen-typedoc",
     "docgen-typedoc": "rimraf ./docs/api && typedoc --plugin typedoc-plugin-markdown --out ./docs/api",

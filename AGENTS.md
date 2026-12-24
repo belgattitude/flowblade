@@ -28,6 +28,7 @@ Run these from the root:
 - `pnpm g:lint`: Lint the entire repository.
 - `pnpm g:lint-fix`: Auto fix lint errors in the entire repository.
 - `pnpm g:typecheck`: Run TypeScript type checking.
+- `pnpm g:check-skills`: Check the agent skills shipped with the packages, and compile their examples.
 - `pnpm -r run <script>`: Run a script in all workspaces.
 
 ## Package-Specific Development
@@ -47,6 +48,7 @@ Each package in `packages/` has its own `package.json` and local scripts:
 - Use Vitest for new tests.
 - Prefer explicit types where possible, but leverage TS inference.
 - Use `workspace:^` for internal cross-package dependencies.
+- When you change the public API or the behavior of a package that has a `skills/` directory, update its `skills/*/SKILL.md` too, then run its `check-skills` script (build it first).
 
 ## Key Packages
 

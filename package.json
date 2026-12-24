@@ -27,6 +27,7 @@
     "g:changeset": "changeset",
     "g:check-dist": "turbo run check-dist --filter='!@examples/**' --filter='!docs/**'",
     "g:check-size": "turbo run check-size --filter='!@examples/**' --filter='!docs/**'",
+    "g:check-skills": "turbo run check-skills",
     "g:ci-coverage-upload": "pnpm -r --if-present --stream run ci-coverage-upload",
     "g:clean": "rimraf ./out ./.turbo-pruned && pnpm clean:global-cache && pnpm -r --parallel --if-present run clean && pnpm clean:turbo",
     "g:codegen": "turbo run codegen",

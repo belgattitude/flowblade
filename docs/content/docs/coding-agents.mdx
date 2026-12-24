@@ -1,0 +1,50 @@
+---
+title: Use with coding agents
+description: Give Claude Code, Cursor, Codex or another coding agent the skills shipped with the Flowblade packages.
+---
+
+A skill is a short guide for a coding agent: when to use a feature, how to set it up,
+and the mistakes to avoid. The skills are in the npm packages, so they always match the
+version you installed.
+
+| Package | Skill | For |
+| --- | --- | --- |
+| `@flowblade/sqlduck` | `load-tables` | Putting rows into a DuckDB table with [DuckTableLoader](/docs/sqlduck/load) |
+| `@flowblade/sqlduck` | `cross-query` | Joining several databases with [CrossQuery](/docs/sqlduck/cross-query) |
+| `@flowblade/sqlduck` | `export-results` | Writing a file, a download or a table with [QueryExporter](/docs/sqlduck/export) |
+
+Our CI compiles the code examples of the skills against the package.
+
+## Install the skills with pnpm
+
+pnpm 12.11 and newer link the skills of your direct dependencies, once you approve them:
+
+```bash
+pnpm add @flowblade/sqlduck
+pnpm approve
+```
+
+`pnpm approve` asks which packages, then which skills, you accept. It saves your choice in
+`pnpm-workspace.yaml`, and links the skills into the folders of your agents, ie:
+`.claude/skills`. See [agent skills](https://pnpm.io/agent-skills) in the docs of pnpm.
+
+## Install the skills with npm, yarn or bun
+
+Use [TanStack Intent](https://tanstack.com/intent). It finds the skills in
+`node_modules`, asks which packages you accept, and tells your agent how to load them:
+
+```bash
+npx @tanstack/intent@latest install
+```
+
+To see the skills, or to read one:
+
+```bash
+npx @tanstack/intent@latest list
+npx @tanstack/intent@latest load @flowblade/sqlduck#cross-query
+```
+
+## Without skills
+
+[llms.txt](https://flowblade.pages.dev/llms.txt) lists all the pages of this website, with
+a description. Give its address to your agent when a package has no skill yet.

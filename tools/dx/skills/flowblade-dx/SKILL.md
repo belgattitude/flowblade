@@ -46,6 +46,7 @@ Full reference: `tools/dx/README.md`.
 | `dx-typecheck-bun` | `bun check` (bun >= 1.4.3 from the PATH) |
 | `dx-build` | tsdown |
 | `dx-escheck`, `dx-size-limit` | es-check, size-limit with the dx plugins (`@size-limit/rolldown`) |
+| `dx-check-skills` | the checks of the agent skills of a package (`skills/<name>/SKILL.md`), fails when their examples weren't compiled |
 | `dx-vitest` | vitest |
 | `dx-bench` | `vitest bench --run`, `--runtime=node` (default) or `--runtime=bun`, `--watch` |
 | `dx-bench-codspeed` | `vitest bench --run` on node with `CODSPEED=1` (CodSpeed plugin) |
