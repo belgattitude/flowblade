@@ -138,6 +138,11 @@ await withConnectionLock(connection, async () => {
 In the callback of a transaction, the code runs in the transaction, and a failure
 prevents the commit. `isInConnectionTransaction(connection)` tells if there is one.
 
+DuckDB refuses the other queries while a stream is being read, and once a query has
+failed in a transaction. For a cleanup, add `{ exclusive: true }`: it waits for the end of
+the streams and of the transaction, then runs before the next queries. Don't `await` it
+in the transaction, or before the end of the stream: it would wait for itself.
+
 ## Several connections: `DuckdbConnectionManager`
 
 DuckDB runs one query at a time per connection: a slow query blocks the others.
@@ -177,7 +182,7 @@ Already have a connection? Use its database with `instance: connection.instance`
 | `acquireTimeoutMs` | `30_000` (30 seconds) | Maximum wait for a connection |
 | `idleTimeoutMs` | `600_000` (10 minutes) | Maximum time for a stream, a transaction or a callback to keep a connection without using it, see [Limits](#limits) |
 | `closeGracePeriodMs` | `5_000` (5 seconds) | Time given to the running queries by `close()` |
-| `onConnect` | | Set up each connection, ie: `USE`. Runs for every query |
+| `onConnect` | | Set up each connection, ie: `USE` or `SET SESSION`. Runs for every query |
 
 More connections don't use more memory or threads by themselves, but the queries
 running together share the `max_memory` of the database. Lower `maxConnections`

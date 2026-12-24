@@ -215,6 +215,7 @@ export const loadIds = async (ds: DuckdbDatasource, ids: number[]) =>
 
 - **Which row is wrong?** Load once with `new RowAppenderStrategy()`: the error gives the row and the column. It's about 5 times slower, so switch back after.
 - **Too slow?** Keep the default strategy, and look at the source first. The experimental `NativeChunkAppenderStrategy` is up to 2 times faster.
+- **A slow disk (NFS)?** Raise `write_buffer_row_group_count` for the load: `new DuckSettingsManager(ds).withSessionSettings({ write_buffer_row_group_count: 15 }, async (pinned) => { ... })`. In the callback, create the loader with `conn: pinned.getConnection()`: on another connection, the settings are silently ignored.
 - **Follow it, or stop it:** `progress: { onProgress: ({ totalRows }) => { ... } }`, and `signal: AbortSignal.timeout(60_000)`.
 - The error of the source or of the value is the `cause` of the error of `load()`.
 

@@ -605,7 +605,7 @@ const neverAborted = new AbortController().signal;
  *
  * @throws {unknown} the error of `fn`, rethrown as is (in a transaction it also fails the transaction)
  * @throws {unknown} the abort reason when `options.signal` aborts while waiting for the lock
- * @throws {DuckdbAcquireTimeoutError} when the connection is still in use after `acquireTimeoutMs` (30 seconds by default), and isn't running a query
+ * @throws {DuckdbAcquireTimeoutError} when the connection is still in use after `acquireTimeoutMs` (30 seconds by default), and isn't running a query. Never with `options.exclusive`
  * @throws {DuckdbIdleTimeoutError} when `fn` runs nothing on the connection for `idleTimeoutMs`
  * @throws {Error} when called in a transaction callback that has already ended, unless `options.afterTransaction` is set
  *
@@ -636,10 +636,20 @@ export const withConnectionLock = async <T>(
      * @default false
      */
     afterTransaction?: boolean;
+    /**
+     * Run `fn` alone: also wait for the streams being read and for the
+     * transaction this call is made in, for as long as they last. The queries
+     * sent meanwhile run after `fn`. For a cleanup they would refuse. Don't
+     * await it in them, nor in another `withConnectionLock()`: it would wait
+     * for itself.
+     * @default false
+     */
+    exclusive?: boolean;
   }
 ): Promise<T> => {
   const lock = getConnectionLock(connection);
-  const hold = getContextHold(lock);
+  const isExclusive = options?.exclusive === true;
+  const hold = isExclusive ? undefined : getContextHold(lock);
   const isAfterTransaction =
     options?.afterTransaction === true && !isActive(hold?.transaction);
   if (hold !== undefined && !isAfterTransaction) {
@@ -662,7 +672,10 @@ export const withConnectionLock = async <T>(
       })()
     );
   }
-  const release = await lock.acquireShared(options?.signal);
+  const release = await (isExclusive
+    ? // no timeout: a stream or a transaction left idle is closed
+      lock.acquireExclusive(options?.signal, Infinity)
+    : lock.acquireShared(options?.signal));
   const idle = new AbortController();
   const activity = new Activity();
   const newHold: ConnectionHold = {
