@@ -1,5 +1,11 @@
 # @flowblade/sql-tag
 
+## 0.8.2
+
+### Patch Changes
+
+- [#1698](https://github.com/belgattitude/flowblade/pull/1698) [`8414ac1`](https://github.com/belgattitude/flowblade/commit/8414ac14ea7763b90cc18f09c1d76101f9142c7c) Thanks [@belgattitude](https://github.com/belgattitude)! - Publish `UPGRADE.md` and `CHANGELOG.md` with the package, like the other packages: you, or your coding agent, can read them in `node_modules/@flowblade/sql-tag`.
+
 ## 0.8.1
 
 ### Patch Changes
