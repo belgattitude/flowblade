@@ -48,6 +48,7 @@
     "lint-fix": "dx-oxlint --fix && dx-oxfmt --write",
     "test": "vitest run",
     "test-e2e": "dotenvx run --ignore=MISSING_ENV_FILE -f .env.test.local -f env.test -- vitest --config=vitest.e2e.config.ts run",
+    "test-e2e-bun": "bun --bun run vitest -c vitest.e2e.config.ts run",
     "test-e2e-watch": "vitest --config=vitest.e2e.config.ts --ui",
     "test-unit": "vitest run",
     "test-unit-bun": "bun --bun run vitest run",
