@@ -34,9 +34,14 @@ export type DatasourceFeatures = {
   readonly queryRetry: boolean;
   /**
    * A `signal` can stop a running query on the database. Otherwise, the query is
-   * only ignored: it runs to its end.
+   * only ignored: it runs to its end. See `streamCancellation` for `stream()`.
    */
   readonly queryCancellation: boolean;
+  /**
+   * The query of a `stream()` can be stopped on the database, when a `signal` or
+   * a `timeout` aborts it. Otherwise, it's only ignored.
+   */
+  readonly streamCancellation: boolean;
   /**
    * The results can have a column model (`meta.columnModel`). With Kysely, only
    * when its dialect is created with `withColumnModel()`.

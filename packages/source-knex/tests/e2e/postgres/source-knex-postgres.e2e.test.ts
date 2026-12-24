@@ -1,9 +1,11 @@
 import { QErrors } from "@flowblade/core";
+import knex from "knex";
+import { Pool } from "pg";
 import { afterAll, beforeAll, describe, expect, inject, it, vi } from "vitest";
 
-import type {
+import {
   KnexDatasource,
-  KnexTransactionDatasource,
+  type KnexTransactionDatasource,
 } from "../../../src/index.ts";
 import { defineSharedE2e, type Stock } from "../shared/define-shared-e2e.ts";
 import { createPostgresDatasource } from "./create-postgres-datasource.ts";
@@ -54,6 +56,72 @@ describe("Postgres e2e", () => {
     );
     return data.quantity;
   };
+
+  describe("streams ended before their query", () => {
+    const slow = "select pg_sleep(20)";
+
+    it("should throw when the connection is lost", async () => {
+      const single = createPostgresDatasource(info, { poolMax: 1 });
+      const { data } = await single.queryOneOrThrow<
+        ReturnType<typeof single.queryBuilder.raw>,
+        { pid: number }[]
+      >(single.queryBuilder.raw("select pg_backend_pid() as pid"));
+      const lost = Array.fromAsync(
+        single.stream(single.queryBuilder.raw(slow), { timeout: 10_000 })
+      );
+      const terminated = vi.waitFor(
+        async () => {
+          const { data: rows } = await ds.queryOrThrow(
+            ds.queryBuilder.raw(
+              "select pg_terminate_backend(pid) from pg_stat_activity where pid = ? and state = 'active' and query = ?",
+              [data.pid, slow]
+            )
+          );
+
+          expect(rows).toHaveLength(1);
+        },
+        { timeout: 5000, interval: 20 }
+      );
+
+      await expect(lost).rejects.toMatchObject({ code: "QUERY_FAILED" });
+
+      await terminated;
+      const next = await single.query(single.queryBuilder.raw("select 1 as n"));
+
+      expect(next.data).toStrictEqual([{ n: 1 }]);
+
+      await single.getConnection().destroy();
+    });
+
+    it("should replace the connection of a connectionPool", async () => {
+      const pool = new Pool({
+        connectionString: info.connectionString,
+        max: 1,
+      });
+      const single = new KnexDatasource({
+        connection: knex({ client: "pg", connectionPool: pool }),
+      });
+      const start = performance.now();
+      const { error } = await single.query(single.queryBuilder.raw(slow), {
+        timeout: 200,
+      });
+
+      expect(error?.code).toBe("ABORTED");
+      await expect(
+        Array.fromAsync(
+          single.stream(single.queryBuilder.raw(slow), { timeout: 200 })
+        )
+      ).rejects.toMatchObject({ code: "ABORTED" });
+
+      const next = await single.query(single.queryBuilder.raw("select 1 as n"));
+
+      expect(next.data).toStrictEqual([{ n: 1 }]);
+      // the queries run for 20 seconds
+      expect(performance.now() - start).toBeLessThan(10_000);
+
+      await pool.end();
+    });
+  });
 
   it("should apply the isolation level and access mode", async () => {
     const { data } = await ds.transactionOrThrow(

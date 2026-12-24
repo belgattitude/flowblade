@@ -4,6 +4,22 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### Knex 3.3 or newer
+
+The `knex` peer dependency is now `^3.3.0`. Update it first:
+
+```bash
+pnpm add knex@^3.3.0
+```
+
+See the [Knex releases](https://github.com/knex/knex/releases) for its own changes.
+
+### Aborted streams are cancelled on the database
+
+On Postgres and MySQL, the query of a stream that is aborted, times out or is left early no longer runs until its end: Knex opens a connection to cancel it. Nothing to change. The transactions keep the previous behavior.
+
+## 1.4.0
+
 ### Column model of the results
 
 `meta.columnModel` is now set on Postgres, MySQL and SQL Server. It is part of `JSON.stringify(meta)`: set `includeColumns: false` in `defaultOptions.query` to keep the previous output. See [the documentation](https://flowblade.pages.dev/docs/core/column-model).

@@ -46,6 +46,7 @@ ds.features;
 //   accessMode: false,
 //   queryRetry: true,
 //   queryCancellation: true,
+//   streamCancellation: true,
 //   columnModel: true,
 // }
 ```
@@ -57,7 +58,8 @@ ds.features;
 | `isolationLevels` | The values accepted by the `isolationLevel` option. Empty for SQLite and DuckDB, or when the database isn't known. |
 | `accessMode` | The `accessMode` option of a transaction is applied. It is ignored on SQL Server and SQLite. |
 | `queryRetry` | The queries have a [`retry`](/docs/core/retries) option. |
-| `queryCancellation` | A `signal` can stop the query on the database. With Kysely, set `inflightQueryAbortStrategy: "cancel query"`. |
+| `queryCancellation` | A `signal` can stop the query on the database. With Kysely, set `inflightQueryAbortStrategy: "cancel query"`. False with Knex, which only cancels a query after its `timeout`. |
+| `streamCancellation` | The same for a `stream()`, with a `signal` or a `timeout`. True with Knex on Postgres, MySQL and SQL Server, [except in some cases](/docs/core/adapters/knex#cancellation). |
 | `columnModel` | The results can have a [column model](/docs/core/column-model). With Kysely, its dialect must be created with [`withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel), which `ds.features` can't check. |
 
 `DatasourceInterface` has no transactions, as some datasources can't have them. Use

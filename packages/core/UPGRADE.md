@@ -4,6 +4,21 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 
 ## Unreleased
 
+### New `streamCancellation` feature
+
+`ds.features` has a new `streamCancellation`: whether the query of an aborted `stream()` can be stopped on the database. **Migrate**: only for your own datasources that declare their `features`, add it.
+
+```typescript
+get features(): DatasourceFeatures {
+  return {
+    // ...
+    streamCancellation: false,
+  };
+}
+```
+
+## 0.19.0
+
 ### A `baseDelayMs` longer than `maxDelayMs` is refused
 
 `maxDelayMs` limits all the delays of `retry`, so a longer `baseDelayMs` did nothing. It now throws a `RangeError`, when both are set in the same options, or when `baseDelayMs` is longer than the default limit of 5 seconds. **Migrate**: raise `maxDelayMs`.

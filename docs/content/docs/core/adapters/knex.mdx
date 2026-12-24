@@ -13,7 +13,8 @@ npm install @flowblade/source-knex knex
 ```
 
 Install the driver of your database too (`pg`, `mysql2`, `tedious`,
-`better-sqlite3`...). To stream a Postgres query, add `pg-query-stream`.
+`better-sqlite3`...). To stream a Postgres query, add `pg-query-stream`. Knex 3.3 or
+newer is required.
 
 The adapter is tested on Postgres, SQL Server and SQLite. MySQL should work, but isn't
 tested on a real database yet.
@@ -97,15 +98,21 @@ whatever `chunkSize`.
 
 ## Cancellation
 
-**Knex can't cancel a query with a `signal`.** The result is an `ABORTED` error, but
-the query keeps running on the database, and its connection with it.
+What happens on the database to a query that still runs:
 
-A [`timeout`](/docs/core/datasource-contract#timeout) does better:
+| | Postgres, MySQL | SQL Server |
+| --- | --- | --- |
+| `stream()`: `signal`, `timeout`, or loop left early | cancelled | cancelled |
+| `stream()` in a transaction | runs until its end | cancelled |
+| `query()`: `timeout` | cancelled | its connection is replaced, except in a transaction |
+| `query()`: `signal` | **runs until its end** | **runs until its end** |
 
-- On Postgres and MySQL, the query is cancelled.
-- On SQL Server, its connection is replaced, except in a transaction.
+You always get the `ABORTED` error at once. A query that runs until its end keeps its
+connection: prefer a [`timeout`](/docs/core/datasource-contract#timeout) for the slow
+ones.
 
-A stream left early or aborted is cancelled on SQL Server, also in a transaction.
+Knex opens a connection to cancel a query. It can't with an external pool (its
+`connectionPool` option): the connection of the query is replaced instead.
 
 ## Transactions
 

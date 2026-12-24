@@ -47,11 +47,17 @@ import {
   type TransactionBeginContext,
   getSqlTransactionFeatures,
   createDriverColumnModel,
+  type SqlDatabase,
 } from "@flowblade/core/datasource";
 import type { Logger } from "@logtape/logtape";
 import type { Knex } from "knex";
 
-import { bindSqlServerStream } from "../internal/bind-sql-server-stream.ts";
+import { bindStream } from "../internal/bind-stream.ts";
+import {
+  type CancellableConnection,
+  endCancellableStream,
+} from "../internal/end-cancellable-stream.ts";
+import { endSqlServerStream } from "../internal/end-sql-server-stream.ts";
 import {
   getKnexColumns,
   type SentKnexQuery,
@@ -391,6 +397,10 @@ export class KnexDatasource
       queryRetry: !isTransactionDatasource,
       // only after its `timeout`, not with a `signal`
       queryCancellation: false,
+      streamCancellation: this.canCancelStream(
+        database,
+        isTransactionDatasource
+      ),
       columnModel: database !== undefined && database !== "sqlite",
     };
   }
@@ -725,6 +735,10 @@ export class KnexDatasource
    * in memory. The connection is released when the stream is consumed, when
    * the loop is left early or when `signal` aborts.
    *
+   * A query still running when the loop is left early, or after a `timeout` or an
+   * abort, is cancelled on Postgres, MySQL and SQL Server. In a transaction,
+   * only on SQL Server: the end of the transaction waits for the query.
+   *
    * Streaming needs driver support (ie: `pg-query-stream` for Postgres).
    * `chunkSize` is passed to the stream as its `highWaterMark` (rows
    * buffered) for the clients honoring it. Knex's `better-sqlite3` stream runs
@@ -783,10 +797,15 @@ export class KnexDatasource
         signal,
         onConnection: timer.start,
       });
-      const bound =
-        this.getDialect() === "mssql"
-          ? bindSqlServerStream(prepared)
-          : undefined;
+      const bound = this.bindStream(prepared, (cause) => {
+        this.logger.warn(
+          'Streaming query "{queryName}" could not be cancelled on the database: {errorMessage}',
+          {
+            ...this.spanLogger.props(name, span, "stream"),
+            errorMessage: this.getErrorMessage(cause),
+          }
+        );
+      });
       readable = (bound?.query ?? prepared).stream(
         chunkSize === undefined ? {} : { highWaterMark: chunkSize }
       );
@@ -808,7 +827,7 @@ export class KnexDatasource
         await closed;
         if (this.transactionContext !== undefined) {
           // the next query of the transaction is on the same connection
-          await bound?.endRequest();
+          await bound?.endQuery();
         }
       };
       this.transactionContext?.streams.add(closeStream);
@@ -1068,6 +1087,45 @@ export class KnexDatasource
     return local;
   };
 
+  /** Whether a stream is cancelled on the database when it's aborted. */
+  private readonly canCancelStream = (
+    database: SqlDatabase | undefined,
+    isInTransaction: boolean
+  ): boolean =>
+    database === "mssql" ||
+    ((database === "postgres" || database === "mysql") &&
+      !isInTransaction &&
+      this.getTimeoutMode() === "cancel");
+
+  /**
+   * The query to stream, ended when its stream is closed. Undefined when the
+   * database doesn't need it (ie: SQLite reads all the rows first).
+   */
+  private readonly bindStream = <TQuery extends KnexQuery>(
+    query: TQuery,
+    onCancelFailed: (error: unknown) => void
+  ): ReturnType<typeof bindStream<TQuery, never>> | undefined => {
+    const database = getKnexDatabase(this.getDialect());
+    if (database === "mssql") {
+      return bindStream(query, endSqlServerStream);
+    }
+    if (database !== "postgres" && database !== "mysql") {
+      return undefined;
+    }
+    const client = this.db.client as {
+      cancelQuery: (connection: CancellableConnection) => Promise<unknown>;
+    };
+    return bindStream(
+      query,
+      endCancellableStream({
+        database,
+        mode: this.isInTransaction(query) ? undefined : this.getTimeoutMode(),
+        cancelQuery: async (connection) => await client.cancelQuery(connection),
+        onCancelFailed,
+      })
+    );
+  };
+
   /**
    * The columns of a result. The query has succeeded: it can't fail anymore.
    */
@@ -1103,15 +1161,22 @@ export class KnexDatasource
 
   /**
    * How Knex ends a query after a timeout: it cancels it, or replaces its
-   * connection when the driver can't (ie: SQL Server). A transaction needs its
-   * connection, and a SQLite one can be the only one of an in-memory database.
+   * connection when it can't. A transaction needs its connection, and a SQLite
+   * one can be the only one of an in-memory database.
+   *
+   * It can't cancel with SQL Server, nor with a `connectionPool`: Knex doesn't know
+   * its server, and would send the cancellation to the default one.
    */
   private readonly getTimeoutMode = (): "cancel" | "replace" | undefined => {
-    const { canCancelQuery } = this.db.client as { canCancelQuery?: boolean };
-    if (canCancelQuery === true) {
+    const { canCancelQuery = false, config } = this.db.client as {
+      canCancelQuery?: boolean;
+      config: { connectionPool?: unknown };
+    };
+    if (canCancelQuery && config.connectionPool === undefined) {
       return "cancel";
     }
-    return this.getDialect() === "mssql" && !isTransaction(this.db)
+    return (canCancelQuery || this.getDialect() === "mssql") &&
+      !isTransaction(this.db)
       ? "replace"
       : undefined;
   };

@@ -368,15 +368,17 @@ export class KyselyDatasource<in out TDatabase>
     const { adapter } = this.db.getExecutor();
     const database = getKyselyDatabase(adapter);
     const isTransaction = this.isInTransaction();
+    // with "cancel query" as `inflightQueryAbortStrategy`. It needs another
+    // connection, and the dialects with a single one can't do it (ie: PGlite)
+    const canCancel =
+      database !== undefined && adapter.supportsMultipleConnections !== false;
     return {
       ...getSqlTransactionFeatures(database),
       transactions: !isTransaction,
       savepoints: true,
       queryRetry: !isTransaction,
-      // with "cancel query" as `inflightQueryAbortStrategy`. It needs another
-      // connection, and the dialects with a single one can't do it (ie: PGlite)
-      queryCancellation:
-        database !== undefined && adapter.supportsMultipleConnections !== false,
+      queryCancellation: canCancel,
+      streamCancellation: canCancel,
       // with `withColumnModel()`
       columnModel: database !== undefined && database !== "sqlite",
     };

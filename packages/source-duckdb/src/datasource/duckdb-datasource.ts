@@ -487,6 +487,7 @@ export class DuckdbDatasource
       accessMode: true,
       queryRetry: !isInTransaction,
       queryCancellation: true,
+      streamCancellation: true,
       columnModel: true,
     };
   }

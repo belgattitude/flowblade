@@ -338,6 +338,25 @@ export const defineSharedE2e = ({
       expect(data).toHaveLength(3);
     });
 
+    it("should end the query of an aborted stream", async () => {
+      expect(singleConnectionDs.features.streamCancellation).toBe(true);
+
+      const slow = singleConnectionDs.getConnection().raw(sleepSql(20));
+      const start = performance.now();
+
+      await expect(
+        consume(singleConnectionDs.stream(slow, { timeout: 200 }))
+      ).rejects.toMatchObject({ code: "ABORTED" });
+
+      const next = await singleConnectionDs.query(
+        stock(singleConnectionDs).select("id")
+      );
+
+      expect(next.data).toHaveLength(3);
+      // the query runs for 20 seconds
+      expect(performance.now() - start).toBeLessThan(10_000);
+    });
+
     it("should throw a failing stream", async () => {
       await expect(
         consume(ds.stream(ds.queryBuilder("nope").select("*")))

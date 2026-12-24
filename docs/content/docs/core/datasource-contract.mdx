@@ -55,7 +55,7 @@ observable behaviour is the same:
 | Adapter | What an abort does |
 | --- | --- |
 | Kysely | Stops waiting. Optionally asks the database to cancel the query or kill the session (`inflightQueryAbortStrategy`) when the dialect supports it. |
-| Knex | Stops waiting. A running query is only cancelled by its `timeout` (Postgres, MySQL): with a `signal`, it keeps running on the database until it settles. |
+| Knex | Stops waiting. A stream is cancelled (Postgres, MySQL, SQL Server). A query is only cancelled by its `timeout` (Postgres, MySQL): with a `signal`, it keeps running on the database until it settles. |
 | DuckDB | Interrupts the query. The other queries of the connection aren't affected. |
 | Databricks SQL | Cancels the statement on Databricks. |
 

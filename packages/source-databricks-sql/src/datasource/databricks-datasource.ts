@@ -151,6 +151,7 @@ const databricksFeatures: DatasourceFeatures = {
   accessMode: false,
   queryRetry: false,
   queryCancellation: true,
+  streamCancellation: true,
   columnModel: false,
 };
 
