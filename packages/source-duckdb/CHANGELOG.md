@@ -1,5 +1,40 @@
 # @flowblade/source-duckdb
 
+## 0.48.0
+
+### Minor Changes
+
+- [#1712](https://github.com/belgattitude/flowblade/pull/1712) [`cfb68dd`](https://github.com/belgattitude/flowblade/commit/cfb68ddfceb966c98f2ba6314d58bbf56f07000c) Thanks [@belgattitude](https://github.com/belgattitude)! - Breaking: `DuckdbConnectionManager`, and the functions working on a DuckDB connection, have their own import path, `@flowblade/source-duckdb/connection`
+  
+  ```diff
+  - import { DuckdbConnectionManager, DuckdbDatasource } from "@flowblade/source-duckdb";
+  + import { DuckdbDatasource } from "@flowblade/source-duckdb";
+  + import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
+  ```
+  
+  These exports move:
+  
+  - `DuckdbConnectionManager`, `DuckdbConnectionManagerParams`, `DuckdbManagerClosedError` and `DuckdbQueueFullError`
+  - `withConnectionLock`, `runOnConnection`, `isInConnectionTransaction`, `getConnectionLifecycle` and `DuckdbConnectionLifecycle`
+  
+  Without the manager, `@flowblade/source-duckdb` is 16 kB smaller: 85 kB instead of 101 kB (uncompressed).
+
+- [#1710](https://github.com/belgattitude/flowblade/pull/1710) [`259f990`](https://github.com/belgattitude/flowblade/commit/259f9905db3621c3691e61003dedf02d58d6f017) Thanks [@belgattitude](https://github.com/belgattitude)! - New `exclusive` option of `withConnectionLock()`, for a cleanup that DuckDB refuses while a stream is being read, or in a transaction in which a query has failed
+  
+  It waits for the end of the streams, and of the transaction it's called in, then runs before the next queries on the connection:
+  
+  ```typescript
+  import { withConnectionLock } from "@flowblade/source-duckdb/connection";
+  
+  void withConnectionLock(
+    conn,
+    async () => {
+      await conn.run("RESET SESSION default_order");
+    },
+    { exclusive: true }
+  );
+  ```
+
 ## 0.47.0
 
 ### Minor Changes
