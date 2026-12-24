@@ -217,6 +217,6 @@ The package is in `0.x`: **a minor version can have breaking changes**. Two file
 
 Before you change the version, note the installed one. After the install, read **every** version between the old and the new one in `UPGRADE.md`, do its **Migrate** steps, then the same versions in `CHANGELOG.md`. Some changes compile but behave differently, ie: a new default timeout: don't rely on the type check only. This skill describes the installed version: trust it over what you remember.
 
-`@flowblade/source-duckdb` and `@flowblade/source-kysely` have the same two files.
+`@flowblade/source-duckdb`, `@flowblade/source-kysely` and `@flowblade/sql-tag` have the same two files.
 
 Reference: [export](https://flowblade.pages.dev/docs/sqlduck/export), [secrets](https://flowblade.pages.dev/docs/sqlduck/managers#secrets-manager).

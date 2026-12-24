@@ -3,13 +3,10 @@ import { describe, expect, it } from "vitest";
 import { readSkillsReport } from "./read-skills-report.ts";
 
 const passed = "✅ Validated 3 skill files — all passed";
-const ignored = [
-  "  ⚠ package.json: @tanstack/intent is not in devDependencies",
-  '  ⚠ package.json: Missing "tanstack-intent" in keywords array',
-].join("\n");
+const ignored = "  ⚠ package.json: @tanstack/intent is not in devDependencies";
 
 describe("readSkillsReport", () => {
-  it("hides the warnings that don't apply to this repository", () => {
+  it("hides the warning that doesn't apply to this repository", () => {
     expect(
       readSkillsReport(`${passed}\n\nWarnings:\n${ignored}\n`)
     ).toStrictEqual({ report: passed, blocking: [] });

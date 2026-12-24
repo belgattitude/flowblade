@@ -1,6 +1,4 @@
 const ignoredWarnings = [
-  // Our packages aren't listed on the registry of TanStack, on purpose
-  'Missing "tanstack-intent" in keywords array',
   // It's a dependency of @flowblade/dx
   "@tanstack/intent is not in devDependencies",
 ];

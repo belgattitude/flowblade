@@ -397,6 +397,7 @@ intent only warns about two problems that `dx-check-skills` turns into errors:
 
 ```json
 {
+  "keywords": ["tanstack-intent"],
   "files": ["dist", "skills"],
   "scripts": {
     "check-skills": "dx-check-skills"
@@ -404,7 +405,7 @@ intent only warns about two problems that `dx-check-skills` turns into errors:
 }
 ```
 
-Build the package first: some entry points are only found in its `dist`. The packages aren't listed on the registry of TanStack, so the warning about the `tanstack-intent` keyword is hidden.
+Build the package first: some entry points are only found in its `dist`. The `tanstack-intent` keyword lists the package on the [registry of TanStack Intent](https://tanstack.com/intent/registry).
 
 ## vitest
 

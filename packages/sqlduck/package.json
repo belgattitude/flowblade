@@ -1,6 +1,9 @@
 {
   "name": "@flowblade/sqlduck",
   "version": "0.63.3",
+  "keywords": [
+    "tanstack-intent"
+  ],
   "homepage": "https://github.com/belgattitude/flowblade",
   "license": "MIT",
   "author": {
