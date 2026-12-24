@@ -112,7 +112,9 @@ recognized, for the [retries](/docs/core/retries).
 
 ## Retries
 
-`Bun.sql` doesn't put the code of a Postgres error (its SQLSTATE) where `pg` does:
+`Bun.sql` doesn't put the code of a Postgres error (its SQLSTATE) where `pg` does. We
+[asked Bun](https://github.com/oven-sh/bun/issues/51742) for a property common to all the
+databases.
 
 | | `pg` | `Bun.sql` |
 | --- | --- | --- |
