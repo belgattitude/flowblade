@@ -2,12 +2,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
+import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
-  DuckdbDatasource,
-  sql,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection-manager";
 import type { Logger } from "@logtape/logtape";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";

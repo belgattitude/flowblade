@@ -8,14 +8,16 @@ import type { Logger } from "@logtape/logtape";
 import { it as base, describe, expect, vi } from "vitest";
 
 import {
-  DuckdbAcquireTimeoutError,
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
+  DuckdbManagerClosedError,
+  DuckdbQueueFullError,
+} from "../connection-manager.ts";
+import {
+  DuckdbAcquireTimeoutError,
   DuckdbDatasource,
   type DuckdbDatasourceDefaultOptions,
-  DuckdbManagerClosedError,
   type DuckdbPriority,
-  DuckdbQueueFullError,
   getConnectionLifecycle,
   QErrors,
   sql,

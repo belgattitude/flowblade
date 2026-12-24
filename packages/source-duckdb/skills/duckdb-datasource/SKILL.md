@@ -61,12 +61,11 @@ A connection runs one query at a time: the others wait. In a server, use a `Duck
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
+import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
-  DuckdbDatasource,
   DuckdbQueueFullError,
-  sql,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection-manager";
 
 // once per process
 const instance = await DuckDBInstance.create("/data/app.duckdb");

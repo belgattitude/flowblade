@@ -8,10 +8,8 @@ import { fileURLToPath } from "node:url";
 
 import { DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import {

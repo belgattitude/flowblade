@@ -12,11 +12,8 @@ import { setTimeout } from "node:timers/promises";
 import { gunzipSync } from "node:zlib";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-  sql,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
 import { describe, expect, vi } from "vitest";
 import * as z from "zod";
 

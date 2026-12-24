@@ -7,6 +7,8 @@ import { it as base, describe, expect } from "vitest";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
+} from "../connection-manager.ts";
+import {
   type DuckdbConnectionProvider,
   DuckdbDatasource,
   sql,

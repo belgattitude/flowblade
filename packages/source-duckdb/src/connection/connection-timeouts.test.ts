@@ -4,8 +4,8 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { DuckDBInstance } from "@duckdb/node-api";
 import { it as base, describe, expect } from "vitest";
 
+import { DuckdbConnectionManager } from "../connection-manager.ts";
 import {
-  DuckdbConnectionManager,
   DuckdbDatasource,
   getConnectionLifecycle,
   sql,

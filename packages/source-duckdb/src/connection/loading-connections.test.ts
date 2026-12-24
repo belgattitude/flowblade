@@ -6,10 +6,12 @@ import { it as base, describe, expect, vi } from "vitest";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
-  DuckdbDatasource,
   DuckdbManagerClosedError,
-  type DuckdbPriority,
   DuckdbQueueFullError,
+} from "../connection-manager.ts";
+import {
+  DuckdbDatasource,
+  type DuckdbPriority,
   getConnectionLifecycle,
   sql,
 } from "../index.ts";

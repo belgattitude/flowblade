@@ -2,6 +2,18 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 0.48.0
+
+### `DuckdbConnectionManager` has its own import path
+
+```diff
+- import { DuckdbConnectionManager, DuckdbDatasource } from "@flowblade/source-duckdb";
++ import { DuckdbDatasource } from "@flowblade/source-duckdb";
++ import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
+```
+
+**Migrate**: import `DuckdbConnectionManager`, `DuckdbConnectionManagerParams`, `DuckdbManagerClosedError` and `DuckdbQueueFullError` from `@flowblade/source-duckdb/connection-manager`. Everything else stays in `@flowblade/source-duckdb`, also `DuckdbAcquireTimeoutError` and `DuckdbIdleTimeoutError`: a single connection throws them too.
+
 ## 0.44.0
 
 ### `idleTimeoutMs` is 10 minutes by default

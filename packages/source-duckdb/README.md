@@ -388,10 +388,8 @@ DuckDB runs one query at a time per connection: a slow query blocks the others. 
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
 
 // The database: a file, or ":memory:". Create it once per process
 const instance = await DuckDBInstance.create("/data/app.duckdb");

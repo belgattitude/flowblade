@@ -8,10 +8,8 @@ import { DuckDBInstance } from "@duckdb/node-api";
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { QErrors } from "@flowblade/core";
 import type { DatasourceInterface } from "@flowblade/core";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";

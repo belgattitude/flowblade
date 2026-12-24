@@ -199,10 +199,8 @@ One DuckDB connection runs one query at a time. In a server, use a `DuckdbConnec
 
 ```typescript
 import type { DuckDBInstance } from "@duckdb/node-api";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection-manager";
 import { CrossQuery } from "@flowblade/sqlduck/cross-query";
 
 export const createServerCross = (instance: DuckDBInstance) => {
