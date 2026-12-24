@@ -66,25 +66,36 @@ pnpm g:typecheck
 
 ## Agent skills
 
-pnpm links the [agent skills](https://pnpm.io/agent-skills) shipped in our packages and in some dependencies (Redux Toolkit, tsdown). The `permissions` of `pnpm-workspace.yaml` tell which ones are allowed.
+Two tools install the agent skills, in `.claude/skills` and `.agents/skills`:
 
-pnpm only links them into the folders that exist. After a clone, create the one of your agent, then install:
+| Tool | Skills | Declared in |
+| --- | --- | --- |
+| [pnpm](https://pnpm.io/agent-skills) | the ones of our packages, Redux Toolkit and tsdown | `permissions` of `pnpm-workspace.yaml` |
+| [skills](https://github.com/vercel-labs/skills) | the ones of git repositories (shadcn, turborepo, ag-grid, vitest, node) and of `react-doctor` | `skills` of the root `package.json`, locked in `skills-lock.json` |
+
+After a clone, create the folder of your agent: pnpm only links the skills into the folders that exist.
 
 ```bash
 mkdir -p .claude/skills # Claude Code, or .agents/skills for Codex
 pnpm install
+pnpm skills:sync --frozen-lockfile
 ```
 
-Git ignores these two folders: don't edit the links. To change a skill of flowblade, edit its `SKILL.md` in `packages/*/skills` or `tools/dx/skills`.
+Git ignores these two folders: don't edit the skills there. To change a skill of flowblade, edit its `SKILL.md` in `packages/*/skills` or `tools/dx/skills`.
+
+> [!IMPORTANT]
+> Run `pnpm skills:sync`, not `skills sync`: without its options, it removes the skills of Redux Toolkit and tsdown linked by pnpm. `pnpm install --force` links them again.
+>
+> Declare a skill in one place only. When a package ships its skills in its `skills` folder, use pnpm.
 
 | Command | Description |
 | --- | --- |
-| `pnpm permissions list` | List the skills that are allowed, denied or waiting for a decision |
-| `pnpm approve` | Choose the skills of the packages waiting for a decision |
-| `pnpm approve --capability skills <pkg>` | Allow all the skills of a package |
-| `pnpm approve --capability skills '!<pkg>'` | Deny the skills of a package |
-
-The last three save your choice in `pnpm-workspace.yaml`: commit it.
+| `pnpm permissions list` | pnpm: list the skills that are allowed, denied or waiting for a decision |
+| `pnpm approve` | pnpm: choose the skills of the packages waiting for a decision |
+| `pnpm approve --capability skills <pkg>` | pnpm: allow all the skills of a package, or deny them with `'!<pkg>'` |
+| `pnpm skills:sync` | skills: install what you added to the `skills` field |
+| `pnpm exec skills update -p` | skills: update to the latest versions |
+| `pnpm exec skills list` | List the installed skills |
 
 ## Git message format
 

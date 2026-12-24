@@ -1,0 +1,74 @@
+{
+  "skills": {
+    "ag-dev": {
+      "commit": "902c92f4bbde602d0396e203d1e23ad58a5d220d",
+      "computedHash": "c2b63b8648644e496582301c564b83306b719886741ae105eae2d98b7dccf84e",
+      "skillPath": "skills/ag-dev/SKILL.md",
+      "source": "ag-grid/skills",
+      "sourceType": "github",
+      "via": "."
+    },
+    "ag-update": {
+      "commit": "902c92f4bbde602d0396e203d1e23ad58a5d220d",
+      "computedHash": "47741d37ccd00f6007adcbf3a4cf72a2bc4012bdf354d8157cb9e883b33b0ca5",
+      "skillPath": "skills/ag-update/SKILL.md",
+      "source": "ag-grid/skills",
+      "sourceType": "github",
+      "via": "."
+    },
+    "improve-react": {
+      "computedHash": "7a5c6bed331b17132d021e199a0871abafc57ecc32ef005178279b1440279ab5",
+      "skillPath": "dist/skills/improve-react/SKILL.md",
+      "source": "react-doctor",
+      "sourceType": "node_modules",
+      "version": "0.9.23"
+    },
+    "node": {
+      "commit": "80b0da77af6efaed18e8741d9905cac5b95ead08",
+      "computedHash": "00efdd7392ec937a8db0a33f5562a74af20e67504002ad18c83996b1726596e6",
+      "skillPath": "skills/node/SKILL.md",
+      "source": "mcollina/skills",
+      "sourceType": "github",
+      "via": "."
+    },
+    "performance": {
+      "computedHash": "49480e9e69346c4f371bce3698b91822447f4104dddf07dd73f9c531fb1b149e",
+      "skillPath": "dist/skills/performance/SKILL.md",
+      "source": "react-doctor",
+      "sourceType": "node_modules",
+      "version": "0.9.23"
+    },
+    "react-doctor": {
+      "computedHash": "c67a5188fbfee848cbd358a570d946e4612e440dd1f15715cc57c73d1acadd5a",
+      "skillPath": "dist/skills/react-doctor/SKILL.md",
+      "source": "react-doctor",
+      "sourceType": "node_modules",
+      "version": "0.9.23"
+    },
+    "shadcn": {
+      "commit": "3f0c4acdb926c227e3d39f500802815f8de261c3",
+      "computedHash": "837ecde5b9364a0fd9b8c422c00476e7b3e962d94d6380d6a203d5b6913463ed",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn/ui",
+      "sourceType": "github",
+      "via": "."
+    },
+    "turborepo": {
+      "commit": "445f19dce5af58ea183db33a4cad133b08b53451",
+      "computedHash": "49bb6427015253ce5d93f15dfa6c9ade3f8528f0fbe54769b6da1e1458f058d4",
+      "skillPath": "skills/turborepo/SKILL.md",
+      "source": "vercel/turborepo",
+      "sourceType": "github",
+      "via": "."
+    },
+    "vitest": {
+      "commit": "33347c73b1227a4e15ee653fc4d617ac2e820b86",
+      "computedHash": "bd95e41d66d76da9008893c9bc48c30f0a68f352cd2b00017767f5e4c129501d",
+      "skillPath": "skills/vitest/SKILL.md",
+      "source": "antfu/skills",
+      "sourceType": "github",
+      "via": "."
+    }
+  },
+  "version": 2
+}

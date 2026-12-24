@@ -245,6 +245,9 @@ importers:
       rimraf:
         specifier: 6.1.6
         version: 6.1.6
+      skills:
+        specifier: 1.12.2
+        version: 1.12.2
       turbo:
         specifier: 2.11.17
         version: 2.11.17
@@ -10922,6 +10925,9 @@ packages:
     resolution: {integrity: sha512-Di+nsf3CcOElGFTdJ2vL+Syn7wv25IBhmGV5m4Vsvgq4Kgb5xe4sNsSAvCymBaHgNa/TJQ/oyUASdfHGsF2WIQ==}
     engines: {node: '>=18'}
 
+  nostics@1.4.0:
+    resolution: {integrity: sha512-J8S8KDxqF758ryDVnw1YCfsDbFT6Z8qT5ES2Gubssnstk21pJ6D9SQqH55C/B4CvCZiEbpLuXJUNNHHHDkW2Tg==}
+
   npm-check-updates@23.1.1:
     resolution: {integrity: sha512-bE8vnyXWUL+wcYnVtZA1gSidg8ELFaxypgjvjf9a54ghJgz7IHNHl8A++7/qKlMJ8oquyRizL4N17AFzHiMlWg==}
     engines: {node: ^22.22.2 || ^24.15.0 || >=26.0.0, npm: '>=10.0.0'}
@@ -12174,6 +12180,11 @@ packages:
     engines: {node: ^22.19.0 || ^24.5.0 || >=26.0.0}
     hasBin: true
 
+  skills@1.12.2:
+    resolution: {integrity: sha512-FS2B8Ux3pf5oYZNf82McH2XqKaG5Bksbj7oKKlphmkCsVoPt2uX8AnTUsUzMj0SRsHqbFiEUO0h+Afypla3gPw==}
+    engines: {node: '>=22.20.0'}
+    hasBin: true
+
   slice-ansi@10.0.1:
     resolution: {integrity: sha512-0pIUCba5a1dHUMJXwXqCcDYeJ472r445eQcIff5TCKj4ZdG86xJb87wMPDmvHit7z43AcRcj/X570dDPFL9Fag==}
     engines: {node: '>=22'}
@@ -12476,6 +12487,10 @@ packages:
 
   tar-stream@3.3.0:
     resolution: {integrity: sha512-MbvNnOA8hH5KOOSin97LjN0haJYKMmpzorpa7f77MwuTeBUdcytucRdmNeSeRO2+q+4cw4r7I2Qaq4rEzl3NuA==}
+
+  tar@8.1.12:
+    resolution: {integrity: sha512-c9OMDwWxB9V2LHllzSM9U7HMkIskPlYNjXYZJdrIqS2KAhFlAmFbLdJ8NIMHldNti10A/dhekOI0aOSb7KHw1w==}
+    engines: {node: '>=22'}
 
   tarn@3.1.2:
     resolution: {integrity: sha512-gsR6tsB3j36gNDnomlBH5TQasrbUvwJy1+S+EJ4J9dNk9IIKvf+DZ2JVNxPyKoSuu5TMGFw1GgLcVvPc3Ek1mg==}
@@ -21150,6 +21165,8 @@ snapshots:
 
   node-releases@2.0.70: {}
 
+  nostics@1.4.0: {}
+
   npm-check-updates@23.1.1: {}
 
   npm-normalize-package-bin@6.0.0: {}
@@ -22714,6 +22731,12 @@ snapshots:
       lilconfig: 3.1.5
       nanospinner: 1.2.2
 
+  skills@1.12.2:
+    dependencies:
+      nostics: 1.4.0
+      tar: 8.1.12
+      yaml: 2.9.1
+
   slice-ansi@10.0.1:
     dependencies:
       ansi-styles: 7.0.0
@@ -23037,6 +23060,8 @@ snapshots:
       - bare-abort-controller
       - bare-buffer
       - react-native-b4a
+
+  tar@8.1.12: {}
 
   tarn@3.1.2: {}
 
