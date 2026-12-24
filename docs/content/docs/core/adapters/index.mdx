@@ -30,6 +30,9 @@ works and which transaction features exist. Everything after the call (the
 | [Column model](/docs/core/column-model) | yes, [with `withColumnModel()`](/docs/core/column-model#kysely-withcolumnmodel) | yes | yes | not yet |
 | Value binding | driver | driver | `sql` tag (bound) | `sql` tag (bound) |
 
+The [comparison](/docs/core/adapters/comparison) shows how they behave with a slow reader, an
+aborted stream or a lost connection.
+
 ## Check it in the code
 
 `ds.features` tells what a datasource supports, without running a query. It depends
