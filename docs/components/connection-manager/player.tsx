@@ -1,7 +1,7 @@
 "use client";
 
 import { StoryPlayer, type StoryView } from "../story-player";
-import { QueueScene, TransactionScene } from "./scene";
+import { CrossQueryScene, ExportScene, QueueScene, TransactionScene } from "./scene";
 import { connectionStories } from "./story";
 
 const views: [StoryView, ...StoryView[]] = [
@@ -12,6 +12,13 @@ const views: [StoryView, ...StoryView[]] = [
     story: connectionStories.transactions,
     Body: TransactionScene,
   },
+  {
+    name: "crossQuery",
+    label: "CrossQuery",
+    story: connectionStories.crossQuery,
+    Body: CrossQueryScene,
+  },
+  { name: "export", label: "Export", story: connectionStories.export, Body: ExportScene },
 ];
 
 /** How the connections are shared, step by step. `only`: see `StoryPlayer`. */
