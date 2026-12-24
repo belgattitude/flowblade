@@ -20,6 +20,8 @@ It builds queries, it doesn't run them: use it with a Flowblade datasource or wi
 pnpm add @flowblade/sql-tag
 ```
 
+> 🤖 Using a coding agent? This package ships a skill, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 ## Quick start
 
 ```typescript

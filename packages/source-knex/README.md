@@ -10,6 +10,8 @@
 pnpm add @flowblade/source-knex knex
 ```
 
+> 🤖 Using a coding agent? This package ships a skill, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 Install the driver of your database (`pg`, `mysql2`, `tedious`, `better-sqlite3`...). Streaming a Postgres query also requires `pg-query-stream`. Knex 3.3 or newer, Node.js 22.23 or newer.
 
 ## Quick start

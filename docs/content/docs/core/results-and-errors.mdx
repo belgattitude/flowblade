@@ -129,5 +129,15 @@ const upper = result.map((row) => ({ ...row, name: row.name.toUpperCase() }));
 
 ## Send a result to a client
 
-`result.toJsonifiable()` leaves `error.cause` out, so the details of the driver stay
-on the server.
+Send `result.data`, or your own error message:
+
+```typescript
+if (result.error) {
+  return new Response("Something went wrong", { status: 500 });
+}
+return Response.json(result.data);
+```
+
+`result.toJsonifiable()` gives the whole result as JSON, without `error.cause`. Keep it
+for your own tools: its `meta` has the SQL and the values of the parameters, and
+`error.message` is the message of the database.

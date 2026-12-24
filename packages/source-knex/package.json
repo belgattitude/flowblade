@@ -2,7 +2,9 @@
   "name": "@flowblade/source-knex",
   "version": "1.5.1",
   "description": "Knex datasource",
-  "keywords": [],
+  "keywords": [
+    "tanstack-intent"
+  ],
   "homepage": "https://flowblade.pages.dev",
   "license": "MIT",
   "author": {
@@ -19,7 +21,8 @@
     "UPGRADE.md",
     "README.md",
     "CHANGELOG.md",
-    "LICENSE"
+    "LICENSE",
+    "skills"
   ],
   "type": "module",
   "sideEffects": false,
@@ -38,6 +41,7 @@
     "build-release": "dx-build",
     "check-dist": "dx-escheck",
     "check-size": "dx-size-limit",
+    "check-skills": "dx-check-skills",
     "ci-coverage-upload": "../../.github/scripts/download/codecov -F flowblade-source-knex --dir ./coverage",
     "clean": "rimraf --glob ./dist ./build ./coverage './tsconfig*.tsbuildinfo'",
     "dev": "dx-build --watch",
@@ -71,6 +75,7 @@
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
+    "@typescript/typescript6": "6.0.2",
     "better-sqlite3": "13.2.0",
     "knex": "3.3.0",
     "npm-run-all2": "9.1.0",

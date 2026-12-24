@@ -9,18 +9,31 @@ version you installed.
 
 | Package | Skill | For |
 | --- | --- | --- |
+| `@flowblade/core` | `query-results` | Handling the data, the [errors](/docs/core/results-and-errors), the timeouts and the retries, with any datasource |
+| `@flowblade/core` | `transactions` | [Transactions](/docs/core/transactions), savepoints and domain rollbacks |
+| `@flowblade/core` | `column-model` | Building a grid or a schema from the [columns](/docs/core/column-model) of a result |
+| `@flowblade/sql-tag` | `write-sql` | Writing safe SQL with the [`sql` tag](/docs/core/sql-tag) |
+| `@flowblade/source-kysely` | `kysely-datasource` | Running [Kysely](/docs/core/adapters/kysely) queries |
+| `@flowblade/source-knex` | `knex-datasource` | Running [Knex](/docs/core/adapters/knex) queries |
+| `@flowblade/source-duckdb` | `duckdb-datasource` | Querying [DuckDB](/docs/core/adapters/duckdb), with one or several connections |
+| `@flowblade/source-databricks-sql` | `databricks-datasource` | Querying [Databricks SQL](/docs/core/adapters/databricks-sql) |
+| `@flowblade/source-bun-sql` | `bun-sql-datasource` | Querying Postgres or SQLite with [Bun.sql](/docs/core/adapters/bun-sql) |
 | `@flowblade/sqlduck` | `load-tables` | Putting rows into a DuckDB table with [DuckTableLoader](/docs/sqlduck/load) |
 | `@flowblade/sqlduck` | `cross-query` | Joining several databases with [CrossQuery](/docs/sqlduck/cross-query) |
 | `@flowblade/sqlduck` | `export-results` | Writing a file, a download or a table with [QueryExporter](/docs/sqlduck/export) |
 
 Our CI compiles the code examples of the skills against the package.
 
+A tool may only look at the packages of your own `package.json`. The datasources already
+use `@flowblade/core` and `@flowblade/sql-tag`: add them to your `package.json` too, to
+get their skills.
+
 ## Install the skills with pnpm
 
 pnpm 12.11 and newer link the skills of your direct dependencies, once you approve them:
 
 ```bash
-pnpm add @flowblade/sqlduck
+pnpm add @flowblade/source-kysely @flowblade/core kysely
 pnpm approve
 ```
 

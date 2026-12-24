@@ -1258,6 +1258,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       eslint-plugin-sonarjs:
         specifier: ^4.2.3
         version: 4.2.3(eslint@10.17.0(jiti@2.7.0)(supports-color@7.2.0))
@@ -1313,6 +1316,9 @@ importers:
       '@types/bun':
         specifier: 1.5.0
         version: 1.5.0
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
@@ -1365,6 +1371,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
@@ -1417,6 +1426,9 @@ importers:
       '@types/node':
         specifier: 26.6.12
         version: 26.6.12
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       execa:
         specifier: 10.2.1
         version: 10.2.1
@@ -1475,6 +1487,9 @@ importers:
       '@types/pg':
         specifier: 8.23.1
         version: 8.23.1
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       better-sqlite3:
         specifier: 13.2.0
         version: 13.2.0
@@ -1563,6 +1578,9 @@ importers:
       '@types/pg-cursor':
         specifier: 2.7.2
         version: 2.7.2
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       execa:
         specifier: 10.2.1
         version: 10.2.1
@@ -1638,6 +1656,9 @@ importers:
       '@types/oracledb':
         specifier: 26.1.0
         version: 26.1.0
+      '@typescript/typescript6':
+        specifier: 6.0.2
+        version: 6.0.2
       execa:
         specifier: 10.2.1
         version: 10.2.1

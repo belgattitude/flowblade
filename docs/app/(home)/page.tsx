@@ -309,6 +309,33 @@ export default function HomePage() {
         </div>
       </section>
 
+      <section className="border-t border-fd-border">
+        <div className="mx-auto flex max-w-5xl flex-col items-center gap-5 px-6 py-16 text-center">
+          <h2 className="text-2xl font-semibold tracking-tight">
+            Your coding agent knows it too
+          </h2>
+          <p className="max-w-xl text-fd-muted-foreground">
+            The packages ship skills for Claude Code, Cursor, Codex and others:
+            how to use each feature, and the mistakes to avoid, for the version
+            you installed.
+          </p>
+          <div className="fb-plate bg-fd-background px-4 py-2.5">
+            <span className="fb-tick-bl" />
+            <span className="fb-tick-br" />
+            <code className="font-mono text-sm text-fd-muted-foreground">
+              <span className="select-none text-fd-primary">$ </span>
+              npx @tanstack/intent@latest install
+            </code>
+          </div>
+          <Link
+            href="/docs/coding-agents"
+            className="rounded-md border border-fd-border bg-fd-background px-5 py-2.5 text-sm font-medium text-fd-foreground transition-colors hover:bg-fd-accent"
+          >
+            Use with coding agents
+          </Link>
+        </div>
+      </section>
+
       <footer className="border-t border-fd-border bg-fd-card">
         <div className="mx-auto grid max-w-5xl gap-8 px-6 py-10 text-sm sm:grid-cols-3">
           <div>
@@ -325,6 +352,7 @@ export default function HomePage() {
               <li><Link className="hover:text-fd-foreground" href="/docs/core">Core</Link></li>
               <li><Link className="hover:text-fd-foreground" href="/docs/core/adapters">Adapters</Link></li>
               <li><Link className="hover:text-fd-foreground" href="/docs/sqlduck">SQLDuck</Link></li>
+              <li><Link className="hover:text-fd-foreground" href="/docs/coding-agents">Coding agents</Link></li>
             </ul>
           </div>
           <div>

@@ -8,6 +8,8 @@ Internal contracts and utilities for flowblade adapters. You generally don't hav
 pnpm add @flowblade/core
 ```
 
+> 🤖 Using a coding agent? This package ships skills, see [Use with coding agents](https://flowblade.pages.dev/docs/coding-agents).
+
 ## Usage
 
 ### QResult
