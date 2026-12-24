@@ -535,10 +535,8 @@ See [Load strategies](/docs/sqlduck/strategies).
 On a single connection, DuckDB runs one query at a time. Give the `CrossQuery` a datasource using a [`DuckdbConnectionManager`](/docs/core/adapters/duckdb#several-connections-duckdbconnectionmanager) to run several calls at the same time:
 
 ```typescript
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 
 const manager = new DuckdbConnectionManager({ instance, maxConnections: 2 });
 const cross = new CrossQuery({

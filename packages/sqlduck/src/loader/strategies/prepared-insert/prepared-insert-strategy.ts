@@ -1,6 +1,6 @@
 import { DuckDBListType, listValue } from "@duckdb/node-api";
 import type { DuckDBPreparedStatement } from "@duckdb/node-api";
-import { runOnConnection } from "@flowblade/source-duckdb";
+import { runOnConnection } from "@flowblade/source-duckdb/connection";
 
 import { quoteIdentifier } from "../../../utils/quote-value.ts";
 import type {

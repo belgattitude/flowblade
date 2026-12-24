@@ -1,11 +1,11 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { combineSignals } from "@flowblade/core/datasource";
-import {
-  type DuckdbDatasource,
-  type DuckdbPriorityOptions,
-  getConnectionLifecycle,
+import type {
+  DuckdbDatasource,
+  DuckdbPriorityOptions,
 } from "@flowblade/source-duckdb";
+import { getConnectionLifecycle } from "@flowblade/source-duckdb/connection";
 
 import { waitForDrop } from "../utils/wait-for-drop.ts";
 

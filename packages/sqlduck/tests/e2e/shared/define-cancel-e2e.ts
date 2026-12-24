@@ -3,11 +3,11 @@ import path from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import type { DuckDBConnection } from "@duckdb/node-api";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
   type DuckdbConnectionManagerParams,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 import type {
   KyselyDatasource,
   KyselyDatasourceDefaultOptions,

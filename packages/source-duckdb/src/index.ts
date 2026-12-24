@@ -1,17 +1,11 @@
 export { createDuckdbColumnModel } from "./column-model/create-duckdb-column-model.ts";
 export { duckdbTypeToColumnType } from "./column-model/duckdb-column-type.ts";
-export {
-  DuckdbConnectionManager,
-  type DuckdbConnectionManagerParams,
-  DuckdbManagerClosedError,
-} from "./connection/duckdb-connection-manager.ts";
 export type {
   DuckdbAcquireOptions,
   DuckdbConnectionLease,
   DuckdbConnectionProvider,
   DuckdbPriority,
 } from "./connection/duckdb-connection-provider.ts";
-export { DuckdbQueueFullError } from "./connection/duckdb-queue-full-error.ts";
 export {
   DuckdbAcquireTimeoutError,
   DuckdbIdleTimeoutError,
@@ -28,13 +22,6 @@ export type {
   DuckdbTransactionOrThrowOptions,
 } from "./datasource/duckdb-datasource.ts";
 export { DuckdbDatasource } from "./datasource/duckdb-datasource.ts";
-export {
-  type DuckdbConnectionLifecycle,
-  getConnectionLifecycle,
-  isInConnectionTransaction,
-  withConnectionLock,
-} from "./internal/connection-lock.ts";
-export { runOnConnection } from "./internal/run-on-connection.ts";
 export { duckdbDefaultLogtapeLogger } from "./logger/duckdb-default-logtape-logger.ts";
 
 // re-export from @flowblade/sql-tag

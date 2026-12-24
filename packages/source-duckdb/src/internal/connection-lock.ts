@@ -513,7 +513,7 @@ export type DuckdbConnectionLifecycle = {
  * import {
  *   getConnectionLifecycle,
  *   runOnConnection,
- * } from "@flowblade/source-duckdb";
+ * } from "@flowblade/source-duckdb/connection";
  *
  * const connection = ds.getConnection();
  * const { endSignal, track } = getConnectionLifecycle(connection);
@@ -611,12 +611,25 @@ const neverAborted = new AbortController().signal;
  *
  * @example
  * ```typescript
- * import { withConnectionLock } from "@flowblade/source-duckdb";
+ * import {
+ *   runOnConnection,
+ *   withConnectionLock,
+ * } from "@flowblade/source-duckdb/connection";
  *
  * const conn = ds.getConnection();
- * await withConnectionLock(conn, async () => {
- *   await conn.run("CREATE TABLE product AS SELECT * FROM staging");
- *   await conn.run("DROP TABLE staging");
+ * await withConnectionLock(conn, async (signal) => {
+ *   const appender = await runOnConnection(conn, signal, () =>
+ *     conn.createAppender("product")
+ *   );
+ *   // waits for the running query, without blocking Node.js
+ *   await runOnConnection(conn, signal, async () => {
+ *     for (const { id, name } of products) {
+ *       appender.appendInteger(id);
+ *       appender.appendVarchar(name);
+ *       appender.endRow();
+ *     }
+ *     appender.closeSync(); // writes the rows
+ *   });
  * });
  * ```
  */
@@ -710,7 +723,7 @@ export const withConnectionLock = async <T>(
  *
  * @example
  * ```typescript
- * import { isInConnectionTransaction } from "@flowblade/source-duckdb";
+ * import { isInConnectionTransaction } from "@flowblade/source-duckdb/connection";
  *
  * if (!isInConnectionTransaction(conn)) {
  *   await conn.run("CHECKPOINT");

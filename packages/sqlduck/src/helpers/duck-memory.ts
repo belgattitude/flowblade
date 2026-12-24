@@ -1,5 +1,8 @@
 import type { DuckDBConnection } from "@duckdb/node-api";
-import { runOnConnection, withConnectionLock } from "@flowblade/source-duckdb";
+import {
+  runOnConnection,
+  withConnectionLock,
+} from "@flowblade/source-duckdb/connection";
 
 import { DuckExec } from "./duck-exec.ts";
 

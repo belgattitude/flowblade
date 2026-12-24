@@ -5,11 +5,11 @@ import { setTimeout } from "node:timers/promises";
 
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import type { DatasourceInterface } from "@flowblade/core";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import {
   DuckdbConnectionManager,
-  DuckdbDatasource,
   getConnectionLifecycle,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 import { sql } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 import type { Kysely } from "kysely";

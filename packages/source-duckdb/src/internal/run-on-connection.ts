@@ -138,7 +138,7 @@ export const readOnConnection = async <T>(
  *
  * @example
  * ```typescript
- * import { runOnConnection } from "@flowblade/source-duckdb";
+ * import { runOnConnection } from "@flowblade/source-duckdb/connection";
  *
  * const conn = ds.getConnection();
  * await runOnConnection(conn, AbortSignal.timeout(5000), () =>

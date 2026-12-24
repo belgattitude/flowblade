@@ -9,17 +9,19 @@ import { it as base, describe, expect, vi } from "vitest";
 
 import {
   DuckdbAcquireTimeoutError,
-  DuckdbConnectionManager,
-  type DuckdbConnectionManagerParams,
   DuckdbDatasource,
   type DuckdbDatasourceDefaultOptions,
-  DuckdbManagerClosedError,
   type DuckdbPriority,
-  DuckdbQueueFullError,
-  getConnectionLifecycle,
   QErrors,
   sql,
 } from "../index.ts";
+import {
+  DuckdbConnectionManager,
+  type DuckdbConnectionManagerParams,
+  DuckdbManagerClosedError,
+  DuckdbQueueFullError,
+  getConnectionLifecycle,
+} from "./index.ts";
 
 const it = base.extend<{
   instance: DuckDBInstance;

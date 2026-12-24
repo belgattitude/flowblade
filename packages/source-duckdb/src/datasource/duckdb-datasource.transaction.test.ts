@@ -10,12 +10,12 @@ import {
 import { describe, expect, expectTypeOf, vi } from "vitest";
 
 import { duckTest } from "../../tests/utils/duck-test.ts";
+import { withConnectionLock } from "../connection/index.ts";
 import {
   DuckdbDatasource,
   type DuckdbTransactionDatasource,
   QErrors,
   sql,
-  withConnectionLock,
 } from "../index.ts";
 
 const flush = () => sleep(50);

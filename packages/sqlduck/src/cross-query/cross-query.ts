@@ -20,10 +20,12 @@ import {
 import {
   DuckdbDatasource,
   type DuckdbPriority,
+} from "@flowblade/source-duckdb";
+import {
   getConnectionLifecycle,
   isInConnectionTransaction,
   withConnectionLock,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 import { sql as sqlTag } from "@flowblade/sql-tag";
 import type { Logger } from "@logtape/logtape";
 

@@ -9,14 +9,16 @@ import type { DatasourceInterface } from "@flowblade/core";
 import { QErrors } from "@flowblade/core";
 import {
   DuckdbAcquireTimeoutError,
-  DuckdbConnectionManager,
   DuckdbDatasource,
   DuckdbIdleTimeoutError,
-  DuckdbManagerClosedError,
   type DuckdbPriority,
+} from "@flowblade/source-duckdb";
+import {
+  DuckdbConnectionManager,
+  DuckdbManagerClosedError,
   DuckdbQueueFullError,
   getConnectionLifecycle,
-} from "@flowblade/source-duckdb";
+} from "@flowblade/source-duckdb/connection";
 import { sql } from "@flowblade/sql-tag";
 import type { Kysely } from "kysely";
 import { describe, expect, vi } from "vitest";

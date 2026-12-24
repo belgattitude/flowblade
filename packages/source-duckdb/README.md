@@ -364,17 +364,32 @@ DuckDB conflicts happen between connections of the same database (ie: `Conflict 
 
 The transaction holds the connection: queries and streams of the datasources sharing the connection wait for it to end, and it waits for the running ones before beginning. In the callback, they run in the transaction (prefer `tx` though).
 
-Code using the connection directly (`getConnection()`) can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
+For SQL, use `ds.query()`. Code using the connection directly (`getConnection()`), ie: for the appender of DuckDB, can take part with `withConnectionLock()`: a transaction doesn't begin while the callback runs, and in a transaction callback it runs in the transaction (an error then prevents the commit).
 
 ```typescript
-import { withConnectionLock } from "@flowblade/source-duckdb";
+import {
+  runOnConnection,
+  withConnectionLock,
+} from "@flowblade/source-duckdb/connection";
 
 const conn = ds.getConnection();
-await withConnectionLock(conn, async () => {
-  await conn.run("CREATE TABLE product AS SELECT * FROM staging");
-  await conn.run("DROP TABLE staging");
+await withConnectionLock(conn, async (signal) => {
+  const appender = await runOnConnection(conn, signal, () =>
+    conn.createAppender("product")
+  );
+  // waits for the running query, without blocking Node.js
+  await runOnConnection(conn, signal, async () => {
+    for (const { id, name } of products) {
+      appender.appendInteger(id);
+      appender.appendVarchar(name);
+      appender.endRow();
+    }
+    appender.closeSync(); // writes the rows
+  });
 });
 ```
+
+The calls of the appender are synchronous: outside of `runOnConnection()`, they would block Node.js until the end of the query running on the connection.
 
 For a cleanup, `{ exclusive: true }` waits for the end of the streams and of the transaction it's called in, then runs before the next queries. Don't `await` it in them: it would wait for itself.
 
@@ -388,10 +403,8 @@ DuckDB runs one query at a time per connection: a slow query blocks the others. 
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
-import {
-  DuckdbConnectionManager,
-  DuckdbDatasource,
-} from "@flowblade/source-duckdb";
+import { DuckdbDatasource } from "@flowblade/source-duckdb";
+import { DuckdbConnectionManager } from "@flowblade/source-duckdb/connection";
 
 // The database: a file, or ":memory:". Create it once per process
 const instance = await DuckDBInstance.create("/data/app.duckdb");
