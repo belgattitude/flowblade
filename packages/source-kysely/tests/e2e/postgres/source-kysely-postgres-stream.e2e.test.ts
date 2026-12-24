@@ -248,4 +248,92 @@ describe("Postgres e2e stream abort", () => {
 
     expect(data.ok).toBe(1);
   });
+
+  describe("when the connection is lost", () => {
+    let single: KyselyDatasource<PostgresE2eDb>;
+
+    beforeAll(() => {
+      single = createPostgresDatasource(inject("postgres"), { max: 1 });
+    });
+
+    afterAll(async () => {
+      await single.getConnection().destroy();
+    });
+
+    /** Close the session of a query, like an administrator or a restart. */
+    const terminate = async (id: string) => {
+      const { data } = await ds.queryOrThrow(
+        sql<{ terminated: boolean }>`
+          SELECT pg_terminate_backend(pid) AS terminated FROM pg_stat_activity
+          WHERE pid <> pg_backend_pid() AND query LIKE ${`%${id}%`}`
+      );
+
+      expect(data).toStrictEqual([{ terminated: true }]);
+    };
+
+    const expectUsable = async () => {
+      const { data } = await single.queryOneOrThrow(
+        sql<{ ok: number }>`SELECT 1 AS ok`,
+        { timeout: 2000 }
+      );
+
+      expect(data.ok).toBe(1);
+    };
+
+    it("should fail a stream waiting for its rows", async () => {
+      const consuming = Array.fromAsync(single.stream(slowQuery("lost")));
+      // handled below, once lost
+      consuming.catch(() => undefined);
+      await vi.waitFor(async () => {
+        await expect(countRunning("lost")).resolves.toBe(1);
+      });
+      await terminate("lost");
+
+      await expect(consuming).rejects.toMatchObject({
+        code: "QUERY_FAILED",
+        // admin_shutdown
+        cause: expect.objectContaining({ code: "57P01" }) as unknown,
+      });
+
+      await expectUsable();
+    });
+
+    it("should fail a stream lost between two chunks", async () => {
+      const query = single.queryBuilder
+        .selectFrom(sql<{ id: number }>`generate_series(1, 5000)`.as("t"))
+        .select([
+          sql<number>`t`.as("id"),
+          sql<string>`'between chunks'::text`.as("name"),
+        ]);
+      let count = 0;
+      const consume = async () => {
+        for await (const _row of single.stream(query, { chunkSize: 100 })) {
+          count++;
+          if (count === 100) {
+            await terminate("between chunks");
+            await sleep(50);
+          }
+        }
+      };
+
+      await expect(consume()).rejects.toBeInstanceOf(QErrors.QueryFailed);
+      expect(count).toBe(100);
+
+      await expectUsable();
+    });
+
+    it("should fail a transaction lost between two queries", async () => {
+      // `pg` would stop the process: vitest fails on an uncaught error
+      const { error } = await single.transaction(async (tx) => {
+        await tx.queryOrThrow(sql`SELECT 'idle in transaction'`);
+        await terminate("idle in transaction");
+        await sleep(50);
+        await tx.queryOrThrow(sql`SELECT 1`);
+      });
+
+      expect(error?.code).toBe("TRANSACTION_FAILED");
+
+      await expectUsable();
+    });
+  });
 });

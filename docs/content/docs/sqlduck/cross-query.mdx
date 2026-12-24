@@ -190,6 +190,8 @@ const users = kyselySource(dsPg, {
 
 You can use any datasource exposing `queryBuilder` and `stream()` (`DatasourceInterface` from `@flowblade/core`).
 
+On Postgres and MySQL, wrap the pool with `withColumnModel()`: a call waits forever when a source [loses its connection](/docs/core/adapters/kysely#lost-connection) otherwise, unless it has a `timeout`.
+
 ### Several sources from the same database
 
 Sources are independent: the same datasource can be used several times.

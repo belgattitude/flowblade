@@ -68,6 +68,33 @@ for await (const row of rows) {
   it.
 - `stream()` doesn't accept a raw `sql` query, only the ones of the query builder.
 
+### Lost connection
+
+With `pg` and `mysql2`, a stream **waits forever** when its connection is lost (ie: the
+database restarts). With `pg`, the process stops too. Wrap the pool with
+`withColumnModel()` to get a `QUERY_FAILED` error instead:
+
+```typescript
+import { KyselyDatasource, withColumnModel } from "@flowblade/source-kysely";
+
+const pool = new Pool({ connectionString });
+// the unused connections: pg stops the process when nobody listens
+pool.on("error", (error) => console.error("Connection lost", error));
+
+const ds = new KyselyDatasource({
+  connection: new Kysely<DB>({
+    dialect: new PostgresDialect({
+      pool: withColumnModel(pool),
+      cursor: Cursor, // from pg-cursor
+    }),
+  }),
+});
+```
+
+- With SQL Server, there is nothing to do.
+- Still set a `timeout`: when the network stops without closing the connection, nobody
+  knows that it's lost.
+
 ## Cancel on the database
 
 When a query is aborted by its [`signal` or `timeout`](/docs/core/datasource-contract#cancellation),

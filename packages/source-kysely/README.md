@@ -546,7 +546,12 @@ const db = new Kysely<DB>({
 
 ### withColumnModel
 
-Wrap the pool of `pg` or `mysql2` to get the columns of the results (name, type, precision...) in `meta.columnModel`. It is already done by `createKyselyMssqlDialect()`. See the [column model](https://flowblade.pages.dev/docs/core/column-model#kysely-withcolumnmodel).
+Wrap the pool of `pg` or `mysql2`:
+
+- to get the columns of the results (name, type, precision...) in `meta.columnModel`: see the [column model](https://flowblade.pages.dev/docs/core/column-model#kysely-withcolumnmodel).
+- to make a stream fail when its connection is lost, instead of waiting forever: see [Lost connection](https://flowblade.pages.dev/docs/core/adapters/kysely#lost-connection).
+
+There is nothing to do with `createKyselyMssqlDialect()`.
 
 ```typescript
 import { KyselyDatasource, withColumnModel } from "@flowblade/source-kysely";

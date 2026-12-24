@@ -9,6 +9,12 @@ import type {
 } from "kysely";
 
 import { getColumnsCapture } from "../internal/capture-columns.ts";
+import {
+  endLostCursor,
+  endLostStream,
+  watchMysqlConnection,
+  watchPostgresClient,
+} from "../internal/end-lost-streams.ts";
 
 type Tedious = Pick<MssqlDialectConfig["tedious"], "Request">;
 type ColumnsOf<TDatabase extends DriverColumns["database"]> = Extract<
@@ -50,8 +56,10 @@ const createCache = <T extends object>(wrap: (target: T) => T) => {
 };
 
 const wrapPostgresPool = (pool: PostgresPool): PostgresPool => {
-  const wrapClient = createCache((client: PostgresPoolClient) =>
-    withMethod(client, "query", (...args: unknown[]): unknown => {
+  const wrapClient = createCache((client: PostgresPoolClient) => {
+    const watch = watchPostgresClient(client);
+    return withMethod(client, "query", (...args: unknown[]): unknown => {
+      endLostCursor(args.at(0), watch);
       const capture = getColumnsCapture();
       const query = client.query as (...params: unknown[]) => unknown;
       const pending = query.apply(client, args);
@@ -66,8 +74,8 @@ const wrapPostgresPool = (pool: PostgresPool): PostgresPool => {
         };
         return result;
       });
-    })
-  );
+    });
+  });
   return withMethod(pool, "connect", (...args: unknown[]): unknown => {
     if (args.length > 0) {
       // connect(callback): not the one of Kysely
@@ -81,8 +89,9 @@ const wrapPostgresPool = (pool: PostgresPool): PostgresPool => {
 };
 
 const wrapMysqlPool = (pool: MysqlPool): MysqlPool => {
-  const wrapConnection = createCache((connection: MysqlPoolConnection) =>
-    withMethod(
+  const wrapConnection = createCache((connection: MysqlPoolConnection) => {
+    const watch = watchMysqlConnection(connection);
+    return withMethod(
       connection,
       "query",
       (
@@ -93,7 +102,7 @@ const wrapMysqlPool = (pool: MysqlPool): MysqlPool => {
         const capture = getColumnsCapture();
         if (callback === undefined) {
           // a stream
-          return connection.query(sql, parameters);
+          return endLostStream(connection.query(sql, parameters), watch);
         }
         return connection.query(sql, parameters, (...args: unknown[]) => {
           const fields = args.at(2);
@@ -105,8 +114,8 @@ const wrapMysqlPool = (pool: MysqlPool): MysqlPool => {
           callback(...args);
         });
       }
-    )
-  );
+    );
+  });
   return withMethod(
     pool,
     "getConnection",
@@ -149,6 +158,9 @@ const wrapTedious = (tedious: Tedious): Tedious => {
  * (`meta.columnModel`), which the dialects of Kysely drop. Wrap what you give to
  * the dialect: the pool of Postgres (`pg`) or MySQL (`mysql2`), or `tedious` for
  * SQL Server (already done by `createKyselyMssqlDialect()`).
+ *
+ * With `pg` and `mysql2`, a stream also fails when its connection is lost (ie: the
+ * database restarts). It waits forever without the wrapper.
  *
  * @example
  * ```typescript
