@@ -1,7 +1,7 @@
 ---
 name: cross-query
 description: >
-  Use when one query needs data of several databases with @flowblade/sqlduck: CrossQuery, joining Postgres with SQL Server, MySQL or Databricks, kyselySource, databricksSource, caching or invalidating the loaded tables, several calls at the same time, streaming or exporting the result, or an error such as "No cache ttl" or "The statement was built by another CrossQuery instance". For one database, use its datasource. To load rows into a table you keep, use load-tables.
+  Use when one query needs data of several databases with @flowblade/sqlduck: CrossQuery, joining Postgres with SQL Server, MySQL or Databricks, kyselySource, databricksSource, writing the final query with .kysely() or .sql(), caching or invalidating the loaded tables, several calls at the same time, streaming or exporting the result, or an error such as "No cache ttl" or "The statement was built by another CrossQuery instance". For one database, use its datasource. To load rows into a table you keep, use load-tables.
 license: MIT
 metadata:
   purpose: "Join several databases in one DuckDB query with CrossQuery."
@@ -20,16 +20,17 @@ Each source database runs its own query. `CrossQuery` streams the results into t
 
 ```bash
 pnpm add @flowblade/sqlduck @flowblade/source-duckdb @flowblade/source-kysely \
-  @flowblade/sql-tag @duckdb/node-api kysely zod tarn tedious
+  @duckdb/node-api "kysely@^0.29.0" zod
 ```
 
-`@flowblade/source-kysely` doesn't load without `tarn` and `tedious`, whatever your database is. Add the driver of your databases too.
+- **Kysely 0.29 or newer is required** for `kyselySource` and `.kysely()`.
+- Add the driver of each database, ie: `pg` for Postgres, `mysql2` for MySQL, `tedious` and `tarn` for SQL Server only.
+- Add `@flowblade/sql-tag` when you write a final query with `.sql()`.
 
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource } from "@flowblade/source-duckdb";
 import { KyselyDatasource } from "@flowblade/source-kysely";
-import { sql } from "@flowblade/sql-tag";
 import { CrossQuery, kyselySource } from "@flowblade/sqlduck/cross-query";
 import type { Kysely } from "kysely";
 import * as z from "zod";
@@ -65,13 +66,16 @@ const customersByUser = cross.queryBuilder
       schema: z.strictObject({ id: z.int32(), user_id: z.int32() }),
     }),
   })
-  .sql(
-    ({ ref }) => sql<{ name: string; customers: number }>`
-      SELECT u.name, count(*)::INTEGER AS customers
-      FROM ${ref.users} u
-      JOIN ${ref.customers} c ON c.user_id = u.id
-      GROUP BY u.name
-      ORDER BY u.name`
+  .kysely(({ db }) =>
+    db
+      .selectFrom("users as u") // the names given to with()
+      .innerJoin("customers as c", "c.user_id", "u.id")
+      .select((eb) => [
+        "u.name",
+        eb.cast<number>(eb.fn.countAll(), "integer").as("customers"),
+      ])
+      .groupBy("u.name")
+      .orderBy("u.name")
   );
 
 // 2. Run it, as often as needed
@@ -85,10 +89,40 @@ if (result.error) {
 ```
 
 - **Filter and aggregate in the source queries.** Every row they return is copied into DuckDB.
-- The final query is **DuckDB SQL**, whatever the source databases are.
-- Name the tables with `ref`, never by hand: their real names are random.
 - The Zod schema creates the table of the source. Its types are the ones of the `load-tables` skill: `zodCodecs.dateToString` for a `Date`, not `z.date()`.
-- Cast the aggregates (`count(*)::INTEGER`, `sum(x)::DOUBLE`): a `BIGINT` comes back as a string otherwise, whatever the row type says.
+
+## Write the final query: `.kysely()` or `.sql()`
+
+DuckDB runs the final query, whatever the source databases are.
+
+- **Prefer `.kysely()` for simple queries**: joins, filters, groups, sorts. The tables, the columns and the rows are typed from the schemas of the sources, so a typo doesn't compile.
+- **Use `.sql()` for the syntax of DuckDB** that Kysely doesn't have (`QUALIFY`, `ASOF JOIN`, `PIVOT`...), or to read a table that isn't a source. You write the type of the rows yourself: nothing checks it.
+
+```typescript
+import { sql } from "@flowblade/sql-tag";
+import type {
+  CrossQuery,
+  CrossQuerySource,
+} from "@flowblade/sqlduck/cross-query";
+
+type Order = { user_id: number; day: string };
+
+// the last order of each user
+export const lastOrders = (
+  cross: CrossQuery,
+  orders: CrossQuerySource<Order>
+) =>
+  cross.queryBuilder.with({ orders }).sql(
+    ({ ref }) => sql<Order>`
+      SELECT user_id, day
+      FROM ${ref.orders}
+      QUALIFY row_number() OVER (PARTITION BY user_id ORDER BY day DESC) = 1`
+  );
+```
+
+- In `.sql()`, name the tables with `ref`, never by hand: their real names are random.
+- In `.kysely()`, don't give a table alias or a CTE the name of a source: the query is refused. For one expression that Kysely doesn't have, use the `sql` tag of `kysely`, not the one of `@flowblade/sql-tag`.
+- In both, cast the aggregates to the type you declare (`eb.cast<number>(eb.fn.sum("x"), "double precision")`, `sum(x)::DOUBLE`): a `BIGINT` comes back as a string otherwise, whatever the row type says.
 
 ## Choose how to run it
 
@@ -212,7 +246,7 @@ The stream keeps its connection until the end of the loop, and a second query on
 
 ### MEDIUM: rows of an API or a file as a source
 
-A source is a Kysely query or a Databricks query (`databricksSource`). Load other rows with the `load-tables` skill, then use the name of their table in `.sql()`.
+A source is a Kysely query or a Databricks query (`databricksSource`). Load other rows with the `load-tables` skill, then use the name of their table in `.sql()` (`.kysely()` only knows the sources).
 
 ### MEDIUM: sources larger than the memory
 

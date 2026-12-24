@@ -19,6 +19,10 @@ sources:
 
 ## Setup
 
+```bash
+pnpm add @flowblade/sqlduck @flowblade/source-duckdb @duckdb/node-api
+```
+
 ```typescript
 import { DuckDBInstance } from "@duckdb/node-api";
 import { DuckdbDatasource, sql } from "@flowblade/source-duckdb";
@@ -93,6 +97,8 @@ export const send = async (response: Response, res: ServerResponse) => {
 ## Export a query of another database
 
 The exporter only runs on DuckDB. For Postgres, SQL Server or MySQL, give a Kysely query as `source` instead of `sql`: its rows are streamed into a temporary table, exported, then the table is dropped.
+
+It needs Kysely 0.29 or newer, Zod, and the driver of the database: `pnpm add "kysely@^0.29.0" zod`.
 
 ```typescript
 import { KyselyQueryWithZodSchema } from "@flowblade/sqlduck/kysely";
