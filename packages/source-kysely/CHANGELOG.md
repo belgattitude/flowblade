@@ -1,5 +1,21 @@
 # @flowblade/source-kysely
 
+## 1.18.0
+
+### Minor Changes
+
+- [#1690](https://github.com/belgattitude/flowblade/pull/1690) [`68a6c1c`](https://github.com/belgattitude/flowblade/commit/68a6c1cb7634c5e82b717c5f44b2a26332a8c214) Thanks [@belgattitude](https://github.com/belgattitude)! - feat: `ds.features.streamCancellation` tells if the query of an aborted `stream()` can be stopped on the database
+  
+  Your own datasources must set it when they declare their `features`, see the [upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md).
+
+### Patch Changes
+
+- [#1694](https://github.com/belgattitude/flowblade/pull/1694) [`3f4161c`](https://github.com/belgattitude/flowblade/commit/3f4161c43a614cefbb85d3aa5f8bd56663915431) Thanks [@belgattitude](https://github.com/belgattitude)! - Fix `stream()` waiting forever when its connection is lost on Postgres and MySQL
+  
+  When the pool is wrapped with `withColumnModel()`, a stream now fails with `QUERY_FAILED` when its connection is lost (ie: the database restarts). With `pg`, it also doesn't stop the process anymore, in a transaction either. Without the wrapper, nothing changes: wrap the pool, or set a `timeout`.
+- Updated dependencies [[`68a6c1c`](https://github.com/belgattitude/flowblade/commit/68a6c1cb7634c5e82b717c5f44b2a26332a8c214)]:
+  - @flowblade/core@0.20.0
+
 ## 1.17.2
 
 ### Patch Changes
