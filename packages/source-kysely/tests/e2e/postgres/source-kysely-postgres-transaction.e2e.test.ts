@@ -281,6 +281,38 @@ describe("Postgres e2e transactions", () => {
       await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 5]);
     });
 
+    it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        void tx.savepoint(async (sp) => {
+          await insert(sp, 3);
+          await sleep(20);
+          sp.rollback();
+        });
+        await sleep(10);
+      });
+
+      expect(error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2]);
+    });
+
+    it("should go on after a savepoint undone before the one it doesn't await", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        await tx.savepoint(async (outer) => {
+          void outer.savepoint(async (inner) => {
+            await insert(inner, 3);
+            await sleep(20);
+            inner.rollback();
+          });
+          await sleep(10);
+          outer.rollback();
+        });
+        await insert(tx, 4);
+      });
+
+      expect(error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 4]);
+    });
+
     it("should roll back the released savepoints with the transaction", async () => {
       const result = await ds.transaction(async (tx) => {
         await tx.savepointOrThrow((sp) => insert(sp, 3));

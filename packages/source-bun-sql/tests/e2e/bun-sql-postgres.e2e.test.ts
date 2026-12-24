@@ -524,6 +524,20 @@ describe("BunSqlDatasource on Postgres", () => {
       await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3, 5, 6, 7]);
     });
 
+    it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { error } = await single.transaction(async (tx) => {
+        void tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(4));
+          await Bun.sleep(20);
+          sp.rollback();
+        });
+        await Bun.sleep(10);
+      });
+
+      expect(error).toBeUndefined();
+      await expect(getIds(single)).resolves.toStrictEqual([1, 2, 3]);
+    });
+
     it("should stop its query and roll back when it is aborted", async () => {
       const ms = await elapsed(async () => {
         const { error } = await single.transaction(

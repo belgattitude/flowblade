@@ -939,7 +939,7 @@ class BunSqlTransactionDatasourceImpl
               "The savepoint of this callback is still open, create a nested one with the datasource of this callback",
           });
           // the transaction can have ended meanwhile
-          context.assertActive();
+          context.assertOpen();
           await run("SAVEPOINT");
           const tx = new BunSqlTransactionDatasourceImpl(this.getParams(), {
             ...context,

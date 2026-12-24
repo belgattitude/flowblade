@@ -178,6 +178,9 @@ export interface TransactionSavepointInterface<out TTx> {
    * - "TRANSACTION_CONFLICT": a conflict with a concurrent transaction, the
    *   transaction fails too (to be retried as a whole).
    *
+   * Await it: the transaction waits for its end before the commit anyway, but
+   * the callback wouldn't know its result.
+   *
    * @example
    * ```typescript
    * await ds.transactionOrThrow(async (tx) => {

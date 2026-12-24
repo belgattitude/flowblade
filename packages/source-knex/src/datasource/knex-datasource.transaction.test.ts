@@ -1,3 +1,5 @@
+import { setTimeout as sleep } from "node:timers/promises";
+
 import { QErrors } from "@flowblade/core";
 import knex, { type Knex } from "knex";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -569,6 +571,20 @@ describe("KnexDatasource transactions", () => {
       );
 
       expect(data).toStrictEqual([{ name: "a" }]);
+    });
+
+    it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        void tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(sp.queryBuilder("brand").insert({ name: "a" }));
+          await sleep(20);
+          sp.rollback();
+        });
+        await sleep(10);
+      });
+
+      expect(error).toBeUndefined();
+      await expect(countBrands()).resolves.toBe(0);
     });
 
     it("should run the savepoint queries built with the transaction builder in the savepoint", async () => {

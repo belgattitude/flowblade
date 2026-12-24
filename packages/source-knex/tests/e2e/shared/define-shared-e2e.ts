@@ -476,6 +476,21 @@ export const defineSharedE2e = ({
       await expect(getIds()).resolves.toStrictEqual([1, 2, 3, 4, 5]);
     });
 
+    it("should undo a savepoint that isn't awaited, before the commit", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        void tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(
+            stock(sp).insert({ id: 4, name: "d", quantity: 1 })
+          );
+          await sleep(50);
+          sp.rollback();
+        });
+        await sleep(20);
+      });
+      expect(error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([1, 2, 3]);
+    });
+
     it("should roll back the released savepoints with the transaction", async () => {
       const result = await ds.transaction(async (tx) => {
         await tx.savepointOrThrow(async (sp) => {

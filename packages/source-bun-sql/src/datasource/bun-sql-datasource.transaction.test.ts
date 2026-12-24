@@ -390,6 +390,24 @@ describe("BunSqlDatasource transactions on SQLite in memory", () => {
       expect(error?.message).toContain("with the datasource of this callback");
     });
 
+    it("should run the savepoints that aren't awaited, before the commit", async () => {
+      const { error } = await ds.transaction(async (tx) => {
+        void tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(1));
+          await Bun.sleep(20);
+          sp.rollback();
+        });
+        // it waits for the end of the first one
+        void tx.savepoint(async (sp) => {
+          await sp.queryOrThrow(insert(2));
+        });
+        await Bun.sleep(10);
+      });
+
+      expect(error).toBeUndefined();
+      await expect(getIds()).resolves.toStrictEqual([2]);
+    });
+
     it("should not start a savepoint that waited until the end of the transaction", async () => {
       let waiting:
         | Promise<{ error?: { message: string } | undefined }>
