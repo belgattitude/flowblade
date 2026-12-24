@@ -256,4 +256,15 @@ The tables are in memory by default. Write them to disk with `storage: { directo
 
 `result.meta.getSpansByType("materialization")` has one item per source: `alias`, `affectedRows`, `timeMs` and `origin` (`"loaded"`, `"cache-hit"`, `"cache-miss"`, `"cache-shared"`, `"deduped"`). Use it to check that the cache works, and to find the slow source. The message of an error names the source that failed.
 
+## When you upgrade the package
+
+The package is in `0.x`: **a minor version can have breaking changes**. Two files in `node_modules/@flowblade/sqlduck/` tell what changed:
+
+- `UPGRADE.md`: the breaking changes by version, and how to migrate. A version without any isn't in it.
+- `CHANGELOG.md`: all the changes of every release, the newest first. It's long: only read the versions you need.
+
+Before you change the version, note the installed one. After the install, read **every** version between the old and the new one in `UPGRADE.md`, do its **Migrate** steps, then the same versions in `CHANGELOG.md`. Some changes compile but behave differently, ie: a new default timeout: don't rely on the type check only. This skill describes the installed version: trust it over what you remember.
+
+`@flowblade/source-duckdb` and `@flowblade/source-kysely` have the same two files.
+
 Reference: [CrossQuery](https://flowblade.pages.dev/docs/sqlduck/cross-query), [Databricks sources](https://flowblade.pages.dev/docs/sqlduck/cross-query#databricks-sources-databrickssource).

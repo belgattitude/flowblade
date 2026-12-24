@@ -223,4 +223,15 @@ export const loadIds = async (ds: DuckdbDatasource, ids: number[]) =>
 - `result.createTableDDL` has the `CREATE TABLE` statement: check the types and the `NOT NULL` of the columns.
 - `result.totalRows` is the number of rows loaded.
 
+## When you upgrade the package
+
+The package is in `0.x`: **a minor version can have breaking changes**. Two files in `node_modules/@flowblade/sqlduck/` tell what changed:
+
+- `UPGRADE.md`: the breaking changes by version, and how to migrate. A version without any isn't in it.
+- `CHANGELOG.md`: all the changes of every release, the newest first. It's long: only read the versions you need.
+
+Before you change the version, note the installed one. After the install, read **every** version between the old and the new one in `UPGRADE.md`, do its **Migrate** steps, then the same versions in `CHANGELOG.md`. Some changes compile but behave differently, ie: a new default timeout: don't rely on the type check only. This skill describes the installed version: trust it over what you remember.
+
+`@flowblade/source-duckdb` and `@flowblade/source-kysely` have the same two files.
+
 Reference: [loader](https://flowblade.pages.dev/docs/sqlduck/load), [options](https://flowblade.pages.dev/docs/sqlduck/load-options), [all the types](https://flowblade.pages.dev/docs/sqlduck/schema-types), [strategies](https://flowblade.pages.dev/docs/sqlduck/strategies).
