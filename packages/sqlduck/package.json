@@ -128,7 +128,7 @@
     "@faker-js/faker": "10.6.0",
     "@flowblade/dx": "workspace:*",
     "@flowblade/source-kysely": "workspace:^",
-    "@httpx/assert": "0.20.0",
+    "@httpx/assert": "0.20.1",
     "@mitata/counters": "0.0.8",
     "@testcontainers/mssqlserver": "12.2.3",
     "@testcontainers/postgresql": "12.2.3",
