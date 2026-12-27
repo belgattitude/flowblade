@@ -199,8 +199,8 @@ overrides:
   postcss-selector-parser@<7.1.6: 7.2.1
   seroval@<=1.6.2: 1.9.4
   zod@<4.6.7: 4.6.7
-  '@astrojs/node@<=11.1.11': 11.2.1
-  astro@>=5.14.3 <=7.4.6: 7.5.2
+  '@astrojs/node@<=11.1.11': 11.2.2
+  astro@>=5.14.3 <=7.4.6: 7.5.3
   effect@<=3.22.0: 3.22.6
   css-what@>=2.0.0 <8.1.0: 8.1.0
   glob@<14.0.6: 15.0.9
