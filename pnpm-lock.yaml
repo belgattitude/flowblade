@@ -204,7 +204,7 @@ overrides:
   effect@<=3.22.0: 3.22.6
   css-what@>=2.0.0 <8.1.0: 8.1.0
   glob@<14.0.6: 15.0.9
-  minimatch@>=7.4.0 <=11.0.9: 11.0.13
+  minimatch@>=7.4.0 <=11.0.9: 11.0.23
   tar@<8.0.2: 8.1.9
   basic-ftp@<6.2.4: 6.2.6
 
@@ -3610,8 +3610,8 @@ packages:
   '@internationalized/number@3.6.10':
     resolution: {integrity: sha512-ehs1RXT52dTusNID0OpUAvJIKne8UHqcf683O+Fq/5/cpTirOURZjDeRf+BxAgmdcesONLupVG4WYD7Qeud7mw==}
 
-  '@isaacs/nonrecursive-glob-match@1.1.9':
-    resolution: {integrity: sha512-GBDZhdQmJOxIG2+FGqu1kaHP8Vexuss9VmlgcJJ9RVIW4L1+b+O2AjHR/MnC3NiPlcE/OBObRA4o6x2wliWqVg==}
+  '@isaacs/nonrecursive-glob-match@1.1.11':
+    resolution: {integrity: sha512-SYuudtmKwkXgPMaD4T32JKERRbCHtggBcurFaWxl7yBpfsuBHeVx9xvlynx5elxnKPunmf5KrCO0M4wLzXYjXA==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-Vgcbtrlk5BcuDFen+F+H7me3E2142GoW9vLpZtTLMw3QPdJVg7NvVBOcnXtp46lYoDhy9ve75s9IFlLiECumOg==}
@@ -10741,12 +10741,8 @@ packages:
     resolution: {integrity: sha512-Otw7NRf3U2Thv7WDOo8UgAJCFAerBmps7TziJJwtr09xcAKMWb+QPTPlWOySRNUca7WgmyktwKT/bUpVCzrb/Q==}
     engines: {node: '>=4'}
 
-  minimatch@11.0.13:
-    resolution: {integrity: sha512-qmuVbfOV3D3X9d8Ia1FHADJxE0oHHo8R1N39pZsHMt9cgAuiC2QuMeDRz7mUCQtnMq22HNmZ2J+GTcd2BLAi3A==}
-    engines: {node: 20 || >=22}
-
-  minimatch@11.0.21:
-    resolution: {integrity: sha512-4bgqGFz9uLtBWxJcWTPEu2saLKDcnTJK0pRY6VxqJjMxREHksyA0ZEpnl0WNPGXkLRKhxTirnhqgrBHKezTf9Q==}
+  minimatch@11.0.23:
+    resolution: {integrity: sha512-B2n533lFt3gwT628jd9pJ8sdKN3oo3kIDZ2nGe1Xe3iTObsIERWTsOH/fRr69pGJ/6cA7h7wIdB5xWUU4Wa4hA==}
     engines: {node: 20 || >=22}
 
   minimist@1.2.8:
@@ -14451,7 +14447,7 @@ snapshots:
     dependencies:
       '@eslint/object-schema': 3.0.5
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.13
+      minimatch: 11.0.23
     transitivePeerDependencies:
       - supports-color
 
@@ -14828,7 +14824,7 @@ snapshots:
     dependencies:
       '@swc/helpers': 0.5.24
 
-  '@isaacs/nonrecursive-glob-match@1.1.9': {}
+  '@isaacs/nonrecursive-glob-match@1.1.11': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:
@@ -17169,7 +17165,7 @@ snapshots:
 
   '@ts-morph/common@0.29.1':
     dependencies:
-      minimatch: 11.0.13
+      minimatch: 11.0.23
       path-browserify: 1.0.1
       tinyglobby: 0.2.17
     transitivePeerDependencies:
@@ -17409,7 +17405,7 @@ snapshots:
       '@typescript-eslint/types': 8.77.0
       '@typescript-eslint/visitor-keys': 8.77.0
       debug: 4.4.3(supports-color@7.2.0)
-      minimatch: 11.0.13
+      minimatch: 11.0.23
       semver: 7.8.6
       tinyglobby: 0.2.17
       ts-api-utils: 2.5.0(typescript@7.1.2)
@@ -19005,7 +19001,7 @@ snapshots:
       globals: 17.15.1
       jsx-ast-utils-x: 0.1.0
       lodash.merge: 4.6.2
-      minimatch: 11.0.13
+      minimatch: 11.0.23
       scslre: 0.3.0
       semver: 7.8.6
       ts-api-utils: 2.5.0(typescript@6.0.3)
@@ -19059,7 +19055,7 @@ snapshots:
       imurmurhash: 0.1.4
       is-glob: 4.0.3
       json-stable-stringify-without-jsonify: 1.0.1
-      minimatch: 11.0.13
+      minimatch: 11.0.23
       natural-compare: 1.4.0
       optionator: 0.9.4
     optionalDependencies:
@@ -19633,12 +19629,12 @@ snapshots:
 
   glob@15.0.5:
     dependencies:
-      minimatch: 11.0.21
+      minimatch: 11.0.23
       path-scurry: 4.1.4
 
   glob@15.0.9:
     dependencies:
-      minimatch: 11.0.21
+      minimatch: 11.0.23
       path-scurry: 4.1.4
 
   globals@17.15.1: {}
@@ -21020,14 +21016,9 @@ snapshots:
 
   min-indent@1.0.1: {}
 
-  minimatch@11.0.13:
+  minimatch@11.0.23:
     dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.9
-      brace-expansion: 5.1.6
-
-  minimatch@11.0.21:
-    dependencies:
-      '@isaacs/nonrecursive-glob-match': 1.1.9
+      '@isaacs/nonrecursive-glob-match': 1.1.11
       brace-expansion: 5.1.6
 
   minimist@1.2.8: {}
@@ -23335,7 +23326,7 @@ snapshots:
       '@gerrit0/mini-shiki': 3.23.0
       lunr: 2.3.9
       markdown-it: 14.3.4
-      minimatch: 11.0.13
+      minimatch: 11.0.23
       typescript: 7.1.2
       yaml: 2.9.1
 
