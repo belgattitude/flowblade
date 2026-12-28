@@ -259,13 +259,13 @@ importers:
     dependencies:
       fumadocs-core:
         specifier: 17.0.6
-        version: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
+        version: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
       fumadocs-mdx:
         specifier: 16.1.6
-        version: 16.1.6(60d605f0b81a9c7768736f48e7ad18c3)
+        version: 16.1.6(26e6a6e40b097f6b7a3080965817d897)
       fumadocs-ui:
         specifier: 17.0.6
-        version: 17.0.6(5c578bbc731860b5321987cdfe3b80c0)
+        version: 17.0.6(42f7bb77e02cb7b068ad326b140f47f7)
       next:
         specifier: 16.5.3
         version: 16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
@@ -1989,8 +1989,8 @@ importers:
         specifier: 4.3.0
         version: 4.3.0
       tsdown:
-        specifier: 0.23.11
-        version: 0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.16)(typescript@7.1.2)
+        specifier: 0.23.12
+        version: 0.23.12(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.16)(typescript@7.1.2)
       typescript:
         specifier: 7.1.2
         version: 7.1.2
@@ -4688,9 +4688,6 @@ packages:
   '@oxc-project/types@0.159.0':
     resolution: {integrity: sha512-ngRx4NlJH7mWy35xEad0bZJm5UTC+kafYZrM3dkEEEQqrHqFcEn4dva6nk69nN+ZGrPqeScsg+efL2XSMV4jSg==}
 
-  '@oxc-project/types@0.163.0':
-    resolution: {integrity: sha512-r728Jg9OWgmU8SuCrOuNmqnJHs+SZx5YG/VZZGGLddzQt99PCtfBQTnxmySP0iTxmIeo+losxYKrJDoXqE7xKw==}
-
   '@oxc-project/types@0.164.0':
     resolution: {integrity: sha512-o9djkOOdF2rf7RbiD68Y0c01ZZM95Od/+CHyKcV+ZKw+9bwS0UQHuskuQT2Qz0hXVf2ZPRRqTrqpGPQB6c9bOQ==}
 
@@ -5719,22 +5716,10 @@ packages:
       react-redux:
         optional: true
 
-  '@rolldown/binding-android-arm-eabi@1.5.1':
-    resolution: {integrity: sha512-E+3JK0e2BYXkjs427jctnBjkqanqGO4U7VH8sJkImFdPeLfmXb9w3D4BZROGklz6PTAnOZfziK9Ig5wSGbD2Tw==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [android]
-
   '@rolldown/binding-android-arm-eabi@1.6.0':
     resolution: {integrity: sha512-OSJ1H1zu7IBRcPmojb9FeLDgfGosmZ9KOwbRNYC1+jSPcKfa/F4PzcainDO2r22/t05andiA8laFu7ea7DCQYg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
-    os: [android]
-
-  '@rolldown/binding-android-arm64@1.5.1':
-    resolution: {integrity: sha512-MKMT8YxeGDS/DpY+m/rOXlY33DIDVI3zo5rRPJvWC1UyOAgGozFxHv6KzEvid9SS/wOW6KJ6v4qPJ5Lils3UWg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
     os: [android]
 
   '@rolldown/binding-android-arm64@1.6.0':
@@ -5743,22 +5728,10 @@ packages:
     cpu: [arm64]
     os: [android]
 
-  '@rolldown/binding-darwin-arm64@1.5.1':
-    resolution: {integrity: sha512-oRdQKeIxQKQD0hQXhmBaEZrVmM0DTE8uLfQYH1Dr0DffgoITa9K7p0OEhXhfiDg3hUPNwxdqMOe56Hfttoee8w==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [darwin]
-
   '@rolldown/binding-darwin-arm64@1.6.0':
     resolution: {integrity: sha512-qOI75DCI+Jnw5aSEkVCugbMRYsyOsIX9aZHEL2qUSgACQ89UcznacotLL0OC1gGTgiNiHzVHk/BvWuIMs6IaYw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
-    os: [darwin]
-
-  '@rolldown/binding-darwin-x64@1.5.1':
-    resolution: {integrity: sha512-xPMTuJ8nTrpOTQGq2xs9YdD3sj5xgaz/X+Zvf2NgojGBDkOvfEPWWLcJBuG6Dq9v3X/LKve5781m0UcdfePgew==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
     os: [darwin]
 
   '@rolldown/binding-darwin-x64@1.6.0':
@@ -5767,36 +5740,17 @@ packages:
     cpu: [x64]
     os: [darwin]
 
-  '@rolldown/binding-freebsd-x64@1.5.1':
-    resolution: {integrity: sha512-sRWmr5xaHQwuIFhnJh4Iy9ee8hBGQQQnScbcpN+9e8jRbGb7UtLdULKgG6Dz5/brTY4xb311AQqtiBrU4jrq8A==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [freebsd]
-
   '@rolldown/binding-freebsd-x64@1.6.0':
     resolution: {integrity: sha512-IkvCD1S7V94+/OMrCuCrIuf08iv26qlcV29x3gjgH+sYuQCHxsh62/Wj2r0E32ob8Lg+eSgXJFLiZU+C2ijoIw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [freebsd]
 
-  '@rolldown/binding-linux-arm-gnueabihf@1.5.1':
-    resolution: {integrity: sha512-MC+GE3I6irrLkFBvcEAO8zlaWgsZtvq/OCd2iwz2N0H3EhkFX68V3TDxG1mGeLGEi76cbQmgdZDwcD3IeCVWdQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm]
-    os: [linux]
-
   '@rolldown/binding-linux-arm-gnueabihf@1.6.0':
     resolution: {integrity: sha512-vsZkb4zHJf4PX3yWfI2ppSH5PxeHcZWDjMC2HGMPpjj7i3qehRsit0nva9T6f0KelH0pwvQYYmOUvhVqlL+qCQ==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm]
     os: [linux]
-
-  '@rolldown/binding-linux-arm64-gnu@1.5.1':
-    resolution: {integrity: sha512-R+Hf7rQRapkc0IrWqz9hIpDjX1qhrZJRpme3ABmmyc8HJ22oL50MBO7Nz7nnnZpZASUDRz4zAK6MVImneVctrQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [linux]
-    libc: [glibc]
 
   '@rolldown/binding-linux-arm64-gnu@1.6.0':
     resolution: {integrity: sha512-ae6seslHqrcNNnbypy0xPcpkp5UJRTpwH+w6d38vH6BtAbgXYfdnq14nDRvSEBaA9t4IB/QDKTYiVZGaZ5qKAw==}
@@ -5805,13 +5759,6 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-arm64-musl@1.5.1':
-    resolution: {integrity: sha512-7l6WDRP+OUnqFkoUOSLdcZBv2LrR+Jzg3QD7pduOOW9G6sn6Jd3pIqfZdaijY97OWVYCFeY6IVh1dug45x3n9w==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [linux]
-    libc: [musl]
-
   '@rolldown/binding-linux-arm64-musl@1.6.0':
     resolution: {integrity: sha512-drxyiYAfYTLo95XKqPav6fcVQdXYwSRGMQsJxq8nElowK0SedwoJlVw77PflLt+uBzeHwsTeW6Tiwsg/9tPioA==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -5819,24 +5766,10 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rolldown/binding-linux-ppc64-gnu@1.5.1':
-    resolution: {integrity: sha512-9qzVzIIKvYWz0SSyibyI7F7DPhhhD2bG6ZEd8y+wiLVe5t3ETUhnP8NQxcSujIqfLzP54ECIITtkuhAbZQZhQA==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [ppc64]
-    os: [linux]
-    libc: [glibc]
-
   '@rolldown/binding-linux-ppc64-gnu@1.6.0':
     resolution: {integrity: sha512-0/TMFaLrj7CXtRIaNVucyHoTwSQja/on9j/kOjDwVdEH2e5H7gEmrnOD/TIq1KbCZUsrff4dKA69dyllDeykyg==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [ppc64]
-    os: [linux]
-    libc: [glibc]
-
-  '@rolldown/binding-linux-s390x-gnu@1.5.1':
-    resolution: {integrity: sha512-sK8QklOL637rCctjnV9vxOPWHQDGVJF3lvGPBb3U+czQjMV9FCKXVlIU7MohSH4XBEuDFwNZ6Q/tKZIrIeJJHg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [s390x]
     os: [linux]
     libc: [glibc]
 
@@ -5847,26 +5780,12 @@ packages:
     os: [linux]
     libc: [glibc]
 
-  '@rolldown/binding-linux-x64-gnu@1.5.1':
-    resolution: {integrity: sha512-SE57r3g/1iFbHcBqNW+vn+Ia80b2B/KPKLXnhbgbnreNtOOJRjrJcLzCd2T44dcMGedujsf/ggWmNznZxk52cg==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [linux]
-    libc: [glibc]
-
   '@rolldown/binding-linux-x64-gnu@1.6.0':
     resolution: {integrity: sha512-SuKlVt9Sv5S0z45+n0J4U01JpGU+eU2YGWqa9eYDJIkyMFUlVKS+lsC6O306S0tIz2ubGkcfVFV0eQBumUiI3g==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [x64]
     os: [linux]
     libc: [glibc]
-
-  '@rolldown/binding-linux-x64-musl@1.5.1':
-    resolution: {integrity: sha512-Ius2UIA8b1NOwVa5rJlrECtklgQBc7uW3DmvZt2Hznt+aAKYfsPL+dSlj1Yt9U1ffjoyUpDOFYdhNFm0p3qN1g==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
-    os: [linux]
-    libc: [musl]
 
   '@rolldown/binding-linux-x64-musl@1.6.0':
     resolution: {integrity: sha512-W3x0zvwG9OnOFwdpilMFSiP2aooZwBcycz423KEKUgtOkALYDXarTffO2nqhI2iVRc2v/LFxTq0M/VvOvv54aA==}
@@ -5875,44 +5794,21 @@ packages:
     os: [linux]
     libc: [musl]
 
-  '@rolldown/binding-openharmony-arm64@1.5.1':
-    resolution: {integrity: sha512-Axz7a6Enoc+0zalVr+xrGpeu71Z2c5Vg95NC12zu2x8ROklcmq53f6y4AxKflAP0ROOPtS5VMFaROhSnHh47CQ==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [openharmony]
-
   '@rolldown/binding-openharmony-arm64@1.6.0':
     resolution: {integrity: sha512-zpjHgmUDAwCr+sLuo6i9fDd1pc/1c9Q0eiH5P4ikoIVnUHIkHngbhLb1Qjr7OSEwQesMVWAetqfTiMV/kK0mUw==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
     os: [openharmony]
 
-  '@rolldown/binding-wasm32-wasi@1.5.1':
-    resolution: {integrity: sha512-q1uORkpMSRhkbOg1qX9OPMXmlyJkWD27quS+Ukn4ALidQyjm+Nt1o2iAqCoUYgxeoig78qFF1Jld2evBj30H/g==}
-    engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
-    cpu: [wasm32]
-
   '@rolldown/binding-wasm32-wasi@1.6.0':
     resolution: {integrity: sha512-oR7L1AJgDwnsEgRs/MhquH7vY5nOhKGVwx64pL1j0yXRWcNkF+Ji0hcjKXNDfx4q3e0NSllCuTDE/nelwD6D9Q==}
     engines: {node: ^20.19.0 || ^22.13.0 || >=23.5.0}
     cpu: [wasm32]
 
-  '@rolldown/binding-win32-arm64-msvc@1.5.1':
-    resolution: {integrity: sha512-Wom/NoFVF9gPHJAb8FpxR3padlmq6PEIQu98ZZUxnkOC3zwBP6kbE4ZCJRRpV83ZcjoW/tyQDF2pbyYc1lAF8w==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [arm64]
-    os: [win32]
-
   '@rolldown/binding-win32-arm64-msvc@1.6.0':
     resolution: {integrity: sha512-TvCRBc5lWu8Wbflzr7vYOIgfeS5UTpLSG5+uR6ygMDHfAHAmiwNKYGOTdUXGzFtuRQasG9hSQ81Ql9QFq+xYDA==}
     engines: {node: ^20.19.0 || >=22.12.0}
     cpu: [arm64]
-    os: [win32]
-
-  '@rolldown/binding-win32-x64-msvc@1.5.1':
-    resolution: {integrity: sha512-8ImL6scNOFWReRvr6cAwEiMtnkCoEwA7lMqVoVlpvxg/fV90ugqw8D/hmhoDI4eLV9qFZXY3toATfNt5HEYM+Q==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    cpu: [x64]
     os: [win32]
 
   '@rolldown/binding-win32-x64-msvc@1.6.0':
@@ -11995,11 +11891,6 @@ packages:
       vue-tsc:
         optional: true
 
-  rolldown@1.5.1:
-    resolution: {integrity: sha512-ZfY7sPD1SJ6eCMAoSE2j+8QIdzzenOrh/ZfHg9Q3ROh2bHIJBQOkgvgk4yIZGSPhe44M3PLipxrwPGuRdwcy0A==}
-    engines: {node: ^20.19.0 || >=22.12.0}
-    hasBin: true
-
   rolldown@1.6.0:
     resolution: {integrity: sha512-DDhl/KWViI5xW8Hv3eSq4ArvddvGogL34LrolP64ywIgi6zr21hzhIpgMlYO/1l/wi9ovY3jwwIJOvh7QlqPog==}
     engines: {node: ^20.19.0 || >=22.12.0}
@@ -12614,14 +12505,14 @@ packages:
     resolution: {integrity: sha512-6Jm7Tv0Q4R3F9jBdIYVsFx8l95yioaLA2oss1n9x6NLK2EavxVZx7ZyWNUceQMKvFVQSxmSXRSD/S7zrc9kyxg==}
     engines: {node: '>=6'}
 
-  tsdown@0.23.11:
-    resolution: {integrity: sha512-7Fs6EeASkfEn80nI36o9UGZ52lE16fd2HH/AHm0sJ354XA+XU3CrHUYGflqipshz6imJJUo5l7iV6m4umzgubg==}
+  tsdown@0.23.12:
+    resolution: {integrity: sha512-WM7GhZHA3v0n2h05+m9+mD+vSJHmRvUxwjl5XztfvURQp6zwrVlTFEc1H9V3YxSPi+MxdVZhjtVI/yu/HaNqEA==}
     engines: {node: ^22.18.0 || ^24.11.0 || >=26.0.0}
     hasBin: true
     peerDependencies:
       '@arethetypeswrong/core': ^0.18.1
-      '@tsdown/css': 0.23.11
-      '@tsdown/exe': 0.23.11
+      '@tsdown/css': 0.23.12
+      '@tsdown/exe': 0.23.12
       '@types/arethetypeswrong__core': '*'
       '@types/publint': '*'
       '@types/tsdown__css': '*'
@@ -14604,9 +14495,9 @@ snapshots:
 
   '@fumari/image-size@0.1.2': {}
 
-  '@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0)':
+  '@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0)':
     optionalDependencies:
-      '@oxc-project/types': 0.163.0
+      '@oxc-project/types': 0.164.0
 
   '@gerrit0/mini-shiki@3.23.0':
     dependencies:
@@ -15629,8 +15520,6 @@ snapshots:
 
   '@oxc-project/types@0.159.0': {}
 
-  '@oxc-project/types@0.163.0': {}
-
   '@oxc-project/types@0.164.0': {}
 
   '@oxc-resolver/binding-android-arm-eabi@11.21.2':
@@ -16368,87 +16257,43 @@ snapshots:
     transitivePeerDependencies:
       - '@types/redux'
 
-  '@rolldown/binding-android-arm-eabi@1.5.1':
-    optional: true
-
   '@rolldown/binding-android-arm-eabi@1.6.0':
-    optional: true
-
-  '@rolldown/binding-android-arm64@1.5.1':
     optional: true
 
   '@rolldown/binding-android-arm64@1.6.0':
     optional: true
 
-  '@rolldown/binding-darwin-arm64@1.5.1':
-    optional: true
-
   '@rolldown/binding-darwin-arm64@1.6.0':
-    optional: true
-
-  '@rolldown/binding-darwin-x64@1.5.1':
     optional: true
 
   '@rolldown/binding-darwin-x64@1.6.0':
     optional: true
 
-  '@rolldown/binding-freebsd-x64@1.5.1':
-    optional: true
-
   '@rolldown/binding-freebsd-x64@1.6.0':
-    optional: true
-
-  '@rolldown/binding-linux-arm-gnueabihf@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-arm-gnueabihf@1.6.0':
     optional: true
 
-  '@rolldown/binding-linux-arm64-gnu@1.5.1':
-    optional: true
-
   '@rolldown/binding-linux-arm64-gnu@1.6.0':
-    optional: true
-
-  '@rolldown/binding-linux-arm64-musl@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-arm64-musl@1.6.0':
     optional: true
 
-  '@rolldown/binding-linux-ppc64-gnu@1.5.1':
-    optional: true
-
   '@rolldown/binding-linux-ppc64-gnu@1.6.0':
-    optional: true
-
-  '@rolldown/binding-linux-s390x-gnu@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-s390x-gnu@1.6.0':
     optional: true
 
-  '@rolldown/binding-linux-x64-gnu@1.5.1':
-    optional: true
-
   '@rolldown/binding-linux-x64-gnu@1.6.0':
-    optional: true
-
-  '@rolldown/binding-linux-x64-musl@1.5.1':
     optional: true
 
   '@rolldown/binding-linux-x64-musl@1.6.0':
     optional: true
 
-  '@rolldown/binding-openharmony-arm64@1.5.1':
-    optional: true
-
   '@rolldown/binding-openharmony-arm64@1.6.0':
-    optional: true
-
-  '@rolldown/binding-wasm32-wasi@1.5.1':
-    dependencies:
-      '@oxc-project/types': 0.163.0
     optional: true
 
   '@rolldown/binding-wasm32-wasi@1.6.0':
@@ -16456,13 +16301,7 @@ snapshots:
       '@oxc-project/types': 0.164.0
     optional: true
 
-  '@rolldown/binding-win32-arm64-msvc@1.5.1':
-    optional: true
-
   '@rolldown/binding-win32-arm64-msvc@1.6.0':
-    optional: true
-
-  '@rolldown/binding-win32-x64-msvc@1.5.1':
     optional: true
 
   '@rolldown/binding-win32-x64-msvc@1.6.0':
@@ -19415,7 +19254,7 @@ snapshots:
   fsevents@2.3.3:
     optional: true
 
-  fumadocs-core@17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7):
+  fumadocs-core@17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7):
     dependencies:
       '@fumari/image-size': 0.1.2
       '@pierre/highlights': 0.7.0
@@ -19440,7 +19279,7 @@ snapshots:
       yaml: 2.9.1
       zbsearch: 4.0.4
     optionalDependencies:
-      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.163.0)
+      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.164.0)
       '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
       '@modelcontextprotocol/server': 2.6.0
       '@types/estree-jsx': 1.0.5
@@ -19459,15 +19298,15 @@ snapshots:
       - '@types/picomatch'
       - supports-color
 
-  fumadocs-mdx@16.1.6(60d605f0b81a9c7768736f48e7ad18c3):
+  fumadocs-mdx@16.1.6(26e6a6e40b097f6b7a3080965817d897):
     dependencies:
-      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.163.0)
+      '@fumari/oxc-wasm': 0.1.0(@oxc-project/types@0.164.0)
       '@mdx-js/mdx': 3.1.1(supports-color@7.2.0)
       '@standard-schema/spec': 1.1.0
       estree-util-build-jsx: 3.0.1
       estree-util-to-js: 2.0.0
       estree-util-value-to-estree: 3.5.0
-      fumadocs-core: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
+      fumadocs-core: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
       magic-string: 1.5.2
       picomatch: 4.0.7
       tinyexec: 1.6.0
@@ -19482,7 +19321,7 @@ snapshots:
       '@types/react': 19.3.4
       next: 16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
       react: 19.3.1
-      rolldown: 1.5.1
+      rolldown: 1.6.0
       vite: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.16)(yaml@2.9.1)
     transitivePeerDependencies:
       - '@oxc-project/types'
@@ -19491,14 +19330,14 @@ snapshots:
       - '@types/picomatch'
       - supports-color
 
-  fumadocs-ui@17.0.6(5c578bbc731860b5321987cdfe3b80c0):
+  fumadocs-ui@17.0.6(42f7bb77e02cb7b068ad326b140f47f7):
     dependencies:
       '@base-ui/react': 1.10.0(@date-fns/tz@1.5.0)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(date-fns@4.4.0)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
       '@fuma-translate/react': 1.0.2(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
       '@fumadocs/tailwind': 0.1.5(tailwindcss@4.3.5)
       class-variance-authority: 0.7.1
       cn: 0.5.2
-      fumadocs-core: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.163.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
+      fumadocs-core: 17.0.6(@fumari/oxc-wasm@0.1.0(@oxc-project/types@0.164.0))(@mdx-js/mdx@3.1.1(supports-color@7.2.0))(@modelcontextprotocol/server@2.6.0)(@types/estree-jsx@1.0.5)(@types/hast@3.0.5)(@types/mdast@4.0.4)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(lucide-react@1.95.0(@types/react@19.3.4)(react@19.3.1))(next@16.5.3(@babel/core@7.29.21(supports-color@7.2.0))(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1))(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)(shiki@4.8.1)(supports-color@7.2.0)(zod@4.6.7)
       next-themes: 0.4.6(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(react-dom@19.3.1(@types/react@19.3.4)(react@19.3.1))(react@19.3.1)
       react: 19.3.1
       react-dom: 19.3.1(@types/react@19.3.4)(react@19.3.1)
@@ -22424,39 +22263,17 @@ snapshots:
 
   robust-predicates@3.0.3: {}
 
-  rolldown-plugin-dts@0.31.3(rolldown@1.5.1)(typescript@7.1.2):
+  rolldown-plugin-dts@0.31.3(rolldown@1.6.0)(typescript@7.1.2):
     dependencies:
       get-tsconfig: 5.0.0-beta.7
       obug: 3.0.0
-      rolldown: 1.5.1
+      rolldown: 1.6.0
       yuku: 0.30.2
     optionalDependencies:
       typescript: 7.1.2
     transitivePeerDependencies:
       - '@types/yuku-toolchain__wasm'
       - '@yuku-toolchain/wasm'
-
-  rolldown@1.5.1:
-    dependencies:
-      '@oxc-project/types': 0.163.0
-      '@rolldown/pluginutils': 1.1.2
-    optionalDependencies:
-      '@rolldown/binding-android-arm-eabi': 1.5.1
-      '@rolldown/binding-android-arm64': 1.5.1
-      '@rolldown/binding-darwin-arm64': 1.5.1
-      '@rolldown/binding-darwin-x64': 1.5.1
-      '@rolldown/binding-freebsd-x64': 1.5.1
-      '@rolldown/binding-linux-arm-gnueabihf': 1.5.1
-      '@rolldown/binding-linux-arm64-gnu': 1.5.1
-      '@rolldown/binding-linux-arm64-musl': 1.5.1
-      '@rolldown/binding-linux-ppc64-gnu': 1.5.1
-      '@rolldown/binding-linux-s390x-gnu': 1.5.1
-      '@rolldown/binding-linux-x64-gnu': 1.5.1
-      '@rolldown/binding-linux-x64-musl': 1.5.1
-      '@rolldown/binding-openharmony-arm64': 1.5.1
-      '@rolldown/binding-wasm32-wasi': 1.5.1
-      '@rolldown/binding-win32-arm64-msvc': 1.5.1
-      '@rolldown/binding-win32-x64-msvc': 1.5.1
 
   rolldown@1.6.0:
     dependencies:
@@ -23216,7 +23033,7 @@ snapshots:
       minimist: 1.2.8
       strip-bom: 3.0.0
 
-  tsdown@0.23.11(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.16)(typescript@7.1.2):
+  tsdown@0.23.12(@arethetypeswrong/core@0.18.5)(publint@0.3.25)(tsx@4.23.16)(typescript@7.1.2):
     dependencies:
       cac: 7.1.1
       defu: 6.1.7
@@ -23225,8 +23042,8 @@ snapshots:
       import-without-cache: 0.4.1
       obug: 3.0.0
       picomatch: 4.0.7
-      rolldown: 1.5.1
-      rolldown-plugin-dts: 0.31.3(rolldown@1.5.1)(typescript@7.1.2)
+      rolldown: 1.6.0
+      rolldown-plugin-dts: 0.31.3(rolldown@1.6.0)(typescript@7.1.2)
       tinyexec: 1.6.0
       tinyglobby: 0.2.17
       tinyps: 0.5.2
