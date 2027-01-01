@@ -1,6 +1,6 @@
 {
   "name": "@flowblade/source-kysely",
-  "version": "1.19.0",
+  "version": "1.20.0",
   "description": "Kysely datasource",
   "keywords": [
     "tanstack-intent"

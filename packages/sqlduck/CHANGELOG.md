@@ -1,5 +1,14 @@
 # @flowblade/sqlduck
 
+## 0.65.1
+
+### Patch Changes
+
+- [#1720](https://github.com/belgattitude/flowblade/pull/1720) [`7f60ffd`](https://github.com/belgattitude/flowblade/commit/7f60ffd2dc44b97116b5f9603a8eb23e2ee59225) Thanks [@belgattitude](https://github.com/belgattitude)! - Update internal dependencies
+- Updated dependencies [[`91981f0`](https://github.com/belgattitude/flowblade/commit/91981f0e3796464ca3103eecb8a7c30123d670ee), [`7f60ffd`](https://github.com/belgattitude/flowblade/commit/7f60ffd2dc44b97116b5f9603a8eb23e2ee59225)]:
+  - @flowblade/core@0.23.0
+  - @flowblade/source-duckdb@0.49.0
+
 ## 0.65.0
 
 ### Minor Changes
