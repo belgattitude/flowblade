@@ -1,11 +1,10 @@
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBInstance } from "@duckdb/node-api";
-import {
-  createExponentialBackoff,
-  type DatasourceDefaultOptions,
-  type TransactionalDatasourceInterface,
-  type TransactionDatasourceInterface,
+import type {
+  DatasourceDefaultOptions,
+  TransactionalDatasourceInterface,
+  TransactionDatasourceInterface,
 } from "@flowblade/core";
 import { describe, expect, expectTypeOf, vi } from "vitest";
 
@@ -951,7 +950,7 @@ describe("DuckdbDatasource transactions", () => {
       await flush();
       setTimeout(resume, 30);
       const result = await ds2.transaction(decrement, {
-        retry: { maxRetries: 10, delayMs: 20 },
+        retry: { maxAttempts: 50, baseDelayMs: 20, maxDelayMs: 40 },
       });
       await first;
 
@@ -971,13 +970,7 @@ describe("DuckdbDatasource transactions", () => {
     it("should retry with the defaultOptions.transaction.retry", async () => {
       using dss = await createDatasources({
         transaction: {
-          retry: {
-            maxRetries: 10,
-            delayMs: createExponentialBackoff({
-              initialDelayMs: 10,
-              maxDelayMs: 20,
-            }),
-          },
+          retry: { maxAttempts: 50, baseDelayMs: 20, maxDelayMs: 40 },
         },
       });
       const { ds1, ds2 } = dss;

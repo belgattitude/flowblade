@@ -20,7 +20,6 @@ export type {
   TransactionIsolationLevel,
   TransactionOptions,
   TransactionOrThrowOptions,
-  TransactionRetryOptions,
   TransactionScopeInterface,
   SavepointOptions,
   SavepointOrThrowOptions,
@@ -48,8 +47,6 @@ export {
   type QMetaKnownSpan,
   type QMetaMaterializationSpan,
   type QMetaCustomSpan,
-  // oxlint-disable-next-line typescript/no-deprecated -- retain legacy span type export
-  type QMetaSqlColumn,
   type QMetaSqlSpan,
   type QMetaTransactionSpan,
   type QMetaSavepointSpan,
@@ -95,8 +92,3 @@ export type {
 export { isTransientDbError } from "./utils/is-transient-db-error";
 export { supportsTransactions } from "./utils/supports-transactions";
 export { withDbRetry, type WithDbRetryOptions } from "./utils/with-db-retry";
-export {
-  type BackoffJitter,
-  createExponentialBackoff,
-  type ExponentialBackoffOptions,
-} from "./utils/retry-backoff";

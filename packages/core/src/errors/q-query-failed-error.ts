@@ -2,8 +2,7 @@ import { addBrand, brandKey, hasBrand } from "../utils/brand";
 
 /**
  * Thrown when a query fails (ie: `queryOrThrow()`, `queryOneOrThrow()`,
- * `stream()`, `QResult.getOrThrow()` on a "QUERY_FAILED" result), exported
- * as `QErrors.QueryFailed`. The `cause` holds the driver error.
+ * `stream()`), exported as `QErrors.QueryFailed`. The `cause` holds the driver error.
  *
  * `instanceof` also recognizes errors created by another copy of the
  * same @flowblade/core major version (ie: duplicated installs, bundled copies).

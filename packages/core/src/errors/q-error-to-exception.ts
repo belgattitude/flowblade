@@ -64,7 +64,7 @@ const toDefaultException = (qError: QError): Error => {
 };
 
 /**
- * Convert a QError into the error to throw, used by `QResult.getOrThrow()`
+ * Convert a QError into the error to throw, used by `getDataOrThrow()`
  * and the datasources throwing methods: the `onTooManyResults` factory error
  * for more than one row, the `onError` factory error for the other failures,
  * or the default error (ie: `QErrors.QueryFailed`) without factory.

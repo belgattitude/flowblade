@@ -54,22 +54,7 @@ export interface RetryOptions {
 /**
  * The `retry` option of the datasources.
  */
-export type DatasourceRetryOptions = RetryOptions & {
-  /**
-   * Retries after the first attempt.
-   *
-   * @deprecated Use `maxAttempts`, which counts the first attempt:
-   * `maxRetries: 3` is `maxAttempts: 4`.
-   */
-  maxRetries?: number;
-  /**
-   * Delay before a retry in milliseconds, or a function of the retry number
-   * (1 for the first retry).
-   *
-   * @deprecated Use `baseDelayMs` and `maxDelayMs`.
-   */
-  delayMs?: number | ((retry: number) => number);
-};
+export type DatasourceRetryOptions = RetryOptions;
 
 /**
  * Option of the datasources able to retry a query.

@@ -1,5 +1,3 @@
-// Tests the deprecated QResult.getOrThrow(), kept until removal
-/* oxlint-disable typescript/no-deprecated */
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { DuckDBTypeId } from "@duckdb/node-api";
@@ -364,9 +362,7 @@ describe(DuckdbDatasource, () => {
           await Array.fromAsync(tx.stream(query));
         });
 
-        expect(
-          meta.getSpansByType("sql").map((span) => span.columns)
-        ).toStrictEqual([undefined, undefined]);
+        expect(meta.getSpansByType("sql")).toHaveLength(2);
         expect(meta.columnModel).toBeUndefined();
       });
 
@@ -376,7 +372,6 @@ describe(DuckdbDatasource, () => {
         });
 
         expect(meta.columnModel).toBeUndefined();
-        expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
       });
 
       it("should not infer transaction result columns from a streamed query", async ({
@@ -388,7 +383,6 @@ describe(DuckdbDatasource, () => {
         });
 
         expect(data).toBe("done");
-        expect(meta.getSpansByType("sql")[0]?.columns).toBeUndefined();
         expect(meta.columnModel).toBeUndefined();
       });
 
@@ -1264,10 +1258,6 @@ describe(DuckdbDatasource, () => {
       expect(result.error?.message).toMatch(/Interrupted/);
       expect(result.error?.code).toBe("ABORTED");
       expect(result.error?.cause).toMatchObject({ name: "TimeoutError" });
-      expect(() => result.getOrThrow()).toThrow(QErrors.Aborted);
-      expect(() => result.getOrThrow()).toThrow(
-        expect.objectContaining({ statusCode: 504 })
-      );
       expect(Date.now() - start).toBeLessThan(5000);
 
       // The connection is still usable

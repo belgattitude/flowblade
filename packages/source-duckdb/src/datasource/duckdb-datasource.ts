@@ -986,8 +986,7 @@ export class DuckdbDatasource
    * options win).
    * When the row might not exist, set a `defaultValue` or use `queryOne()`.
    *
-   * Replaces the deprecated `(await ds.queryOne(query)).getOrThrow()`: to
-   * get null when there's no row, set `{ defaultValue: null }`.
+   * To get null when there's no row, set `{ defaultValue: null }`.
    *
    * Note: the SQL is never rewritten and checking the row count is free,
    * but all rows are fetched. When the query isn't constrained by a unique

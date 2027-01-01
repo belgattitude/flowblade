@@ -158,18 +158,6 @@ const ds = new KyselyDatasource({
 
 `QErrors.NoResult` and `QErrors.TooManyResults` carry a suggested http `statusCode` (404 and 500), see [Error handling](#error-handling).
 
-#### Migrating from `queryOne().getOrThrow()`
-
-`QResult.getOrThrow()` is deprecated, use `queryOneOrThrow()`. By default it throws the same errors, but it also applies the `defaultOptions.queryOneOrThrow` factories, which `getOrThrow()` ignored: when they're set, pass `onError: ({ error }) => error` (and `onTooManyResults`) to keep the default errors. Set `defaultValue: null` to keep getting `null` when there's no row:
-
-```typescript
-// ⚠️ Deprecated
-const row = (await ds.queryOne(query)).getOrThrow();
-
-// ✅ Same behavior: null when there's no row
-const { data: row } = await ds.queryOneOrThrow(query, { defaultValue: null });
-```
-
 Prefer `defaultValue` (or checking `error`) to falling back on `data`, which hides failures:
 
 ```typescript

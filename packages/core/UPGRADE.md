@@ -2,6 +2,22 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 0.23.0
+
+### The deprecated APIs are removed
+
+| Removed | Use instead |
+| --- | --- |
+| `retry: { maxRetries: 3 }` | `retry: { maxAttempts: 4 }`, the first attempt is counted |
+| `retry: { delayMs }` | `baseDelayMs` and `maxDelayMs`: the delay is always random |
+| `createExponentialBackoff()`, `ExponentialBackoffOptions`, `BackoffJitter` | `baseDelayMs` and `maxDelayMs` |
+| `TransactionRetryOptions` | `DatasourceRetryOptions` |
+| `result.getOrThrow()` | `ds.queryOrThrow()` or `ds.queryOneOrThrow()`, see [how to migrate](#qresultgetorthrow-is-deprecated) |
+| `columns` of a SQL span and of `createSqlSpan()`, `QMetaSqlColumn` | `meta.columnModel` |
+| `new QMeta({ cm })` | `new QMeta({ columnModel })` |
+
+**Migrate**: TypeScript reports each of them. In JavaScript, search for `maxRetries` and `delayMs`: they are now ignored without an error. `retry: { maxRetries: 0 }` would run up to 4 attempts, use `retry: false`.
+
 ## 0.22.0
 
 ### In a browser, ES2024 is required

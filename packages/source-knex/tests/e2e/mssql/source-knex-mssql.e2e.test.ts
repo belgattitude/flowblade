@@ -185,7 +185,10 @@ describe("MSSQL e2e", () => {
           attempts++;
           return updateAfterConcurrentChange(tx, attempts === 1);
         },
-        { isolationLevel: "snapshot", retry: { maxRetries: 2, delayMs: 0 } }
+        {
+          isolationLevel: "snapshot",
+          retry: { maxAttempts: 3, baseDelayMs: 0 },
+        }
       );
 
       expect(result.error).toBeUndefined();

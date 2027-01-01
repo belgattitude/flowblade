@@ -80,7 +80,7 @@ if (error?.code === "ABORTED") {
 }
 ```
 
-> **Deprecated**: `result.getOrThrow()` will be removed, use the datasource throwing methods instead (`ds.queryOrThrow(query)`, `ds.queryOneOrThrow(query, { defaultValue: null })`) or check `error` / `isError()`.
+To get the data or an exception, use the throwing methods of the datasource: `ds.queryOrThrow(query)`, or `ds.queryOneOrThrow(query, { defaultValue: null })`.
 
 ### QErrors
 

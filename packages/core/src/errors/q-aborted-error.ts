@@ -8,9 +8,8 @@ const isTimeoutReason = (reason: unknown): boolean =>
 
 /**
  * Thrown when a query is aborted with its `signal` (ie: `queryOrThrow()`,
- * `queryOneOrThrow()`, `stream()`, `QResult.getOrThrow()` on an "ABORTED"
- * result), exported as `QErrors.Aborted`. The `cause` holds the abort reason
- * (ie: a TimeoutError or AbortError DOMException).
+ * `queryOneOrThrow()`, `stream()`), exported as `QErrors.Aborted`. The `cause`
+ * holds the abort reason (ie: a TimeoutError or AbortError DOMException).
  *
  * `instanceof` also recognizes errors created by another copy of the
  * same @flowblade/core major version (ie: duplicated installs, bundled copies).
