@@ -45,13 +45,13 @@
   "devDependencies": {
     "@dotenvx/dotenvx": "2.38.2",
     "@flowblade/dx": "workspace:*",
-    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/postgresql": "12.2.4",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
     "@types/pg-cursor": "2.7.2",
     "kysely": "0.29.10",
-    "rimraf": "6.1.6",
-    "tsx": "4.23.16",
+    "rimraf": "6.1.7",
+    "tsx": "4.23.18",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },
