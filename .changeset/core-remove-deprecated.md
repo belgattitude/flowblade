@@ -12,7 +12,7 @@ Breaking: the deprecated APIs of `@flowblade/core` are removed
 | Removed | Use instead |
 | --- | --- |
 | `retry: { maxRetries: 3 }` | `retry: { maxAttempts: 4 }`, the first attempt is counted |
-| `retry: { delayMs }` | `baseDelayMs` and `maxDelayMs`. Alone, `delayMs` didn't enable the retries, `baseDelayMs` does: add `maxAttempts: 1` to keep a single attempt |
+| `retry: { delayMs }` | `baseDelayMs` and `maxDelayMs`. Alone, `delayMs` didn't enable the retries, `baseDelayMs` does: add `maxAttempts: 1` where nothing else enabled them (no `retry: true` on the call, no `maxRetries` in `defaultOptions`) |
 | `createExponentialBackoff()`, `ExponentialBackoffOptions`, `BackoffJitter` | `baseDelayMs` and `maxDelayMs` |
 | `TransactionRetryOptions` | `DatasourceRetryOptions` |
 | `result.getOrThrow()` | `ds.queryOrThrow()` or `ds.queryOneOrThrow()` |

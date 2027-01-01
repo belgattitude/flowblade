@@ -9,7 +9,7 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 | Removed | Use instead |
 | --- | --- |
 | `retry: { maxRetries: 3 }` | `retry: { maxAttempts: 4 }`, the first attempt is counted |
-| `retry: { delayMs }` | `baseDelayMs` and `maxDelayMs`: the delay is always random. Alone, `delayMs` didn't enable the retries, `baseDelayMs` does: add `maxAttempts: 1` to keep a single attempt |
+| `retry: { delayMs }` | `baseDelayMs` and `maxDelayMs`: the delay is always random. Alone, `delayMs` didn't enable the retries, `baseDelayMs` does: see below |
 | `createExponentialBackoff()`, `ExponentialBackoffOptions`, `BackoffJitter` | `baseDelayMs` and `maxDelayMs` |
 | `TransactionRetryOptions` | `DatasourceRetryOptions` |
 | `result.getOrThrow()` | `ds.queryOrThrow()` or `ds.queryOneOrThrow()`, see [how to migrate](#qresultgetorthrow-is-deprecated) |
@@ -17,6 +17,8 @@ Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG
 | `new QMeta({ cm })` | `new QMeta({ columnModel })` |
 
 **Migrate**: TypeScript reports each of them. In JavaScript, search for `maxRetries` and `delayMs`: they are now ignored without an error, and a `retry` object with only them enables up to 4 attempts. Replace `retry: { maxRetries: 0 }` with `retry: { maxAttempts: 1 }`, also in `defaultOptions`: `retry: false` there would let a call with `retry: true` run 4 attempts.
+
+A `retry: { delayMs }` with no other retry option on the call or in `defaultOptions` made a single attempt: add `maxAttempts: 1` next to `baseDelayMs` to keep it. When the other side enabled the retries (ie: a call with `retry: true`, or `defaultOptions` with `maxRetries`), they ran: don't add `maxAttempts: 1`, which would turn them off. For a `delayMs` alone in `defaultOptions`, `baseDelayMs` there enables the retries for every call: add `maxAttempts: 1` to the default and `retry: { maxAttempts: 4 }` to the calls that had `retry: true`.
 
 ## 0.22.0
 
@@ -271,7 +273,14 @@ const { data: row } = await ds.queryOneOrThrow(query, {
 > });
 > ```
 
-The function form (`getOrThrow((qError) => new Error(qError.message))`) has no direct equivalent: use `onError`, which receives the `qError` too.
+The function form (`getOrThrow((qError) => new Error(qError.message))`) has no direct equivalent. `onError` receives the `qError` of the query failures, but `queryOneOrThrow()` sends a result with more than one row to `onTooManyResults`, which receives no `qError`. To pass every `qError` to the same function, check the result:
+
+```typescript
+const { data, error } = await ds.queryOne(query);
+if (error !== undefined) {
+  throw new Error(error.message);
+}
+```
 
 For other results (ie: after `map()`, or built by hand), check `error` / `isError()` before accessing `data`.
 
