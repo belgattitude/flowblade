@@ -69,7 +69,7 @@
     "execa": "10.2.1",
     "kysely": "0.29.10",
     "npm-run-all2": "9.1.0",
-    "prisma": "8.0.1",
+    "prisma": "7.10.1",
     "prisma-kysely": "3.2.2",
     "prisma-markdown": "4.0.1",
     "regexp.escape": "2.0.1",
@@ -81,7 +81,7 @@
     "vitest": "5.1.2"
   },
   "peerDependencies": {
-    "@prisma/client": "^7.10.0",
+    "@prisma/client": "^7.10.1",
     "kysely": "^0.29.0",
     "tedious": "^20.0.0"
   },
