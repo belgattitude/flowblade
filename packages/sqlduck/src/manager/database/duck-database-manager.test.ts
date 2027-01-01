@@ -63,7 +63,7 @@ describe("DuckDatabaseManagerTest", () => {
 
       expect(database).toBeInstanceOf(Database);
       expect(database.alias).toBe("duckdb_test_file");
-      expect(fs.existsSync(dbFile)).toBeTruthy();
+      expect(fs.existsSync(dbFile)).toBe(true);
 
       await dbManager.detach(database.alias);
     });
@@ -82,7 +82,7 @@ describe("DuckDatabaseManagerTest", () => {
 
       expect(database).toBeInstanceOf(Database);
       expect(database.alias).toBe("duckdb_first_attached_file");
-      expect(fs.existsSync(dbFile)).toBeTruthy();
+      expect(fs.existsSync(dbFile)).toBe(true);
 
       // re-attach
       const database2 = await dbManager.attachOrReplace(
@@ -101,7 +101,7 @@ describe("DuckDatabaseManagerTest", () => {
 
       expect(database2).toBeInstanceOf(Database);
       expect(database2.alias).toBe("duckdb_second_attached_file");
-      expect(fs.existsSync(dbFile)).toBeTruthy();
+      expect(fs.existsSync(dbFile)).toBe(true);
 
       await dbManager.detachOrIgnore(database.alias);
       await dbManager.detach(database2.alias);

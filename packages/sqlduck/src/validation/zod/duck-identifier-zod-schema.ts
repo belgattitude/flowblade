@@ -18,5 +18,5 @@ export const duckIdentifierZodSchema = z
     "Identifier must start with a letter or underscore, and contain only letters, numbers and underscores"
   )
   .refine((value) => !isDuckdbReservedKeyword(value), {
-    message: `Identifier value is a DuckDB reserved keyword and cannot be used as an identifier`,
+    error: `Identifier value is a DuckDB reserved keyword and cannot be used as an identifier`,
   });

@@ -64,8 +64,10 @@ export class PrismaDdl {
         writeFileSync(outputFile, createTablesStr, {
           encoding: "utf-8",
         });
-      } catch {
-        throw new Error(`Can't write the generated ddl to "${outputFile}"`);
+      } catch (error) {
+        throw new Error(`Can't write the generated ddl to "${outputFile}"`, {
+          cause: error,
+        });
       }
       log("success", `Written ddl in ${outputFile} !`);
     }

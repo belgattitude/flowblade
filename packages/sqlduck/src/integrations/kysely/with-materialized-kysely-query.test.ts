@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- tests withMaterializedKyselyQuery, replaced by CrossQuery */
 import type { DuckDBConnection } from "@duckdb/node-api";
 import { QMeta } from "@flowblade/core";
 import { createQResultSuccess } from "@flowblade/core/datasource";

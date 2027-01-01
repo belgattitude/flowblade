@@ -42,7 +42,7 @@ export const duckConnectionParamsZodSchema = z.discriminatedUnion("type", [
           return filename !== undefined && isSafeFilename(filename);
         },
         {
-          message:
+          error:
             "Invalid database filename - it must be a safe filename (no path traversal, no absolute paths, no reserved names, etc.)",
         }
       )
@@ -63,7 +63,7 @@ export const duckConnectionParamsZodSchema = z.discriminatedUnion("type", [
           );
         },
         {
-          message:
+          error:
             "Invalid database pathname - it must not contain path traversal (..)",
         }
       ),
