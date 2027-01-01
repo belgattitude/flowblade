@@ -70,8 +70,8 @@
   "devDependencies": {
     "@dotenvx/dotenvx": "2.38.2",
     "@flowblade/dx": "workspace:*",
-    "@testcontainers/mssqlserver": "12.2.3",
-    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/mssqlserver": "12.2.4",
+    "@testcontainers/postgresql": "12.2.4",
     "@types/better-sqlite3": "9.6.0",
     "@types/node": "26.6.12",
     "@types/pg": "8.23.1",
@@ -81,10 +81,10 @@
     "npm-run-all2": "9.1.0",
     "pg": "8.23.1",
     "pg-query-stream": "4.17.1",
-    "rimraf": "6.1.6",
+    "rimraf": "6.1.7",
     "tedious": "20.6.0",
     "typedoc": "0.28.20",
-    "typedoc-plugin-markdown": "4.14.1",
+    "typedoc-plugin-markdown": "4.14.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },

@@ -75,7 +75,7 @@
     "typecheck-bun": "dx-typecheck-bun --project tsconfig.json --noEmit"
   },
   "dependencies": {
-    "@httpx/plain-object": "^2.5.0",
+    "@httpx/plain-object": "^2.5.1",
     "better-result": "3.0.1"
   },
   "devDependencies": {
@@ -87,12 +87,12 @@
     "eslint-plugin-sonarjs": "^4.2.3",
     "execa": "10.2.1",
     "npm-run-all2": "9.1.0",
-    "rimraf": "6.1.6",
-    "tinybench": "6.2.5",
-    "tsx": "4.23.16",
+    "rimraf": "6.1.7",
+    "tinybench": "6.2.6",
+    "tsx": "4.23.18",
     "type-fest": "6.0.3",
     "typedoc": "0.28.20",
-    "typedoc-plugin-markdown": "4.14.1",
+    "typedoc-plugin-markdown": "4.14.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },

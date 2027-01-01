@@ -67,13 +67,13 @@
   },
   "devDependencies": {
     "@flowblade/dx": "workspace:*",
-    "@testcontainers/postgresql": "12.2.3",
+    "@testcontainers/postgresql": "12.2.4",
     "@types/bun": "1.5.0",
     "@typescript/typescript6": "6.0.2",
     "npm-run-all2": "9.1.0",
-    "rimraf": "6.1.6",
+    "rimraf": "6.1.7",
     "typedoc": "0.28.20",
-    "typedoc-plugin-markdown": "4.14.1",
+    "typedoc-plugin-markdown": "4.14.2",
     "typescript": "7.1.2",
     "vitest": "5.1.2"
   },

@@ -124,7 +124,7 @@ overrides:
   body-parser@>=2.0.0 <2.4.0: 2.4.0
   esbuild: ^0.28.2
   follow-redirects@>=1.16.0 <=1.16.1: 1.16.3
-  glob@>=9.0.0 <=14.0.1: 15.0.12
+  glob@>=9.0.0 <=14.0.1: 15.0.14
   mysql2@<=3.24.6: 3.27.0
   path-to-regexp@>=4.0.0 <6.3.0: 9.0.1
   postcss-selector-parser@<7.1.6: 7.2.1
@@ -134,10 +134,14 @@ overrides:
   astro@>=5.14.3 <=7.4.6: 7.5.2
   effect@<=3.22.0: 3.22.6
   css-what@>=2.0.0 <8.1.0: 8.1.0
-  glob@<14.0.6: 15.0.12
-  minimatch@>=7.4.0 <=11.0.9: 11.0.13
-  tar@<8.0.2: 8.2.1
+  glob@<14.0.6: 15.0.14
+  minimatch@>=7.4.0 <=11.0.9: 11.0.25
+  tar@<8.0.2: 8.2.2
   basic-ftp@<6.2.4: 6.2.6
+  glob@>=9.2.0 <15.0.14: 15.0.14
+  js-yaml@>=4.0.0 <4.3.3: 4.3.3
+  minimatch@>=11.0.0 <11.0.25: 11.0.25
+  tar@>=8.2.0 <=8.2.1: 8.2.2
 
 minimumReleaseAge: 2880
 minimumReleaseAgeExcludePrune: true
@@ -176,7 +180,6 @@ minimumReleaseAgeExclude:
   - turbo
   - typescript
   - oxlint-tsgolint
-  - "@fumari/image-size@0.1.2"
   - "@rolldown/binding-android-arm-eabi@1.6.0"
   - "@rolldown/binding-android-arm64@1.6.0"
   - "@rolldown/binding-darwin-arm64@1.6.0"
