@@ -1,4 +1,3 @@
-/* oxlint-disable typescript/no-deprecated -- tests legacy SQL span compatibility */
 import { describe, expect, expectTypeOf, it, vi } from "vitest";
 
 import * as QErrors from "../errors/index";
@@ -22,7 +21,7 @@ import {
 } from "./datasource.factories";
 
 describe(createSqlSpan, () => {
-  it("should default the time and affected rows, without columns", () => {
+  it("should default the time and affected rows", () => {
     expect(createSqlSpan({ sql: "select 1", params: [] })).toStrictEqual({
       type: "sql",
       sql: "select 1",
@@ -30,14 +29,6 @@ describe(createSqlSpan, () => {
       timeMs: 0,
       affectedRows: 0,
     });
-  });
-
-  it("should keep the columns when set", () => {
-    const columns = [{ name: "id", type: "INTEGER" }];
-
-    expect(
-      createSqlSpan({ sql: "select 1", params: [], columns }).columns
-    ).toBe(columns);
   });
 });
 
@@ -154,6 +145,51 @@ describe(getDataOrThrow, () => {
     );
 
     expect(() => getDataOrThrow(result)).toThrow(QErrors.QueryFailed);
+  });
+
+  it.each([
+    ["TimeoutError", 504],
+    ["AbortError", 499],
+  ])("should throw a QErrors.Aborted on %s", (name, statusCode) => {
+    const cause = new DOMException("stopped", name);
+    const result = createQResultError(
+      { message: "stopped", code: "ABORTED", cause },
+      meta
+    );
+
+    expect(() => getDataOrThrow(result)).toThrow(QErrors.Aborted);
+    expect(() => getDataOrThrow(result)).toThrow(
+      expect.objectContaining({
+        message: "Query aborted: stopped",
+        code: "ABORTED",
+        statusCode,
+        cause,
+      })
+    );
+  });
+
+  it("should throw an Error with the cause when the mapper failed", () => {
+    const cause = new Error("mapper bug");
+    const result = createQResultSuccess<Row[]>([{ id: 1 }], meta).map(() => {
+      throw cause;
+    });
+
+    expect(() => getDataOrThrow(result)).toThrow(
+      expect.objectContaining({ message: "mapper bug", cause })
+    );
+    expect(() => getDataOrThrow(result)).not.toThrow(QErrors.QueryFailed);
+  });
+
+  it("should throw the QErrors.TooManyResults cause itself, without onError", () => {
+    const cause = new QErrors.TooManyResults(3);
+    const result = createQResultError(
+      { message: cause.message, code: "TOO_MANY_RESULTS", cause },
+      meta
+    );
+    const onError = vi.fn<QErrorFactory>(() => new Error("onError"));
+
+    expect(() => getDataOrThrow(result, { onError })).toThrow(cause);
+    expect(onError).not.toHaveBeenCalled();
   });
 
   it("should throw the onError factory error", () => {

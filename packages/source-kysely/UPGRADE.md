@@ -2,6 +2,12 @@
 
 Breaking changes and how to migrate, by version. See the [CHANGELOG](./CHANGELOG.md) for all changes.
 
+## 1.20.0
+
+### The deprecated APIs of core are removed
+
+`maxRetries` and `delayMs` of `retry`, and `QResult.getOrThrow()` are removed. **Migrate**: see the [core upgrade guide](https://github.com/belgattitude/flowblade/blob/main/packages/core/UPGRADE.md#the-deprecated-apis-are-removed).
+
 ## 1.19.0
 
 ### `tx` is refused in the callback of a savepoint

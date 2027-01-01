@@ -529,12 +529,13 @@ describe("KyselyDatasource transactions", () => {
       const conflict = Object.assign(new Error("could not serialize access"), {
         code: "40001",
       });
-      const delayMs = vi.fn<(retry: number) => number>(() => 0);
       const { ds, calls } = createDatasource({
         handler: async () => {
           throw conflict;
         },
-        defaultOptions: { transaction: { retry: { maxRetries: 2, delayMs } } },
+        defaultOptions: {
+          transaction: { retry: { maxAttempts: 3, baseDelayMs: 0 } },
+        },
       });
       const fn = async (tx: KyselyTransactionDatasource<Database>) => {
         await tx.queryOrThrow(insertProduct(tx, 1));
@@ -543,17 +544,15 @@ describe("KyselyDatasource transactions", () => {
 
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
       expect(calls.filter((call) => call === "begin")).toHaveLength(3);
-      expect(delayMs.mock.calls).toStrictEqual([[1], [2]]);
       expect(result.meta.getSpans()[0]).toMatchObject({ retries: 2 });
 
-      // the per call retry fields win, the default delayMs is kept
+      // the per call retry fields win
       calls.length = 0;
       await ds
-        .transactionOrThrow(fn, { retry: { maxRetries: 1 } })
+        .transactionOrThrow(fn, { retry: { maxAttempts: 2 } })
         .catch(() => undefined);
 
       expect(calls.filter((call) => call === "begin")).toHaveLength(2);
-      expect(delayMs).toHaveBeenCalledTimes(3);
     });
 
     it("should run the queries in a committed transaction", async () => {

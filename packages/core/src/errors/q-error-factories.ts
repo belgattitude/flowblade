@@ -4,7 +4,7 @@ import type { QNoResultError } from "./q-no-result-error";
 import type { QTooManyResultsError } from "./q-too-many-results-error";
 
 /**
- * Create the error thrown for a failed result, ie: by `QResult.getOrThrow()`.
+ * Create the error thrown for a failed result, ie: by `queryOrThrow()`.
  */
 export type QErrorFactory = (context: {
   /**
@@ -75,8 +75,8 @@ export type QOneRowErrorFactories = {
 };
 
 /**
- * Replace the errors thrown by `getDataOrThrow()` (and the deprecated
- * `QResult.getOrThrow()`), with the same factory style as `queryOneOrThrow()`:
+ * Replace the errors thrown by `getDataOrThrow()`, with the same factory style
+ * as `queryOneOrThrow()`:
  * - `onTooManyResults`: the result has more than one row ("TOO_MANY_RESULTS"),
  * - `onError`: the other failures, ie: the query failed ("QUERY_FAILED",
  *   "ABORTED") or the `map()` transform threw ("MAP_FAILED").

@@ -5,7 +5,7 @@ import { setImmediate, setTimeout as sleep } from "node:timers/promises";
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 import { isTransientDbError } from "@flowblade/core";
 import type { Logger } from "@logtape/logtape";
-import { it as base, describe, expect, vi } from "vitest";
+import { it as base, describe, expect, onTestFinished, vi } from "vitest";
 
 import {
   DuckdbAcquireTimeoutError,
@@ -467,10 +467,12 @@ describe("DuckdbConnectionManager", () => {
             queries.push(
               conn.query(update, {
                 retry: {
-                  maxRetries: 50,
-                  delayMs: () => {
+                  maxAttempts: 50,
+                  baseDelayMs: 30,
+                  maxDelayMs: 30,
+                  shouldRetry: (failure) => {
                     waiting.resume();
-                    return 30;
+                    return isTransientDbError(failure);
                   },
                 },
               })
@@ -886,11 +888,16 @@ describe("DuckdbConnectionManager", () => {
       await updated.paused;
       const leases: Promise<{ release: () => void }>[] = [];
       const retry = {
-        maxRetries: 3,
+        baseDelayMs: 0,
         // another call takes the connection before the retry
-        delayMs: () => {
-          leases.push(manager.acquire());
-          return 0;
+        shouldRetry: (failure: unknown) => {
+          const isConflict =
+            failure instanceof QErrors.QueryConflict ||
+            failure instanceof QErrors.TransactionConflict;
+          if (isConflict) {
+            leases.push(manager.acquire());
+          }
+          return isConflict;
         },
       };
       const releaseLeases = async () => {
@@ -1166,7 +1173,7 @@ describe("DuckdbConnectionManager", () => {
             );
           }
         },
-        { retry: { maxRetries: 2 } }
+        { retry: { maxAttempts: 3 } }
       );
 
       expect(error).toBeUndefined();
@@ -1328,7 +1335,7 @@ describe("DuckdbConnectionManager", () => {
       it("runs all the concurrent writes", async ({ createManager }) => {
         const ds = await createTable(createManager(), {
           query: {
-            retry: { maxRetries: 50, delayMs: () => Math.random() * 5 },
+            retry: { maxAttempts: 50, baseDelayMs: 5, maxDelayMs: 5 },
           },
         });
 
@@ -1344,7 +1351,7 @@ describe("DuckdbConnectionManager", () => {
         ).resolves.toMatchObject({ data: { n: 30 } });
       });
 
-      it("retries with the new options, and reports it in the meta", async ({
+      it("retries with the options, and reports it in the meta", async ({
         createManager,
       }) => {
         const ds = await createTable(createManager());
@@ -1372,12 +1379,18 @@ describe("DuckdbConnectionManager", () => {
         const manager = createManager({ maxConnections: 2 });
         const ds = await createTable(manager);
         const unlock = await lockRow(ds);
-        const delayMs = vi.fn<(retry: number) => number>(() => 300);
+        const shouldRetry =
+          vi.fn<(error: unknown) => boolean>(isTransientDbError);
+        // the longest delay: 300ms, then 600ms...
+        const random = vi.spyOn(Math, "random").mockReturnValue(0.999);
+        onTestFinished(() => random.mockRestore());
 
-        const retried = ds.query(update, { retry: { maxRetries: 5, delayMs } });
+        const retried = ds.query(update, {
+          retry: { maxAttempts: 6, baseDelayMs: 300, shouldRetry },
+        });
         await vi.waitFor(
           () => {
-            expect(delayMs).toHaveBeenCalledWith(1);
+            expect(shouldRetry).toHaveBeenCalledOnce();
             // only the transaction
             expect(manager.getStats().active).toBe(1);
           },
@@ -1389,31 +1402,32 @@ describe("DuckdbConnectionManager", () => {
         await expect(retried).resolves.toMatchObject({ error: undefined });
       });
 
-      it("gives up after maxRetries, the call wins over the default", async ({
+      it("gives up after maxAttempts, the call wins over the default", async ({
         createManager,
       }) => {
-        const delayMs = vi.fn<(retry: number) => number>(() => 0);
+        const shouldRetry =
+          vi.fn<(error: unknown) => boolean>(isTransientDbError);
         const ds = await createTable(createManager(), {
-          query: { retry: { maxRetries: 2, delayMs } },
+          query: { retry: { maxAttempts: 3, baseDelayMs: 0, shouldRetry } },
         });
         const unlock = await lockRow(ds);
 
         const byDefault = await ds.query(update);
 
         expect(byDefault.error?.code).toBe("QUERY_CONFLICT");
-        expect(delayMs.mock.calls).toStrictEqual([[1], [2]]);
+        expect(shouldRetry).toHaveBeenCalledTimes(2);
 
-        delayMs.mockClear();
-        await ds.query(update, { retry: { maxRetries: 0 } });
+        shouldRetry.mockClear();
+        await ds.query(update, { retry: { maxAttempts: 1 } });
         await ds.query(update, { retry: false });
 
-        expect(delayMs).not.toHaveBeenCalled();
+        expect(shouldRetry).not.toHaveBeenCalled();
 
         await expect(
-          ds.queryOrThrow(update, { retry: { maxRetries: 1 } })
+          ds.queryOrThrow(update, { retry: { maxAttempts: 2 } })
         ).rejects.toBeInstanceOf(QErrors.QueryConflict);
 
-        expect(delayMs).toHaveBeenCalledOnce();
+        expect(shouldRetry).toHaveBeenCalledOnce();
 
         await unlock();
       });
@@ -1425,7 +1439,7 @@ describe("DuckdbConnectionManager", () => {
         // the timeout covers all the attempts, it isn't restarted
         const { error } = await ds.query(update, {
           timeout: 50,
-          retry: { maxRetries: 1000, delayMs: 20 },
+          retry: { maxAttempts: 1000, baseDelayMs: 20, maxDelayMs: 20 },
         });
 
         expect(error).toMatchObject({
@@ -1439,21 +1453,25 @@ describe("DuckdbConnectionManager", () => {
       it("only retries the conflicts, outside of a transaction", async ({
         createManager,
       }) => {
-        const delayMs = vi.fn<(retry: number) => number>(() => 0);
-        const retry = { maxRetries: 3, delayMs };
+        const shouldRetry =
+          vi.fn<(error: unknown) => boolean>(isTransientDbError);
+        const retry = { baseDelayMs: 0, shouldRetry };
         const ds = await createTable(createManager());
 
         const failed = await ds.query(sql`SELECT * FROM missing`, { retry });
 
         expect(failed.error?.code).toBe("QUERY_FAILED");
+        expect(shouldRetry).toHaveBeenCalledOnce();
+        expect(failed.meta.getSpansByType("sql")[0]?.retries).toBeUndefined();
 
+        shouldRetry.mockClear();
         const unlock = await lockRow(ds);
         const { error } = await ds.transaction((tx) =>
           tx.queryOrThrow(update, { retry })
         );
 
         expect(error?.code).toBe("TRANSACTION_CONFLICT");
-        expect(delayMs).not.toHaveBeenCalled();
+        expect(shouldRetry).not.toHaveBeenCalled();
 
         await unlock();
       });
@@ -1461,8 +1479,9 @@ describe("DuckdbConnectionManager", () => {
       it("doesn't retry in a transaction started with BEGIN", async ({
         createManager,
       }) => {
-        const delayMs = vi.fn<(retry: number) => number>(() => 0);
-        const retry = { maxRetries: 3, delayMs };
+        const shouldRetry =
+          vi.fn<(error: unknown) => boolean>(isTransientDbError);
+        const retry = { baseDelayMs: 0, shouldRetry };
         const ds = await createTable(createManager());
         const unlock = await lockRow(ds);
 
@@ -1485,7 +1504,7 @@ describe("DuckdbConnectionManager", () => {
           );
         });
 
-        expect(delayMs).not.toHaveBeenCalled();
+        expect(shouldRetry).not.toHaveBeenCalled();
 
         await unlock();
       });
@@ -1553,13 +1572,15 @@ describe("DuckdbConnectionManager", () => {
         const logged = new DuckdbDatasource({ connection: manager, logger });
         const unlock = await lockRow(ds);
 
-        await logged.query(update, { retry: { maxRetries: 2, delayMs: 0 } });
+        await logged.query(update, {
+          retry: { maxAttempts: 3, baseDelayMs: 0 },
+        });
 
         expect(warn).toHaveBeenCalledTimes(2);
         expect(error).toHaveBeenCalledOnce();
 
         await unlock();
-        await logged.query(update, { retry: { maxRetries: -1 }, name: "bad" });
+        await logged.query(update, { retry: { maxAttempts: 0 }, name: "bad" });
 
         expect(error).toHaveBeenCalledTimes(2);
         expect(error).toHaveBeenLastCalledWith(
@@ -1573,14 +1594,14 @@ describe("DuckdbConnectionManager", () => {
       }) => {
         const ds = await createTable(createManager());
 
-        const badRetry = await ds.query(update, { retry: { maxRetries: -1 } });
+        const badRetry = await ds.query(update, { retry: { maxAttempts: 0 } });
         const badTimeout = await ds.query(update, {
           timeout: -1,
-          retry: { maxRetries: 1 },
+          retry: true,
         });
 
         expect(badRetry.error?.message).toContain(
-          "retry.maxRetries must be a non-negative integer"
+          "retry.maxAttempts must be a positive integer"
         );
         expect(badTimeout.error?.message).toContain("Invalid timeout '-1'");
         expect(badRetry.meta.getSpans()).toMatchObject([
@@ -1891,7 +1912,7 @@ describe("DuckdbConnectionManager", () => {
       };
       const afterClose: unknown[] = [];
       const calls = [
-        ds.query(slowQuery, { signal: own.signal, retry: { maxRetries: 2 } }),
+        ds.query(slowQuery, { signal: own.signal, retry: true }),
         ds.withConnection(async (conn) => {
           const result = await conn.query(slowQuery);
           const next = await conn.query(sql`SELECT 1`);

@@ -1,8 +1,6 @@
 import { type Err, type Ok, Result } from "better-result";
 
 import type { QColumnModel } from "../cm/q-column-model";
-import type { QGetOrThrowErrorFactories } from "../errors/q-error-factories";
-import { qErrorToException } from "../errors/q-error-to-exception";
 import { QMeta, type QMetaJsonifiable } from "../meta/q-meta";
 import type { MapFailedQError, QError } from "./types";
 
@@ -354,74 +352,6 @@ class QResultImpl<out TData, out TError extends QError | undefined> {
       error: this.#innerResult.error,
       shape,
     }) as QResult<TMappedData, TMappedError>;
-  };
-
-  /**
-   * Get (unwrap) the success value or throw, depending on the error `code`:
-   * - "QUERY_FAILED": a `QErrors.QueryFailed`, the driver error as cause,
-   * - "QUERY_CONFLICT": a `QErrors.QueryConflict`, the driver error as cause,
-   * - "ABORTED": a `QErrors.Aborted`, the abort reason as cause,
-   * - "TOO_MANY_RESULTS": the `QErrors.TooManyResults` cause itself,
-   * - "MAP_FAILED": an Error with the transform error as cause.
-   *
-   * To throw your own errors, pass `onError` / `onTooManyResults` factories
-   * (same style as `queryOneOrThrow()`), or a function receiving the QError.
-   *
-   * @example
-   * ```typescript
-   * import { HttpInternalServerError, HttpServiceUnavailable } from "@httpx/exception";
-   *
-   * const failureResult = new QResult<SuccessPayload, QError>({
-   *   error: {
-   *     message: "Error message",
-   *     code: "QUERY_FAILED",
-   *   },
-   * });
-   *
-   * failureResult.getOrThrow(); // 👈 throw QErrors.QueryFailed('Query failed: Error message')
-   *
-   * // 👇 Throw your own errors, the default one is available as cause
-   * failureResult.getOrThrow({
-   *   // query failures ("QUERY_FAILED", "ABORTED", "MAP_FAILED")
-   *   onError: ({ error, qError }) =>
-   *     qError.code === "ABORTED"
-   *       ? new HttpServiceUnavailable({ cause: error })
-   *       : new HttpInternalServerError({ cause: error }),
-   *   // more than one row (queryOne() results)
-   *   onTooManyResults: ({ error, rowCount }) =>
-   *     new HttpInternalServerError({
-   *       message: `Expected one row, got ${rowCount}`,
-   *       cause: error,
-   *     }),
-   * });
-   *
-   * // 👇 Or with a function receiving the QError
-   * failureResult.getOrThrow((qErr) => {
-   *   return new HttpServiceUnavailable({ cause: new Error(qErr.message) });
-   * });
-   * ```
-   *
-   * @throws Error if the result is a failure
-   *
-   * @deprecated Use the datasource throwing methods instead:
-   * - `ds.queryOrThrow(query)` instead of `(await ds.query(query)).getOrThrow()`
-   * - `ds.queryOneOrThrow(query, { defaultValue: null })` instead of
-   *   `(await ds.queryOne(query)).getOrThrow()`
-   * - or check `error` / `isError()` before accessing `data`.
-   *
-   * By default they throw the same errors, but unlike `getOrThrow()` they
-   * apply the datasource `defaultOptions` error factories. To keep the
-   * default errors, pass `onError: ({ error }) => error`.
-   */
-  getOrThrow = (
-    factories?: QGetOrThrowErrorFactories | ((qError: QError) => Error)
-  ): TData => {
-    if (this.error !== undefined) {
-      throw typeof factories === "function"
-        ? factories(this.error)
-        : qErrorToException(this.error, this.#meta, factories);
-    }
-    return this.data as TData;
   };
 
   /**

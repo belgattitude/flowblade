@@ -125,7 +125,7 @@ For a query that can fail, use `tx.savepoint(async (sp) => { ... })`, with `sp` 
 
 ### HIGH: a `signal` doesn't stop a query
 
-With a `signal`, you get `ABORTED` at once, but the query goes on in the database and keeps its connection. A `timeout` cancels it on Postgres and MySQL. For a `stream()`, both cancel it.
+With a `signal`, you get `ABORTED` at once, but the query goes on in the database and keeps its connection. A `timeout` cancels it on Postgres and MySQL. For a `stream()`, both cancel it, but in a transaction only on SQL Server.
 
 ### HIGH: streaming a large SQLite result
 

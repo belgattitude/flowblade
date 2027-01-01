@@ -77,12 +77,6 @@ export type TransactionOptions = {
 };
 
 /**
- * @deprecated Use `DatasourceRetryOptions`, the options are the same for the
- * queries and the transactions.
- */
-export type TransactionRetryOptions = DatasourceRetryOptions;
-
-/**
  * Datasource level default options of `transaction()` and
  * `transactionOrThrow()` (`defaultOptions.transaction`).
  *

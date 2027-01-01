@@ -860,7 +860,7 @@ describe(runTransaction, () => {
           }
           return attempts;
         },
-        { retry: { maxRetries: 3, delayMs: 0 } },
+        { retry: { baseDelayMs: 0 } },
         { isConflictError, onRetry }
       );
 
@@ -892,7 +892,7 @@ describe(runTransaction, () => {
       const { driver, run } = createDriver();
       const result = await run(
         () => Promise.reject(createConflict()),
-        { retry: { maxRetries: 2, delayMs: (retry) => retry } },
+        { retry: { maxAttempts: 3, baseDelayMs: 0 } },
         { isConflictError }
       );
 
@@ -902,11 +902,9 @@ describe(runTransaction, () => {
     });
 
     it("should use the default retry options, the per call fields win", async () => {
-      const onRetry = vi.fn<(info: { delayMs: number }) => void>();
       const extra = {
         isConflictError,
-        onRetry,
-        defaultRetry: { maxRetries: 1, delayMs: 7 },
+        defaultRetry: { maxAttempts: 2, baseDelayMs: 0 },
       };
       const conflict = () => Promise.reject(createConflict());
 
@@ -915,38 +913,19 @@ describe(runTransaction, () => {
 
       expect(defaults.driver.begin).toHaveBeenCalledTimes(2);
 
-      // the default delayMs is kept
       const perCall = createDriver();
-      await perCall.run(conflict, { retry: { maxRetries: 2 } }, extra);
+      await perCall.run(conflict, { retry: { maxAttempts: 3 } }, extra);
 
       expect(perCall.driver.begin).toHaveBeenCalledTimes(3);
-      expect(onRetry.mock.calls.map(([info]) => info.delayMs)).toStrictEqual([
-        7, 7, 7,
-      ]);
 
       const disabled = createDriver();
       const result = await disabled.run(
         conflict,
-        { retry: { maxRetries: 0 } },
+        { retry: { maxAttempts: 1 } },
         extra
       );
 
       expect(disabled.driver.begin).toHaveBeenCalledOnce();
-      expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
-    });
-
-    it("should not retry with a default delay only", async () => {
-      const { driver, run } = createDriver();
-      const result = await run(
-        () => Promise.reject(createConflict()),
-        undefined,
-        {
-          isConflictError,
-          defaultRetry: { delayMs: 0 },
-        }
-      );
-
-      expect(driver.begin).toHaveBeenCalledOnce();
       expect(result.error?.code).toBe("TRANSACTION_CONFLICT");
     });
 
@@ -957,7 +936,7 @@ describe(runTransaction, () => {
       try {
         await run(
           () => Promise.reject(createConflict()),
-          { retry: { maxRetries: 2 } },
+          { retry: { maxAttempts: 3 } },
           { isConflictError, onRetry }
         );
       } finally {
@@ -1017,7 +996,7 @@ describe(runTransaction, () => {
       }
     });
 
-    it("should retry with the new options, the per call fields win", async () => {
+    it("should retry with the options, the per call fields win", async () => {
       const conflict = () => Promise.reject(createConflict());
       const count = async (
         retry: boolean | DatasourceRetryOptions | undefined,
@@ -1040,16 +1019,9 @@ describe(runTransaction, () => {
         count({ maxAttempts: 2 }, fast),
         count({ maxAttempts: 1 }, { maxAttempts: 5, ...fast }),
         count({}, { maxAttempts: 3, ...fast }),
-        // the deprecated option still wins per call
-        count({ maxRetries: 0 }, { maxAttempts: 5, ...fast }),
-        count({ maxAttempts: 2 }, { maxRetries: 5, delayMs: 0 }),
-        // `delayMs` is ignored, not the options replacing it
-        count({ baseDelayMs: 0, delayMs: 0 }),
-        count({ maxDelayMs: 0, delayMs: 0 }),
-        count({ shouldRetry: () => true, delayMs: 0 }),
       ]);
 
-      expect(counts).toStrictEqual([1, 4, 4, 2, 1, 3, 1, 2, 4, 4, 4]);
+      expect(counts).toStrictEqual([1, 4, 4, 2, 1, 3]);
     });
 
     describe("when the rollback fails", () => {
@@ -1102,18 +1074,6 @@ describe(runTransaction, () => {
 
         expect(outcome).toStrictEqual(["TRANSACTION_FAILED", 2]);
       });
-    });
-
-    it("should let the new delay options win over a default delayMs", async () => {
-      const delayMs = vi.fn<(retry: number) => number>(() => 0);
-      const { run } = createDriver();
-      await run(
-        () => Promise.reject(createConflict()),
-        { retry: { baseDelayMs: 0 } },
-        { isConflictError, defaultRetry: { maxRetries: 2, delayMs } }
-      );
-
-      expect(delayMs).not.toHaveBeenCalled();
     });
 
     it("should retry the errors accepted by shouldRetry only", async () => {
@@ -1189,7 +1149,7 @@ describe(runTransaction, () => {
       const { driver, run } = createDriver();
       const result = await run(
         () => Promise.reject(new Error("syntax error")),
-        { retry: { maxRetries: 3, delayMs: 0 } },
+        { retry: { baseDelayMs: 0 } },
         { isConflictError }
       );
 
@@ -1204,7 +1164,7 @@ describe(runTransaction, () => {
         () => Promise.reject(createConflict()),
         {
           signal: controller.signal,
-          retry: { maxRetries: 3, delayMs: 1000 },
+          retry: { baseDelayMs: 1000 },
         },
         {
           isConflictError,
@@ -1222,12 +1182,12 @@ describe(runTransaction, () => {
       const { driver, run } = createDriver();
       const result = await run(async () => 1, {
         name: "invalid",
-        retry: { maxRetries: -1 },
+        retry: { maxAttempts: 0 },
       });
 
       expect(driver.begin).not.toHaveBeenCalled();
       expect(result.error).toMatchObject({
-        message: "retry.maxRetries must be a non-negative integer, got -1",
+        message: "retry.maxAttempts must be a positive integer, got 0",
         code: "TRANSACTION_FAILED",
       });
       expect(result.error).toBeInstanceOf(QErrors.TransactionFailed);
@@ -1304,7 +1264,7 @@ describe(runTransaction, () => {
           Promise.reject(
             Object.assign(new Error("conflict"), { code: "40001" })
           ),
-        { retry: { maxRetries: 1, delayMs: 0 } },
+        { retry: { maxAttempts: 2, baseDelayMs: 0 } },
         {
           log: { logger, source: "test" },
           isConflictError: (error) =>

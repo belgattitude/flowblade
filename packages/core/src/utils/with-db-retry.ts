@@ -28,51 +28,6 @@ type ResolvedRetry = {
   shouldRetry: ((error: unknown) => boolean) | undefined;
 };
 
-/**
- * @throws {RangeError} when the value isn't an integer from `min`
- */
-const assertInteger = (name: string, value: number, min: 0 | 1): void => {
-  if (!Number.isInteger(value) || value < min) {
-    throw new RangeError(
-      `retry.${name} must be a ${min === 0 ? "non-negative" : "positive"} integer, got ${value}`
-    );
-  }
-};
-
-/* oxlint-disable typescript/no-deprecated -- maxRetries and delayMs are still supported */
-const getMaxAttempts = (
-  options: DatasourceRetryOptions | undefined
-): number | undefined => {
-  if (options?.maxAttempts !== undefined) {
-    assertInteger("maxAttempts", options.maxAttempts, 1);
-    return options.maxAttempts;
-  }
-  if (options?.maxRetries !== undefined) {
-    assertInteger("maxRetries", options.maxRetries, 0);
-    return options.maxRetries + 1;
-  }
-  return undefined;
-};
-
-/** The deprecated `delayMs`, unless the options have the ones replacing it. */
-const getCustomDelay = (
-  retry: DatasourceRetryOptions | undefined,
-  defaultRetry: DatasourceRetryOptions | undefined
-): DatasourceRetryOptions["delayMs"] => {
-  for (const options of [retry, defaultRetry]) {
-    if (
-      options?.baseDelayMs !== undefined ||
-      options?.maxDelayMs !== undefined
-    ) {
-      return undefined;
-    }
-    if (options?.delayMs !== undefined) {
-      return options.delayMs;
-    }
-  }
-  return undefined;
-};
-
 /** `true` has no field: the ones of the datasource are used, or the default. */
 const toRetryOptions = (retry: Retry): DatasourceRetryOptions | undefined => {
   if (typeof retry === "boolean") {
@@ -97,19 +52,16 @@ export const resolveRetry = (
   }
   const retry = toRetryOptions(callRetry);
   const defaultRetry = toRetryOptions(datasourceRetry);
-  // the deprecated `delayMs` never enabled the retries by itself
-  const isEnabled = [retry, defaultRetry].some(
-    (options) =>
-      options !== undefined &&
-      (options.delayMs === undefined ||
-        options.baseDelayMs !== undefined ||
-        options.maxDelayMs !== undefined ||
-        options.shouldRetry !== undefined)
-  );
+  const isEnabled = retry !== undefined || defaultRetry !== undefined;
   const maxAttempts =
-    getMaxAttempts(retry) ??
-    getMaxAttempts(defaultRetry) ??
+    retry?.maxAttempts ??
+    defaultRetry?.maxAttempts ??
     (isEnabled ? DEFAULT_MAX_ATTEMPTS : 1);
+  if (!Number.isInteger(maxAttempts) || maxAttempts < 1) {
+    throw new RangeError(
+      `retry.maxAttempts must be a positive integer, got ${maxAttempts}`
+    );
+  }
   const baseDelayMs =
     retry?.baseDelayMs ?? defaultRetry?.baseDelayMs ?? DEFAULT_BASE_DELAY_MS;
   const maxDelayMs =
@@ -130,13 +82,9 @@ export const resolveRetry = (
       );
     }
   }
-  const delayMs = getCustomDelay(retry, defaultRetry);
   return {
     maxAttempts,
     getDelayMs: (retryNumber) => {
-      if (delayMs !== undefined) {
-        return typeof delayMs === "number" ? delayMs : delayMs(retryNumber);
-      }
       // full jitter: the concurrent retries don't conflict again
       const backoff = Math.min(
         maxDelayMs,
@@ -147,7 +95,6 @@ export const resolveRetry = (
     shouldRetry: retry?.shouldRetry ?? defaultRetry?.shouldRetry,
   };
 };
-/* oxlint-enable typescript/no-deprecated */
 
 /**
  * Check the default `retry` options of a datasource, to fail early in its

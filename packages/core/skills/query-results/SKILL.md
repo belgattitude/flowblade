@@ -115,7 +115,9 @@ export const search = async (
 
 - `timeout` is in milliseconds. Set a default with `defaultOptions: { query: { timeout: 30_000 }, stream: { timeout: 300_000 } }` in the constructor of the datasource.
 - Not all the adapters stop the query on the database: see the skill of the adapter.
-- Retries are **off by default**. `{ retry: true }` runs the query again after a conflict, 4 attempts at most. `{ retry: { maxAttempts: 3 } }` changes it. Databricks SQL doesn't have this option.
+- Retries are **off by default**. `{ retry: true }` runs the query again after a conflict (deadlock, serialization failure), 4 attempts at most, the first one included. Databricks SQL doesn't have this option.
+- The options: `maxAttempts` (4), `baseDelayMs` (250) and `maxDelayMs` (5000). The delay is random and doubles at each retry: 0-250ms, 0-500ms, then 0-1s. `shouldRetry` replaces the errors that are retried.
+- Set them for all the queries with `defaultOptions: { query: { retry: { maxAttempts: 3 } } }`. A call with `retry: false` still makes a single attempt.
 - `withDbRetry()` does the same for any function, ie: a transaction of the driver.
 
 ## Read the metadata
@@ -139,6 +141,10 @@ It doesn't add a `LIMIT`: all the rows are read, then counted. Filter on a uniqu
 ### HIGH: retrying a lost connection
 
 The database may have committed the write just before. By default only the conflicts are retried. Keep `isTransientDbError(error)` in your own `shouldRetry`, and only add errors for which nothing has run.
+
+### HIGH: `maxRetries` or `delayMs`
+
+They were removed in 0.23.0. TypeScript reports them, but in JavaScript they are ignored without an error, and a `retry` object is enough to enable 4 attempts. Write `maxAttempts` (the first attempt counts: `maxRetries: 3` is `maxAttempts: 4`, and `maxRetries: 0` is `maxAttempts: 1`), and `baseDelayMs` / `maxDelayMs` for the delay.
 
 ### MEDIUM: all the rows in memory
 

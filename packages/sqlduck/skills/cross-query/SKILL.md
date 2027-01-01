@@ -171,7 +171,7 @@ import * as z from "zod";
 type DB = { country: { code: string; name: string } };
 
 export const createCross = (dsDuck: DuckdbDatasource) =>
-  new CrossQuery({ duckdb: dsDuck, cache: { ttl: "5m" } }); // the default ttl
+  new CrossQuery({ duckdb: dsDuck, cache: { ttl: "5m" } }); // for the sources without a ttl
 
 export const countriesSource = (dsPg: KyselyDatasource<DB>, tenant: string) =>
   kyselySource(dsPg, {

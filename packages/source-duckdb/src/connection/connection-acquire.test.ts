@@ -169,7 +169,7 @@ describe("acquiring a connection", () => {
         });
         const results = await Promise.all([
           ds.query(insert, { timeout: 30 }),
-          ds.query(insert, { timeout: 30, retry: { maxRetries: 3 } }),
+          ds.query(insert, { timeout: 30, retry: true }),
           ds.transaction(async (tx) => await tx.queryOrThrow(insert), {
             signal: AbortSignal.timeout(30),
           }),

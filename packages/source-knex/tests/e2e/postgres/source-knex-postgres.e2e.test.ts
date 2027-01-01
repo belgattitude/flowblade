@@ -221,7 +221,7 @@ describe("Postgres e2e", () => {
           attempts++;
           return decrementAfterConcurrentChange(tx, attempts === 1);
         },
-        { isolationLevel: "repeatable read", retry: { maxRetries: 2 } }
+        { isolationLevel: "repeatable read", retry: { maxAttempts: 3 } }
       );
 
       expect(result.error).toBeUndefined();
@@ -325,7 +325,7 @@ describe("Postgres e2e", () => {
       };
       let attemptsA = 0;
       let attemptsB = 0;
-      const options = { retry: { maxRetries: 2, delayMs: 10 } };
+      const options = { retry: { maxAttempts: 3, baseDelayMs: 10 } };
       const [a, b] = await Promise.all([
         ds.transaction((tx) => lockBoth(tx, 1, 2, ++attemptsA), options),
         ds.transaction((tx) => lockBoth(tx, 2, 1, ++attemptsB), options),

@@ -58,7 +58,7 @@ export const placeOrder = async (ds: Datasource, productId: number) => {
 
 | Option | Description |
 | --- | --- |
-| `retry` | Off by default. Runs the whole callback again after a deadlock or a serialization failure |
+| `retry` | Off by default. Runs the whole callback again after a deadlock or a serialization failure. `true`, or `{ maxAttempts, baseDelayMs, maxDelayMs, shouldRetry }` (4 attempts, 250ms, 5s by default). For all the transactions: `defaultOptions: { transaction: { retry: true } }` |
 | `isolationLevel` | `"serializable"`, `"repeatable read"`... Not with DuckDB nor SQLite |
 | `accessMode` | `"read only"` or `"read write"`. Ignored on SQL Server and SQLite |
 | `signal` | Aborts it, never committed. There is no `timeout`: use `AbortSignal.timeout(10_000)` |
