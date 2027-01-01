@@ -72,8 +72,8 @@ export class FileSystemUtils {
     }
     try {
       fs.accessSync(path, fs.constants.W_OK);
-    } catch {
-      throw new Error(`${label} '${path}' must be writable`);
+    } catch (error) {
+      throw new Error(`${label} '${path}' must be writable`, { cause: error });
     }
   };
 

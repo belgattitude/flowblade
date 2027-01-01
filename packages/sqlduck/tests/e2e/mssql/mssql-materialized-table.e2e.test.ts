@@ -1,3 +1,4 @@
+/* oxlint-disable typescript/no-deprecated -- tests withMaterializedKyselyQuery, replaced by CrossQuery */
 import type { DuckDBConnection } from "@duckdb/node-api";
 import type { KyselyDatasource } from "@flowblade/source-kysely";
 import { sql as sqlt } from "@flowblade/sql-tag";
