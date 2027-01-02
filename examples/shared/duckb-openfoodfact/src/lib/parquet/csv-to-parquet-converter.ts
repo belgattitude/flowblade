@@ -20,6 +20,11 @@ export type CsvToParquetOptions = {
   /** @default "zstd" */
   compression?: "zstd" | "snappy" | "gzip" | "uncompressed";
   /**
+   * zstd level, 1 (fast) to 22 (small): ignored for the other compressions
+   * @default 6 (DuckDB's default is 3)
+   */
+  compressionLevel?: number;
+  /**
    * Parquet format version: v2 has the newer encodings (delta, byte stream
    * split), smaller files, read by DuckDB, Arrow, Spark, Polars...
    * @default "v2"
@@ -41,7 +46,7 @@ export type ParquetFile = {
 };
 
 /**
- * Converts CSV files to Parquet (v2, zstd by default) with DuckDB, with an
+ * Converts CSV files to Parquet (v2, zstd level 6 by default) with DuckDB, with an
  * explicit schema (no type detection): the CSV is streamed, the conversion
  * can be larger than the memory (DuckDB spills to disk).
  *
@@ -90,10 +95,18 @@ export class CsvToParquetConverter implements Disposable {
     parquetFile: string,
     options: CsvToParquetOptions
   ): string {
-    const { schema, compression = "zstd", parquetVersion = "v2" } = options;
+    const {
+      schema,
+      compression = "zstd",
+      compressionLevel = 6,
+      parquetVersion = "v2",
+    } = options;
     const copyOptions = [
       "FORMAT parquet",
       `COMPRESSION ${compression}`,
+      ...(compression === "zstd"
+        ? [`COMPRESSION_LEVEL ${compressionLevel}`]
+        : []),
       `PARQUET_VERSION ${parquetVersion}`,
       ...(options.rowGroupSize === undefined
         ? []

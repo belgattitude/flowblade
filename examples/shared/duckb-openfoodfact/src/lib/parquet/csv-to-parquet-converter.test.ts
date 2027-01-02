@@ -160,6 +160,23 @@ describe("CsvToParquetConverter", () => {
     ).rejects.toThrow(/^The csv file doesn't exist/);
   });
 
+  it("only sets the compression level for zstd", () => {
+    const options = { schema: new CsvSchema({ columns: { code: "VARCHAR" } }) };
+
+    expect(
+      CsvToParquetConverter.buildCopySql("a.csv", "a.parquet", {
+        ...options,
+        compressionLevel: 12,
+      })
+    ).toContain("(FORMAT parquet, COMPRESSION zstd, COMPRESSION_LEVEL 12,");
+    expect(
+      CsvToParquetConverter.buildCopySql("a.csv", "a.parquet", {
+        ...options,
+        compression: "snappy",
+      })
+    ).toContain("(FORMAT parquet, COMPRESSION snappy, PARQUET_VERSION v2)");
+  });
+
   it("builds the COPY statement", () => {
     expect(
       CsvToParquetConverter.buildCopySql("it's.csv", "out.parquet", {
@@ -173,7 +190,7 @@ describe("CsvToParquetConverter", () => {
     ).toBe(
       [
         String.raw`COPY (SELECT "code" FROM read_csv('it''s.csv', header = true, auto_detect = false, columns = {'code': 'VARCHAR', 'price': 'DOUBLE'}, delim = ';', quote = '"', escape = '"', new_line = '\r\n', strict_mode = true, null_padding = false))`,
-        "TO 'out.parquet' (FORMAT parquet, COMPRESSION zstd, PARQUET_VERSION v2, ROW_GROUP_SIZE 100000)",
+        "TO 'out.parquet' (FORMAT parquet, COMPRESSION zstd, COMPRESSION_LEVEL 6, PARQUET_VERSION v2, ROW_GROUP_SIZE 100000)",
       ].join("\n")
     );
   });
