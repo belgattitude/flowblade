@@ -9,8 +9,8 @@ import dedent from "dedent";
 import prettyBytes from "pretty-bytes";
 import pc from "tinyrainbow";
 
-import { scriptsConfig } from "./config/scripts.config";
-import { formatTimeMsToSeconds } from "./utils/formatter";
+import { scriptsConfig } from "./config/scripts.config.ts";
+import { formatTimeMsToSeconds } from "./utils/formatter.ts";
 
 const { local: sourceParquet } = scriptsConfig.openfoodfact.foodData;
 const {

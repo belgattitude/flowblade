@@ -12,9 +12,9 @@ import type { AddressInfo } from "node:net";
 import os from "node:os";
 import path from "node:path";
 
-import { DownloadVerificationError } from "./download-utils";
-import type { DownloadProgress, DownloadTarget } from "./download.types";
-import { FileDownloader } from "./file-downloader";
+import { DownloadVerificationError } from "./download-utils.ts";
+import type { DownloadProgress, DownloadTarget } from "./download.types.ts";
+import { FileDownloader } from "./file-downloader.ts";
 
 const content = Buffer.from("x".repeat(100_000));
 const sha256 = createHash("sha256").update(content).digest("hex");

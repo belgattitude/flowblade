@@ -4,7 +4,7 @@ import {
   normalizeEtag,
   toRemoteFileInfo,
   verifyDownload,
-} from "./download-utils";
+} from "./download-utils.ts";
 
 const sha256 = "a".repeat(64);
 const url = "https://example.com/food.parquet";

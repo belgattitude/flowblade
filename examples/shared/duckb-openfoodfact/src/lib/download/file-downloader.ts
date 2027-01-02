@@ -11,7 +11,7 @@ import {
   compareWithRemote,
   toRemoteFileInfo,
   verifyDownload,
-} from "./download-utils";
+} from "./download-utils.ts";
 import type {
   DownloadedFile,
   DownloadMetadata,
@@ -20,7 +20,7 @@ import type {
   LocalFileCheck,
   LocalFileInfo,
   RemoteFileInfo,
-} from "./download.types";
+} from "./download.types.ts";
 
 export type FileDownloaderOptions = {
   /**

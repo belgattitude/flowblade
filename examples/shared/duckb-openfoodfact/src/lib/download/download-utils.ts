@@ -3,7 +3,7 @@ import type {
   DownloadMetadata,
   LocalFileCheck,
   RemoteFileInfo,
-} from "./download.types";
+} from "./download.types.ts";
 
 /** The downloaded file isn't the remote one: incomplete or corrupted */
 export class DownloadVerificationError extends Error {
