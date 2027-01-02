@@ -1,7 +1,10 @@
+import { createHash } from "node:crypto";
 import fs from "node:fs";
+import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
+import { styleText } from "node:util";
 
 import {
   cancel,
@@ -14,6 +17,7 @@ import {
   note,
   outro,
   progress,
+  spinner,
 } from "@clack/prompts";
 import ky from "ky";
 import prettyBytes from "pretty-bytes";
@@ -25,6 +29,9 @@ const remoteParquet = scriptsConfig.openfoodfact.foodData.remote;
 const { local: localParquet } = scriptsConfig.openfoodfact.foodData;
 // saved after each download, to know later whether the remote file changed
 const localMetadataFile = `${localParquet}.json`;
+// the download is written there, then renamed once checked: an interrupted
+// or corrupted download never replaces the local file
+const partialParquet = `${localParquet}.part`;
 
 const PROGRESS_THROTTLE_MS = 1000;
 // the progress bar counts in 1/1000 of the file
@@ -38,12 +45,16 @@ const interactive = isTTY(process.stdout) && !isCI();
 type DownloadMetadata = {
   url: string;
   etag: string | null;
+  sha256?: string | null;
   size: number;
   downloadedAt: string;
 };
 
 type RemoteInfo = {
+  /** the sha256 on Hugging Face, otherwise the etag of the server */
   etag: string | null;
+  /** to check the downloaded file, only given by Hugging Face */
+  sha256: string | null;
   size: number | null;
 };
 
@@ -51,6 +62,11 @@ type LocalCheck = {
   changed: boolean;
   reason: string;
 };
+
+const dim = (text: string) => styleText("dim", text);
+const bold = (text: string) => styleText("bold", text);
+const green = (text: string) => styleText("green", text);
+const yellow = (text: string) => styleText("yellow", text);
 
 const downloadAgent = new Agent({
   // the idle sockets stay open: the redirects and retries skip the TLS handshake
@@ -71,26 +87,111 @@ const downloader = ky.create({
   timeout: false,
 });
 
+// ─── formatting ──────────────────────────────────────────────
+
+/** `https://huggingface.co/.../food.parquet` -> `huggingface.co › food.parquet` */
+const shortUrl = (url: string): string => {
+  const { host, pathname } = new URL(url);
+  return `${host} ${dim("›")} ${path.basename(pathname)}`;
+};
+
+/** relative to the current directory when it's inside it */
+const shortPath = (file: string): string => {
+  const relative = path.relative(process.cwd(), file);
+  return relative.startsWith("..") ? file : relative;
+};
+
+/** 452 -> `7m 32s` */
+const formatDuration = (seconds: number): string => {
+  const s = Math.round(seconds);
+  if (s < 60) {
+    return `${s}s`;
+  }
+  const minutes = Math.floor(s / 60);
+  if (minutes < 60) {
+    return `${minutes}m ${s % 60}s`;
+  }
+  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+};
+
+const formatDate = (date: Date): string => {
+  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
+  const ago = new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(
+    -days,
+    "day"
+  );
+  return `${date.toLocaleString()} ${dim(`(${ago})`)}`;
+};
+
+const shortHash = (hash: string): string => `${hash.slice(0, 12)}…`;
+
+// ─── remote file ─────────────────────────────────────────────
+
 /** `W/"abc"` -> `abc`, to compare the etags of the HEAD and GET responses */
 const normalizeEtag = (etag: string | null): string | null =>
   etag === null ? null : etag.replace(/^W\//, "").replaceAll('"', "");
 
+const toSize = (value: string | null): number | null => {
+  const size = Number(value);
+  return Number.isSafeInteger(size) && size > 0 ? size : null;
+};
+
 const toRemoteInfo = (headers: Headers): RemoteInfo => {
-  const size = Number(headers.get("content-length"));
   return {
     etag: normalizeEtag(headers.get("etag")),
-    size: Number.isSafeInteger(size) && size > 0 ? size : null,
+    sha256: null,
+    size: toSize(headers.get("content-length")),
   };
 };
 
-/** The etag and size of the remote file, after the redirects */
+/**
+ * Hugging Face answers with a redirect to its CDN, the sha256 and the size of
+ * the file are in the headers of this redirect (`x-linked-etag` is the sha256
+ * of a file stored with LFS or Xet). Other servers: the headers after the
+ * redirects.
+ */
 const getRemoteInfo = async (): Promise<RemoteInfo> => {
+  const options = { retry: 1, timeout: 15_000 };
   const response = await downloader.head(remoteParquet, {
-    retry: 1,
-    timeout: 15_000,
+    ...options,
+    redirect: "manual",
+    throwHttpErrors: false,
   });
-  return toRemoteInfo(response.headers);
+  const linkedEtag = normalizeEtag(response.headers.get("x-linked-etag"));
+  if (linkedEtag !== null && /^[\da-f]{64}$/.test(linkedEtag)) {
+    return {
+      etag: linkedEtag,
+      sha256: linkedEtag,
+      size: toSize(response.headers.get("x-linked-size")),
+    };
+  }
+  if (response.ok) {
+    return toRemoteInfo(response.headers);
+  }
+  const redirected = await downloader.head(remoteParquet, options);
+  return toRemoteInfo(redirected.headers);
 };
+
+const checkRemoteFile = async (): Promise<RemoteInfo | null> => {
+  const s = spinner();
+  s.start("Checking the remote file");
+  try {
+    const remote = await getRemoteInfo();
+    const size =
+      remote.size === null ? "unknown size" : prettyBytes(remote.size);
+    const hash =
+      remote.sha256 === null
+        ? ""
+        : dim(` · sha256 ${shortHash(remote.sha256)}`);
+    s.stop(`Remote file: ${bold(size)}${hash}`);
+    return remote;
+  } catch (error) {
+    s.error(`Can't check the remote file: ${(error as Error).message}`);
+    return null;
+  }
+};
+
+// ─── local file ──────────────────────────────────────────────
 
 const readMetadata = (): DownloadMetadata | null => {
   try {
@@ -100,15 +201,6 @@ const readMetadata = (): DownloadMetadata | null => {
   } catch {
     return null;
   }
-};
-
-const formatDate = (date: Date): string => {
-  const days = Math.floor((Date.now() - date.getTime()) / 86_400_000);
-  const ago = new Intl.RelativeTimeFormat("en", { numeric: "auto" }).format(
-    -days,
-    "day"
-  );
-  return `${date.toLocaleString()} (${ago})`;
 };
 
 const checkLocalFile = (
@@ -125,8 +217,8 @@ const checkLocalFile = (
     remote.etag !== null
   ) {
     return metadata.etag === remote.etag
-      ? { changed: false, reason: "Same version as the remote file (etag)" }
-      : { changed: true, reason: "A new version is available (etag)" };
+      ? { changed: false, reason: "Same version as the remote file" }
+      : { changed: true, reason: "A new version is available" };
   }
   if (remote.size === null) {
     return { changed: false, reason: "The remote size is unknown" };
@@ -134,25 +226,18 @@ const checkLocalFile = (
   // downloaded without metadata: the size is the only clue
   return localSize === remote.size
     ? { changed: false, reason: "Same size as the remote file" }
-    : {
-        changed: true,
-        reason: `The size differs: ${prettyBytes(localSize)} here, ${prettyBytes(remote.size)} remote`,
-      };
+    : { changed: true, reason: "The size differs from the remote file" };
 };
 
 /** Whether to download, when the file is already there */
-const shouldDownloadAgain = async (): Promise<boolean> => {
+const shouldDownloadAgain = async (
+  remote: RemoteInfo | null
+): Promise<boolean> => {
   const { size: localSize, mtime } = fs.statSync(localParquet);
   const metadata = readMetadata();
   const downloadedAt =
     metadata === null ? mtime : new Date(metadata.downloadedAt);
 
-  let remote: RemoteInfo | null = null;
-  try {
-    remote = await getRemoteInfo();
-  } catch (error) {
-    log.warn(`Can't check the remote file: ${(error as Error).message}`);
-  }
   const check =
     remote === null
       ? { changed: false, reason: "The remote file can't be checked" }
@@ -164,11 +249,11 @@ const shouldDownloadAgain = async (): Promise<boolean> => {
 
   note(
     [
-      `Downloaded:  ${formatDate(downloadedAt)}`,
-      `Local size:  ${prettyBytes(localSize)}`,
-      `Remote size: ${remoteSize}`,
+      `${dim("Downloaded")}   ${formatDate(downloadedAt)}`,
+      `${dim("Local size")}   ${prettyBytes(localSize)}`,
+      `${dim("Remote size")}  ${remoteSize}`,
       "",
-      check.reason,
+      check.changed ? yellow(`▲ ${check.reason}`) : green(`✓ ${check.reason}`),
     ].join("\n"),
     "The file already exists"
   );
@@ -181,7 +266,7 @@ const shouldDownloadAgain = async (): Promise<boolean> => {
     log.info(
       check.changed
         ? "Downloading the new version"
-        : "Keeping the local file, use --force to download it again"
+        : `Keeping the local file ${dim("(--force downloads it again)")}`
     );
     return check.changed;
   }
@@ -198,8 +283,50 @@ const shouldDownloadAgain = async (): Promise<boolean> => {
   return answer;
 };
 
-/** Downloads next to the local file, which is only replaced once complete */
-const download = async (): Promise<void> => {
+// ─── download ────────────────────────────────────────────────
+
+/** The checks of the downloaded file, before it replaces the local one */
+const verifyDownload = (
+  written: { size: number; sha256: string },
+  expected: { size: number | null; sha256: string | null }
+): string[] => {
+  if (expected.size !== null && written.size !== expected.size) {
+    throw new Error(
+      `Incomplete download: ${written.size} bytes instead of ${expected.size}`
+    );
+  }
+  if (expected.sha256 !== null && written.sha256 !== expected.sha256) {
+    throw new Error(
+      `Corrupted download: sha256 ${written.sha256} instead of ${expected.sha256}`
+    );
+  }
+  return [
+    ...(expected.size === null ? [] : ["size"]),
+    ...(expected.sha256 === null ? [] : ["sha256"]),
+  ];
+};
+
+const formatProgress = (
+  transferred: number,
+  total: number,
+  elapsedSeconds: number
+): string => {
+  const speed = transferred / elapsedSeconds;
+  if (total <= 0) {
+    return `${prettyBytes(transferred)} ${dim("·")} ${prettyBytes(speed)}/s`;
+  }
+  const percent = Math.floor((transferred / total) * 100);
+  const eta = speed > 0 ? formatDuration((total - transferred) / speed) : "…";
+  return [
+    bold(`${percent}%`),
+    `${prettyBytes(transferred)} / ${prettyBytes(total)}`,
+    `${prettyBytes(speed)}/s`,
+    `${eta} left`,
+  ].join(dim(" · "));
+};
+
+/** Downloads next to the local file, which is only replaced once checked */
+const download = async (remote: RemoteInfo | null): Promise<void> => {
   // Ctrl+C stops the progress bar, which aborts the download
   const abortController = new AbortController();
   const bar = progress({
@@ -210,9 +337,8 @@ const download = async (): Promise<void> => {
   });
   bar.start("Connecting");
 
-  // an interrupted download is never taken for a complete one
-  const partialParquet = `${localParquet}.part`;
   const startedAt = performance.now();
+  const elapsedSeconds = () => (performance.now() - startedAt) / 1000;
   let lastProgressAt = 0;
   let lastStep = 0;
 
@@ -225,12 +351,10 @@ const download = async (): Promise<void> => {
           return;
         }
         lastProgressAt = now;
-        const speed = transferredBytes / ((now - startedAt) / 1000);
-        const total = totalBytes > 0 ? ` of ${prettyBytes(totalBytes)}` : "";
         const step = Math.floor(percent * PROGRESS_MAX);
         bar.advance(
           step - lastStep,
-          `${prettyBytes(transferredBytes)}${total} at ${prettyBytes(speed)}/s`
+          formatProgress(transferredBytes, totalBytes, elapsedSeconds())
         );
         lastStep = step;
       },
@@ -238,15 +362,35 @@ const download = async (): Promise<void> => {
     if (response.body === null) {
       throw new Error("The response has no body");
     }
+    const responseInfo = toRemoteInfo(response.headers);
+
+    // the sha256 is computed while writing: no second read of the file
+    const hash = createHash("sha256");
+    let size = 0;
     await pipeline(
       Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>),
+      async function* checksum(chunks: AsyncIterable<Buffer>) {
+        for await (const chunk of chunks) {
+          hash.update(chunk);
+          size += chunk.length;
+          yield chunk;
+        }
+      },
       fs.createWriteStream(partialParquet)
     );
+    const sha256 = hash.digest("hex");
+    const verified = verifyDownload(
+      { size, sha256 },
+      {
+        size: remote?.size ?? responseInfo.size,
+        sha256: remote?.sha256 ?? null,
+      }
+    );
     fs.renameSync(partialParquet, localParquet);
-    const { size } = fs.statSync(localParquet);
     const metadata: DownloadMetadata = {
       url: remoteParquet,
-      etag: toRemoteInfo(response.headers).etag,
+      etag: remote?.etag ?? responseInfo.etag,
+      sha256,
       size,
       downloadedAt: new Date().toISOString(),
     };
@@ -254,27 +398,52 @@ const download = async (): Promise<void> => {
       localMetadataFile,
       `${JSON.stringify(metadata, null, 2)}\n`
     );
-    bar.stop(`Downloaded ${prettyBytes(size)}`);
-    outro("Done");
+
+    const seconds = elapsedSeconds();
+    bar.stop(`Downloaded ${bold(prettyBytes(size))}`);
+    note(
+      [
+        `${dim("File")}      ${shortPath(localParquet)}`,
+        `${dim("Size")}      ${prettyBytes(size)}`,
+        `${dim("sha256")}    ${shortHash(sha256)}`,
+        `${dim("Checked")}   ${verified.length === 0 ? yellow("nothing to compare with") : green(`✓ ${verified.join(" and ")}`)}`,
+        `${dim("Time")}      ${formatDuration(seconds)} ${dim(`(${prettyBytes(size / seconds)}/s)`)}`,
+      ].join("\n"),
+      "Download complete"
+    );
+    outro(green("Done"));
   } catch (error) {
     fs.rmSync(partialParquet, { force: true });
     if (abortController.signal.aborted) {
       outro("The partial download is removed");
     } else {
       bar.error(`Download failed: ${(error as Error).message}`);
+      outro("The partial download is removed, the local file is unchanged");
     }
     process.exitCode = 1;
   }
 };
 
-intro("Download the openfoodfact data");
-log.info(`From: ${remoteParquet}\nTo:   ${localParquet}`);
+// ─── main ────────────────────────────────────────────────────
+
+intro(bold(" Open Food Facts data "));
+log.message(
+  [
+    `${dim("From")}  ${shortUrl(remoteParquet)}`,
+    `${dim("To")}    ${shortPath(localParquet)}`,
+  ].join("\n")
+);
+
+// left by a killed run (ie: kill -9), and removed if this one crashes
+fs.rmSync(partialParquet, { force: true });
+process.once("exit", () => {
+  fs.rmSync(partialParquet, { force: true });
+});
 
 try {
-  if (!fs.existsSync(localParquet)) {
-    await download();
-  } else if (await shouldDownloadAgain()) {
-    await download();
+  const remote = await checkRemoteFile();
+  if (!fs.existsSync(localParquet) || (await shouldDownloadAgain(remote))) {
+    await download(remote);
   } else {
     outro("Keeping the local file");
   }
