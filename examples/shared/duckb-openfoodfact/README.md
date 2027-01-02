@@ -9,6 +9,12 @@ pnpm tsx ./scripts/download-openfoodfact-data.ts
 pnpm tsx ./scripts/generate-openfoodfact-seeds.ts
 ```
 
+When `data/food.parquet` is already there, the download script compares it with the remote file (ETag saved in `data/food.parquet.json` after each download, or the size for an older download) and asks whether to replace it. Outside a terminal, it only downloads a new version. `--force` always downloads it again:
+
+```bash
+pnpm tsx ./scripts/download-openfoodfact-data.ts --force
+```
+
 ### Clean EAN-13 products export
 
 ```bash
