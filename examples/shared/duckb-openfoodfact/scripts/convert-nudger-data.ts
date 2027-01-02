@@ -15,7 +15,7 @@ import prettyBytes from "pretty-bytes";
 
 import { ZipExtractor } from "#zip-extractor";
 
-import { CsvToParquetConverter } from "../src/lib/parquet/index.ts";
+import { CsvSchema, CsvToParquetConverter } from "../src/lib/parquet/index.ts";
 import type { ExtractedFile } from "../src/lib/zip/index.ts";
 import { scriptsConfig } from "./config/scripts.config.ts";
 
@@ -112,7 +112,7 @@ const convertCsv = async (
   let lastStep = 0;
   try {
     const parquet = await converter.convert(csv.path, conversion.parquet, {
-      columnTypes: conversion.columnTypes,
+      schema: new CsvSchema(conversion.schema),
       onProgress: (percentage) => {
         const step = Math.floor(percentage);
         if (step > lastStep) {

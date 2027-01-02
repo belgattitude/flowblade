@@ -2,6 +2,8 @@ import fs from "node:fs";
 
 import { type DuckDBConnection, DuckDBInstance } from "@duckdb/node-api";
 
+import { type CsvSchema, toSqlString } from "./csv-schema.ts";
+
 export type CsvToParquetConverterOptions = {
   /** DuckDB `memory_limit`, ie: `"4GB"`, DuckDB's default otherwise */
   memoryLimit?: string;
@@ -11,19 +13,10 @@ export type CsvToParquetConverterOptions = {
 
 export type CsvToParquetOptions = {
   /**
-   * DuckDB types of some columns, the other ones are detected. Give codes
-   * with leading zeros (EAN, GTIN, ISBN) as `VARCHAR`: detected as numbers,
-   * `0700890909024` would become `700890909024`.
-   *
-   * @example { gtin: "VARCHAR" }
+   * The format, columns and types of the csv, and the columns of the Parquet
+   * file. Give codes with leading zeros (EAN, GTIN, ISBN) as `VARCHAR`.
    */
-  columnTypes?: Record<string, string>;
-  /**
-   * Rows read to detect the types, `-1` reads the whole file (slower, but no
-   * error on a value that doesn't fit the type detected at the start)
-   * @default 20_480 (DuckDB's default)
-   */
-  sampleSize?: number;
+  schema: CsvSchema;
   /** @default "zstd" */
   compression?: "zstd" | "snappy" | "gzip" | "uncompressed";
   /**
@@ -47,13 +40,10 @@ export type ParquetFile = {
   durationMs: number;
 };
 
-/** A SQL string literal */
-const toSqlString = (value: string): string =>
-  `'${value.replaceAll("'", "''")}'`;
-
 /**
- * Converts CSV files to Parquet (v2, zstd by default) with DuckDB: the CSV is streamed, the
- * conversion can be larger than the memory (DuckDB spills to disk).
+ * Converts CSV files to Parquet (v2, zstd by default) with DuckDB, with an
+ * explicit schema (no type detection): the CSV is streamed, the conversion
+ * can be larger than the memory (DuckDB spills to disk).
  *
  * The Parquet file is written to `<file>.part`, then renamed: a failed
  * conversion leaves the previous file.
@@ -62,7 +52,7 @@ const toSqlString = (value: string): string =>
  * ```typescript
  * using converter = await CsvToParquetConverter.create();
  * const parquet = await converter.convert("gtin.csv", "gtin.parquet", {
- *   columnTypes: { gtin: "VARCHAR" },
+ *   schema: new CsvSchema({ columns: { gtin: "VARCHAR", price: "DOUBLE" } }),
  * });
  * ```
  */
@@ -98,22 +88,9 @@ export class CsvToParquetConverter implements Disposable {
   static buildCopySql(
     csvFile: string,
     parquetFile: string,
-    options: CsvToParquetOptions = {}
+    options: CsvToParquetOptions
   ): string {
-    const {
-      columnTypes = {},
-      sampleSize,
-      compression = "zstd",
-      parquetVersion = "v2",
-    } = options;
-    const types = Object.entries(columnTypes).map(
-      ([column, type]) => `${toSqlString(column)}: ${toSqlString(type)}`
-    );
-    const readOptions = [
-      "header = true",
-      ...(types.length === 0 ? [] : [`types = {${types.join(", ")}}`]),
-      ...(sampleSize === undefined ? [] : [`sample_size = ${sampleSize}`]),
-    ];
+    const { schema, compression = "zstd", parquetVersion = "v2" } = options;
     const copyOptions = [
       "FORMAT parquet",
       `COMPRESSION ${compression}`,
@@ -123,7 +100,7 @@ export class CsvToParquetConverter implements Disposable {
         : [`ROW_GROUP_SIZE ${options.rowGroupSize}`]),
     ];
     return [
-      `COPY (SELECT * FROM read_csv(${toSqlString(csvFile)}, ${readOptions.join(", ")}))`,
+      `COPY (SELECT ${schema.toSelectSql()} FROM ${schema.toReadCsvSql(csvFile)})`,
       `TO ${toSqlString(parquetFile)} (${copyOptions.join(", ")})`,
     ].join("\n");
   }
@@ -131,11 +108,12 @@ export class CsvToParquetConverter implements Disposable {
   async convert(
     csvFile: string,
     parquetFile: string,
-    options: CsvToParquetOptions = {}
+    options: CsvToParquetOptions
   ): Promise<ParquetFile> {
     if (!fs.existsSync(csvFile)) {
       throw new Error(`The csv file doesn't exist: ${csvFile}`);
     }
+    options.schema.assertHeader(csvFile);
     const partialFile = `${parquetFile}.part`;
     const startedAt = performance.now();
     const { onProgress, progressIntervalMs = 500 } = options;

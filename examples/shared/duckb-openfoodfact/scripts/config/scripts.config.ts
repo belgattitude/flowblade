@@ -48,41 +48,91 @@ export const scriptsConfig = {
       { name: "isbn", remote: isbnData.remote, local: isbnData.local },
     ],
     /**
-     * the zips of convert-nudger-data.ts: their csv is converted to parquet.
-     * The text columns are typed: detected on the first rows, a code would
-     * lose its leading zeros, and `nb_page` has values like `243 pp.`
+     * the zips of convert-nudger-data.ts: their csv is converted to parquet
+     * with an explicit schema (`CsvSchema`), checked on the whole files
+     * (2026-12-26 exports). The codes are text (leading zeros), the prices
+     * DECIMAL(18,2) (some are wrong, up to 17402287000000, or have more than
+     * 2 decimals: rounded to cents).
      */
     conversions: [
       {
         name: "gtin",
         zip: gtinData.local,
         parquet: gtinData.parquet,
-        columnTypes: {
-          gtin: "VARCHAR",
-          brand: "VARCHAR",
-          model: "VARCHAR",
-          name: "VARCHAR",
-          gs1_country: "VARCHAR",
-          gtinType: "VARCHAR",
-          currency: "VARCHAR",
-          sources: "VARCHAR",
-          vertical: "VARCHAR",
+        schema: {
+          format: { delimiter: ",", quote: '"', escape: '"', newLine: "\n" },
+          columns: {
+            gtin: "VARCHAR", // 13 or 14 digits, 7% with leading zeros
+            brand: "VARCHAR",
+            model: "VARCHAR",
+            name: "VARCHAR",
+            last_updated: "DATE",
+            gs1_country: "VARCHAR", // ISO 3166 alpha-2
+            gtinType: "VARCHAR", // GTIN_13 | GTIN_14
+            offers_count: "INTEGER",
+            min_price: "DECIMAL(18,2)",
+            currency: "VARCHAR", // EUR
+            sources: "VARCHAR", // `|` separated sellers
+            vertical: "VARCHAR",
+          },
+          select: [
+            "gtin",
+            "brand",
+            "model",
+            "name",
+            "last_updated",
+            "gs1_country",
+            "gtinType",
+            "offers_count",
+            "min_price",
+            "currency",
+            "sources",
+            "vertical",
+          ],
         },
       },
       {
         name: "isbn",
         zip: isbnData.local,
         parquet: isbnData.parquet,
-        columnTypes: {
-          isbn: "VARCHAR",
-          title: "VARCHAR",
-          currency: "VARCHAR",
-          editeur: "VARCHAR",
-          format: "VARCHAR",
-          nb_page: "VARCHAR",
-          souscategorie: "VARCHAR",
-          souscategorie2: "VARCHAR",
-          sources: "VARCHAR",
+        schema: {
+          format: { delimiter: ",", quote: '"', escape: '"', newLine: "\n" },
+          columns: {
+            isbn: "VARCHAR", // ISBN-13, or ISBN-10 (no X)
+            title: "VARCHAR",
+            last_updated: "DATE",
+            offers_count: "INTEGER",
+            min_price: "DECIMAL(18,2)",
+            currency: "VARCHAR", // EUR
+            editeur: "VARCHAR", // `[Publisher]`, `[]` when unknown
+            format: "VARCHAR",
+            nb_page: "VARCHAR", // `320`, `32.0`, `183p`, `141 p.`, `ggtgt 2001`...
+            souscategorie: "VARCHAR", // always empty
+            souscategorie2: "VARCHAR",
+            sources: "VARCHAR", // `|` separated sellers
+          },
+          select: [
+            "isbn",
+            "title",
+            "last_updated",
+            "offers_count",
+            "min_price",
+            "currency",
+            {
+              // `[Soleil]` -> `Soleil`, `[]` -> NULL (a name can have commas)
+              name: "editeur",
+              sql: "NULLIF(trim(editeur, '[]'), '')",
+            },
+            "format",
+            {
+              // 32 values that aren't a page count and the overflows -> NULL
+              name: "nb_page",
+              sql: String.raw`TRY_CAST(regexp_extract(nb_page, '^(\d+)(\.0)?\s*(p|pp|pages)?\.?$', 1) AS INTEGER)`,
+            },
+            // souscategorie is always empty
+            "souscategorie2",
+            "sources",
+          ],
         },
       },
     ],

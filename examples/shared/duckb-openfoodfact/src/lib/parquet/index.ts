@@ -1,4 +1,11 @@
 export {
+  type CsvFormat,
+  type CsvNewLine,
+  type CsvOutputColumn,
+  CsvSchema,
+  type CsvSchemaDefinition,
+} from "./csv-schema.ts";
+export {
   CsvToParquetConverter,
   type CsvToParquetConverterOptions,
   type CsvToParquetOptions,
