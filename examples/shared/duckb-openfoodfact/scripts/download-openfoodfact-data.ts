@@ -25,13 +25,13 @@ import { Agent } from "undici";
 
 import { scriptsConfig } from "./config/scripts.config.ts";
 
-const remoteParquet = scriptsConfig.openfoodfact.foodData.remote;
-const { local: localParquet } = scriptsConfig.openfoodfact.foodData;
+type DownloadTarget = (typeof scriptsConfig.openfoodfact.downloads)[number];
+
 // saved after each download, to know later whether the remote file changed
-const localMetadataFile = `${localParquet}.json`;
+const metadataFileOf = (target: DownloadTarget) => `${target.local}.json`;
 // the download is written there, then renamed once checked: an interrupted
 // or corrupted download never replaces the local file
-const partialParquet = `${localParquet}.part`;
+const partialFileOf = (target: DownloadTarget) => `${target.local}.part`;
 
 const PROGRESS_THROTTLE_MS = 1000;
 // the progress bar counts in 1/1000 of the file
@@ -41,6 +41,10 @@ const PROGRESS_MAX = 1000;
 const force = process.argv.includes("--force");
 // no question in a CI or when the output isn't a terminal
 const interactive = isTTY(process.stdout) && !isCI();
+// the names given as arguments (ie: `beauty`), all the files otherwise
+const names = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+
+type DownloadResult = "downloaded" | "kept" | "failed" | "cancelled";
 
 type DownloadMetadata = {
   url: string;
@@ -150,9 +154,9 @@ const toRemoteInfo = (headers: Headers): RemoteInfo => {
  * of a file stored with LFS or Xet). Other servers: the headers after the
  * redirects.
  */
-const getRemoteInfo = async (): Promise<RemoteInfo> => {
+const getRemoteInfo = async (url: string): Promise<RemoteInfo> => {
   const options = { retry: 1, timeout: 15_000 };
-  const response = await downloader.head(remoteParquet, {
+  const response = await downloader.head(url, {
     ...options,
     redirect: "manual",
     throwHttpErrors: false,
@@ -168,15 +172,17 @@ const getRemoteInfo = async (): Promise<RemoteInfo> => {
   if (response.ok) {
     return toRemoteInfo(response.headers);
   }
-  const redirected = await downloader.head(remoteParquet, options);
+  const redirected = await downloader.head(url, options);
   return toRemoteInfo(redirected.headers);
 };
 
-const checkRemoteFile = async (): Promise<RemoteInfo | null> => {
+const checkRemoteFile = async (
+  target: DownloadTarget
+): Promise<RemoteInfo | null> => {
   const s = spinner();
   s.start("Checking the remote file");
   try {
-    const remote = await getRemoteInfo();
+    const remote = await getRemoteInfo(target.remote);
     const size =
       remote.size === null ? "unknown size" : prettyBytes(remote.size);
     const hash =
@@ -193,10 +199,10 @@ const checkRemoteFile = async (): Promise<RemoteInfo | null> => {
 
 // ─── local file ──────────────────────────────────────────────
 
-const readMetadata = (): DownloadMetadata | null => {
+const readMetadata = (target: DownloadTarget): DownloadMetadata | null => {
   try {
     return JSON.parse(
-      fs.readFileSync(localMetadataFile, "utf8")
+      fs.readFileSync(metadataFileOf(target), "utf8")
     ) as DownloadMetadata;
   } catch {
     return null;
@@ -204,11 +210,12 @@ const readMetadata = (): DownloadMetadata | null => {
 };
 
 const checkLocalFile = (
+  target: DownloadTarget,
   localSize: number,
   metadata: DownloadMetadata | null,
   remote: RemoteInfo
 ): LocalCheck => {
-  if (metadata !== null && metadata.url !== remoteParquet) {
+  if (metadata !== null && metadata.url !== target.remote) {
     return { changed: true, reason: "It was downloaded from another url" };
   }
   if (
@@ -231,17 +238,18 @@ const checkLocalFile = (
 
 /** Whether to download, when the file is already there */
 const shouldDownloadAgain = async (
+  target: DownloadTarget,
   remote: RemoteInfo | null
-): Promise<boolean> => {
-  const { size: localSize, mtime } = fs.statSync(localParquet);
-  const metadata = readMetadata();
+): Promise<boolean | "cancelled"> => {
+  const { size: localSize, mtime } = fs.statSync(target.local);
+  const metadata = readMetadata(target);
   const downloadedAt =
     metadata === null ? mtime : new Date(metadata.downloadedAt);
 
   const check =
     remote === null
       ? { changed: false, reason: "The remote file can't be checked" }
-      : checkLocalFile(localSize, metadata, remote);
+      : checkLocalFile(target, localSize, metadata, remote);
   const remoteSize =
     remote?.size === null || remote === null
       ? "unknown"
@@ -263,11 +271,9 @@ const shouldDownloadAgain = async (
     return true;
   }
   if (!interactive) {
-    log.info(
-      check.changed
-        ? "Downloading the new version"
-        : `Keeping the local file ${dim("(--force downloads it again)")}`
-    );
+    if (check.changed) {
+      log.info("Downloading the new version");
+    }
     return check.changed;
   }
   const answer = await confirm({
@@ -277,8 +283,7 @@ const shouldDownloadAgain = async (
     initialValue: check.changed,
   });
   if (isCancel(answer)) {
-    cancel("Cancelled");
-    return false;
+    return "cancelled";
   }
   return answer;
 };
@@ -326,7 +331,11 @@ const formatProgress = (
 };
 
 /** Downloads next to the local file, which is only replaced once checked */
-const download = async (remote: RemoteInfo | null): Promise<void> => {
+const download = async (
+  target: DownloadTarget,
+  remote: RemoteInfo | null
+): Promise<DownloadResult> => {
+  const partialFile = partialFileOf(target);
   // Ctrl+C stops the progress bar, which aborts the download
   const abortController = new AbortController();
   const bar = progress({
@@ -343,7 +352,7 @@ const download = async (remote: RemoteInfo | null): Promise<void> => {
   let lastStep = 0;
 
   try {
-    const response = await downloader.get(remoteParquet, {
+    const response = await downloader.get(target.remote, {
       signal: abortController.signal,
       onDownloadProgress: ({ percent, transferredBytes, totalBytes }) => {
         const now = performance.now();
@@ -376,7 +385,7 @@ const download = async (remote: RemoteInfo | null): Promise<void> => {
           yield chunk;
         }
       },
-      fs.createWriteStream(partialParquet)
+      fs.createWriteStream(partialFile)
     );
     const sha256 = hash.digest("hex");
     const verified = verifyDownload(
@@ -386,16 +395,16 @@ const download = async (remote: RemoteInfo | null): Promise<void> => {
         sha256: remote?.sha256 ?? null,
       }
     );
-    fs.renameSync(partialParquet, localParquet);
+    fs.renameSync(partialFile, target.local);
     const metadata: DownloadMetadata = {
-      url: remoteParquet,
+      url: target.remote,
       etag: remote?.etag ?? responseInfo.etag,
       sha256,
       size,
       downloadedAt: new Date().toISOString(),
     };
     fs.writeFileSync(
-      localMetadataFile,
+      metadataFileOf(target),
       `${JSON.stringify(metadata, null, 2)}\n`
     );
 
@@ -403,50 +412,104 @@ const download = async (remote: RemoteInfo | null): Promise<void> => {
     bar.stop(`Downloaded ${bold(prettyBytes(size))}`);
     note(
       [
-        `${dim("File")}      ${shortPath(localParquet)}`,
+        `${dim("File")}      ${shortPath(target.local)}`,
         `${dim("Size")}      ${prettyBytes(size)}`,
         `${dim("sha256")}    ${shortHash(sha256)}`,
         `${dim("Checked")}   ${verified.length === 0 ? yellow("nothing to compare with") : green(`✓ ${verified.join(" and ")}`)}`,
         `${dim("Time")}      ${formatDuration(seconds)} ${dim(`(${prettyBytes(size / seconds)}/s)`)}`,
       ].join("\n"),
-      "Download complete"
+      `${target.name} downloaded`
     );
-    outro(green("Done"));
+    return "downloaded";
   } catch (error) {
-    fs.rmSync(partialParquet, { force: true });
+    fs.rmSync(partialFile, { force: true });
     if (abortController.signal.aborted) {
-      outro("The partial download is removed");
-    } else {
-      bar.error(`Download failed: ${(error as Error).message}`);
-      outro("The partial download is removed, the local file is unchanged");
+      log.warn("The partial download is removed");
+      return "cancelled";
     }
-    process.exitCode = 1;
+    bar.error(`Download failed: ${(error as Error).message}`);
+    log.warn("The partial download is removed, the local file is unchanged");
+    return "failed";
   }
 };
 
 // ─── main ────────────────────────────────────────────────────
 
-intro(bold(" Open Food Facts data "));
-log.message(
-  [
-    `${dim("From")}  ${shortUrl(remoteParquet)}`,
-    `${dim("To")}    ${shortPath(localParquet)}`,
-  ].join("\n")
-);
-
-// left by a killed run (ie: kill -9), and removed if this one crashes
-fs.rmSync(partialParquet, { force: true });
-process.once("exit", () => {
-  fs.rmSync(partialParquet, { force: true });
-});
-
-try {
-  const remote = await checkRemoteFile();
-  if (!fs.existsSync(localParquet) || (await shouldDownloadAgain(remote))) {
-    await download(remote);
-  } else {
-    outro("Keeping the local file");
+const downloadFile = async (
+  target: DownloadTarget
+): Promise<DownloadResult> => {
+  log.step(bold(target.name));
+  log.message(
+    [
+      `${dim("From")}  ${shortUrl(target.remote)}`,
+      `${dim("To")}    ${shortPath(target.local)}`,
+    ].join("\n")
+  );
+  const remote = await checkRemoteFile(target);
+  if (fs.existsSync(target.local)) {
+    const again = await shouldDownloadAgain(target, remote);
+    if (again === "cancelled") {
+      return "cancelled";
+    }
+    if (!again) {
+      log.info(`Keeping the local file ${dim("(--force downloads it again)")}`);
+      return "kept";
+    }
   }
-} finally {
-  await downloadAgent.close();
+  return await download(target, remote);
+};
+
+const { downloads } = scriptsConfig.openfoodfact;
+const unknown = names.filter((n) => !downloads.some((d) => d.name === n));
+const targets =
+  names.length === 0
+    ? downloads
+    : downloads.filter((d) => names.includes(d.name));
+
+intro(bold(" Open Food Facts data "));
+
+if (unknown.length > 0) {
+  cancel(
+    `Unknown file: ${unknown.join(", ")} (available: ${downloads.map((d) => d.name).join(", ")})`
+  );
+  process.exitCode = 1;
+} else {
+  // left by a killed run (ie: kill -9), and removed if this one crashes
+  const removePartialFiles = () => {
+    for (const target of targets) {
+      fs.rmSync(partialFileOf(target), { force: true });
+    }
+  };
+  removePartialFiles();
+  process.once("exit", removePartialFiles);
+
+  const results = new Map<string, DownloadResult>();
+  try {
+    for (const target of targets) {
+      const result = await downloadFile(target);
+      results.set(target.name, result);
+      // Ctrl+C stops all the downloads
+      if (result === "cancelled") {
+        break;
+      }
+    }
+  } finally {
+    await downloadAgent.close();
+  }
+
+  const summary = [...results]
+    .map(([name, result]) => {
+      const text = `${name} ${result}`;
+      return result === "failed" ? yellow(text) : text;
+    })
+    .join(dim(" · "));
+  const values = [...results.values()];
+  if (values.includes("cancelled")) {
+    cancel(`Cancelled · ${summary}`);
+  } else {
+    outro(values.includes("failed") ? summary : green(summary));
+  }
+  if (values.some((r) => r === "failed" || r === "cancelled")) {
+    process.exitCode = 1;
+  }
 }

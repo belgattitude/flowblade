@@ -4,17 +4,31 @@ const dataPath = fileURLToPath(
   import.meta.url + ["..", "..", "..", "..", "data"].join("/")
 );
 
-const foodRemoteParquetUrl =
-  "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main/food.parquet";
+// Open Food Facts exports on Hugging Face
+const productDatabaseUrl =
+  "https://huggingface.co/datasets/openfoodfacts/product-database/resolve/main";
+
+const foodData = {
+  duckdb: `${dataPath}/food.db`,
+  remote: `${productDatabaseUrl}/food.parquet`,
+  local: `${dataPath}/food.parquet`,
+} as const;
+
+const beautyData = {
+  remote: `${productDatabaseUrl}/beauty.parquet`,
+  local: `${dataPath}/beauty.parquet`,
+} as const;
 
 export const scriptsConfig = {
   openfoodfact: {
     downloadPath: dataPath,
-    foodData: {
-      duckdb: `${dataPath}/food.db`,
-      remote: foodRemoteParquetUrl,
-      local: `${dataPath}/food.parquet`,
-    },
+    foodData,
+    beautyData,
+    /** the files of download-openfoodfact-data.ts, in this order */
+    downloads: [
+      { name: "food", remote: foodData.remote, local: foodData.local },
+      { name: "beauty", remote: beautyData.remote, local: beautyData.local },
+    ],
     foodEan13: {
       macrosSql: fileURLToPath(
         new URL("../sql/openfoodfact-macros.sql", import.meta.url)

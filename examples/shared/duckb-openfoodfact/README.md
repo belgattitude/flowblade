@@ -9,9 +9,10 @@ pnpm tsx ./scripts/download-openfoodfact-data.ts
 pnpm tsx ./scripts/generate-openfoodfact-seeds.ts
 ```
 
-When `data/food.parquet` is already there, the download script compares it with the remote file (ETag saved in `data/food.parquet.json` after each download, or the size for an older download) and asks whether to replace it. Outside a terminal, it only downloads a new version. `--force` always downloads it again:
+The download script fetches `data/food.parquet` and `data/beauty.parquet` (the `downloads` list of [`scripts/config/scripts.config.ts`](./scripts/config/scripts.config.ts)), and checks their size and sha256. Pass names to download only some of them. When a file is already there, the script compares it with the remote file (sha256 saved in `data/<name>.parquet.json` after each download, or the size for an older download) and asks whether to replace it. Outside a terminal, it only downloads a new version. `--force` always downloads again:
 
 ```bash
+pnpm tsx ./scripts/download-openfoodfact-data.ts beauty
 pnpm tsx ./scripts/download-openfoodfact-data.ts --force
 ```
 
