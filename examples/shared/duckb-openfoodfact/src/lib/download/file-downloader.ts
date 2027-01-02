@@ -5,7 +5,7 @@ import { pipeline } from "node:stream/promises";
 import type { ReadableStream as NodeReadableStream } from "node:stream/web";
 
 import ky, { type KyInstance } from "ky";
-import { Agent } from "undici";
+import { Agent, fetch as undiciFetch } from "undici";
 
 import {
   compareWithRemote,
@@ -53,6 +53,27 @@ export type FileDownloaderOptions = {
  * }
  * ```
  */
+/**
+ * The fetch of ky, with the undici of this package: the `fetch` of Node 22
+ * and 24 bundles an older undici, which rejects the `Agent` of undici 8
+ * ("invalid onRequestStart method"). undici's `fetch` can't read the
+ * `Request` built by ky, its fields are passed instead: enough for the HEAD
+ * and GET requests of the downloader, not for a request with a body.
+ */
+const createFetch =
+  (dispatcher: Agent): typeof fetch =>
+  async (input, init) => {
+    const request = input instanceof Request ? input : new Request(input, init);
+    const response = await undiciFetch(request.url, {
+      method: request.method,
+      headers: [...request.headers],
+      redirect: request.redirect,
+      signal: request.signal,
+      dispatcher,
+    });
+    return response as unknown as Response;
+  };
+
 export class FileDownloader implements AsyncDisposable {
   readonly #agent: Agent;
   readonly #ky: KyInstance;
@@ -68,10 +89,8 @@ export class FileDownloader implements AsyncDisposable {
       // Hugging Face to ~1.6 MB/s, against ~11 MB/s over HTTP/1.1
       allowH2: false,
     });
-    // ky passes `dispatcher` to fetch, the DOM types of its options don't have it
-    const fetchOptions = { dispatcher: this.#agent };
     this.#ky = ky.create({
-      ...fetchOptions,
+      fetch: createFetch(this.#agent),
       retry: options.retry ?? 3,
       // the files can be several GB: no timeout for the whole download
       timeout: false,
@@ -206,7 +225,6 @@ export class FileDownloader implements AsyncDisposable {
         }
       );
 
-      fs.renameSync(partialFile, target.local);
       const metadata: DownloadMetadata = {
         url: target.remote,
         etag: remote?.etag ?? responseInfo.etag,
@@ -214,10 +232,16 @@ export class FileDownloader implements AsyncDisposable {
         size,
         downloadedAt: new Date().toISOString(),
       };
+      // the metadata is written before replacing the local file: a failure
+      // (permissions, full disk...) leaves the previous file and metadata
+      const metadataFile = FileDownloader.metadataFileOf(target);
       fs.writeFileSync(
-        FileDownloader.metadataFileOf(target),
+        `${metadataFile}.part`,
         `${JSON.stringify(metadata, null, 2)}\n`
       );
+      fs.rmSync(metadataFile, { force: true });
+      fs.renameSync(partialFile, target.local);
+      fs.renameSync(`${metadataFile}.part`, metadataFile);
       return {
         size,
         sha256,
@@ -235,6 +259,9 @@ export class FileDownloader implements AsyncDisposable {
   /** Removes the partial download, ie: left by a killed process */
   removePartialFile(target: DownloadTarget): void {
     fs.rmSync(FileDownloader.partialFileOf(target), { force: true });
+    fs.rmSync(`${FileDownloader.metadataFileOf(target)}.part`, {
+      force: true,
+    });
   }
 
   /** Closes the connections kept open */

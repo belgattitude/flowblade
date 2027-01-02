@@ -93,8 +93,9 @@ const getExportQuery = () => {
     );
   }
   return query
-    .replaceAll("{{source_parquet}}", escapeSqlString(sourceParquet))
-    .replaceAll("{{output_parquet}}", escapeSqlString(outputParquet));
+    // callbacks: a `$&` in a path would be a replacement pattern otherwise
+    .replaceAll("{{source_parquet}}", () => escapeSqlString(sourceParquet))
+    .replaceAll("{{output_parquet}}", () => escapeSqlString(outputParquet));
 };
 
 try {

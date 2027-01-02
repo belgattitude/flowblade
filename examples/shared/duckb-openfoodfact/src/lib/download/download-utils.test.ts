@@ -89,9 +89,9 @@ describe("compareWithRemote", () => {
   };
 
   it("compares the etags when the metadata has one", () => {
-    expect(compareWithRemote(url, { size: 1, metadata }, remote)).toStrictEqual(
-      { status: "same-version", changed: false }
-    );
+    expect(
+      compareWithRemote(url, { size: 1000, metadata }, remote)
+    ).toStrictEqual({ status: "same-version", changed: false });
     expect(
       compareWithRemote(
         url,
@@ -99,6 +99,42 @@ describe("compareWithRemote", () => {
         { ...remote, etag: "b".repeat(64) }
       )
     ).toStrictEqual({ status: "new-version", changed: true });
+  });
+
+  it("compares the sha256 before the etags", () => {
+    // downloaded while the HEAD failed: the etag of the CDN was saved
+    const cdnMetadata = { ...metadata, etag: "cdn-etag", sha256 };
+
+    expect(
+      compareWithRemote(url, { size: 1000, metadata: cdnMetadata }, remote)
+    ).toStrictEqual({ status: "same-version", changed: false });
+    expect(
+      compareWithRemote(
+        url,
+        { size: 1000, metadata: cdnMetadata },
+        { ...remote, etag: "b".repeat(64), sha256: "b".repeat(64) }
+      )
+    ).toStrictEqual({ status: "new-version", changed: true });
+  });
+
+  it("detects a local file changed since its download", () => {
+    expect(compareWithRemote(url, { size: 1, metadata }, remote)).toStrictEqual(
+      { status: "size-differs", changed: true }
+    );
+    expect(compareWithRemote(url, { size: 1, metadata }, null)).toStrictEqual({
+      status: "size-differs",
+      changed: true,
+    });
+  });
+
+  it("detects a size that differs from the remote one with the same etag", () => {
+    expect(
+      compareWithRemote(
+        url,
+        { size: 999, metadata: { ...metadata, size: 999 } },
+        remote
+      )
+    ).toStrictEqual({ status: "size-differs", changed: true });
   });
 
   it("compares the sizes without metadata", () => {

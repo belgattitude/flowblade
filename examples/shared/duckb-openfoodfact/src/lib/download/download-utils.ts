@@ -69,6 +69,25 @@ export const toRemoteFileInfo = (headers: Headers): RemoteFileInfo => {
   };
 };
 
+/**
+ * The version of each side: the sha256 when both have one (the local one is
+ * computed during the download), otherwise the etags. `null` when they can't
+ * be compared.
+ */
+const isSameVersion = (
+  metadata: DownloadMetadata,
+  remote: RemoteFileInfo
+): boolean | null => {
+  const localSha256 = metadata.sha256 ?? null;
+  if (localSha256 !== null && remote.sha256 !== null) {
+    return localSha256 === remote.sha256;
+  }
+  if (metadata.etag !== null && remote.etag !== null) {
+    return metadata.etag === remote.etag;
+  }
+  return null;
+};
+
 /** Whether the local file is the remote one */
 export const compareWithRemote = (
   url: string,
@@ -79,22 +98,29 @@ export const compareWithRemote = (
   if (metadata !== null && metadata.url !== url) {
     return { status: "other-url", changed: true };
   }
+  // changed since its download, ie: truncated
+  if (metadata !== null && metadata.size !== size) {
+    return { status: "size-differs", changed: true };
+  }
   if (remote === null) {
     return { status: "unknown", changed: false };
   }
-  const localEtag = metadata?.etag ?? null;
-  if (localEtag !== null && remote.etag !== null) {
-    return localEtag === remote.etag
-      ? { status: "same-version", changed: false }
-      : { status: "new-version", changed: true };
+  const sizeDiffers = remote.size !== null && size !== remote.size;
+  const sameVersion =
+    metadata === null ? null : isSameVersion(metadata, remote);
+  if (sameVersion === false) {
+    return { status: "new-version", changed: true };
   }
-  if (remote.size === null) {
-    return { status: "unknown", changed: false };
+  if (sizeDiffers) {
+    return { status: "size-differs", changed: true };
+  }
+  if (sameVersion === true) {
+    return { status: "same-version", changed: false };
   }
   // downloaded without metadata: the size is the only clue
-  return size === remote.size
-    ? { status: "same-size", changed: false }
-    : { status: "size-differs", changed: true };
+  return remote.size === null
+    ? { status: "unknown", changed: false }
+    : { status: "same-size", changed: false };
 };
 
 /**

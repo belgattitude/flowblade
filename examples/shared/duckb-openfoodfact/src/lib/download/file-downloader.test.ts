@@ -208,6 +208,25 @@ describe("FileDownloader", () => {
     expect(fs.existsSync(FileDownloader.partialFileOf(target))).toBe(false);
   });
 
+  it("keeps the local file when the metadata can't be written", async () => {
+    const target = targetOf("/resolve/ok");
+    fs.writeFileSync(target.local, "previous");
+    // a directory can't be replaced by the metadata file
+    fs.mkdirSync(path.join(FileDownloader.metadataFileOf(target), "child"), {
+      recursive: true,
+    });
+    const remote = await downloader.getRemoteInfo(target.remote);
+
+    await expect(downloader.download(target, { remote })).rejects.toThrow(
+      /EISDIR/
+    );
+    expect(fs.readFileSync(target.local, "utf8")).toBe("previous");
+    expect(fs.existsSync(FileDownloader.partialFileOf(target))).toBe(false);
+    expect(fs.existsSync(`${FileDownloader.metadataFileOf(target)}.part`)).toBe(
+      false
+    );
+  });
+
   it("removes the partial file of an interrupted download", async () => {
     const target = targetOf("/truncated");
 
