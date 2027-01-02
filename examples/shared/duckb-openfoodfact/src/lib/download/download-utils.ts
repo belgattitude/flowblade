@@ -1,0 +1,108 @@
+import type {
+  DownloadCheck,
+  DownloadMetadata,
+  LocalFileCheck,
+  RemoteFileInfo,
+} from "./download.types";
+
+/** The downloaded file isn't the remote one: incomplete or corrupted */
+export class DownloadVerificationError extends Error {
+  readonly check: DownloadCheck;
+  constructor(check: DownloadCheck, message: string) {
+    super(message);
+    this.name = "DownloadVerificationError";
+    this.check = check;
+  }
+}
+
+/** `W/"abc"` -> `abc`, to compare the etags of the HEAD and GET responses */
+export const normalizeEtag = (etag: string | null): string | null =>
+  etag === null ? null : etag.replace(/^W\//, "").replaceAll('"', "");
+
+/** A positive size from a header, `null` when missing or invalid */
+export const toSize = (value: string | null): number | null => {
+  if (value === null) {
+    return null;
+  }
+  const size = Number(value);
+  return Number.isSafeInteger(size) && size > 0 ? size : null;
+};
+
+const SHA256_REGEXP = /^[\da-f]{64}$/;
+
+/**
+ * The info of the remote file in the headers of a response. Hugging Face puts
+ * the sha256 and the size in the headers of its redirect to the CDN:
+ * `x-linked-etag` is the sha256 of a file stored with LFS or Xet.
+ */
+export const toRemoteFileInfo = (headers: Headers): RemoteFileInfo => {
+  const linkedEtag = normalizeEtag(headers.get("x-linked-etag"));
+  if (linkedEtag !== null && SHA256_REGEXP.test(linkedEtag)) {
+    return {
+      etag: linkedEtag,
+      sha256: linkedEtag,
+      size: toSize(headers.get("x-linked-size")),
+    };
+  }
+  return {
+    etag: normalizeEtag(headers.get("etag")),
+    sha256: null,
+    size: toSize(headers.get("content-length")),
+  };
+};
+
+/** Whether the local file is the remote one */
+export const compareWithRemote = (
+  url: string,
+  local: { size: number; metadata: DownloadMetadata | null },
+  remote: RemoteFileInfo | null
+): LocalFileCheck => {
+  const { size, metadata } = local;
+  if (metadata !== null && metadata.url !== url) {
+    return { status: "other-url", changed: true };
+  }
+  if (remote === null) {
+    return { status: "unknown", changed: false };
+  }
+  const localEtag = metadata?.etag ?? null;
+  if (localEtag !== null && remote.etag !== null) {
+    return localEtag === remote.etag
+      ? { status: "same-version", changed: false }
+      : { status: "new-version", changed: true };
+  }
+  if (remote.size === null) {
+    return { status: "unknown", changed: false };
+  }
+  // downloaded without metadata: the size is the only clue
+  return size === remote.size
+    ? { status: "same-size", changed: false }
+    : { status: "size-differs", changed: true };
+};
+
+/**
+ * Compares the downloaded file with what the server announced, returns the
+ * checks done.
+ *
+ * @throws {DownloadVerificationError} when the size or the sha256 differs
+ */
+export const verifyDownload = (
+  written: { size: number; sha256: string },
+  expected: { size: number | null; sha256: string | null }
+): DownloadCheck[] => {
+  if (expected.size !== null && written.size !== expected.size) {
+    throw new DownloadVerificationError(
+      "size",
+      `Incomplete download: ${written.size} bytes instead of ${expected.size}`
+    );
+  }
+  if (expected.sha256 !== null && written.sha256 !== expected.sha256) {
+    throw new DownloadVerificationError(
+      "sha256",
+      `Corrupted download: sha256 ${written.sha256} instead of ${expected.sha256}`
+    );
+  }
+  return [
+    ...(expected.size === null ? [] : (["size"] as const)),
+    ...(expected.sha256 === null ? [] : (["sha256"] as const)),
+  ];
+};

@@ -1,0 +1,131 @@
+import {
+  compareWithRemote,
+  DownloadVerificationError,
+  normalizeEtag,
+  toRemoteFileInfo,
+  verifyDownload,
+} from "./download-utils";
+
+const sha256 = "a".repeat(64);
+const url = "https://example.com/food.parquet";
+
+describe("normalizeEtag", () => {
+  it("removes the quotes and the weak prefix", () => {
+    expect(normalizeEtag('W/"abc"')).toBe("abc");
+    expect(normalizeEtag('"abc"')).toBe("abc");
+    expect(normalizeEtag(null)).toBeNull();
+  });
+});
+
+describe("toRemoteFileInfo", () => {
+  it("reads the sha256 and the size of a Hugging Face redirect", () => {
+    const headers = new Headers({
+      "x-linked-etag": `"${sha256}"`,
+      "x-linked-size": "1000",
+      "content-length": "12",
+      etag: '"other"',
+    });
+
+    expect(toRemoteFileInfo(headers)).toStrictEqual({
+      etag: sha256,
+      sha256,
+      size: 1000,
+    });
+  });
+
+  it("falls back to the etag and the content-length", () => {
+    const headers = new Headers({ "content-length": "12", etag: '"abc"' });
+
+    expect(toRemoteFileInfo(headers)).toStrictEqual({
+      etag: "abc",
+      sha256: null,
+      size: 12,
+    });
+  });
+
+  it("ignores an x-linked-etag that isn't a sha256 (git sha1)", () => {
+    const headers = new Headers({ "x-linked-etag": '"abc123"' });
+
+    expect(toRemoteFileInfo(headers).sha256).toBeNull();
+  });
+});
+
+describe("compareWithRemote", () => {
+  const metadata = {
+    url,
+    etag: sha256,
+    size: 1000,
+    downloadedAt: "2026-12-01T00:00:00.000Z",
+  };
+  const remote = { etag: sha256, sha256, size: 1000 };
+
+  it("compares the etags when the metadata has one", () => {
+    expect(compareWithRemote(url, { size: 1, metadata }, remote)).toStrictEqual(
+      { status: "same-version", changed: false }
+    );
+    expect(
+      compareWithRemote(
+        url,
+        { size: 1000, metadata },
+        { ...remote, etag: "b".repeat(64) }
+      )
+    ).toStrictEqual({ status: "new-version", changed: true });
+  });
+
+  it("compares the sizes without metadata", () => {
+    expect(
+      compareWithRemote(url, { size: 1000, metadata: null }, remote)
+    ).toStrictEqual({ status: "same-size", changed: false });
+    expect(
+      compareWithRemote(url, { size: 999, metadata: null }, remote)
+    ).toStrictEqual({ status: "size-differs", changed: true });
+  });
+
+  it("detects a file downloaded from another url", () => {
+    expect(
+      compareWithRemote(
+        url,
+        { size: 1000, metadata: { ...metadata, url: "https://other" } },
+        remote
+      )
+    ).toStrictEqual({ status: "other-url", changed: true });
+  });
+
+  it("keeps the file when the remote file is unknown", () => {
+    expect(
+      compareWithRemote(url, { size: 1000, metadata }, null)
+    ).toStrictEqual({ status: "unknown", changed: false });
+    expect(
+      compareWithRemote(
+        url,
+        { size: 1000, metadata: null },
+        { etag: null, sha256: null, size: null }
+      )
+    ).toStrictEqual({ status: "unknown", changed: false });
+  });
+});
+
+describe("verifyDownload", () => {
+  it("returns the checks done", () => {
+    expect(
+      verifyDownload({ size: 10, sha256 }, { size: 10, sha256 })
+    ).toStrictEqual(["size", "sha256"]);
+    expect(
+      verifyDownload({ size: 10, sha256 }, { size: 10, sha256: null })
+    ).toStrictEqual(["size"]);
+    expect(
+      verifyDownload({ size: 10, sha256 }, { size: null, sha256: null })
+    ).toStrictEqual([]);
+  });
+
+  it("throws on a size or sha256 mismatch", () => {
+    const incomplete = () =>
+      verifyDownload({ size: 9, sha256 }, { size: 10, sha256 });
+
+    expect(incomplete).toThrow(DownloadVerificationError);
+    expect(incomplete).toThrow("Incomplete download: 9 bytes instead of 10");
+    expect(() =>
+      verifyDownload({ size: 10, sha256 }, { size: 10, sha256: "b".repeat(64) })
+    ).toThrow(/^Corrupted download/);
+  });
+});
