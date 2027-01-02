@@ -15,6 +15,12 @@
   },
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#zip-extractor": {
+      "bun": "./src/lib/zip/runtime/bun.ts",
+      "default": "./src/lib/zip/runtime/node.ts"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",

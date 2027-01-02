@@ -16,6 +16,17 @@ pnpm tsx ./scripts/download-openfoodfact-data.ts beauty
 pnpm tsx ./scripts/download-openfoodfact-data.ts --force
 ```
 
+### Nudger csv to parquet
+
+```bash
+pnpm tsx ./scripts/convert-nudger-data.ts        # Node.js >= 26.8
+bun ./scripts/convert-nudger-data.ts isbn        # Bun
+```
+
+Extracts the csv of `data/gtin-open-data.zip` and `data/isbn-open-data.zip`, and converts it to `data/gtin.parquet` and `data/isbn.parquet` (zstd) with DuckDB (the `conversions` list of [`scripts/config/scripts.config.ts`](./scripts/config/scripts.config.ts), with the types of the text columns). The extracted csv is removed after the conversion. A parquet file newer than its zip is kept, `--force` converts it again. The gtin csv is ~20 GB: the extraction streams it to disk.
+
+The zip classes are in [`src/lib/zip`](./src/lib/zip), imported as `#zip-extractor` (the `imports` of `package.json`): `BunZipExtractor` (`Bun.Archive`) on Bun, `NodeZipExtractor` (`zlib.ZipFile` of Node.js 26.8, experimental) otherwise. The conversion is `CsvToParquetConverter` in [`src/lib/parquet`](./src/lib/parquet).
+
 ### Clean EAN-13 products export
 
 ```bash
