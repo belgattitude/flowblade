@@ -124,10 +124,12 @@ const checkRemoteFile = async (
     const remote = await downloader.getRemoteInfo(target.remote);
     const size =
       remote.size === null ? "unknown size" : prettyBytes(remote.size);
-    const hash =
-      remote.sha256 === null
-        ? ""
-        : dim(` · sha256 ${shortHash(remote.sha256)}`);
+    let hash = "";
+    if (remote.sha256 !== null) {
+      hash = dim(` · sha256 ${shortHash(remote.sha256)}`);
+    } else if (remote.md5 !== null) {
+      hash = dim(` · md5 ${shortHash(remote.md5)}`);
+    }
     s.stop(`Remote file: ${bold(size)}${hash}`);
     return remote;
   } catch (error) {
@@ -213,7 +215,7 @@ const download = async (
     const checked =
       file.checks.length === 0
         ? yellow("nothing to compare with")
-        : green(`✓ ${file.checks.join(" and ")}`);
+        : green(`✓ ${file.checks.join(", ")}`);
     bar.stop(`Downloaded ${bold(prettyBytes(file.size))}`);
     note(
       [

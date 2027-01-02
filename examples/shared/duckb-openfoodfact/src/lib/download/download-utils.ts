@@ -38,11 +38,15 @@ export const toDate = (value: string | null): Date | null => {
 };
 
 const SHA256_REGEXP = /^[\da-f]{64}$/;
+// a S3 etag is the md5 of a file uploaded in one part, and `<md5>-<parts>`
+// for a multipart upload: only the first one can be checked
+const MD5_REGEXP = /^[\da-f]{32}$/;
 
 /**
  * The info of the remote file in the headers of a response. Hugging Face puts
  * the sha256 and the size in the headers of its redirect to the CDN:
- * `x-linked-etag` is the sha256 of a file stored with LFS or Xet.
+ * `x-linked-etag` is the sha256 of a file stored with LFS or Xet. An etag of
+ * 32 hex characters is taken as the md5 of the file (S3, one part upload).
  */
 export const toRemoteFileInfo = (headers: Headers): RemoteFileInfo => {
   const linkedEtag = normalizeEtag(headers.get("x-linked-etag"));
@@ -50,13 +54,16 @@ export const toRemoteFileInfo = (headers: Headers): RemoteFileInfo => {
     return {
       etag: linkedEtag,
       sha256: linkedEtag,
+      md5: null,
       size: toSize(headers.get("x-linked-size")),
       lastModified: toDate(headers.get("last-modified")),
     };
   }
+  const etag = normalizeEtag(headers.get("etag"));
   return {
-    etag: normalizeEtag(headers.get("etag")),
+    etag,
     sha256: null,
+    md5: etag !== null && MD5_REGEXP.test(etag) ? etag : null,
     size: toSize(headers.get("content-length")),
     lastModified: toDate(headers.get("last-modified")),
   };
@@ -94,11 +101,11 @@ export const compareWithRemote = (
  * Compares the downloaded file with what the server announced, returns the
  * checks done.
  *
- * @throws {DownloadVerificationError} when the size or the sha256 differs
+ * @throws {DownloadVerificationError} when the size, the sha256 or the md5 differs
  */
 export const verifyDownload = (
-  written: { size: number; sha256: string },
-  expected: { size: number | null; sha256: string | null }
+  written: { size: number; sha256: string; md5: string },
+  expected: { size: number | null; sha256: string | null; md5: string | null }
 ): DownloadCheck[] => {
   if (expected.size !== null && written.size !== expected.size) {
     throw new DownloadVerificationError(
@@ -112,8 +119,15 @@ export const verifyDownload = (
       `Corrupted download: sha256 ${written.sha256} instead of ${expected.sha256}`
     );
   }
+  if (expected.md5 !== null && written.md5 !== expected.md5) {
+    throw new DownloadVerificationError(
+      "md5",
+      `Corrupted download: md5 ${written.md5} instead of ${expected.md5}`
+    );
+  }
   return [
     ...(expected.size === null ? [] : (["size"] as const)),
     ...(expected.sha256 === null ? [] : (["sha256"] as const)),
+    ...(expected.md5 === null ? [] : (["md5"] as const)),
   ];
 };

@@ -36,8 +36,8 @@ export type FileDownloaderOptions = {
 };
 
 /**
- * Downloads large files, checks them with the size and sha256 given by the
- * server (Hugging Face gives both), and keeps a metadata file next to them to
+ * Downloads large files, checks them with the size, sha256 or md5 given by
+ * the server (Hugging Face gives the sha256, S3 the md5 of most files), and keeps a metadata file next to them to
  * know later whether the remote file changed.
  *
  * The download is written to `<file>.part` and only replaces the local file
@@ -141,7 +141,7 @@ export class FileDownloader implements AsyncDisposable {
    * metadata. On failure, the partial download is removed and the local file
    * is unchanged.
    *
-   * @throws {DownloadVerificationError} when the size or the sha256 differs
+   * @throws {DownloadVerificationError} when the size, the sha256 or the md5 differs
    */
   async download(
     target: DownloadTarget,
@@ -179,26 +179,30 @@ export class FileDownloader implements AsyncDisposable {
       }
       const responseInfo = toRemoteFileInfo(response.headers);
 
-      // the sha256 is computed while writing: no second read of the file
-      const hash = createHash("sha256");
+      // the hashes are computed while writing: no second read of the file
+      const sha256Hash = createHash("sha256");
+      const md5Hash = createHash("md5");
       let size = 0;
       await pipeline(
         Readable.fromWeb(response.body as NodeReadableStream<Uint8Array>),
         async function* checksum(chunks: AsyncIterable<Buffer>) {
           for await (const chunk of chunks) {
-            hash.update(chunk);
+            sha256Hash.update(chunk);
+            md5Hash.update(chunk);
             size += chunk.length;
             yield chunk;
           }
         },
         fs.createWriteStream(partialFile)
       );
-      const sha256 = hash.digest("hex");
+      const sha256 = sha256Hash.digest("hex");
+      const md5 = md5Hash.digest("hex");
       const checks = verifyDownload(
-        { size, sha256 },
+        { size, sha256, md5 },
         {
           size: remote?.size ?? responseInfo.size,
           sha256: remote?.sha256 ?? null,
+          md5: remote?.md5 ?? responseInfo.md5,
         }
       );
 
@@ -217,6 +221,7 @@ export class FileDownloader implements AsyncDisposable {
       return {
         size,
         sha256,
+        md5,
         checks,
         durationMs: performance.now() - startedAt,
         metadata,

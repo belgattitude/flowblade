@@ -14,6 +14,11 @@ export type RemoteFileInfo = {
   etag: string | null;
   /** to check the downloaded file, only given by Hugging Face */
   sha256: string | null;
+  /**
+   * to check the downloaded file: the etag when it's a md5 (32 hex
+   * characters), ie: a file uploaded to S3 in one part
+   */
+  md5: string | null;
   size: number | null;
   /** from `last-modified`, Hugging Face doesn't give it */
   lastModified: Date | null;
@@ -68,7 +73,7 @@ export type DownloadProgress = {
 };
 
 export type DownloadOptions = {
-  /** from `getRemoteInfo()`: the expected size and sha256 */
+  /** from `getRemoteInfo()`: the expected size, sha256 and md5 */
   remote?: RemoteFileInfo | null;
   signal?: AbortSignal;
   onProgress?: (progress: DownloadProgress) => void;
@@ -80,12 +85,13 @@ export type DownloadOptions = {
 };
 
 /** What was compared with the remote file */
-export type DownloadCheck = "size" | "sha256";
+export type DownloadCheck = "size" | "sha256" | "md5";
 
 export type DownloadedFile = {
   size: number;
   sha256: string;
-  /** empty when the server gave neither the size nor the sha256 */
+  md5: string;
+  /** empty when the server gave neither the size, the sha256 nor the md5 */
   checks: DownloadCheck[];
   durationMs: number;
   metadata: DownloadMetadata;

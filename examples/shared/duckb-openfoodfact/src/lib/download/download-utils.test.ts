@@ -7,6 +7,7 @@ import {
 } from "./download-utils.ts";
 
 const sha256 = "a".repeat(64);
+const md5 = "d".repeat(32);
 const url = "https://example.com/food.parquet";
 
 describe("normalizeEtag", () => {
@@ -29,6 +30,7 @@ describe("toRemoteFileInfo", () => {
     expect(toRemoteFileInfo(headers)).toStrictEqual({
       etag: sha256,
       sha256,
+      md5: null,
       size: 1000,
       lastModified: null,
     });
@@ -44,6 +46,7 @@ describe("toRemoteFileInfo", () => {
     expect(toRemoteFileInfo(headers)).toStrictEqual({
       etag: "abc",
       sha256: null,
+      md5: null,
       size: 12,
       lastModified: new Date("2026-12-27T17:21:24.000Z"),
     });
@@ -53,6 +56,14 @@ describe("toRemoteFileInfo", () => {
     const headers = new Headers({ "x-linked-etag": '"abc123"' });
 
     expect(toRemoteFileInfo(headers).sha256).toBeNull();
+  });
+
+  it("takes an etag of 32 hex characters as the md5", () => {
+    expect(toRemoteFileInfo(new Headers({ etag: `"${md5}"` })).md5).toBe(md5);
+    // S3 multipart upload: not the md5 of the file
+    expect(
+      toRemoteFileInfo(new Headers({ etag: `"${md5}-7"` })).md5
+    ).toBeNull();
   });
 
   it("ignores an invalid last-modified", () => {
@@ -69,7 +80,13 @@ describe("compareWithRemote", () => {
     size: 1000,
     downloadedAt: "2026-12-01T00:00:00.000Z",
   };
-  const remote = { etag: sha256, sha256, size: 1000, lastModified: null };
+  const remote = {
+    etag: sha256,
+    sha256,
+    md5: null,
+    size: 1000,
+    lastModified: null,
+  };
 
   it("compares the etags when the metadata has one", () => {
     expect(compareWithRemote(url, { size: 1, metadata }, remote)).toStrictEqual(
@@ -111,33 +128,39 @@ describe("compareWithRemote", () => {
       compareWithRemote(
         url,
         { size: 1000, metadata: null },
-        { etag: null, sha256: null, size: null, lastModified: null }
+        { etag: null, sha256: null, md5: null, size: null, lastModified: null }
       )
     ).toStrictEqual({ status: "unknown", changed: false });
   });
 });
 
 describe("verifyDownload", () => {
+  const written = { size: 10, sha256, md5 };
+  const none = { size: null, sha256: null, md5: null };
+
   it("returns the checks done", () => {
-    expect(
-      verifyDownload({ size: 10, sha256 }, { size: 10, sha256 })
-    ).toStrictEqual(["size", "sha256"]);
-    expect(
-      verifyDownload({ size: 10, sha256 }, { size: 10, sha256: null })
-    ).toStrictEqual(["size"]);
-    expect(
-      verifyDownload({ size: 10, sha256 }, { size: null, sha256: null })
-    ).toStrictEqual([]);
+    expect(verifyDownload(written, { size: 10, sha256, md5 })).toStrictEqual([
+      "size",
+      "sha256",
+      "md5",
+    ]);
+    expect(verifyDownload(written, { ...none, size: 10 })).toStrictEqual([
+      "size",
+    ]);
+    expect(verifyDownload(written, { ...none, md5 })).toStrictEqual(["md5"]);
+    expect(verifyDownload(written, none)).toStrictEqual([]);
   });
 
-  it("throws on a size or sha256 mismatch", () => {
-    const incomplete = () =>
-      verifyDownload({ size: 9, sha256 }, { size: 10, sha256 });
+  it("throws on a size, sha256 or md5 mismatch", () => {
+    const incomplete = () => verifyDownload(written, { ...none, size: 11 });
 
     expect(incomplete).toThrow(DownloadVerificationError);
-    expect(incomplete).toThrow("Incomplete download: 9 bytes instead of 10");
+    expect(incomplete).toThrow("Incomplete download: 10 bytes instead of 11");
     expect(() =>
-      verifyDownload({ size: 10, sha256 }, { size: 10, sha256: "b".repeat(64) })
-    ).toThrow(/^Corrupted download/);
+      verifyDownload(written, { ...none, sha256: "b".repeat(64) })
+    ).toThrow(/^Corrupted download: sha256/);
+    expect(() =>
+      verifyDownload(written, { ...none, md5: "c".repeat(32) })
+    ).toThrow(/^Corrupted download: md5/);
   });
 });

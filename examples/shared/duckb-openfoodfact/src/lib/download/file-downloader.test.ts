@@ -18,6 +18,7 @@ import { FileDownloader } from "./file-downloader.ts";
 
 const content = Buffer.from("x".repeat(100_000));
 const sha256 = createHash("sha256").update(content).digest("hex");
+const md5 = createHash("md5").update(content).digest("hex");
 
 const linkedHeaders = (etag: string) => {
   return {
@@ -49,6 +50,16 @@ const handleRequest = (req: IncomingMessage, res: ServerResponse): void => {
         "content-length": content.length,
         etag: '"cdn-etag"',
         "last-modified": "Sun, 27 Dec 2026 17:21:24 GMT",
+      });
+      res.end(req.method === "HEAD" ? undefined : content);
+      break;
+    }
+    // like S3: the etag of a file uploaded in one part is its md5
+    case "/s3/ok":
+    case "/s3/corrupted": {
+      res.writeHead(200, {
+        "content-length": content.length,
+        etag: req.url === "/s3/ok" ? `"${md5}"` : `"${"0".repeat(32)}"`,
       });
       res.end(req.method === "HEAD" ? undefined : content);
       break;
@@ -111,6 +122,7 @@ describe("FileDownloader", () => {
     ).resolves.toStrictEqual({
       etag: sha256,
       sha256,
+      md5: null,
       size: content.length,
       lastModified: null,
     });
@@ -122,6 +134,7 @@ describe("FileDownloader", () => {
     ).resolves.toStrictEqual({
       etag: "cdn-etag",
       sha256: null,
+      md5: null,
       size: content.length,
       lastModified: new Date("2026-12-27T17:21:24.000Z"),
     });
@@ -142,6 +155,7 @@ describe("FileDownloader", () => {
     expect(file).toMatchObject({
       size: content.length,
       sha256,
+      md5,
       checks: ["size", "sha256"],
     });
     expect(fs.readFileSync(target.local)).toStrictEqual(content);
@@ -170,6 +184,28 @@ describe("FileDownloader", () => {
     expect(fs.readFileSync(target.local, "utf8")).toBe("previous");
     expect(fs.existsSync(FileDownloader.partialFileOf(target))).toBe(false);
     expect(fs.existsSync(FileDownloader.metadataFileOf(target))).toBe(false);
+  });
+
+  it("checks the md5 given as etag", async () => {
+    const target = targetOf("/s3/ok");
+    const remote = await downloader.getRemoteInfo(target.remote);
+
+    expect(remote.md5).toBe(md5);
+    await expect(
+      downloader.download(target, { remote })
+    ).resolves.toMatchObject({ checks: ["size", "md5"] });
+  });
+
+  it("keeps the local file when the md5 differs", async () => {
+    const target = targetOf("/s3/corrupted");
+    fs.writeFileSync(target.local, "previous");
+    const remote = await downloader.getRemoteInfo(target.remote);
+
+    await expect(downloader.download(target, { remote })).rejects.toThrow(
+      /^Corrupted download: md5/
+    );
+    expect(fs.readFileSync(target.local, "utf8")).toBe("previous");
+    expect(fs.existsSync(FileDownloader.partialFileOf(target))).toBe(false);
   });
 
   it("removes the partial file of an interrupted download", async () => {
