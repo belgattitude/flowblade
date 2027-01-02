@@ -1,6 +1,6 @@
 import pc from "tinyrainbow";
 
-import type { ILogger, LogType } from "./logger.interface";
+import type { ILogger, LogType } from "./logger.interface.ts";
 
 const termMap: Record<LogType, string> = {
   info: `${pc.blue("info   ")} ℹ️`,

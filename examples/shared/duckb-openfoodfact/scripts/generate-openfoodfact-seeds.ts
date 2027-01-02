@@ -8,9 +8,9 @@ import boxen from "boxen";
 import dedent from "dedent";
 import pc from "tinyrainbow";
 
-import type { OpenfoodfactImage } from "../src/internal/generate-openfoodfact-image";
-import { scriptsConfig } from "./config/scripts.config";
-import { formatTimeMsToSeconds } from "./utils/formatter";
+import type { OpenfoodfactImage } from "../src/internal/generate-openfoodfact-image.ts";
+import { scriptsConfig } from "./config/scripts.config.ts";
+import { formatTimeMsToSeconds } from "./utils/formatter.ts";
 
 const sqlFormatter = new SqlFormatter("duckdb");
 

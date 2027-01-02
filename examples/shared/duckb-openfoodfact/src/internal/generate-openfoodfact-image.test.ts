@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { generateOpenfoodfactImage } from "./generate-openfoodfact-image";
+import { generateOpenfoodfactImage } from "./generate-openfoodfact-image.ts";
 
 describe("generate-openfoodfact-image", () => {
   it("should return image information", () => {

@@ -15,6 +15,12 @@
   },
   "type": "module",
   "sideEffects": false,
+  "imports": {
+    "#zip-extractor": {
+      "bun": "./src/lib/zip/runtime/bun.ts",
+      "default": "./src/lib/zip/runtime/node.ts"
+    }
+  },
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -25,6 +31,7 @@
   "scripts": {
     "clean": "rimraf ./.next ./coverage ./tsconfig.tsbuildinfo",
     "format": "dx-oxfmt --write",
+    "generate-food-europe-with-image": "tsx ./scripts/generate-food-europe-with-image.ts",
     "lint": "dx-oxfmt --check --no-error-on-unmatched-pattern && dx-oxlint",
     "lint-fix": "dx-oxlint --fix && dx-oxfmt --write",
     "test": "vitest run",
@@ -34,6 +41,7 @@
     "typecheck-bun": "dx-typecheck-bun --project tsconfig.json --noEmit"
   },
   "devDependencies": {
+    "@clack/prompts": "1.9.1",
     "@dotenvx/dotenvx": "2.38.2",
     "@duckdb/node-api": "2.0.1-r.2",
     "@faker-js/faker": "10.6.0",
@@ -55,8 +63,8 @@
     "dedent": "1.7.2",
     "execa": "10.2.1",
     "hono": "5.0.7",
+    "ky": "2.3.0",
     "kysely": "0.29.10",
-    "node-downloader-helper": "2.1.11",
     "npm-run-all2": "9.1.0",
     "pretty-bytes": "7.2.0",
     "regexp.escape": "2.0.1",
@@ -65,7 +73,7 @@
     "tinyrainbow": "3.2.1",
     "tsx": "4.23.18",
     "typescript": "7.1.2",
-    "vitest": "5.1.2",
-    "yocto-spinner": "1.2.2"
+    "undici": "8.14.1",
+    "vitest": "5.1.2"
   }
 }

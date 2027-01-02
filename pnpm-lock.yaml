@@ -1135,6 +1135,9 @@ importers:
 
   examples/shared/duckb-openfoodfact:
     devDependencies:
+      '@clack/prompts':
+        specifier: 1.9.1
+        version: 1.9.1
       '@dotenvx/dotenvx':
         specifier: 2.38.2
         version: 2.38.2
@@ -1198,12 +1201,12 @@ importers:
       hono:
         specifier: 5.0.7
         version: 5.0.7
+      ky:
+        specifier: 2.3.0
+        version: 2.3.0
       kysely:
         specifier: 0.29.10
         version: 0.29.10
-      node-downloader-helper:
-        specifier: 2.1.11
-        version: 2.1.11
       npm-run-all2:
         specifier: 9.1.0
         version: 9.1.0
@@ -1228,12 +1231,12 @@ importers:
       typescript:
         specifier: 7.1.2
         version: 7.1.2
+      undici:
+        specifier: 8.14.1
+        version: 8.14.1
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.18)(yaml@2.9.1))
-      yocto-spinner:
-        specifier: 1.2.2
-        version: 1.2.2
 
   packages/core:
     dependencies:
@@ -10665,11 +10668,6 @@ packages:
   node-addon-api@8.9.2:
     resolution: {integrity: sha512-mP+gpKHVIxWZ2U9N185t8vaRY7ivKlD4lAB2pUbsyO9N9NgObu8D9oPThP8cnRi9vKwajOwmrVGPWP5FfzzEsw==}
     engines: {node: ^18 || ^20 || >= 21}
-
-  node-downloader-helper@2.1.11:
-    resolution: {integrity: sha512-FR2u55hUFr4njFRM/FLhHpLKzvmHUe1L01qnME619C0wBcDd+Z1f/KrRblkjBk7lnkgn6sUygrbCpQcZXyCApQ==}
-    engines: {node: '>=14.18'}
-    hasBin: true
 
   node-fetch@2.7.0:
     resolution: {integrity: sha512-QgUdwY9ApCuuDkuyB9nvZdI144HyA1OxBk/+1yK8euMPDRuKNbuP/vxKRgn8hxKTzCEb1PnGO2qBeQasbNKbfg==}
@@ -20845,8 +20843,6 @@ snapshots:
       - supports-color
 
   node-addon-api@8.9.2: {}
-
-  node-downloader-helper@2.1.11: {}
 
   node-fetch@2.7.0:
     dependencies:
