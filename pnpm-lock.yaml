@@ -1135,6 +1135,9 @@ importers:
 
   examples/shared/duckb-openfoodfact:
     devDependencies:
+      '@clack/prompts':
+        specifier: 1.9.1
+        version: 1.9.1
       '@dotenvx/dotenvx':
         specifier: 2.38.2
         version: 2.38.2
@@ -1234,9 +1237,6 @@ importers:
       vitest:
         specifier: 5.1.2
         version: 5.1.2(@opentelemetry/api@1.10.0)(@types/node@26.6.12)(@vitest/coverage-v8@5.1.2)(@vitest/ui@5.1.2)(happy-dom@21.0.4)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.18)(yaml@2.9.1))
-      yocto-spinner:
-        specifier: 1.2.2
-        version: 1.2.2
 
   packages/core:
     dependencies:
