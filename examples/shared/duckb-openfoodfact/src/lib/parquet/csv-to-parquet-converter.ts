@@ -26,6 +26,12 @@ export type CsvToParquetOptions = {
   sampleSize?: number;
   /** @default "zstd" */
   compression?: "zstd" | "snappy" | "gzip" | "uncompressed";
+  /**
+   * Parquet format version: v2 has the newer encodings (delta, byte stream
+   * split), smaller files, read by DuckDB, Arrow, Spark, Polars...
+   * @default "v2"
+   */
+  parquetVersion?: "v1" | "v2";
   /** Rows per row group, DuckDB's default otherwise */
   rowGroupSize?: number;
   /** Called about every `progressIntervalMs` with a percentage (0-100) */
@@ -46,7 +52,7 @@ const toSqlString = (value: string): string =>
   `'${value.replaceAll("'", "''")}'`;
 
 /**
- * Converts CSV files to Parquet with DuckDB: the CSV is streamed, the
+ * Converts CSV files to Parquet (v2, zstd by default) with DuckDB: the CSV is streamed, the
  * conversion can be larger than the memory (DuckDB spills to disk).
  *
  * The Parquet file is written to `<file>.part`, then renamed: a failed
@@ -94,7 +100,12 @@ export class CsvToParquetConverter implements Disposable {
     parquetFile: string,
     options: CsvToParquetOptions = {}
   ): string {
-    const { columnTypes = {}, sampleSize, compression = "zstd" } = options;
+    const {
+      columnTypes = {},
+      sampleSize,
+      compression = "zstd",
+      parquetVersion = "v2",
+    } = options;
     const types = Object.entries(columnTypes).map(
       ([column, type]) => `${toSqlString(column)}: ${toSqlString(type)}`
     );
@@ -106,6 +117,7 @@ export class CsvToParquetConverter implements Disposable {
     const copyOptions = [
       "FORMAT parquet",
       `COMPRESSION ${compression}`,
+      `PARQUET_VERSION ${parquetVersion}`,
       ...(options.rowGroupSize === undefined
         ? []
         : [`ROW_GROUP_SIZE ${options.rowGroupSize}`]),

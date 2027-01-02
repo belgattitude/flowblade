@@ -58,6 +58,26 @@ describe("CsvToParquetConverter", () => {
     ]);
   });
 
+  it("writes a Parquet v2 file compressed with zstd", async () => {
+    await converter.convert(csvFile, parquetFile);
+
+    using instance = await DuckDBInstance.create(":memory:");
+    using connection = await instance.connect();
+    const version = await connection.runAndReadAll(
+      `SELECT format_version FROM parquet_file_metadata('${parquetFile}')`
+    );
+    const compressions = await connection.runAndReadAll(
+      `SELECT DISTINCT compression FROM parquet_metadata('${parquetFile}')`
+    );
+
+    expect(version.getRowObjectsJson()).toStrictEqual([
+      { format_version: "2" },
+    ]);
+    expect(compressions.getRowObjectsJson()).toStrictEqual([
+      { compression: "ZSTD" },
+    ]);
+  });
+
   it("keeps the previous parquet file when the conversion fails", async () => {
     fs.writeFileSync(parquetFile, "previous");
 
@@ -86,7 +106,7 @@ describe("CsvToParquetConverter", () => {
     ).toBe(
       [
         "COPY (SELECT * FROM read_csv('it''s.csv', header = true, types = {'gtin': 'VARCHAR'}, sample_size = -1))",
-        "TO 'out.parquet' (FORMAT parquet, COMPRESSION zstd, ROW_GROUP_SIZE 100000)",
+        "TO 'out.parquet' (FORMAT parquet, COMPRESSION zstd, PARQUET_VERSION v2, ROW_GROUP_SIZE 100000)",
       ].join("\n")
     );
   });
