@@ -9,7 +9,7 @@ pnpm tsx ./scripts/download-openfoodfact-data.ts
 pnpm tsx ./scripts/generate-openfoodfact-seeds.ts
 ```
 
-The download script fetches `data/food.parquet`, `data/beauty.parquet` and `data/gtin-open-data.zip` ([GTIN open data of Nudger](https://nudger.fr/opendata/gtin)) (the `downloads` list of [`scripts/config/scripts.config.ts`](./scripts/config/scripts.config.ts)), and checks their size, and their sha256 when the server gives it (Hugging Face). Pass names to download only some of them. When a file is already there, the script compares it with the remote file (sha256 saved in `data/<name>.parquet.json` after each download, or the size for an older download) and asks whether to replace it. Outside a terminal, it only downloads a new version. `--force` always downloads again:
+The download script fetches `data/food.parquet`, `data/beauty.parquet` and `data/gtin-open-data.zip` and `data/isbn-open-data.zip` (open data of Nudger: [GTIN](https://nudger.fr/opendata/gtin), [ISBN](https://nudger.fr/opendata/isbn)) (the `downloads` list of [`scripts/config/scripts.config.ts`](./scripts/config/scripts.config.ts)), and checks their size, and their sha256 when the server gives it (Hugging Face). Pass names to download only some of them. When a file is already there, the script compares it with the remote file (sha256 saved in `data/<name>.parquet.json` after each download, or the size for an older download) and asks whether to replace it. Outside a terminal, it only downloads a new version. `--force` always downloads again:
 
 ```bash
 pnpm tsx ./scripts/download-openfoodfact-data.ts beauty
