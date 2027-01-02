@@ -15,6 +15,8 @@ export type RemoteFileInfo = {
   /** to check the downloaded file, only given by Hugging Face */
   sha256: string | null;
   size: number | null;
+  /** from `last-modified`, Hugging Face doesn't give it */
+  lastModified: Date | null;
 };
 
 /** Saved next to the local file after each download (`<file>.json`) */

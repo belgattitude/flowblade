@@ -48,6 +48,7 @@ const handleRequest = (req: IncomingMessage, res: ServerResponse): void => {
       res.writeHead(200, {
         "content-length": content.length,
         etag: '"cdn-etag"',
+        "last-modified": "Sun, 27 Dec 2026 17:21:24 GMT",
       });
       res.end(req.method === "HEAD" ? undefined : content);
       break;
@@ -107,7 +108,12 @@ describe("FileDownloader", () => {
   it("reads the sha256 and the size of a Hugging Face redirect", async () => {
     await expect(
       downloader.getRemoteInfo(`${baseUrl}/resolve/ok`)
-    ).resolves.toStrictEqual({ etag: sha256, sha256, size: content.length });
+    ).resolves.toStrictEqual({
+      etag: sha256,
+      sha256,
+      size: content.length,
+      lastModified: null,
+    });
   });
 
   it("reads the etag and the size of another server", async () => {
@@ -117,6 +123,7 @@ describe("FileDownloader", () => {
       etag: "cdn-etag",
       sha256: null,
       size: content.length,
+      lastModified: new Date("2026-12-27T17:21:24.000Z"),
     });
   });
 

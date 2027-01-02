@@ -156,6 +156,9 @@ const shouldDownloadAgain = async (
       `${dim("Downloaded")}   ${formatDate(local.downloadedAt)}`,
       `${dim("Local size")}   ${prettyBytes(local.size)}`,
       `${dim("Remote size")}  ${remoteSize}`,
+      ...(remote === null || remote.lastModified === null
+        ? []
+        : [`${dim("Remote date")}  ${formatDate(remote.lastModified)}`]),
       "",
       check.changed ? yellow(`▲ ${message}`) : green(`✓ ${message}`),
     ].join("\n"),

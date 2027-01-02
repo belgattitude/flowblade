@@ -14,6 +14,12 @@ const foodData = {
   local: `${dataPath}/food.parquet`,
 } as const;
 
+// GTIN open data of Nudger: https://nudger.fr/opendata/gtin
+const gtinData = {
+  remote: "https://data.nudger.fr/gtin-open-data.zip",
+  local: `${dataPath}/gtin-open-data.zip`,
+} as const;
+
 const beautyData = {
   remote: `${productDatabaseUrl}/beauty.parquet`,
   local: `${dataPath}/beauty.parquet`,
@@ -24,10 +30,12 @@ export const scriptsConfig = {
     downloadPath: dataPath,
     foodData,
     beautyData,
+    gtinData,
     /** the files of download-openfoodfact-data.ts, in this order */
     downloads: [
       { name: "food", remote: foodData.remote, local: foodData.local },
       { name: "beauty", remote: beautyData.remote, local: beautyData.local },
+      { name: "gtin", remote: gtinData.remote, local: gtinData.local },
     ],
     foodEan13: {
       macrosSql: fileURLToPath(

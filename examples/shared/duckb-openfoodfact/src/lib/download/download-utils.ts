@@ -28,6 +28,15 @@ export const toSize = (value: string | null): number | null => {
   return Number.isSafeInteger(size) && size > 0 ? size : null;
 };
 
+/** A date from a header, `null` when missing or invalid */
+export const toDate = (value: string | null): Date | null => {
+  if (value === null) {
+    return null;
+  }
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
 const SHA256_REGEXP = /^[\da-f]{64}$/;
 
 /**
@@ -42,12 +51,14 @@ export const toRemoteFileInfo = (headers: Headers): RemoteFileInfo => {
       etag: linkedEtag,
       sha256: linkedEtag,
       size: toSize(headers.get("x-linked-size")),
+      lastModified: toDate(headers.get("last-modified")),
     };
   }
   return {
     etag: normalizeEtag(headers.get("etag")),
     sha256: null,
     size: toSize(headers.get("content-length")),
+    lastModified: toDate(headers.get("last-modified")),
   };
 };
 
